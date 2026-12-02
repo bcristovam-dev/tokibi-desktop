@@ -47,6 +47,12 @@ Use **Pausar wallpaper** para congelar a animação ou **Desativar wallpaper** p
 
 Se a compilação do helper encontrar o executável em uso, desative o wallpaper pela janela atual antes de recompilar.
 
+## Gerar o instalador Windows
+
+Em `apps/windows`, execute `npm run tauri:package`. O comando gera um instalador NSIS de 64 bits em `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`.
+
+O pacote inclui o host do wallpaper, o runtime .NET e os arquivos das cenas. O instalador baixa o WebView2 se ele estiver ausente. A geração do pacote usa uma publicação Release independente do host Debug usado por `npm run tauri:dev`.
+
 ## Estrutura
 
 - `frontend/`: janela, cenas SVG e interações da prévia.
@@ -56,4 +62,4 @@ Se a compilação do helper encontrar o executável em uso, desative o wallpaper
 
 ## Próxima fatia
 
-Validar a leitura dos retângulos, grupos e títulos, cliques e arraste dos ícones, DPI e caminhos `Progman` e `WorkerW` em versões diferentes do Windows. Depois, medir desempenho e preparar o bundle do helper.
+Validar o instalador no Windows, a integração com os ícones, DPI e os caminhos `Progman` e `WorkerW` em versões diferentes do sistema. Depois, medir o desempenho com o wallpaper instalado.
