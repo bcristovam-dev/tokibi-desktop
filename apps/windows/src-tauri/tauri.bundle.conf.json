@@ -1,0 +1,17 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run host:publish && npm run build"
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../platform/windows/TokibiWallpaperHost/publish/win-x64/": "TokibiWallpaperHost/"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
+}
