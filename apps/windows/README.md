@@ -1,0 +1,59 @@
+# Tokibi Desktop para Windows
+
+Este é o aplicativo independente do Tokibi para wallpapers vivos. O Tokibi Dock AI é somente a referência visual da moldura Notch; Deskland é a referência técnica para o host de wallpaper. Este repositório contém código próprio e ainda não inclui código nem assets do Deskland.
+
+## Estado atual
+
+- Shell Tauri 2 com Rust e interface TypeScript/HTML/CSS.
+- Janela independente com moldura Tokibi e três cenários pintados: **Enseada do Sonho**, **Santuário das Águas Azuis** e **Claustro do Eclipse**, além de quatro estudos vetoriais.
+- Tema, intensidade e redução de movimento salvos localmente pela prévia.
+- Host separado em C#/.NET 10 + WinForms/WebView2, com cena local e protocolo JSON Lines versionado.
+- Core Rust com comandos fechados para iniciar, pausar, retomar, trocar tema/intensidade e encerrar o helper.
+- Ativação experimental no monitor principal pelas builds de desenvolvimento com o helper compilado.
+- A cena ativa consulta somente os retângulos visíveis dos ícones do monitor principal e adapta a composição com áreas atmosféricas. A margem configurada na interface também controla essa composição.
+- Com o wallpaper ativo, abra **Grupos do desktop** no topo da cena e escolha **Dar título** ao lado do grupo desejado. A posição aproximada ajuda a localizar o grupo e o texto aparece junto aos ícones no desktop.
+- Títulos e âncoras normalizadas são salvos localmente; nomes e caminhos dos itens reais não são lidos. O simulador segue disponível para experimentar títulos e posicionamento manual sem ativar o wallpaper.
+
+## Preparar o ambiente
+
+No Windows, instale Node.js, .NET 10 SDK, Rust com toolchain MSVC e Microsoft C++ Build Tools. Tauri e o helper usam WebView2; versões recentes do Windows normalmente já incluem o runtime. Consulte os [pré-requisitos oficiais do Tauri 2](https://v2.tauri.app/start/prerequisites/) para os passos atuais.
+
+Na pasta `apps/windows`:
+
+```powershell
+npm install
+npm run tauri:dev
+```
+
+Para gerar somente os arquivos frontend:
+
+```powershell
+npm run build
+```
+
+`npm run tauri:dev` compila o helper com o SDK .NET e inicia Vite/Tauri. Na tela **Ambientes**, escolha um cenário e use **Ativar no desktop**. A interface confirma a ativação quando a cena está pronta e a janela do host foi encaixada no desktop.
+
+Escolha **Santuário das Águas Azuis** para ver o primeiro cenário pintado de cima. Os reflexos da água continuam em ciclos independentes. **Reduzir movimento** conserva a pintura estática. Consulte a [ficha do cenário](../../docs/cenario-santuario-das-aguas-azuis.md) para os limites de renderização e a origem da arte.
+
+O Santuário e o [Claustro do Eclipse](../../docs/cenario-claustro-do-eclipse.md) oferecem arte até QHD (2560 × 1440) no monitor principal. Até 1920 × 1080, o wallpaper usa o arquivo menor. A resolução do canvas de animação tem o mesmo limite nas duas opções.
+
+A [Enseada do Sonho](../../docs/plano-cenario-enseada-do-sonho.md) também oferece arte até QHD. A canoa deriva e balança, com sombra e ondas na popa. **Reduzir movimento** mostra a pintura estática.
+
+Na Enseada, os grupos de ícones acompanham o contorno do terreno em terra firme e formam nuvens sobre a água. Abra **Ver área de trabalho** para experimentar na prévia.
+
+Arraste um ícone para perto de outro para ver as plataformas de pedra se juntarem. Ao separar os ícones, a margem se divide. **Margem dos ícones** ajusta o espaço do terreno ao redor deles. O fluxo também está disponível na área de trabalho simulada.
+
+Use **Pausar wallpaper** para congelar a animação ou **Desativar wallpaper** para retirar a cena. Fechar a janela mantém o Tokibi na bandeja do sistema sem interromper o wallpaper; escolha **Sair** no menu da bandeja para encerrar o aplicativo e o helper. O Tokibi sobrepõe uma janela de wallpaper ao fundo do Explorer, sem gravar uma nova preferência de papel de parede no Windows.
+
+Se a compilação do helper encontrar o executável em uso, desative o wallpaper pela janela atual antes de recompilar.
+
+## Estrutura
+
+- `frontend/`: janela, cenas SVG e interações da prévia.
+- `src-tauri/`: bootstrap Rust e configuração da janela Tauri.
+- `platform/windows/TokibiWallpaperHost/`: helper WinForms/WebView2, protocolo JSON Lines e página HTML do wallpaper.
+- `../../docs/`: arquitetura, direção de arte, decisões, pesquisa Deskland e critérios do MVP.
+
+## Próxima fatia
+
+Validar a leitura dos retângulos, grupos e títulos, cliques e arraste dos ícones, DPI e caminhos `Progman` e `WorkerW` em versões diferentes do Windows. Depois, medir desempenho e preparar o bundle do helper.

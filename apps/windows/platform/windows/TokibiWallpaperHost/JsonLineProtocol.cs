@@ -1,0 +1,242 @@
+using System.Text;
+using System.Text.Json;
+
+namespace TokibiWallpaperHost;
+
+internal sealed record GroupTitleSnapshot(double X, double Y, string Title);
+
+internal sealed record HostCommand(
+    long Id,
+    string Name,
+    string? ThemeId = null,
+    int? Intensity = null,
+    bool? ReducedMotion = null,
+    int? Clearance = null,
+    GroupTitleSnapshot[]? GroupTitles = null);
+
+/// <summary>Protocolo local JSON Lines v1; stdout contém somente eventos serializados.</summary>
+internal sealed class JsonLineProtocol
+{
+    private const int MaximumLineLength = 4096;
+    private static readonly HashSet<string> ThemeIds = ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon"];
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    private readonly object outputLock = new();
+    private readonly JsonSerializerOptions outputOptions = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+    private volatile bool inputClosed;
+
+    public bool InputClosed => inputClosed;
+
+    public void Start(Action<HostCommand> dispatch)
+    {
+        WriteEvent(new { v = 1, type = "hostReady" });
+        _ = Task.Run(() => ReadLoop(dispatch));
+    }
+
+    public void Acknowledge(HostCommand command) =>
+        WriteEvent(new { v = 1, type = "ack", id = command.Id, command = command.Name });
+
+    public void Fail(long id, string code) =>
+        WriteEvent(new { v = 1, type = "error", id, code });
+
+    public void WriteWallpaperState(string state, string? layer = null) =>
+        WriteEvent(new { v = 1, type = "wallpaperState", state, layer });
+
+    public void WriteDesktopLayout(IReadOnlyList<DesktopGroupSnapshot> groups) =>
+        WriteEvent(new
+        {
+            v = 1,
+            type = "desktopLayout",
+            groups = groups.Select(group => new { id = group.Id, x = group.X, y = group.Y, count = group.Count }),
+        });
+
+    private void ReadLoop(Action<HostCommand> dispatch)
+    {
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            var line = new List<byte>(256);
+            var nextByte = new byte[1];
+            var discarding = false;
+
+            while (true)
+            {
+                var read = input.Read(nextByte, 0, 1);
+                if (read == 0)
+                {
+                    inputClosed = true;
+                    dispatch(new HostCommand(0, "shutdown"));
+                    return;
+                }
+
+                var value = nextByte[0];
+                if (value == (byte)'\n')
+                {
+                    if (discarding)
+                    {
+                        WriteEvent(new { v = 1, type = "error", id = (long?)null, code = "line_too_long" });
+                    }
+                    else if (line.Count > 0)
+                    {
+                        HandleLine(line.ToArray(), dispatch);
+                    }
+
+                    line.Clear();
+                    discarding = false;
+                    continue;
+                }
+
+                if (value == (byte)'\r' || discarding) continue;
+                if (line.Count >= MaximumLineLength)
+                {
+                    line.Clear();
+                    discarding = true;
+                    continue;
+                }
+
+                line.Add(value);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or DecoderFallbackException or ObjectDisposedException)
+        {
+            inputClosed = true;
+            WriteEvent(new { v = 1, type = "error", id = (long?)null, code = "input_closed" });
+            dispatch(new HostCommand(0, "shutdown"));
+        }
+    }
+
+    private void HandleLine(byte[] bytes, Action<HostCommand> dispatch)
+    {
+        long id = 0;
+        try
+        {
+            var line = StrictUtf8.GetString(bytes);
+            using var document = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) throw new ProtocolException("invalid_envelope");
+
+            var fields = root.EnumerateObject().ToDictionary(property => property.Name, property => property.Value);
+            if (!fields.TryGetValue("v", out var version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var parsedVersion) || parsedVersion != 1)
+                throw new ProtocolException("unsupported_version");
+            if (!fields.TryGetValue("id", out var requestId) || requestId.ValueKind != JsonValueKind.Number || !requestId.TryGetInt64(out id) || id <= 0)
+                throw new ProtocolException("invalid_id");
+            if (!fields.TryGetValue("command", out var nameElement) || nameElement.ValueKind != JsonValueKind.String)
+                throw new ProtocolException("invalid_command");
+
+            var name = nameElement.GetString()!;
+            var allowedFields = name switch
+            {
+                "start" => new HashSet<string>(["v", "id", "command", "themeId", "intensity", "clearance", "reducedMotion", "groupTitles"], StringComparer.Ordinal),
+                "setTheme" => new HashSet<string>(["v", "id", "command", "themeId"], StringComparer.Ordinal),
+                "setIntensity" => new HashSet<string>(["v", "id", "command", "intensity"], StringComparer.Ordinal),
+                "setReducedMotion" => new HashSet<string>(["v", "id", "command", "reducedMotion"], StringComparer.Ordinal),
+                "setClearance" => new HashSet<string>(["v", "id", "command", "clearance"], StringComparer.Ordinal),
+                "setGroupTitles" => new HashSet<string>(["v", "id", "command", "groupTitles"], StringComparer.Ordinal),
+                "pause" or "resume" or "shutdown" => new HashSet<string>(["v", "id", "command"], StringComparer.Ordinal),
+                _ => throw new ProtocolException("unknown_command"),
+            };
+
+            if (fields.Keys.Any(key => !allowedFields.Contains(key))) throw new ProtocolException("unknown_field");
+
+            string? themeId = null;
+            int? intensity = null;
+            int? clearance = null;
+            if (name is "start" or "setTheme")
+            {
+                if (!fields.TryGetValue("themeId", out var theme) || theme.ValueKind != JsonValueKind.String || !ThemeIds.Contains(theme.GetString()!))
+                    throw new ProtocolException("invalid_theme");
+                themeId = theme.GetString();
+            }
+            if (name is "start" or "setIntensity")
+            {
+                if (!fields.TryGetValue("intensity", out var level) || level.ValueKind != JsonValueKind.Number || !level.TryGetInt32(out var parsedLevel) || parsedLevel is < 30 or > 100)
+                    throw new ProtocolException("invalid_intensity");
+                intensity = parsedLevel;
+            }
+            if (name is "start" or "setClearance")
+            {
+                if (!fields.TryGetValue("clearance", out var margin) || margin.ValueKind != JsonValueKind.Number || !margin.TryGetInt32(out var parsedMargin) || parsedMargin is < 8 or > 40)
+                    throw new ProtocolException("invalid_clearance");
+                clearance = parsedMargin;
+            }
+
+            bool? reducedMotion = null;
+            if (fields.TryGetValue("reducedMotion", out var motion))
+            {
+                if (motion.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new ProtocolException("invalid_motion");
+                reducedMotion = motion.GetBoolean();
+            }
+            if (name == "setReducedMotion" && reducedMotion is null)
+                throw new ProtocolException("invalid_motion");
+
+            GroupTitleSnapshot[]? groupTitles = null;
+            if (fields.TryGetValue("groupTitles", out var titlesElement))
+                groupTitles = ParseGroupTitles(titlesElement);
+            else if (name == "setGroupTitles")
+                throw new ProtocolException("invalid_group_titles");
+
+            dispatch(new HostCommand(id, name, themeId, intensity, reducedMotion, clearance, groupTitles));
+        }
+        catch (ProtocolException exception)
+        {
+            Fail(id, exception.Code);
+        }
+        catch (JsonException)
+        {
+            Fail(id, "invalid_json");
+        }
+        catch (DecoderFallbackException)
+        {
+            Fail(id, "invalid_utf8");
+        }
+        catch (Exception)
+        {
+            Fail(id, "command_rejected");
+        }
+    }
+
+    private static GroupTitleSnapshot[] ParseGroupTitles(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > 32)
+            throw new ProtocolException("invalid_group_titles");
+
+        var titles = new List<GroupTitleSnapshot>(value.GetArrayLength());
+        foreach (var entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || entry.EnumerateObject().Count() != 3 ||
+                !entry.TryGetProperty("x", out var xValue) || !xValue.TryGetDouble(out var x) || !double.IsFinite(x) || x is < 0 or > 1 ||
+                !entry.TryGetProperty("y", out var yValue) || !yValue.TryGetDouble(out var y) || !double.IsFinite(y) || y is < 0 or > 1 ||
+                !entry.TryGetProperty("title", out var titleValue) || titleValue.ValueKind != JsonValueKind.String)
+                throw new ProtocolException("invalid_group_titles");
+
+            var title = titleValue.GetString()!.Trim();
+            if (title.Length is 0 or > 32) throw new ProtocolException("invalid_group_titles");
+            titles.Add(new GroupTitleSnapshot(x, y, title));
+        }
+
+        return titles.ToArray();
+    }
+
+    private void WriteEvent<T>(T value)
+    {
+        lock (outputLock)
+        {
+            try
+            {
+                Console.Out.WriteLine(JsonSerializer.Serialize(value, outputOptions));
+                Console.Out.Flush();
+            }
+            catch (IOException)
+            {
+                // O Core já encerrou o pipe; o host será finalizado pelo fluxo de shutdown local.
+            }
+        }
+    }
+
+    private sealed class ProtocolException(string code) : Exception
+    {
+        public string Code { get; } = code;
+    }
+}
+
+internal sealed record DesktopGroupSnapshot(string Id, double X, double Y, int Count);

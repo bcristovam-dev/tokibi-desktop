@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Tokibi Desktop",
+  "version": "0.1.0",
+  "identifier": "com.tokibi.desktop",
+  "build": {
+    "beforeDevCommand": "npm run host:build && npm run dev",
+    "beforeBuildCommand": "npm run host:build && npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Tokibi Desktop",
+        "width": 1180,
+        "height": 840,
+        "minWidth": 980,
+        "minHeight": 700,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "center": true,
+        "shadow": false,
+        "visible": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": ["main-window"]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico"]
+  }
+}

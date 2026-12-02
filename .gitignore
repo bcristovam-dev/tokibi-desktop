@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.log

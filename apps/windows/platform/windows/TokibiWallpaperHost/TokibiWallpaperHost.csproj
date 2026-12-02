@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>TokibiWallpaperHost</AssemblyName>
+    <RootNamespace>TokibiWallpaperHost</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <Content Include="wallpaper.html" TargetPath="WallpaperSite/wallpaper.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/sanctuary.jpg" Link="WallpaperSite/scenes/sanctuary.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/sanctuary-qhd.jpg" Link="WallpaperSite/scenes/sanctuary-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/cloister.jpg" Link="WallpaperSite/scenes/cloister.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/cloister-qhd.jpg" Link="WallpaperSite/scenes/cloister-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/scene-motion.js" Link="WallpaperSite/scenes/scene-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/lagoon-motion.js" Link="WallpaperSite/scenes/lagoon-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/lagoon-sea.js" Link="WallpaperSite/scenes/lagoon-sea.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/lagoon-boats.js" Link="WallpaperSite/scenes/lagoon-boats.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/lagoon-fauna.js" Link="WallpaperSite/scenes/lagoon-fauna.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/lagoon-shore.js" Link="WallpaperSite/scenes/lagoon-shore.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/lagoon-v7.jpg" Link="WallpaperSite/scenes/lagoon-v7.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/lagoon-v7-qhd.png" Link="WallpaperSite/scenes/lagoon-v7-qhd.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/lagoon-*.png" Link="WallpaperSite/scenes/assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/reactive-terrain.js" Link="WallpaperSite/scenes/reactive-terrain.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/sanctuary-stone.jpg" Link="WallpaperSite/scenes/assets/sanctuary-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/cloister-stone.jpg" Link="WallpaperSite/scenes/assets/cloister-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+</Project>

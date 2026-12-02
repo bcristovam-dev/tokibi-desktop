@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <title>Tokibi Desktop wallpaper</title>
+  <style>
+    :root { color-scheme: dark; --sky:#18232b; --far:#26333a; --stone:#080b0e; --amber:#d6ab63; --moon:#e9dcaf; --water:#111b22; --glow:#aa8551; }
+    * { box-sizing:border-box; }
+    html,body { width:100%;height:100%;margin:0;overflow:hidden;background:#080b0e; }
+    body { user-select:none; }
+    #world { width:100%;height:100%;position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,var(--sky),#263138 56%,#11191e 100%);filter:brightness(var(--intensity,.88));--sanctuary:#d6ab63; }
+    .moon { position:absolute;left:72%;top:13%;width:min(12vw,150px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 38% 35%,#fff7d9 0 4%,var(--moon) 35%,#b49b68 75%,transparent 77%);box-shadow:0 0 45px #d6c18b66,0 0 150px #d6c18b26; }
+    .mist { position:absolute;inset:22% -30% 10%;background:radial-gradient(ellipse at 40% 50%,#bbc1bd33,transparent 35%),radial-gradient(ellipse at 68% 45%,#d6c7aa24,transparent 39%);filter:blur(24px);animation:drift 38s ease-in-out infinite alternate; }
+    svg { position:absolute;inset:0;width:100%;height:100%; }
+    .horizon { fill:var(--far);opacity:.78; }
+    .city { display:block;fill:var(--stone); }
+    .forest,.harbor,.scriptorium { display:none; }
+    [data-theme="forest"] .city,[data-theme="harbor"] .city,[data-theme="scriptorium"] .city { display:none; }
+    [data-theme="forest"] .forest,[data-theme="harbor"] .harbor,[data-theme="scriptorium"] .scriptorium { display:block; }
+    #world[data-theme="forest"] { --sanctuary:#a8b987; }
+    #world[data-theme="harbor"] { --sanctuary:#b4d5d7; }
+    #world[data-theme="scriptorium"] { --sanctuary:#dfbd79; }
+    #world[data-theme="sanctuary"] {
+      background:#07212d url("./scenes/sanctuary.jpg") center / cover no-repeat;
+    }
+    #world[data-theme="cloister"] {
+      background:#211b24 url("./scenes/cloister.jpg") center / cover no-repeat;
+    }
+    #world[data-theme="sanctuary"][data-artwork="qhd"] {
+      background-image:url("./scenes/sanctuary-qhd.jpg");
+    }
+    #world[data-theme="cloister"][data-artwork="qhd"] {
+      background-image:url("./scenes/cloister-qhd.jpg");
+    }
+    #world[data-theme="lagoon"] {
+      background:#08464e url("./scenes/lagoon-v7.jpg") center / cover no-repeat;
+      filter:brightness(calc(var(--intensity,.87222222) + .12777778));
+    }
+    #world[data-theme="lagoon"][data-artwork="qhd"] {
+      background-image:url("./scenes/lagoon-v7-qhd.png");
+    }
+    #ambient-motion,#reactive-terrain { display:none; }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"]) { filter:none; }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"]) > :is(svg:not(.lagoon-motion),.moon,.mist,.grain) { display:none; }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"]) :is(#ambient-motion,#reactive-terrain) {
+      position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;
+    }
+    #world[data-theme="lagoon"] #reactive-terrain {
+      position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;pointer-events:none;
+    }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"])::after {
+      position:absolute;inset:0;z-index:0;background:#000;opacity:var(--painted-shade,.12);pointer-events:none;content:"";
+    }
+    .windows { fill:var(--amber);opacity:.78;filter:drop-shadow(0 0 7px var(--glow)); }
+    .water { fill:var(--water); }
+    .reflection { fill:var(--moon);opacity:.27; }
+    #desktop-layout { position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none; }
+    .icon-sanctuary { position:absolute;border:1px solid color-mix(in srgb,var(--sanctuary) 22%,transparent);border-radius:47% 53% 46% 54% / 53% 46% 54% 47%;background:radial-gradient(ellipse at 50% 48%,rgba(8,10,12,.42),rgba(8,10,12,.20) 55%,transparent 78%);opacity:.78;transition:left .85s ease,top .85s ease,width .85s ease,height .85s ease,opacity .6s ease;animation:sanctuary-breathe 15s ease-in-out infinite alternate; }
+    .icon-sanctuary::before { content:"";position:absolute;inset:12% 8%;border:1px solid color-mix(in srgb,var(--sanctuary) 14%,transparent);border-radius:52% 48% 55% 45% / 47% 54% 46% 53%;transform:rotate(-5deg); }
+    #desktop-labels { position:absolute;inset:0;overflow:hidden;pointer-events:none; }
+    .icon-sanctuary-label { position:absolute;left:clamp(min(126px,50vw),var(--label-x),max(50vw,calc(100% - 126px)));max-width:min(240px,calc(100vw - 12px));overflow:hidden;padding:4px 9px;transform:translateX(-50%);border:1px solid #b18c556e;border-radius:999px;background:#101012e8;color:#f1e7d4;font:600 12px/1.2 "Segoe UI",sans-serif;letter-spacing:.01em;text-overflow:ellipsis;white-space:nowrap; }
+    .grain { position:absolute;inset:0;opacity:.12;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.19'/%3E%3C/svg%3E"); }
+    @keyframes drift { from{transform:translateX(-2%)}to{transform:translateX(2%)} }
+    @keyframes sanctuary-breathe { from{opacity:.58;transform:scale(.985)}to{opacity:.82;transform:scale(1.015)} }
+    [data-paused="true"] .mist { animation-play-state:paused; }
+    [data-paused="true"] .icon-sanctuary { animation-play-state:paused; }
+    [data-reduced="true"] .mist { animation:none; }
+    [data-reduced="true"] .icon-sanctuary { animation:none;transition:none; }
+    @media (prefers-reduced-motion:reduce) { .mist,.icon-sanctuary { animation:none;transition:none; } }
+  </style>
+</head>
+<body>
+  <main id="world" data-theme="city" data-paused="false" data-reduced="false" data-clearance="20" aria-hidden="true">
+    <div class="moon"></div><div class="mist"></div>
+    <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" focusable="false">
+      <g class="horizon"><path d="M0 605 180 530 338 557 498 461 635 526 796 411 936 503 1072 450 1204 514 1378 390 1540 478 1728 410 1920 484V1080H0Z"/></g>
+      <g class="city">
+        <path d="M0 1080V675h95V552l42-54 42 54v123h58V479l46-57 46 57v196h59V603h58V485l42-54 42 54v190h70V390l54-72 54 72v285h48V540l43-55 43 55v135h72V428l55-73 55 73v252h63V505l44-58 44 58v177h73V405l53-71 53 71v213h83V490l45-58 45 58v190h76V421l52-67 52 67v272h74V564l44-57 44 57v116h102V482l44-58 44 58v208h112V1080Z"/>
+        <path d="M758 418V210l50-82 50 82v208Zm172 9V128l55-91 55 91v299Zm365 12V232l49-79 49 79v207Zm196 14V292l43-69 43 69v165Z"/>
+        <path class="windows" d="M110 725h13v27h-13zm228-88h13v28h-13zm155 64h12v26h-12zm238-107h13v27h-13zm97-92h13v28h-13zm170-91h13v28h-13zm125 130h13v28h-13zm198-67h13v28h-13zm141 104h13v27h-13zm173-55h13v28h-13zm150 82h13v27h-13z"/>
+        <path d="M0 950q290-45 570 0t570 0q290-46 780 0v130H0Z"/>
+      </g>
+      <g class="forest">
+        <path d="M0 700q360-92 710 14t610 4q260-74 600-5v367H0Z"/>
+        <path d="m25 1080 114-590 118 590Zm246 0 82-362 86 362Zm1230 0 156-706 154 706Zm-313 0 106-500 110 500Zm-693 0 83-391 84 391Z"/>
+        <path d="M738 1080q180-243 243-490 87 244 303 490Z" fill="#71654c" opacity=".48"/>
+        <circle class="windows" cx="915" cy="664" r="7"/><circle class="windows" cx="1020" cy="790" r="5"/><circle class="windows" cx="826" cy="826" r="5"/>
+      </g>
+      <g class="harbor">
+        <path d="M0 612 204 509l184 57 179-203 184 161 172-108 202 115 171-179 224 135 201-92 203 132v268H0Z"/>
+        <path d="M90 721v-91l34-42 34 42v91h75v-61l30-36 30 36v61h90v-112l39-49 39 49v112h77v-67l34-41 34 41v67h91V576l42-53 42 53v145h99v-69l34-41 34 41v69h92v-106l38-48 38 48v106h100v-77l33-40 33 40v77h113v-128l42-53 42 53v128h88v-68l32-38 32 38v68h114v-111l40-51 40 51v111h110v359H90Z"/>
+        <path class="water" d="M0 807q300 23 600 0t600 0q350 24 720 0v273H0Z"/>
+        <path class="reflection" d="M1378 807h34l175 273h-128Zm64 0h17l96 273h-58Zm-112 0h14l49 273h-48Z"/>
+      </g>
+      <g class="scriptorium">
+        <path d="M0 1080V250Q0 0 420 0h1080q420 0 420 250v830Z" fill="#30261b"/>
+        <path d="M560 1080V312q0-223 400-223t400 223v768Z" fill="#8c754d"/>
+        <path d="M620 1080V320q0-161 150-187v947Zm180 0V133q184 18 184 187v760Zm244 0V320q0-161 150-187v947Zm180 0V133q184 18 184 187v760Z" fill="#bd9753" opacity=".8"/>
+        <path d="M320 810h1280v32H320zm125 32h28v238h-28zm1000 0h28v238h-28z"/>
+        <path class="windows" d="M740 756h140v34H740zm166-45h132v45H906zm155 45h140v34h-140z"/>
+      </g>
+    </svg>
+    <canvas id="ambient-motion" width="1" height="1"></canvas>
+    <canvas id="reactive-terrain" width="1" height="1"></canvas>
+    <div id="desktop-layout" aria-hidden="true"></div>
+    <div class="grain"></div>
+  </main>
+  <div id="desktop-labels" aria-hidden="true"></div>
+  <script type="module">
+    import { createSceneMotion, isPaintedScene } from "./scenes/scene-motion.js";
+    import { createReactiveTerrain } from "./scenes/reactive-terrain.js";
+
+    (() => {
+      const world = document.getElementById("world");
+      const layoutLayer = document.getElementById("desktop-layout");
+      const labelsLayer = document.getElementById("desktop-labels");
+      const themes = new Set(["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon"]);
+      const motion = createSceneMotion(document.getElementById("ambient-motion"), 24);
+      const terrain = createReactiveTerrain(document.getElementById("reactive-terrain"));
+      const systemMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const usesReducedMotion = () => world.dataset.reduced === "true" || systemMotion.matches;
+      const canAnimate = () => world.dataset.paused !== "true" && !usesReducedMotion();
+      function syncMotion() {
+        const theme = world.dataset.theme;
+        motion.setScene(isPaintedScene(theme) ? theme : null, canAnimate(), usesReducedMotion());
+      }
+      let latestIcons = null;
+      let groupTitles = [];
+      let lastGroupReport = "";
+      let dragPreview = null;
+      let releaseTimer = 0;
+
+      function groupIcons(layout, bounds, margin) {
+        const icons = layout.map(icon => ({
+          left: icon.x * bounds.width,
+          top: icon.y * bounds.height,
+          right: (icon.x + icon.width) * bounds.width,
+          bottom: (icon.y + icon.height) * bounds.height
+        }));
+        const neighborGap = margin * 1.4 + 28;
+        const parents = icons.map((_, index) => index);
+        function root(index) {
+          while (parents[index] !== index) {
+            parents[index] = parents[parents[index]];
+            index = parents[index];
+          }
+          return index;
+        }
+        for (let first = 0; first < icons.length; first++) {
+          for (let second = first + 1; second < icons.length; second++) {
+            const a = icons[first];
+            const b = icons[second];
+            const dx = Math.max(0, a.left - b.right, b.left - a.right);
+            const dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
+            if (dx * dx + dy * dy <= neighborGap * neighborGap) parents[root(second)] = root(first);
+          }
+        }
+        const groupsByRoot = new Map();
+        icons.forEach((icon, index) => {
+          const key = root(index);
+          if (!groupsByRoot.has(key)) groupsByRoot.set(key, []);
+          groupsByRoot.get(key).push(icon);
+        });
+        return Array.from(groupsByRoot.values());
+      }
+
+      function clearDrag() {
+        window.clearTimeout(releaseTimer);
+        releaseTimer = 0;
+        dragPreview = null;
+      }
+
+      function renderTerrain(bounds = world.getBoundingClientRect(), margin = Number(world.dataset.clearance) || 20, stableGroups) {
+        const theme = world.dataset.theme;
+        if (!isPaintedScene(theme)) {
+          terrain.clear();
+          return;
+        }
+        if (!latestIcons || !bounds.width || !bounds.height) return;
+        let layout = latestIcons;
+        if (dragPreview && canAnimate()) {
+          const { x, y, dx, dy } = dragPreview;
+          const index = layout.findIndex(icon => Math.abs(icon.x - x) + Math.abs(icon.y - y) < 0.005);
+          if (index >= 0) {
+            const icon = layout[index];
+            layout = layout.slice();
+            layout[index] = {
+              ...icon,
+              x: Math.min(1 - icon.width, Math.max(0, x + dx)),
+              y: Math.min(1 - icon.height, Math.max(0, y + dy)),
+            };
+          }
+        }
+        const groups = layout === latestIcons && stableGroups ? stableGroups : groupIcons(layout, bounds, margin);
+        terrain.update(theme, groups, bounds.width, bounds.height, margin, canAnimate(), Boolean(dragPreview && !releaseTimer));
+      }
+
+      function renderDesktopLayout() {
+        const bounds = world.getBoundingClientRect();
+        if (!latestIcons || !bounds.width || !bounds.height) return;
+        const margin = Number(world.dataset.clearance) || 20;
+        const groups = groupIcons(latestIcons, bounds, margin);
+        renderTerrain(bounds, margin, groups);
+        const showHalos = !isPaintedScene(world.dataset.theme);
+        const groupSummaries = [];
+        const usedTitleAnchors = new Set();
+
+        const fragment = document.createDocumentFragment();
+        const labels = document.createDocumentFragment();
+        const padding = margin + 30;
+        for (const group of groups) {
+          const groupLeft = Math.min(...group.map(icon => icon.left));
+          const groupTop = Math.min(...group.map(icon => icon.top));
+          const groupRight = Math.max(...group.map(icon => icon.right));
+          const groupBottom = Math.max(...group.map(icon => icon.bottom));
+          const centerX = (groupLeft + groupRight) / 2;
+          const centerY = (groupTop + groupBottom) / 2;
+          const x = centerX / bounds.width;
+          const y = centerY / bounds.height;
+          const isReportableGroup = group.length >= 2 && groupSummaries.length < 32;
+          if (isReportableGroup) {
+            groupSummaries.push({
+              id: "g-" + Math.round(x * 1000) + "-" + Math.round(y * 1000) + "-" + group.length,
+              x, y, count: group.length
+            });
+          }
+          if (showHalos) {
+            const left = Math.max(0, groupLeft - padding);
+            const top = Math.max(0, groupTop - padding);
+            const right = Math.min(bounds.width, groupRight + padding);
+            const bottom = Math.min(bounds.height, groupBottom + padding);
+            const halo = document.createElement("div");
+            halo.className = "icon-sanctuary";
+            halo.style.left = (left / bounds.width * 100) + "%";
+            halo.style.top = (top / bounds.height * 100) + "%";
+            halo.style.width = (Math.max(1, right - left) / bounds.width * 100) + "%";
+            halo.style.height = (Math.max(1, bottom - top) / bounds.height * 100) + "%";
+            fragment.append(halo);
+          }
+          if (isReportableGroup) {
+            const matchLimit = Math.max(112, Math.min(bounds.width, bounds.height) * 0.14);
+            const matchedTitle = groupTitles
+              .map((title, index) => ({ title, index, distance: Math.hypot((title.x - x) * bounds.width, (title.y - y) * bounds.height) }))
+              .filter(candidate => !usedTitleAnchors.has(candidate.index))
+              .filter(candidate => candidate.distance <= matchLimit)
+              .sort((a, b) => a.distance - b.distance)[0];
+            if (matchedTitle) {
+              usedTitleAnchors.add(matchedTitle.index);
+              const label = document.createElement("span");
+              label.className = "icon-sanctuary-label";
+              label.textContent = matchedTitle.title.title;
+              label.style.setProperty("--label-x", (x * 100) + "%");
+              const above = groupTop - 28;
+              const below = groupBottom + 6;
+              const labelTop = above >= 6 || below > bounds.height - 32 ? above : below;
+              label.style.top = Math.max(6, Math.min(bounds.height - 32, labelTop)) + "px";
+              labels.append(label);
+            }
+          }
+        }
+        layoutLayer.replaceChildren(fragment);
+        labelsLayer.replaceChildren(labels);
+        const report = JSON.stringify(groupSummaries);
+        if (report !== lastGroupReport) {
+          lastGroupReport = report;
+          window.chrome.webview.postMessage({ type: "desktopLayoutReport", groups: groupSummaries });
+        }
+      }
+
+      window.chrome.webview.addEventListener("message", event => {
+        const message = event.data;
+        if (!message) return;
+        if (message.type === "artworkQuality" && typeof message.qhd === "boolean") {
+          world.dataset.artwork = message.qhd ? "qhd" : "standard";
+          return;
+        }
+        if (message.type === "desktopDrag" && isPaintedScene(world.dataset.theme) && canAnimate()) {
+          if (message.preview === null && dragPreview) {
+            window.clearTimeout(releaseTimer);
+            releaseTimer = window.setTimeout(() => {
+              clearDrag();
+              renderTerrain();
+            }, 240);
+          } else if (message.preview && ["x", "y", "dx", "dy"].every(key => Number.isFinite(message.preview[key]))) {
+            clearDrag();
+            dragPreview = message.preview;
+            renderTerrain();
+          }
+          return;
+        }
+        if (message.type === "desktopLayout") {
+          if (!Array.isArray(message.icons) || message.icons.length > 512) return;
+          if (releaseTimer) clearDrag();
+          latestIcons = message.icons.filter(icon => icon &&
+            Number.isFinite(icon.x) && Number.isFinite(icon.y) &&
+            Number.isFinite(icon.width) && Number.isFinite(icon.height) &&
+            icon.x >= 0 && icon.y >= 0 && icon.width > 0 && icon.height > 0 &&
+            icon.x + icon.width <= 1.001 && icon.y + icon.height <= 1.001);
+          renderDesktopLayout();
+          return;
+        }
+        if (message.type !== "state") return;
+        const priorTheme = world.dataset.theme;
+        const wasAnimated = canAnimate();
+        if (themes.has(message.themeId)) world.dataset.theme = message.themeId;
+        if (Number.isInteger(message.intensity) && message.intensity >= 30 && message.intensity <= 100) {
+          const intensity = 0.45 + message.intensity / 180;
+          world.style.setProperty("--intensity", String(intensity));
+          world.style.setProperty("--painted-shade", String(Math.max(0, 1 - intensity)));
+        }
+        if (typeof message.paused === "boolean") world.dataset.paused = String(message.paused);
+        if (typeof message.reducedMotion === "boolean") world.dataset.reduced = String(message.reducedMotion);
+        syncMotion();
+        let layoutChanged = priorTheme !== world.dataset.theme || wasAnimated !== canAnimate();
+        if (!canAnimate() || priorTheme !== world.dataset.theme) clearDrag();
+        if (Number.isInteger(message.clearance) && message.clearance >= 8 && message.clearance <= 40) {
+          world.dataset.clearance = String(message.clearance);
+          layoutChanged = true;
+        }
+        if (Array.isArray(message.groupTitles) && message.groupTitles.length <= 32) {
+          groupTitles = message.groupTitles.filter(title => title &&
+            Number.isFinite(title.x) && title.x >= 0 && title.x <= 1 &&
+            Number.isFinite(title.y) && title.y >= 0 && title.y <= 1 &&
+            typeof title.title === "string" && title.title.trim().length > 0 && title.title.trim().length <= 32)
+            .map(title => ({ x: title.x, y: title.y, title: title.title.trim() }));
+          layoutChanged = true;
+        }
+        if (layoutChanged) renderDesktopLayout();
+        window.chrome.webview.postMessage("tokibi-state-applied-v1");
+      });
+      systemMotion.addEventListener("change", () => {
+        clearDrag();
+        syncMotion();
+        renderTerrain();
+      });
+      window.addEventListener("resize", renderDesktopLayout);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Documentação
+
+Esta pasta registra a visão, o estado atual do shell e o plano para o wallpaper vivo. Os itens marcados como pendentes não são capacidades disponíveis nesta build.
+
+## Documentos
+
+- [Visão do produto](visao-do-produto.md): problema, experiência, escopo inicial e princípios de produto.
+- [Direção de arte dark gothic](direcao-de-arte-dark-gothic.md): leitura das quatro imagens e tradução da atmosfera para cenas Tokibi.
+- [Arquitetura proposta](arquitetura-proposta.md): módulos, fronteiras, dados, integração com o Windows e riscos técnicos.
+- [Referência técnica Deskland](referencia-deskland.md): o que existe no repositório público, como informa Tokibi e os limites de reutilização.
+- [Roadmap e critérios de aceite](roadmap-e-criterios.md): próximas etapas e condições para considerar o MVP pronto.
+- [Protocolo do host](protocolo-host-wallpaper.md): schema JSON Lines, comandos, eventos e limites do helper Windows.
+- [Preview HTML da moldura Notch](../previews/tokibi-vivo/tokibi-vivo-preview.html): estudo standalone da janela Tokibi Desktop.
+- [ADR-0001: Deskland como base técnica](decisoes/ADR-0001-produto-proprio.md): decisão de produto, arquitetura híbrida e licença.
+
+## Referências visuais
+
+As quatro imagens fornecidas pelo usuário foram preservadas em [docs/referencias/dark-gothic](referencias/dark-gothic/). Elas informam clima, luz, composição e materiais. Não são instruções funcionais nem exigem reproduzir exatamente edifícios ou personagens.
+
+## Estado
+
+| Tema | Estado |
+|---|---|
+| Nome do modo Vivo | Provisório |
+| Moldura Tokibi Notch | Referência definida pelo usuário; preview criado |
+| Direção dark gothic | Preferência visual registrada; tratamento final pendente de estudo |
+| Primeiro tema visual | A definir com a direção de arte Tokibi |
+| Plataforma | Windows, conforme o escopo atual do Tokibi |
+| Referência do host | Arquitetura Deskland estudada; helper próprio C# / WebView2 criado |
+| Arquitetura da aplicação | Tauri / Rust / TypeScript com helper Windows C#/.NET implementados |
+| Integração da janela com a camada de wallpaper | Ativação experimental no monitor principal |
+| Integração dos ícones reais | Retângulos anônimos alimentam áreas atmosféricas na cena ativa; falta validar em diferentes configurações |
+| Shell de interface | Inicial, em desenvolvimento |
+| Arte final e distribuição | Não iniciadas |
+
+## Como ler estes documentos
+
+“Proposto” descreve uma recomendação para avaliação. “Pendente” exige pesquisa, protótipo ou decisão. A ativação experimental está disponível na build de desenvolvimento do Windows.

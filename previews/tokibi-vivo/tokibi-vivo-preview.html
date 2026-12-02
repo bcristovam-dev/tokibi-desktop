@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Estudo interativo do módulo Tokibi Vivo na moldura Notch do Tokibi.">
+  <title>Tokibi Vivo — Preview Notch</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --oled: #040508; --frame: #090a0e; --surface: #0d0f16; --raised: #131620;
+      --soft: #191c27; --line: rgb(255 255 255 / 8%); --line-strong: rgb(255 255 255 / 13%);
+      --text: #f2f4f8; --muted: #a4acbc; --quiet: #71798a;
+      --mint: #2ee0b6; --gold: #ecc672; --amber: #f4a83e;
+      --radius-frame: 18px; --radius-card: 13px;
+      --sans: "Segoe UI", Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: var(--sans); background: var(--oled); color: var(--text);
+      font-synthesis: none; text-rendering: optimizeLegibility;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px; min-height: 100vh; margin: 0; padding: 24px;
+      background: radial-gradient(ellipse at 50% -15%, rgb(46 224 182 / 7%), transparent 42%), linear-gradient(180deg, #08090d 0%, #040508 72%);
+    }
+    button, input { font: inherit; color: inherit; }
+    button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+    .app-frame {
+      width: min(1180px, 100%); min-height: min(880px, calc(100vh - 48px)); margin: 0 auto; overflow: hidden;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-frame); background: var(--frame);
+      box-shadow: 0 30px 110px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 255 255 / 2%);
+    }
+    .titlebar { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:66px; padding:0 24px; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#0c0e13,#090a0e); -webkit-app-region:drag; }
+    .brand,.brand-copy,.window-actions,.eyebrow,.section-heading,.control-row,.theme-label,.status-line,.flow-caption,.footer-meta { display:flex; align-items:center; }
+    .brand { gap:11px; min-width:0; }
+    .brand-mark { display:grid; width:30px; height:30px; place-items:center; border:1px solid rgb(46 224 182 / 26%); border-radius:10px; background:linear-gradient(145deg,rgb(46 224 182 / 15%),rgb(46 224 182 / 4%)); color:var(--mint); font-size:15px; font-weight:800; }
+    .brand-copy { gap:9px; min-width:0; }
+    .brand-name { font-size:13px; font-weight:700; letter-spacing:.01em; }
+    .brand-divider { width:1px; height:15px; background:var(--line-strong); }
+    .module-name { overflow:hidden; color:var(--muted); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+    .build-tag { padding:4px 8px; border:1px solid rgb(236 198 114 / 20%); border-radius:999px; background:rgb(236 198 114 / 7%); color:var(--gold); font-size:9px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+    .window-actions { gap:8px; -webkit-app-region:no-drag; }
+    .icon-button { display:grid; width:30px; height:30px; place-items:center; border:1px solid transparent; border-radius:9px; background:transparent; color:var(--muted); cursor:pointer; font-size:16px; }
+    .icon-button:hover { border-color:var(--line); background:var(--raised); color:var(--text); }
+    .module-nav-wrap { padding:17px 24px 15px; }
+    .module-nav { display:flex; width:fit-content; max-width:100%; gap:4px; padding:4px; overflow-x:auto; border:1px solid var(--line); border-radius:999px; background:#0d0f14; scrollbar-width:none; }
+    .module-nav::-webkit-scrollbar { display:none; }
+    .nav-item { flex:none; min-height:34px; padding:0 14px; border:0; border-radius:999px; background:transparent; color:var(--muted); cursor:pointer; font-size:11px; font-weight:600; }
+    .nav-item:hover { background:rgb(255 255 255 / 4%); color:var(--text); }
+    .nav-item[aria-current="page"] { background:linear-gradient(180deg,#20242d,#181b23); color:var(--text); box-shadow:inset 0 0 0 1px rgb(255 255 255 / 5%),0 2px 7px rgb(0 0 0 / 30%); }
+    .scene {
+      position:relative; isolation:isolate; display:flex; min-height:242px; align-items:flex-end; overflow:hidden; margin:0 24px;
+      border:1px solid var(--line); border-radius:var(--radius-card); background-color:#151821;
+      background-image:linear-gradient(90deg,rgb(4 5 8 / 83%),rgb(4 5 8 / 35%) 54%,rgb(4 5 8 / 7%)),linear-gradient(0deg,rgb(4 5 8 / 60%),transparent 66%),url("../../docs/referencias/dark-gothic/01-cidade-gotica-chuvosa.png");
+      background-position:center,center,50% 46%; background-size:cover; filter:brightness(var(--scene-light,1)) saturate(var(--scene-saturation,1)); transition:filter .2s ease,background-image .2s ease;
+    }
+    .scene::before { position:absolute; z-index:-1; inset:0; background:radial-gradient(ellipse at 73% 32%,rgb(236 198 114 / 12%),transparent 36%); content:""; pointer-events:none; }
+    .scene-copy { position:relative; z-index:1; max-width:430px; padding:24px 26px; }
+    .eyebrow { gap:8px; color:#d6d0bf; font-size:9px; font-weight:700; letter-spacing:.15em; text-transform:uppercase; }
+    .eyebrow::before { width:16px; height:1px; background:var(--gold); content:""; }
+    .scene h1 { margin:10px 0 6px; font-size:clamp(24px,3vw,33px); font-weight:600; letter-spacing:-.045em; line-height:1.08; }
+    .scene-copy p { max-width:355px; margin:0; color:rgb(242 244 248 / 78%); font-size:12px; line-height:1.55; }
+    .scene-status { display:inline-flex; align-items:center; gap:7px; margin-top:15px; padding:6px 9px; border:1px solid rgb(255 255 255 / 14%); border-radius:999px; background:rgb(4 5 8 / 48%); color:#e1e5e9; font-size:10px; backdrop-filter:blur(12px); }
+    .status-dot { width:6px; height:6px; border-radius:50%; background:var(--amber); box-shadow:0 0 8px rgb(244 168 62 / 65%); }
+    .scene.is-running .status-dot { background:var(--mint); box-shadow:0 0 8px rgb(46 224 182 / 65%); }
+    .scene.is-paused { filter:saturate(.55) brightness(.62); }
+    .scene.is-paused .scene-status { border-color:rgb(244 168 62 / 28%); }
+    .desktop-icons { position:absolute; z-index:0; top:21px; right:26px; display:grid; width:100px; grid-template-columns:repeat(2,42px); gap:7px; transition:all .25s ease; }
+    .desktop-icon { display:flex; min-height:48px; align-items:center; flex-direction:column; justify-content:center; gap:3px; border:1px solid rgb(255 255 255 / 9%); border-radius:7px; background:rgb(12 14 19 / 45%); color:#e8e9e4; font-size:8px; text-shadow:0 1px 4px #000; backdrop-filter:blur(5px); }
+    .desktop-icon b { color:#eacb84; font-size:16px; line-height:1; }
+    .desktop-icons.layout-left { right:auto; left:22px; }
+    .desktop-icons.layout-grid { top:18px; right:22px; grid-template-columns:repeat(2,42px); }
+    .desktop-icons.layout-scattered { top:auto; right:9%; bottom:19px; width:220px; grid-template-columns:repeat(4,42px); }
+    .workspace { display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:15px; padding:18px 24px 22px; }
+    .panel { min-width:0; border:1px solid var(--line); border-radius:var(--radius-card); background:var(--surface); }
+    .panel-main { padding:18px; }
+    .section-heading { justify-content:space-between; gap:12px; margin-bottom:13px; }
+    .section-heading h2,.settings-heading h2 { margin:0; font-size:13px; font-weight:650; letter-spacing:-.01em; }
+    .subtle { color:var(--quiet); font-size:10px; }
+    .theme-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+    .theme-card { min-width:0; padding:0; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:#13151c; cursor:pointer; text-align:left; transition:border-color .18s ease,transform .18s ease,box-shadow .18s ease; }
+    .theme-card:hover { transform:translateY(-2px); border-color:var(--line-strong); }
+    .theme-card[aria-pressed="true"] { border-color:rgb(46 224 182 / 67%); box-shadow:0 0 0 1px rgb(46 224 182 / 20%),0 4px 18px rgb(0 0 0 / 20%); }
+    .theme-image { display:block; width:100%; aspect-ratio:1.62 / 1; object-fit:cover; filter:brightness(.8) saturate(.82); transition:filter .2s ease; }
+    .theme-card:hover .theme-image,.theme-card[aria-pressed="true"] .theme-image { filter:brightness(.98) saturate(1); }
+    .theme-label { justify-content:space-between; gap:4px; padding:9px 9px 10px; }
+    .theme-name { overflow:hidden; font-size:10px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+    .selected-mark { display:none; color:var(--mint); font-size:11px; }
+    .theme-card[aria-pressed="true"] .selected-mark { display:inline; }
+    .preview-lab { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:14px; margin-top:15px; padding:12px; border:1px solid var(--line); border-radius:10px; background:linear-gradient(120deg,#11141c,#0d0f15); }
+    .lab-copy strong { display:block; margin-bottom:4px; font-size:10px; font-weight:650; }
+    .lab-copy span { color:var(--muted); font-size:10px; line-height:1.45; }
+    .layout-switch { display:flex; gap:4px; padding:3px; border:1px solid var(--line); border-radius:9px; background:#090b10; }
+    .layout-button { min-width:31px; height:28px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--muted); cursor:pointer; font-size:10px; }
+    .layout-button[aria-pressed="true"] { background:var(--soft); color:var(--mint); box-shadow:inset 0 0 0 1px var(--line); }
+    .settings { display:flex; flex-direction:column; gap:13px; padding:16px; }
+    .settings-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+    .settings-heading p { margin:5px 0 0; color:var(--muted); font-size:10px; line-height:1.4; }
+    .mini-icon { color:var(--gold); font-size:14px; }
+    .divider { height:1px; background:var(--line); }
+    .control-block { display:flex; flex-direction:column; gap:9px; }
+    .control-row { justify-content:space-between; gap:10px; }
+    .control-label { color:#d7dbe2; font-size:10px; font-weight:600; }
+    .control-value { color:var(--muted); font-size:10px; font-variant-numeric:tabular-nums; }
+    .intensity { width:100%; height:4px; margin:4px 0; appearance:none; border-radius:999px; background:linear-gradient(90deg,var(--mint) 0 66%,#292c35 66% 100%); cursor:pointer; }
+    .intensity::-webkit-slider-thumb { width:12px; height:12px; appearance:none; border:2px solid #0b0d11; border-radius:50%; background:var(--mint); box-shadow:0 0 0 1px rgb(46 224 182 / 55%); }
+    .intensity::-moz-range-thumb { width:9px; height:9px; border:2px solid #0b0d11; border-radius:50%; background:var(--mint); box-shadow:0 0 0 1px rgb(46 224 182 / 55%); }
+    .range-ends { display:flex; justify-content:space-between; color:var(--quiet); font-size:9px; }
+    .action-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .action-button { min-height:34px; padding:0 10px; border:1px solid var(--line-strong); border-radius:8px; background:#171a23; cursor:pointer; font-size:10px; font-weight:600; transition:background .18s ease,border-color .18s ease,transform .18s ease; }
+    .action-button:disabled { cursor:not-allowed; opacity:.5; }
+    .action-button:hover:not(:disabled) { transform:translateY(-1px); background:#20242e; }
+    .action-button.primary { border-color:rgb(46 224 182 / 30%); background:linear-gradient(180deg,#17332e,#112520); color:#b8f5e5; }
+    .action-button.primary:hover:not(:disabled) { border-color:rgb(46 224 182 / 53%); }
+    .action-button.is-on { border-color:rgb(46 224 182 / 46%); background:#10251f; color:var(--mint); }
+    .status-line { gap:7px; color:var(--muted); font-size:9px; }
+    .status-line .status-dot { width:5px; height:5px; flex:none; }
+    .local-note { margin:auto 0 0; color:var(--quiet); font-size:9px; line-height:1.45; }
+    .flow-panel { margin:0 24px 18px; padding:14px 16px 12px; }
+    .flow-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    .flow-heading h2 { margin:0; font-size:11px; font-weight:650; }
+    .flow-heading span { color:var(--quiet); font-size:9px; }
+    .flow-diagram { display:block; width:100%; height:auto; min-height:75px; }
+    .flow-box { fill:#12151d; stroke:#2a2e38; stroke-width:1; }
+    .flow-box-accent { fill:#10221f; stroke:#286357; stroke-width:1; }
+    .flow-line { fill:none; stroke:#3a4550; stroke-width:1.3; }
+    .flow-arrow { fill:#71808c; }
+    .flow-title { fill:#e6eaf0; font:600 11px var(--sans); }
+    .flow-sub { fill:#9ba5b3; font:10px var(--sans); }
+    .flow-label { fill:#7d8999; font:9px var(--sans); }
+    .flow-caption { justify-content:space-between; gap:10px; margin-top:4px; color:var(--quiet); font-size:9px; }
+    .flow-caption strong { color:#d6dbe4; font-weight:550; }
+    .footer-meta { justify-content:space-between; gap:12px; padding:0 25px 17px; color:#636b79; font-size:9px; }
+    .footer-meta a { color:#8c96a7; text-decoration-color:rgb(140 150 167 / 35%); text-underline-offset:3px; }
+    .footer-meta a:hover { color:var(--mint); }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    @media (max-width:900px) {
+      body { padding:14px; } .app-frame { min-height:calc(100vh - 28px); }
+      .workspace { grid-template-columns:minmax(0,1fr) 270px; gap:11px; padding-right:16px; padding-left:16px; }
+      .module-nav-wrap { padding-right:16px; padding-left:16px; } .scene,.flow-panel { margin-right:16px; margin-left:16px; }
+      .theme-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width:680px) {
+      body { padding:0; } .app-frame { min-height:100vh; border:0; border-radius:0; }
+      .titlebar { min-height:58px; padding:0 15px; } .build-tag { display:none; }
+      .module-nav-wrap { padding:12px 14px; } .nav-item { min-height:32px; padding:0 12px; }
+      .scene { min-height:230px; margin:0 14px; background-position:center,center,52% 45%; }
+      .scene-copy { max-width:76%; padding:18px; } .desktop-icons { right:12px; transform:scale(.84); transform-origin:top right; }
+      .workspace { grid-template-columns:1fr; padding:13px 14px 16px; } .panel-main { padding:14px; }
+      .settings { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+      .settings-heading,.divider,.local-note { grid-column:1 / -1; }
+      .flow-panel { margin:0 14px 14px; padding:13px; } .flow-diagram { min-height:118px; }
+      .footer-meta { align-items:flex-start; flex-direction:column; padding:0 16px 17px; }
+    }
+    @media (max-width:420px) {
+      .brand-copy { gap:6px; } .module-name { max-width:100px; } .window-actions { gap:2px; }
+      .theme-grid { gap:7px; } .theme-label { padding:8px 7px; } .theme-name { font-size:9px; }
+      .preview-lab { grid-template-columns:1fr; } .layout-switch { width:fit-content; }
+      .settings { grid-template-columns:1fr; } .settings-heading,.divider,.local-note { grid-column:auto; }
+      .flow-caption { align-items:flex-start; flex-direction:column; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      *,*::before,*::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app-frame" aria-label="Tokibi Vivo, prévia do módulo Ambientes">
+    <header class="titlebar">
+      <div class="brand" aria-label="Tokibi">
+        <span class="brand-mark" aria-hidden="true">T</span>
+        <div class="brand-copy"><span class="brand-name">TOKIBI</span><span class="brand-divider" aria-hidden="true"></span><span class="module-name">Ambientes</span></div>
+        <span class="build-tag">Estudo visual</span>
+      </div>
+      <div class="window-actions" aria-label="Controles da janela simulados">
+        <button class="icon-button" type="button" aria-label="Minimizar, controle visual">−</button>
+        <button class="icon-button" type="button" aria-label="Fechar, controle visual">×</button>
+      </div>
+    </header>
+    <nav class="module-nav-wrap" aria-label="Navegação principal Tokibi">
+      <div class="module-nav">
+        <button class="nav-item" type="button">Visão geral</button>
+        <button class="nav-item" type="button" aria-current="page">Ambientes</button>
+        <button class="nav-item" type="button">Aparência</button>
+        <button class="nav-item" type="button">Desempenho</button>
+        <button class="nav-item" type="button">Sobre</button>
+      </div>
+    </nav>
+    <section class="scene" id="scene" aria-labelledby="scene-title">
+      <div class="desktop-icons layout-grid" id="desktop-icons" aria-label="Ícones ilustrativos, sem arquivos reais">
+        <span class="desktop-icon"><b>▣</b>Journal</span><span class="desktop-icon"><b>▤</b>Atlas</span>
+        <span class="desktop-icon"><b>▧</b>Archive</span><span class="desktop-icon"><b>◈</b>Notes</span>
+      </div>
+      <div class="scene-copy">
+        <span class="eyebrow">Um mundo entre tarefas</span>
+        <h1 id="scene-title">Cidade sob a Vigília</h1>
+        <p id="scene-description">Torres na névoa, chuva fina e janelas de âmbar. Uma paisagem noturna que respira em volta da sua área de trabalho.</p>
+        <span class="scene-status"><span class="status-dot" aria-hidden="true"></span><span id="scene-status-text">Prévia local · sem conexão com o Windows</span></span>
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="panel panel-main" aria-labelledby="themes-title">
+        <div class="section-heading"><h2 id="themes-title">Escolha um ambiente</h2><span class="subtle">4 estudos visuais</span></div>
+        <div class="theme-grid" role="group" aria-label="Ambientes disponíveis">
+          <button class="theme-card" type="button" data-theme="city" aria-pressed="true"><img class="theme-image" src="../../docs/referencias/dark-gothic/01-cidade-gotica-chuvosa.png" alt="" loading="eager"><span class="theme-label"><span class="theme-name">Cidade sob a Vigília</span><span class="selected-mark" aria-hidden="true">●</span></span></button>
+          <button class="theme-card" type="button" data-theme="scriptorium" aria-pressed="false"><img class="theme-image" src="../../docs/referencias/dark-gothic/02-scriptorium-de-vitral.png" alt="" loading="lazy"><span class="theme-label"><span class="theme-name">Scriptorium de Âmbar</span><span class="selected-mark" aria-hidden="true">●</span></span></button>
+          <button class="theme-card" type="button" data-theme="forest" aria-pressed="false"><img class="theme-image" src="../../docs/referencias/dark-gothic/03-floresta-ambar.png" alt="" loading="lazy"><span class="theme-label"><span class="theme-name">Bosque da Bruma</span><span class="selected-mark" aria-hidden="true">●</span></span></button>
+          <button class="theme-card" type="button" data-theme="harbor" aria-pressed="false"><img class="theme-image" src="../../docs/referencias/dark-gothic/04-porto-lunar.png" alt="" loading="lazy"><span class="theme-label"><span class="theme-name">Porto Lunar</span><span class="selected-mark" aria-hidden="true">●</span></span></button>
+        </div>
+        <div class="preview-lab">
+          <div class="lab-copy"><strong>Composição dos ícones</strong><span>Altere o layout demonstrativo para ver a cena por outro ângulo.</span></div>
+          <div class="layout-switch" role="group" aria-label="Layout ilustrativo de ícones">
+            <button class="layout-button" type="button" data-layout="left" aria-pressed="false" title="Ícones à esquerda">◧</button>
+            <button class="layout-button" type="button" data-layout="grid" aria-pressed="true" title="Ícones em grade">▦</button>
+            <button class="layout-button" type="button" data-layout="scattered" aria-pressed="false" title="Ícones espalhados">⁙</button>
+          </div>
+        </div>
+      </section>
+      <aside class="panel settings" aria-label="Controles do ambiente">
+        <div class="settings-heading"><div><h2>Personalizar</h2><p>Um espaço calmo para o seu desktop.</p></div><span class="mini-icon" aria-hidden="true">✦</span></div>
+        <div class="divider"></div>
+        <div class="control-block">
+          <div class="control-row"><label class="control-label" for="intensity">Intensidade da luz</label><output class="control-value" id="intensity-value" for="intensity">66%</output></div>
+          <input class="intensity" id="intensity" type="range" min="20" max="100" value="66" aria-label="Intensidade da luz da cena">
+          <div class="range-ends"><span>Suave</span><span>Envolvente</span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="action-row"><button class="action-button primary" id="activate" type="button">Ativar ambiente</button><button class="action-button" id="pause" type="button" aria-pressed="false" disabled>Pausar</button></div>
+        <div class="status-line" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="control-status">Modo de demonstração</span></div>
+        <p class="local-note">Estudo interativo: os controles simulam a experiência e não alteram o papel de parede do Windows.</p>
+      </aside>
+    </div>
+    <section class="panel flow-panel" aria-labelledby="flow-title">
+      <div class="flow-heading"><h2 id="flow-title">Como a experiência se conecta ao Tokibi</h2><span>Arquitetura proposta</span></div>
+      <svg class="flow-diagram" viewBox="0 0 1000 92" role="img" aria-labelledby="diagram-title diagram-description" preserveAspectRatio="xMidYMid meet">
+        <title id="diagram-title">Fluxo proposto para Tokibi Vivo</title>
+        <desc id="diagram-description">A interface Notch em TypeScript envia comandos ao Core Rust, que coordena um host C Sharp baseado no Deskland e seu renderer WebView2 com Canvas.</desc>
+        <path class="flow-line" d="M218 43 H276 M463 43 H521 M708 43 H766"></path><path class="flow-arrow" d="M276 39 L284 43 L276 47 Z M521 39 L529 43 L521 47 Z M766 39 L774 43 L766 47 Z"></path>
+        <rect class="flow-box-accent" x="20" y="13" width="198" height="60" rx="11"></rect><rect class="flow-box" x="284" y="13" width="179" height="60" rx="11"></rect><rect class="flow-box" x="529" y="13" width="179" height="60" rx="11"></rect><rect class="flow-box" x="774" y="13" width="206" height="60" rx="11"></rect>
+        <text class="flow-title" x="37" y="38">Moldura Notch</text><text class="flow-sub" x="37" y="56">Tokibi · TypeScript</text>
+        <text class="flow-title" x="301" y="38">Core</text><text class="flow-sub" x="301" y="56">Tokibi · Rust</text>
+        <text class="flow-title" x="546" y="38">Host Windows</text><text class="flow-sub" x="546" y="56">Base Deskland · C#</text>
+        <text class="flow-title" x="791" y="38">Cena WebView2</text><text class="flow-sub" x="791" y="56">HTML · Canvas · JS</text>
+        <text class="flow-label" x="222" y="32">comandos</text><text class="flow-label" x="469" y="32">JSON Lines</text><text class="flow-label" x="714" y="32">renderiza</text>
+      </svg>
+      <div class="flow-caption"><span><strong>Geometria dos ícones:</strong> consultada localmente pelo host e entregue à cena.</span><span>Sem nomes ou conteúdo de arquivos.</span></div>
+    </section>
+    <footer class="footer-meta"><span>Tokibi Vivo · estudo visual de produto · 01 dez 2026</span><a href="../../docs/arquitetura-proposta.md">Ler a proposta de arquitetura</a></footer>
+  </main>
+  <div class="sr-only" id="announcer" aria-live="polite"></div>
+  <script>
+    const themes = {
+      city: { title:"Cidade sob a Vigília", description:"Torres na névoa, chuva fina e janelas de âmbar. Uma paisagem noturna que respira em volta da sua área de trabalho.", image:"../../docs/referencias/dark-gothic/01-cidade-gotica-chuvosa.png", position:"50% 46%" },
+      scriptorium: { title:"Scriptorium de Âmbar", description:"Pedra antiga, livros e um vitral aceso. Um refúgio de estudo banhado por luz dourada.", image:"../../docs/referencias/dark-gothic/02-scriptorium-de-vitral.png", position:"50% 53%" },
+      forest: { title:"Bosque da Bruma", description:"Troncos silenciosos, névoa e uma claridade âmbar que guia o olhar por entre as árvores.", image:"../../docs/referencias/dark-gothic/03-floresta-ambar.png", position:"50% 49%" },
+      harbor: { title:"Porto Lunar", description:"Água escura, reflexo de lua e torres distantes compõem um cais de atmosfera contemplativa.", image:"../../docs/referencias/dark-gothic/04-porto-lunar.png", position:"50% 56%" }
+    };
+    const scene = document.querySelector("#scene");
+    const cards = [...document.querySelectorAll(".theme-card")];
+    const intensity = document.querySelector("#intensity");
+    const output = document.querySelector("#intensity-value");
+    const activate = document.querySelector("#activate");
+    const pause = document.querySelector("#pause");
+    const announcer = document.querySelector("#announcer");
+    let active = false;
+    let paused = false;
+
+    function paintScene() {
+      const item = themes[document.querySelector('.theme-card[aria-pressed="true"]').dataset.theme];
+      const amount = Number(intensity.value);
+      document.querySelector("#scene-title").textContent = item.title;
+      document.querySelector("#scene-description").textContent = item.description;
+      scene.style.backgroundImage = 'linear-gradient(90deg,rgb(4 5 8 / 83%),rgb(4 5 8 / 35%) 54%,rgb(4 5 8 / 7%)),linear-gradient(0deg,rgb(4 5 8 / 60%),transparent 66%),url("' + item.image + '")';
+      scene.style.backgroundPosition = "center,center," + item.position;
+      scene.style.setProperty("--scene-light", 0.72 + amount / 360);
+      scene.style.setProperty("--scene-saturation", 0.72 + amount / 250);
+    }
+    cards.forEach((card) => card.addEventListener("click", () => {
+      cards.forEach((other) => other.setAttribute("aria-pressed", String(other === card)));
+      paintScene();
+      announcer.textContent = "Ambiente selecionado: " + themes[card.dataset.theme].title + ".";
+    }));
+    document.querySelectorAll(".layout-button").forEach((button) => button.addEventListener("click", () => {
+      document.querySelectorAll(".layout-button").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+      const layout = button.dataset.layout;
+      document.querySelector("#desktop-icons").className = "desktop-icons layout-" + layout;
+      const descriptions = { left:"Ícones simulados à esquerda", grid:"Ícones simulados em grade", scattered:"Ícones simulados espalhados" };
+      document.querySelector(".lab-copy span").textContent = descriptions[layout] + ".";
+      announcer.textContent = descriptions[layout] + ".";
+    }));
+    intensity.addEventListener("input", () => {
+      output.value = intensity.value + "%";
+      output.textContent = intensity.value + "%";
+      const percent = ((Number(intensity.value) - 20) / 80) * 100;
+      intensity.style.background = "linear-gradient(90deg,var(--mint) 0 " + percent + "%,#292c35 " + percent + "% 100%)";
+      paintScene();
+    });
+    function updateStatus() {
+      const text = active ? (paused ? "Ambiente pausado · simulação" : "Ambiente ativo · simulação") : "Modo de demonstração";
+      document.querySelector("#control-status").textContent = text;
+      document.querySelector("#scene-status-text").textContent = active ? (paused ? "Pausado · simulação local" : "Ativo · simulação local") : "Prévia local · sem conexão com o Windows";
+      activate.textContent = active ? "Ambiente ativo" : "Ativar ambiente";
+      activate.classList.toggle("is-on", active);
+      pause.disabled = !active;
+      pause.textContent = paused ? "Retomar" : "Pausar";
+      pause.setAttribute("aria-pressed", String(paused));
+      scene.classList.toggle("is-running", active && !paused);
+      scene.classList.toggle("is-paused", paused);
+      announcer.textContent = text;
+    }
+    activate.addEventListener("click", () => { active = !active; if (!active) paused = false; updateStatus(); });
+    pause.addEventListener("click", () => { if (!active) return; paused = !paused; updateStatus(); });
+    paintScene();
+  </script>
+</body>
+</html>
