@@ -12,13 +12,16 @@ internal sealed record HostCommand(
     int? Intensity = null,
     bool? ReducedMotion = null,
     int? Clearance = null,
-    GroupTitleSnapshot[]? GroupTitles = null);
+    GroupTitleSnapshot[]? GroupTitles = null,
+    string? MonitorId = null);
 
 /// <summary>Protocolo local JSON Lines v1; stdout contém somente eventos serializados.</summary>
 internal sealed class JsonLineProtocol
 {
     private const int MaximumLineLength = 4096;
-    private static readonly HashSet<string> ThemeIds = ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon"];
+    // O protocolo aceita somente cenas cujos recursos o host conhece.
+    private static readonly HashSet<string> ThemeIds =
+        ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon", "polar-village", "natal-em-sao-paulo"];
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private readonly object outputLock = new();
     private readonly JsonSerializerOptions outputOptions = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -38,8 +41,8 @@ internal sealed class JsonLineProtocol
     public void Fail(long id, string code) =>
         WriteEvent(new { v = 1, type = "error", id, code });
 
-    public void WriteWallpaperState(string state, string? layer = null) =>
-        WriteEvent(new { v = 1, type = "wallpaperState", state, layer });
+    public void WriteWallpaperState(string state, string? layer = null, WallpaperDiagnostics? diagnostics = null) =>
+        WriteEvent(new { v = 1, type = "wallpaperState", state, layer, diagnostics });
 
     public void WriteDesktopLayout(IReadOnlyList<DesktopGroupSnapshot> groups) =>
         WriteEvent(new
@@ -125,7 +128,7 @@ internal sealed class JsonLineProtocol
             var name = nameElement.GetString()!;
             var allowedFields = name switch
             {
-                "start" => new HashSet<string>(["v", "id", "command", "themeId", "intensity", "clearance", "reducedMotion", "groupTitles"], StringComparer.Ordinal),
+                "start" => new HashSet<string>(["v", "id", "command", "themeId", "intensity", "clearance", "reducedMotion", "groupTitles", "monitorId"], StringComparer.Ordinal),
                 "setTheme" => new HashSet<string>(["v", "id", "command", "themeId"], StringComparer.Ordinal),
                 "setIntensity" => new HashSet<string>(["v", "id", "command", "intensity"], StringComparer.Ordinal),
                 "setReducedMotion" => new HashSet<string>(["v", "id", "command", "reducedMotion"], StringComparer.Ordinal),
@@ -175,7 +178,15 @@ internal sealed class JsonLineProtocol
             else if (name == "setGroupTitles")
                 throw new ProtocolException("invalid_group_titles");
 
-            dispatch(new HostCommand(id, name, themeId, intensity, reducedMotion, clearance, groupTitles));
+            string? monitorId = null;
+            if (fields.TryGetValue("monitorId", out var monitor))
+            {
+                if (monitor.ValueKind != JsonValueKind.String || monitor.GetString() is not { Length: > 0 and <= 32 } deviceName)
+                    throw new ProtocolException("invalid_monitor");
+                monitorId = deviceName;
+            }
+
+            dispatch(new HostCommand(id, name, themeId, intensity, reducedMotion, clearance, groupTitles, monitorId));
         }
         catch (ProtocolException exception)
         {

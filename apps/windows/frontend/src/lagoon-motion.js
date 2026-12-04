@@ -2,7 +2,7 @@
 
 import { createLagoonFauna } from "./lagoon-fauna.js";
 import { createLagoonSea } from "./lagoon-sea.js";
-import { createLagoonBoats } from "./lagoon-boats.js";
+import { createCanoeRipples, createLagoonBoats } from "./lagoon-boats.js";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const canoeArtwork = new URL("./assets/lagoon-canoe.png", import.meta.url).href;
@@ -315,18 +315,11 @@ export function createLagoonMotion(surface) {
     breakwater.append(path);
     return path;
   });
-  const wake = document.createElementNS(svgNamespace, "g");
-  wake.setAttribute("transform", "translate(1634 947) rotate(29)");
-  wake.setAttribute("fill", "none");
-  wake.setAttribute("stroke", "#adf1e2");
-  wake.setAttribute("stroke-width", "2");
-  wake.setAttribute("stroke-linecap", "round");
-  const ripples = Array.from({ length: 3 }, () => document.createElementNS(svgNamespace, "path"));
-  wake.append(...ripples);
+  const canoeRipples = createCanoeRipples();
   // These two images share the same bounds and anchor in the v2 composite.
   boat.append(
     cutout(shadowArtwork, "1332.06", "765.23", "367.46", "252.52"),
-    wake,
+    canoeRipples.group,
     cutout(canoeArtwork, "1332.06", "765.23", "367.46", "252.52"),
   );
   waterBase.append(cutout(waterArtwork, "1335", "766", "360", "264"), cleanShoreWater, cleanWater);
@@ -431,14 +424,7 @@ export function createLagoonMotion(surface) {
       const angle = 2.2 * wave(time, 11) + 0.8 * wave(time, 6.3);
       boat.setAttribute("transform", `translate(${x} ${y}) rotate(${angle} 1501 872)`);
 
-      ripples.forEach((ripple, index) => {
-        const age = time - index * 1.8;
-        const phase = age < 0 ? 0 : (age / 5.4) % 1;
-        const reach = 7 + phase * 29;
-        const spread = 8 + phase * 18;
-        ripple.setAttribute("d", `M ${reach} ${-spread} Q ${reach + 12} 0 ${reach} ${spread}`);
-        ripple.setAttribute("stroke-opacity", String(0.28 * Math.sin(phase * Math.PI) ** 2));
-      });
+      canoeRipples.draw(time);
     },
     hide() {
       startedAt = null;

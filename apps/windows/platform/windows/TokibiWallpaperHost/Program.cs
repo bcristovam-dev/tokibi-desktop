@@ -10,12 +10,6 @@ internal static class Program
         ApplicationConfiguration.Initialize();
 
         var protocol = new JsonLineProtocol();
-        using var sessionLock = new Mutex(true, @"Local\TokibiDesktop.WallpaperHost", out var firstInstance);
-        if (!firstInstance)
-        {
-            protocol.Fail(1, "host_already_running");
-            return;
-        }
         using var window = new WallpaperWindow(protocol);
         window.Shown += (_, _) => protocol.Start(command =>
         {

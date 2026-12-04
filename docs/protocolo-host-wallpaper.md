@@ -1,7 +1,7 @@
 # Protocolo do host de wallpaper
 
 **Versão:** 1.0 (contrato inicial)  
-**Estado:** interface conectada e ativação experimental no monitor principal.  
+**Estado:** sessões independentes por monitor conectado.<br>
 **Transporte:** JSON Lines UTF-8 por stdin/stdout do processo TokibiWallpaperHost.
 
 ## Processo
@@ -14,7 +14,7 @@ O executável é resolvido nos recursos do app ou na saída local do helper em b
 
 | Comando | Campos adicionais | Efeito |
 |---|---|---|
-| `start` | `themeId`, `intensity`, `clearance`, `reducedMotion` opcional, `groupTitles` opcional | Prepara a cena no WebView2, aplica a margem e os títulos salvos, e anexa a janela à camada do desktop primário depois que a cena responde. |
+| `start` | `monitorId`, `themeId`, `intensity`, `clearance`, `reducedMotion` opcional, `groupTitles` opcional | Prepara a cena no WebView2 e anexa a janela aos limites do monitor de destino depois que a cena responde. O host aceita ausência de `monitorId` para clientes anteriores e usa o monitor principal nesse caso. |
 | `pause` | — | Interrompe o movimento da cena. |
 | `resume` | — | Retoma a cena. |
 | `setTheme` | `themeId` | Troca para um dos IDs embarcados. |
@@ -32,15 +32,15 @@ Envelope comum: `{"v":1,"id":1,"command":"start","themeId":"city","intensity":76
 |---|---|---|
 | `hostReady` | — | O processo abriu o protocolo e pode receber comandos. |
 | `ack` | `id`, `command` | O host terminou de processar aquele comando. |
-| `wallpaperState` | `state`, opcional `layer` | Estado do renderer e rota usada (`progman` ou `workerw`). |
+| `wallpaperState` | `state`, opcionais `layer` e `diagnostics` | Estado do host e rota usada (`progman` ou `workerw`). Com o wallpaper ativo, `diagnostics` informa `width` e `height` em pixels físicos, `artwork` (`standard`, `qhd` ou `procedural`) e `automaticPaused`. A pausa automática mantém `state` como `active`; `paused` representa a pausa manual. |
 | `desktopLayout` | `groups` | Resumo de até 32 grupos, cada um com ID espacial temporário, centro normalizado e quantidade de ícones. O Core inclui os grupos em `wallpaper-status`. O campo ainda está nulo antes da primeira leitura. |
 | `error` | `id`, `code` | Falha estável; não inclui exceção, caminho nem dados do usuário. |
 
-Exemplo: `{"v":1,"type":"ack","id":1,"command":"start"}`. O Core converte eventos do host em estados no canal Tauri `wallpaper-status`. A interface pode obter o estado atual e a disponibilidade com `wallpaper_status`.
+Exemplo: `{"v":1,"type":"ack","id":1,"command":"start"}`. O Core inclui `monitorId` nos estados enviados pelo canal Tauri `wallpaper-status`. A interface usa `wallpaper_monitors` para descobrir os monitores e a disponibilidade do host. As ações e `wallpaper_status` recebem o `monitorId` do destino.
 
 ## Geometria do desktop
 
-Depois de ativado, o helper consulta a interface [IAccessible do Windows](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nn-oleacc-iaccessible) no `SysListView32` do Explorer. [`AccessibleChildren`](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessiblechildren) pode retornar cada item como ID simples ou objeto acessível; o helper trata as duas formas e consulta somente seus retângulos físicos via [`accLocation`](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-iaccessible-acclocation). As coordenadas são normalizadas pelo monitor primário e enviadas ao WebView2 numa mensagem `desktopLayout` em memória. A cena agrupa retângulos próximos e desenha áreas atmosféricas discretas em volta deles. A leitura se repete a cada 900 ms e os dados não são gravados.
+Depois de ativado, o helper consulta a interface [IAccessible do Windows](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nn-oleacc-iaccessible) no `SysListView32` do Explorer. [`AccessibleChildren`](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessiblechildren) pode retornar cada item como ID simples ou objeto acessível; o helper trata as duas formas e consulta somente seus retângulos físicos via [`accLocation`](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-iaccessible-acclocation). As coordenadas são normalizadas pelo monitor da sessão e enviadas ao WebView2 numa mensagem `desktopLayout` em memória. A cena agrupa retângulos próximos e desenha áreas atmosféricas discretas em volta deles. A leitura se repete a cada 900 ms e os dados não são gravados.
 
 O leitor não solicita nome, caminho, tipo, valor, seleção ou conteúdo de arquivo. O renderer resume proximidade e retângulos em centros de grupos; IDs são calculados a partir da posição e quantidade e não identificam arquivos. A interface guarda localmente apenas o texto escolhido pelo usuário e a posição normalizada usada para reencontrar o grupo. Se o Explorer não expuser os retângulos, o layout visual permanece vazio e o wallpaper continua ativo.
 
@@ -51,7 +51,7 @@ Como a janela do wallpaper é transparente a cliques e arrastes, a edição do t
 - IDs permitidos no protocolo: `city`, `scriptorium`, `forest`, `harbor`, `sanctuary`, `cloister`, `lagoon`.
 - WebView2 recebe HTML embarcado e não busca conteúdo de rede.
 - Sem plugin de shell, comando arbitrário, path externo, telemetria ou leitura de memória do Explorer.
-- Um único monitor (primário); lê retângulos dos ícones para compor a arte, sem mover, selecionar ou interceptar interação.
+- Uma sessão por monitor ativado. Os retângulos dos ícones são recortados e normalizados pelas dimensões do monitor da sessão. Desconectar o monitor encerra a sessão correspondente.
 - O botão **Ativar no desktop** usa os comandos Tauri quando o helper está disponível. A navegação no navegador fica em modo de prévia.
 
 ## Limites conhecidos

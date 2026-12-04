@@ -1,8 +1,9 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createDesktopPreview } from "./desktop-preview";
 import { allowsMotion, cancelMotion, playMotion, setMotionPreference } from "./interface-motion";
-import { setupWallpaperControls } from "./wallpaper-controls";
+import { setupWallpaperControls, type WallpaperMonitor } from "./wallpaper-controls";
 import { createSceneMotion, isPaintedScene } from "./scene-motion.js";
 import { setupWallpaperGroups } from "./wallpaper-groups";
 import "./styles.css";
@@ -27,24 +28,44 @@ interface PreviewPreferences {
   themeClearance: Record<string, number>;
 }
 
+type TaskbarStyleId = "dark" | "glass" | "natal";
+type TaskbarFormatId = "enseada" | "obsidiana" | "prisma";
+type TaskbarHeightId = "comfortable" | "compact";
+
+interface AppModulePreferences {
+  schemaVersion: 1;
+  taskbarStyle: TaskbarStyleId;
+  taskbarFormat: TaskbarFormatId;
+  taskbarHeight: TaskbarHeightId;
+  widgets: { music: boolean; focus: boolean; clock: boolean };
+  gadgets: { weather: boolean; calendar: boolean };
+}
+
 /** Catálogo local de cenas próprias; nenhum item lê assets remotos ou do Deskland. */
 const WORLD_THEMES: readonly WorldTheme[] = [
   { id: "lagoon", title: "Enseada do Sonho", description: "Uma canoa à deriva entre águas turquesa e margens de calcário.", clearance: 20 },
-  { id: "sanctuary", title: "Santuário das Águas Azuis", description: "Ruínas submersas e reflexos que atravessam a água, vistos de cima.", clearance: 20 },
-  { id: "cloister", title: "Claustro do Eclipse", description: "Arcos de pedra, folhagem cor de vinho e velas sob a bruma.", clearance: 18 },
-  { id: "city", title: "Cidade sob a Vigília", description: "Torres antigas, névoa fria e janelas de âmbar.", clearance: 16 },
-  { id: "scriptorium", title: "Scriptorium de Âmbar", description: "Pedra antiga, madeira escura e um vitral que derrama luz sobre a sala.", clearance: 20 },
-  { id: "forest", title: "Bosque da Bruma", description: "Galhos antigos cercam uma trilha de luzes sob a neblina noturna.", clearance: 22 },
-  { id: "harbor", title: "Porto Lunar", description: "Água profunda, torres distantes e reflexos de lua em silêncio.", clearance: 26 },
+  { id: "polar-village", title: "Vila da Virada", description: "Estrelas de palha na praça, jangadas no mar e luzes de Réveillon.", clearance: 20 },
+  { id: "natal-em-sao-paulo", title: "Natal em São Paulo", description: "A árvore do Ibirapuera ilumina o lago enquanto São Paulo acende ao fundo.", clearance: 20 },
 ];
 
 const PREFERENCES_KEY = "tokibi-desktop.preview.v1";
+const MONITOR_PREFERENCES_KEY = "tokibi-desktop.monitor-preferences.v1.";
+const LEGACY_MONITOR_THEME_KEY = "tokibi-desktop.monitor-theme.v1.";
+const APP_MODULE_PREFERENCES_KEY = "tokibi-desktop.modules.v1";
 const DEFAULT_PREFERENCES: PreviewPreferences = {
   schemaVersion: 1,
-  themeId: "sanctuary",
+  themeId: "lagoon",
   intensity: 76,
   reducedMotion: false,
   themeClearance: {},
+};
+const DEFAULT_APP_MODULE_PREFERENCES: AppModulePreferences = {
+  schemaVersion: 1,
+  taskbarStyle: "glass",
+  taskbarFormat: "enseada",
+  taskbarHeight: "comfortable",
+  widgets: { music: true, focus: true, clock: false },
+  gadgets: { weather: false, calendar: false },
 };
 
 const scene = requireElement<HTMLElement>("#desktop-scene");
@@ -57,6 +78,8 @@ const themeControlsTitle = requireElement<HTMLElement>("#theme-controls-title");
 const desktopDemo = requireElement<HTMLElement>("#desktop-demo");
 const sceneMode = requireElement<HTMLButtonElement>("#scene-mode");
 const sceneModeLabel = requireElement<HTMLElement>("#scene-mode span");
+const sceneOptions = requireElement<HTMLDetailsElement>("#scene-options");
+const sceneOptionsTrigger = requireElement<HTMLElement>("#scene-options summary");
 const clearanceInput = requireElement<HTMLInputElement>("#icon-clearance");
 const clearanceOutput = requireElement<HTMLOutputElement>("#icon-clearance-value");
 const desktopPreview = createDesktopPreview(
@@ -71,27 +94,82 @@ const worldButtons = Array.from(worldGrid.querySelectorAll<HTMLButtonElement>("[
 const lightInput = requireElement<HTMLInputElement>("#light-level");
 const lightOutput = requireElement<HTMLOutputElement>("#light-output");
 const motionToggle = requireElement<HTMLButtonElement>("#motion-toggle");
+const systemMotionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+const settingsResetDialog = requireElement<HTMLDialogElement>("#settings-reset-dialog");
 const pauseButton = requireElement<HTMLButtonElement>("#scene-pause");
 const pauseLabel = requireElement<HTMLElement>("#scene-pause span");
 const appNotice = requireElement<HTMLElement>("#app-notice");
 const liveRegion = requireElement<HTMLElement>("#live-region");
 const viewport = requireElement<HTMLElement>(".module-viewport");
 const moduleNavigation = requireElement<HTMLElement>(".module-nav-track");
-const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
+const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".module-tab[data-view]"));
+const taskbarStyleOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-style]"));
+const taskbarStylePreviews = Array.from(document.querySelectorAll<HTMLElement>(".taskbar-style-preview[data-style]"));
+const taskbarFormatOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-format]"));
+const taskbarHeightOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-height]"));
+const taskbarScenePreview = requireElement<HTMLElement>("#taskbar-scene-preview");
+const taskbarPreviews = [taskbarScenePreview, ...taskbarStylePreviews];
+const taskbarPreviewTemplate = requireElement<HTMLTemplateElement>("#taskbar-preview-template");
+for (const preview of taskbarPreviews) {
+  preview.append(taskbarPreviewTemplate.content.cloneNode(true));
+}
+const taskbarPreviewWidgets = document.querySelectorAll<HTMLElement>("[data-preview-widget]");
+const taskbarSelectedStyle = requireElement<HTMLElement>("#taskbar-selected-style");
+const widgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-widget-option]"));
+const gadgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-gadget-option]"));
+const appModulePreferences = loadAppModulePreferences();
+const taskbarToggle = requireElement<HTMLButtonElement>("#desktop-taskbar-toggle");
+const taskbarNote = requireElement<HTMLElement>("#desktop-taskbar-note");
+let taskbarEnabled = false;
+let taskbarUpdate = Promise.resolve();
+const settingsButton = requireElement<HTMLButtonElement>("#window-settings");
 const views = Array.from(viewport.querySelectorAll<HTMLElement>(".module-view"));
-const savedPreferences = readPreviewPreferences();
-const themeClearance = { ...savedPreferences.themeClearance };
+const legacyPreferences = readVisualPreferences(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES;
+const previewPreferences = { ...legacyPreferences };
+const monitorPreferences = new Map<string, PreviewPreferences>();
 const wallpaperGroups = setupWallpaperGroups(announce);
-const wallpaper = setupWallpaperControls(() => ({
-  themeId: scene.dataset.theme ?? DEFAULT_PREFERENCES.themeId,
-  intensity: lightInput.valueAsNumber,
-  clearance: clearanceInput.valueAsNumber,
-  reducedMotion: !allowsMotion(),
-  groupTitles: wallpaperGroups.getTitles(),
-}), wallpaperGroups.setGroups);
+let selectedMonitor: WallpaperMonitor | undefined;
+const wallpaper = setupWallpaperControls((display) => {
+  const target = display ?? selectedMonitor;
+  const settings = preferencesForMonitor(target);
+  const theme = WORLD_THEMES.find(({ id }) => id === settings.themeId) ?? WORLD_THEMES[0];
+  return {
+    themeId: theme.id,
+    intensity: settings.intensity,
+    clearance: settings.themeClearance[theme.id] ?? theme.clearance,
+    reducedMotion: settings.reducedMotion || systemMotionPreference.matches,
+    groupTitles: wallpaperGroups.getTitles(target?.id === selectedMonitor?.id ? undefined : target),
+  };
+}, wallpaperGroups.setGroups, (display) => {
+  if (settingsResetDialog.open) settingsResetDialog.close("cancel");
+  selectedMonitor = display;
+  wallpaperGroups.selectMonitor(display);
+  applyVisualPreferences(preferencesForMonitor(display));
+}, announce);
 wallpaperGroups.onTitlesChanged(wallpaper.syncPreferences);
-let persistenceTimer = 0;
 let noticeTimer = 0;
+
+function preferencesForMonitor(display?: WallpaperMonitor): PreviewPreferences {
+  if (!display) return previewPreferences;
+  const cached = monitorPreferences.get(display.id);
+  if (cached) return cached;
+
+  const key = MONITOR_PREFERENCES_KEY + display.id;
+  let saved = readVisualPreferences(key);
+  if (!saved) {
+    // Older versions shared visual controls and stored only the theme per monitor.
+    let themeId = display.primary ? legacyPreferences.themeId : DEFAULT_PREFERENCES.themeId;
+    try {
+      const oldTheme = window.localStorage.getItem(LEGACY_MONITOR_THEME_KEY + display.id);
+      themeId = WORLD_THEMES.find(({ id }) => id === oldTheme)?.id ?? themeId;
+    } catch {
+      // Use the last valid defaults when storage is unavailable.
+    }
+    saved = { ...legacyPreferences, themeId };
+  }
+  monitorPreferences.set(display.id, saved);
+  return saved;
+}
 
 /** Exige um elemento da janela e encerra cedo se a estrutura HTML estiver incompleta.
  * @param selector Seletor CSS local consultado na montagem.
@@ -126,7 +204,31 @@ function syncPaintedScene(): void {
   const animate = scene.dataset.paused !== "true" && !reduced;
   const painted = isPaintedScene(theme) ? theme : null;
   paintedMotion.setScene(painted, animate, reduced);
-  desktopPreview.setTerrainTheme(desktopDemo.hidden ? null : painted, animate);
+  const showDesktop = !desktopDemo.hidden && scene.dataset.activeView !== "taskbar";
+  desktopPreview.setTerrainTheme(showDesktop ? painted : null, animate);
+}
+
+function syncTaskbarWallpaperPreviews(): void {
+  const wallpaperBackground = getComputedStyle(sceneArt).backgroundImage;
+  const shadeByStyle: Record<TaskbarStyleId, string> = {
+    dark: "linear-gradient(180deg, #0a0a0b30 15%, #08090be8 100%)",
+    glass: "linear-gradient(135deg, #0d171733, #1e2e3930 50%, #0307097c)",
+    natal: "linear-gradient(180deg, #111c2b23, #091322a8)",
+  };
+  const imagePositionByStyle: Record<TaskbarStyleId, string> = {
+    dark: "44% 54%",
+    glass: "center 54%",
+    natal: "64% 45%",
+  };
+
+  for (const preview of taskbarStylePreviews) {
+    const style = preview.dataset.style;
+    if (style !== "dark" && style !== "glass" && style !== "natal") continue;
+    preview.style.backgroundImage = `${shadeByStyle[style]}, ${wallpaperBackground}`;
+    preview.style.backgroundSize = "cover, cover";
+    preview.style.backgroundPosition = `center, ${imagePositionByStyle[style]}`;
+    preview.style.backgroundRepeat = "no-repeat, no-repeat";
+  }
 }
 
 function changeScene(theme: WorldTheme, animateChange: boolean): void {
@@ -141,16 +243,21 @@ function changeScene(theme: WorldTheme, animateChange: boolean): void {
 
   sceneArt.dataset.theme = theme.id;
   scene.dataset.theme = theme.id;
+  syncTaskbarWallpaperPreviews();
   syncPaintedScene();
   sceneTitle.textContent = theme.title;
   sceneDescription.textContent = theme.description;
   themeControlsTitle.textContent = theme.title;
-  setIconClearance(themeClearance[theme.id] ?? theme.clearance);
+  const settings = preferencesForMonitor(selectedMonitor);
+  setIconClearance(settings.themeClearance[theme.id] ?? theme.clearance);
 }
 
 function setDesktopMode(showIcons: boolean): void {
   scene.dataset.mode = showIcons ? "desktop" : "scenery";
   desktopDemo.hidden = !showIcons;
+  sceneOptions.hidden = !showIcons;
+  if (!showIcons) sceneOptions.open = false;
+  sceneMode.setAttribute("aria-expanded", String(showIcons));
   syncPaintedScene();
   sceneModeLabel.textContent = showIcons ? "Ver cena limpa" : "Ver área de trabalho";
 }
@@ -189,13 +296,12 @@ function selectWorld(themeId: string, persist = true): void {
   }
 
   if (persist) {
-    schedulePreferenceSave();
-    wallpaper.syncPreferences();
-    announce(theme.title + " selecionado para prévia local.", false);
+    saveVisualPreferences({ themeId: theme.id });
+    announce(theme.title + (selectedMonitor ? " selecionado para este monitor." : " selecionado para prévia local."), false);
   }
 }
 
-/** Converte o range de intensidade em brilho somente para a cena desta janela.
+/** Converte o range de intensidade no brilho da prévia.
  * @param rawValue Valor em porcentagem vindo do controle HTML.
  */
 function setPreviewBrightness(rawValue: number, persist = true): void {
@@ -208,12 +314,11 @@ function setPreviewBrightness(rawValue: number, persist = true): void {
   scene.style.setProperty("--scene-brightness", String(0.72 + value / 360));
   scene.style.setProperty("--painted-shade", String(Math.max(0, 1 - (0.72 + value / 360))));
   if (persist) {
-    schedulePreferenceSave();
-    wallpaper.syncPreferences();
+    saveVisualPreferences({ intensity: value });
   }
 }
 
-/** Alterna a preferência visual efêmera de movimento reduzido.
+/** Ativa a preferência de movimento reduzido para a prévia.
  * @param reduced Valor booleano lido do botão após a interação.
  */
 function setReducedMotion(reduced: boolean, persist = true): void {
@@ -222,27 +327,27 @@ function setReducedMotion(reduced: boolean, persist = true): void {
   syncPaintedScene();
   motionToggle.setAttribute("aria-pressed", String(reduced));
   if (persist) {
-    schedulePreferenceSave();
-    wallpaper.syncPreferences();
-    announce(reduced ? "Movimento reduzido nesta prévia." : "Movimento normal nesta prévia.");
+    if (saveVisualPreferences({ reducedMotion: reduced })) {
+      announce(reduced ? "Movimento reduzido." : "Movimento normal.");
+    }
   }
 }
 
 /** Lê somente preferências reconhecidas; conteúdo local inválido volta aos valores seguros. */
-function readPreviewPreferences(): PreviewPreferences {
+function readVisualPreferences(key: string): PreviewPreferences | undefined {
   try {
-    const raw = window.localStorage.getItem(PREFERENCES_KEY);
-    if (!raw) return { ...DEFAULT_PREFERENCES };
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return;
 
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ...DEFAULT_PREFERENCES };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
     const value = parsed as Partial<PreviewPreferences>;
-    const knownTheme = WORLD_THEMES.some((theme) => theme.id === value.themeId);
+    const themeId = WORLD_THEMES.find((theme) => theme.id === value.themeId)?.id ?? DEFAULT_PREFERENCES.themeId;
     const validIntensity = typeof value.intensity === "number" && Number.isInteger(value.intensity)
       && value.intensity >= 30 && value.intensity <= 100;
 
-    if (value.schemaVersion !== 1 || !knownTheme || !validIntensity || typeof value.reducedMotion !== "boolean") {
-      return { ...DEFAULT_PREFERENCES };
+    if (value.schemaVersion !== 1 || !validIntensity || typeof value.reducedMotion !== "boolean") {
+      return;
     }
 
     const clearances: Record<string, number> = {};
@@ -258,34 +363,194 @@ function readPreviewPreferences(): PreviewPreferences {
 
     return {
       schemaVersion: 1,
-      themeId: value.themeId as string,
+      themeId,
       intensity: value.intensity as number,
       reducedMotion: value.reducedMotion,
       themeClearance: clearances,
     };
   } catch {
-    return { ...DEFAULT_PREFERENCES };
+    return;
   }
 }
 
-/** Grava apenas IDs e controles do catálogo local, sem dados do Windows ou dos arquivos. */
-function schedulePreferenceSave(): void {
-  window.clearTimeout(persistenceTimer);
-  persistenceTimer = window.setTimeout(() => {
-    const preferences: PreviewPreferences = {
-      schemaVersion: 1,
-      themeId: scene.dataset.theme ?? DEFAULT_PREFERENCES.themeId,
-      intensity: Number(lightInput.value),
-      reducedMotion: scene.dataset.motion === "reduced",
-      themeClearance,
-    };
+function loadAppModulePreferences(): AppModulePreferences {
+  const fallback: AppModulePreferences = {
+    ...DEFAULT_APP_MODULE_PREFERENCES,
+    widgets: { ...DEFAULT_APP_MODULE_PREFERENCES.widgets },
+    gadgets: { ...DEFAULT_APP_MODULE_PREFERENCES.gadgets },
+  };
+  try {
+    const raw = window.localStorage.getItem(APP_MODULE_PREFERENCES_KEY);
+    if (!raw) return fallback;
 
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+    const value = parsed as Record<string, unknown>;
+    const widgets = value.widgets && typeof value.widgets === "object" && !Array.isArray(value.widgets)
+      ? value.widgets as Record<string, unknown>
+      : {};
+    const gadgets = value.gadgets && typeof value.gadgets === "object" && !Array.isArray(value.gadgets)
+      ? value.gadgets as Record<string, unknown>
+      : {};
+    const styles: readonly TaskbarStyleId[] = ["dark", "glass", "natal"];
+    const formats: readonly TaskbarFormatId[] = ["enseada", "obsidiana", "prisma"];
+    const heights: readonly TaskbarHeightId[] = ["comfortable", "compact"];
+
+    return {
+      schemaVersion: 1,
+      taskbarStyle: styles.includes(value.taskbarStyle as TaskbarStyleId)
+        ? value.taskbarStyle as TaskbarStyleId
+        : fallback.taskbarStyle,
+      taskbarFormat: formats.includes(value.taskbarFormat as TaskbarFormatId)
+        ? value.taskbarFormat as TaskbarFormatId
+        : fallback.taskbarFormat,
+      taskbarHeight: heights.includes(value.taskbarHeight as TaskbarHeightId)
+        ? value.taskbarHeight as TaskbarHeightId
+        : fallback.taskbarHeight,
+      widgets: {
+        music: typeof widgets.music === "boolean" ? widgets.music : fallback.widgets.music,
+        focus: typeof widgets.focus === "boolean" ? widgets.focus : fallback.widgets.focus,
+        clock: typeof widgets.clock === "boolean" ? widgets.clock : fallback.widgets.clock,
+      },
+      gadgets: {
+        weather: typeof gadgets.weather === "boolean" ? gadgets.weather : fallback.gadgets.weather,
+        calendar: typeof gadgets.calendar === "boolean" ? gadgets.calendar : fallback.gadgets.calendar,
+      },
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveAppModulePreferences(): boolean {
+  try {
+    window.localStorage.setItem(APP_MODULE_PREFERENCES_KEY, JSON.stringify(appModulePreferences));
+    return true;
+  } catch {
+    announce("Não foi possível salvar as opções dos módulos neste dispositivo.");
+    return false;
+  }
+}
+
+function isWidgetPreferenceKey(value: string | undefined): value is keyof AppModulePreferences["widgets"] {
+  return value === "music" || value === "focus" || value === "clock";
+}
+
+function isGadgetPreferenceKey(value: string | undefined): value is keyof AppModulePreferences["gadgets"] {
+  return value === "weather" || value === "calendar";
+}
+
+function isTaskbarFormat(value: string | undefined): value is TaskbarFormatId {
+  return value === "enseada" || value === "obsidiana" || value === "prisma";
+}
+
+function isTaskbarHeight(value: string | undefined): value is TaskbarHeightId {
+  return value === "comfortable" || value === "compact";
+}
+
+function syncAppModuleControls(): void {
+  for (const button of taskbarStyleOptions) {
+    button.setAttribute("aria-pressed", String(button.dataset.taskbarStyle === appModulePreferences.taskbarStyle));
+  }
+  const selectedStyleButton = taskbarStyleOptions.find(({ dataset }) => dataset.taskbarStyle === appModulePreferences.taskbarStyle);
+  taskbarSelectedStyle.textContent = selectedStyleButton?.querySelector(".taskbar-style-copy strong")?.textContent?.trim() ?? "Glass";
+  taskbarScenePreview.dataset.style = appModulePreferences.taskbarStyle;
+  for (const preview of taskbarPreviews) {
+    preview.dataset.format = appModulePreferences.taskbarFormat;
+    preview.dataset.height = appModulePreferences.taskbarHeight;
+  }
+  for (const sampleWidget of taskbarPreviewWidgets) {
+    const key = sampleWidget.dataset.previewWidget;
+    if (isWidgetPreferenceKey(key)) sampleWidget.hidden = !appModulePreferences.widgets[key];
+  }
+  syncTaskbarWallpaperPreviews();
+  for (const button of taskbarFormatOptions) {
+    button.setAttribute("aria-pressed", String(button.dataset.taskbarFormat === appModulePreferences.taskbarFormat));
+  }
+  for (const button of taskbarHeightOptions) {
+    button.setAttribute("aria-pressed", String(button.dataset.taskbarHeight === appModulePreferences.taskbarHeight));
+  }
+  for (const button of widgetOptions) {
+    const key = button.dataset.widgetOption;
+    if (!isWidgetPreferenceKey(key)) continue;
+    button.setAttribute("aria-pressed", String(appModulePreferences.widgets[key]));
+  }
+  for (const button of gadgetOptions) {
+    const key = button.dataset.gadgetOption;
+    if (!isGadgetPreferenceKey(key)) continue;
+    button.setAttribute("aria-pressed", String(appModulePreferences.gadgets[key]));
+  }
+  if (taskbarEnabled) {
+    taskbarUpdate = taskbarUpdate.then(async () => {
+      if (taskbarEnabled) {
+        await invoke("taskbar_set", { enabled: true, activate: false, settings: appModulePreferences });
+      }
+    }).catch(() => announce("Não foi possível atualizar a barra do Tokibi."));
+  }
+}
+
+/** Liga o controle de substituição aos eventos da barra e do Explorer na janela nativa. */
+async function setupTaskbarWindow(): Promise<void> {
+  /** Atualiza o texto do botão a partir do estado confirmado pelo Core. */
+  function updateToggle(): void {
+    taskbarToggle.textContent = taskbarEnabled ? "Restaurar visual do Windows" : "Aplicar visual do Tokibi";
+  }
+  await listen("taskbar-closed", () => {
+    taskbarEnabled = false;
+    updateToggle();
+  });
+  await listen("taskbar-ready", () => {
+    taskbarEnabled = true;
+    updateToggle();
+    announce("Barra do Tokibi ativa na borda do monitor.");
+  });
+  await listen<string>("taskbar-failed", ({ payload }) => {
+    announce(payload || "Não foi possível aplicar o visual preservando os controles do Windows.");
+  });
+  await listen<string>("taskbar-open-module", ({ payload }) => {
+    if (payload !== "widgets" && payload !== "taskbar") return;
+    const tab = tabs.find(({ dataset }) => dataset.view === payload);
+    if (tab) selectView(tab);
+  });
+  taskbarEnabled = await invoke<boolean>("taskbar_status");
+  updateToggle();
+  taskbarToggle.hidden = false;
+  taskbarNote.textContent = "O visual do Tokibi é aplicado à barra do monitor principal, com os ícones, a ordem e os controles originais do Windows.";
+
+  // Enquanto o Core abre ou fecha a janela, bloqueia uma segunda solicitação no botão.
+  taskbarToggle.addEventListener("click", async () => {
+    const enabled = !taskbarEnabled;
+    taskbarToggle.disabled = true;
     try {
-      window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+      await invoke("taskbar_set", { enabled, activate: enabled, settings: appModulePreferences });
+      taskbarEnabled = await invoke<boolean>("taskbar_status");
+      updateToggle();
     } catch {
-      announce("Não foi possível salvar as preferências desta prévia.");
+      announce("Não foi possível alterar a barra do Tokibi.");
+    } finally {
+      taskbarToggle.disabled = false;
     }
-  }, 180);
+  });
+}
+
+function saveVisualPreferences(changes: Partial<Omit<PreviewPreferences, "schemaVersion">>): boolean {
+  const settings = preferencesForMonitor(selectedMonitor);
+  Object.assign(settings, changes);
+  const key = selectedMonitor ? MONITOR_PREFERENCES_KEY + selectedMonitor.id : PREFERENCES_KEY;
+  wallpaper.syncPreferences();
+  try {
+    window.localStorage.setItem(key, JSON.stringify(settings));
+    return true;
+  } catch {
+    announce("Não foi possível salvar as opções visuais neste dispositivo.");
+    return false;
+  }
+}
+
+function applyVisualPreferences(settings: PreviewPreferences): void {
+  setReducedMotion(settings.reducedMotion, false);
+  selectWorld(settings.themeId, false);
+  setPreviewBrightness(settings.intensity, false);
 }
 
 /** Pausa ou retoma as animações decorativas da prévia nesta janela.
@@ -299,27 +564,53 @@ function setPreviewPaused(paused: boolean): void {
   announce(paused ? "Prévia pausada." : "Prévia retomada.");
 }
 
-/** Alterna a navegação entre páginas reais desta janela independente.
- * @param tab Botão selecionado na faixa de módulos.
+function resetDemoLayout(): void {
+  announce(desktopPreview.reset()
+    ? "Posições dos ícones de demonstração restauradas."
+    : "Não foi possível salvar a organização da prévia.");
+}
+
+function restoreVisualPreferences(): void {
+  const saved = saveVisualPreferences(DEFAULT_PREFERENCES);
+  applyVisualPreferences(preferencesForMonitor(selectedMonitor));
+  if (saved) {
+    announce(selectedMonitor ? "Opções visuais deste monitor restauradas." : "Opções visuais da prévia restauradas.");
+  }
+}
+
+/** Alterna a página sem desmontar a cena persistente desta janela.
+ * @param viewId Identificador da página que será exibida.
+ * @param activeTab Botão de navegação que representa a página, quando existir.
  */
-function selectView(tab: HTMLButtonElement): void {
-  if (tab.getAttribute("aria-selected") === "true") return;
-  moduleNavigation.dataset.active = tab.dataset.view ?? "worlds";
-  // Sincroniza a aba e o painel correspondente sem desmontar a cena persistente.
+function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
+  if (moduleNavigation.dataset.active === viewId) return;
+  const wasTaskbar = scene.dataset.activeView === "taskbar";
+  moduleNavigation.dataset.active = viewId;
+  scene.dataset.activeView = viewId;
+  const isTaskbar = viewId === "taskbar";
+  if (isTaskbar) sceneOptions.open = false;
+  if (isTaskbar !== wasTaskbar) syncPaintedScene();
+  settingsButton.classList.toggle("is-active", viewId === "settings");
+  settingsButton.setAttribute("aria-pressed", String(viewId === "settings"));
+  // Sincroniza a navegação e o painel sem desmontar a cena persistente.
   for (const candidate of tabs) {
-    const active = candidate === tab;
+    const active = candidate === activeTab;
     candidate.classList.toggle("is-active", active);
-    candidate.setAttribute("aria-selected", String(active));
-    candidate.tabIndex = active ? 0 : -1;
+    if (active) candidate.setAttribute("aria-current", "page");
+    else candidate.removeAttribute("aria-current");
   }
   for (const view of views) {
     cancelMotion(view);
-    view.hidden = view.id !== tab.getAttribute("aria-controls");
+    view.hidden = view.id !== `view-${viewId}`;
     if (!view.hidden) {
       playMotion(view, { opacity: [0.72, 1], transform: ["translateY(6px)", "translateY(0)"] }, 0.26);
     }
   }
   viewport.scrollTop = 0;
+}
+
+function selectView(tab: HTMLButtonElement): void {
+  showView(tab.dataset.view ?? "worlds", tab);
 }
 
 /** Executa uma ação permitida da janela e informa falhas sem interromper o renderer.
@@ -337,22 +628,34 @@ worldGrid.addEventListener("click", (event: MouseEvent) => {
 });
 
 lightInput.addEventListener("input", () => setPreviewBrightness(Number(lightInput.value)));
-window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+systemMotionPreference.addEventListener("change", () => {
   syncPaintedScene();
-  wallpaper.syncPreferences();
+  wallpaper.syncAllPreferences();
 });
 sceneMode.addEventListener("click", () => setDesktopMode(desktopDemo.hidden));
-requireElement<HTMLButtonElement>("#demo-reset").addEventListener("click", () => {
-  if (desktopPreview.reset()) announce("Ícones de exemplo repostos.");
+sceneOptions.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !sceneOptions.open) return;
+  event.preventDefault();
+  sceneOptions.open = false;
+  sceneOptionsTrigger.focus();
+});
+document.addEventListener("pointerdown", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element) || sceneOptions.contains(target) || target.closest("dialog[open]")) return;
+  sceneOptions.open = false;
+});
+requireElement<HTMLButtonElement>("#demo-reset").addEventListener("click", resetDemoLayout);
+requireElement<HTMLButtonElement>("#settings-reset-layout").addEventListener("click", resetDemoLayout);
+requireElement<HTMLButtonElement>("#settings-reset-preferences").addEventListener("click", () => settingsResetDialog.showModal());
+settingsResetDialog.addEventListener("close", () => {
+  if (settingsResetDialog.returnValue === "restore") restoreVisualPreferences();
 });
 clearanceInput.addEventListener("input", () => {
   const themeId = scene.dataset.theme ?? DEFAULT_PREFERENCES.themeId;
   const value = clearanceInput.valueAsNumber;
-  themeClearance[themeId] = value;
-  setDesktopMode(true);
+  const { themeClearance } = preferencesForMonitor(selectedMonitor);
   setIconClearance(value);
-  schedulePreferenceSave();
-  wallpaper.syncPreferences();
+  saveVisualPreferences({ themeClearance: { ...themeClearance, [themeId]: value } });
 });
 motionToggle.addEventListener("click", () => {
   setReducedMotion(motionToggle.getAttribute("aria-pressed") !== "true");
@@ -361,24 +664,70 @@ pauseButton.addEventListener("click", () => {
   setPreviewPaused(scene.dataset.paused !== "true");
 });
 
+syncAppModuleControls();
 tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => selectView(tab));
-  tab.addEventListener("keydown", (event) => {
-    let next: number;
-    switch (event.key) {
-      case "ArrowLeft": next = (index - 1 + tabs.length) % tabs.length; break;
-      case "ArrowRight": next = (index + 1) % tabs.length; break;
-      case "Home": next = 0; break;
-      case "End": next = tabs.length - 1; break;
-      default: return;
-    }
+  tab.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    selectView(tabs[next]);
-    tabs[next].focus();
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? tabs.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+    const nextTab = tabs[nextIndex];
+    selectView(nextTab);
+    nextTab.focus();
   });
 });
+taskbarStyleOptions.forEach((button) => button.addEventListener("click", () => {
+  const style = button.dataset.taskbarStyle;
+  if (style !== "dark" && style !== "glass" && style !== "natal") return;
+  appModulePreferences.taskbarStyle = style;
+  syncAppModuleControls();
+  const label = button.querySelector(".taskbar-style-copy strong")?.textContent?.trim() ?? "Estilo da barra";
+  if (saveAppModulePreferences()) announce(`${label} salvo nas preferências do Tokibi Desktop.`);
+}));
+taskbarFormatOptions.forEach((button) => button.addEventListener("click", () => {
+  const format = button.dataset.taskbarFormat;
+  if (!isTaskbarFormat(format)) return;
+  appModulePreferences.taskbarFormat = format;
+  syncAppModuleControls();
+  const label = button.textContent?.trim() ?? format;
+  if (saveAppModulePreferences()) announce(`Formato ${label} salvo nas preferências do Tokibi.`);
+}));
+taskbarHeightOptions.forEach((button) => button.addEventListener("click", () => {
+  const height = button.dataset.taskbarHeight;
+  if (!isTaskbarHeight(height)) return;
+  appModulePreferences.taskbarHeight = height;
+  syncAppModuleControls();
+  const label = button.textContent?.trim() ?? height;
+  if (saveAppModulePreferences()) announce(`Altura ${label} salva nas preferências do Tokibi.`);
+}));
+requireElement<HTMLButtonElement>('[data-go-page="widgets"]').addEventListener("click", () => {
+  const widgetsTab = tabs.find(({ dataset }) => dataset.view === "widgets");
+  if (widgetsTab) showView("widgets", widgetsTab);
+});
+widgetOptions.forEach((button) => button.addEventListener("click", () => {
+  const key = button.dataset.widgetOption;
+  if (!isWidgetPreferenceKey(key)) return;
+  appModulePreferences.widgets[key] = !appModulePreferences.widgets[key];
+  syncAppModuleControls();
+  const label = button.querySelector(".toggle-copy strong")?.textContent?.trim() ?? "Widget";
+  if (saveAppModulePreferences()) announce(`${label} ${appModulePreferences.widgets[key] ? "ativado" : "desativado"} nas preferências do Tokibi.`);
+}));
+gadgetOptions.forEach((button) => button.addEventListener("click", () => {
+  const key = button.dataset.gadgetOption;
+  if (!isGadgetPreferenceKey(key)) return;
+  appModulePreferences.gadgets[key] = !appModulePreferences.gadgets[key];
+  syncAppModuleControls();
+  const label = button.querySelector(".toggle-copy strong")?.textContent?.trim() ?? "Gadget";
+  if (saveAppModulePreferences()) announce(`${label} ${appModulePreferences.gadgets[key] ? "ativado" : "desativado"} nas preferências do Tokibi.`);
+}));
+settingsButton.addEventListener("click", () => showView("settings", null));
 
 if (isTauri()) {
+  void setupTaskbarWindow().catch(() => {
+    taskbarNote.textContent = "A barra do Tokibi está indisponível nesta sessão.";
+  });
   const appWindow = getCurrentWindow();
   const minimize = requireElement<HTMLButtonElement>("#window-minimize");
   const maximize = requireElement<HTMLButtonElement>("#window-maximize");
@@ -407,8 +756,8 @@ if (isTauri()) {
     await syncFrame();
   }, "Não foi possível alternar o tamanho da janela."));
   close.addEventListener("click", () => runWindowAction(() => appWindow.close(), "Não foi possível fechar a janela."));
+} else {
+  requireElement<HTMLElement>("#browser-preview-label").hidden = false;
 }
 
-selectWorld(savedPreferences.themeId, false);
-setPreviewBrightness(savedPreferences.intensity, false);
-setReducedMotion(savedPreferences.reducedMotion, false);
+applyVisualPreferences(previewPreferences);

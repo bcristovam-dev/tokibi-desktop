@@ -1,0 +1,6 @@
+LIBRARY "Tokibi.TaskbarTap.V3.dll"
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    TokibiActivateTaskbarTap
+    TokibiDeactivateTaskbarTap

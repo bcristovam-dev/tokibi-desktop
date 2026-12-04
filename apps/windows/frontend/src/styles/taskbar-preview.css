@@ -1,0 +1,248 @@
+.main-frame:has(.desktop-scene[data-active-view="taskbar"]) { --scene-min-height: 220px; }
+.desktop-scene[data-active-view="taskbar"] :is(.scene-copy, .scene-toolbar, .desktop-demo) { display: none; }
+.desktop-scene[data-active-view="taskbar"] .scene-art[data-theme="lagoon"]::after {
+  background: rgb(0 0 0 / var(--painted-shade, .07));
+}
+
+.taskbar-style-preview {
+  display: grid;
+  min-height: clamp(126px, 14vh, 180px);
+  align-items: end;
+  overflow: hidden;
+  border: 1px solid #ffffff2e;
+  border-radius: 10px;
+  background: #123c42 center 54% / cover no-repeat;
+  container-type: inline-size;
+}
+
+.taskbar-scene-preview {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  display: none;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.desktop-scene[data-active-view="taskbar"] .taskbar-scene-preview { display: block; }
+
+[data-style="dark"] > .taskbar-preview {
+  --chrome: #141516f7;
+  --chrome-edge: #515152;
+  --sheen: inset 0 1px #ffffff0e;
+  --signal: #e4ded3;
+  --widget-fill: #ffffff08;
+  --widget-edge: #ffffff17;
+}
+[data-style="dark"][data-format="prisma"] > .taskbar-preview { --widget-fill: #1b1c1d; }
+[data-style="glass"] > .taskbar-preview {
+  --chrome: linear-gradient(180deg, #b8c9da20, #aec1d60b 42%, #080f1a35), #202735aa;
+  --chrome-edge: #c5d2e360;
+  --sheen: inset 0 1px #f0f4ff2c, inset 0 -1px #0d152261;
+  --signal: #a9c4df;
+  --widget-fill: #161a23d1;
+  --widget-edge: #d9e4f02e;
+  --dock-blur: blur(12px) saturate(.6);
+  --bar-radius: calc(12 * var(--bar-unit));
+}
+[data-style="natal"] > .taskbar-preview {
+  --chrome: linear-gradient(180deg, #26344cef, #111a2df8 74%);
+  --chrome-edge: #c8daf087;
+  --sheen: inset 0 1px #f4f8ff22, inset 0 -1px #07101c8c;
+  --signal: #e9c67b;
+  --widget-fill: #111a2de8;
+  --widget-edge: #d6e4f458;
+}
+
+.taskbar-preview {
+  --bar-unit: clamp(.52px, .105cqw, 1px);
+  --bar-size: calc(56 * var(--bar-unit));
+  --bar-slot: calc(44 * var(--bar-unit));
+  --bar-radius: calc(10 * var(--bar-unit));
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: calc(8 * var(--bar-unit));
+  margin: calc(47 * var(--bar-unit)) calc(14 * var(--bar-unit)) 7px;
+  color: #f4f1e9;
+  font-size: calc(12 * var(--bar-unit));
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.taskbar-style-preview > .taskbar-preview {
+  --bar-unit: clamp(.24px, .105cqw, .58px);
+  margin-bottom: calc(14 * var(--bar-unit));
+}
+.taskbar-scene-preview > .taskbar-preview { margin-top: 0; }
+[data-height="compact"] > .taskbar-preview {
+  --bar-size: calc(46 * var(--bar-unit));
+  --bar-slot: calc(34 * var(--bar-unit));
+}
+.taskbar-preview :is(.taskbar-preview-dock, .taskbar-preview-tray, .taskbar-preview-apps, .taskbar-preview-widgets, .taskbar-preview-widget, .taskbar-preview-status) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.taskbar-preview-dock, .taskbar-preview-tray {
+  position: relative;
+  min-height: var(--bar-size);
+  gap: calc(7 * var(--bar-unit));
+  padding-inline: calc(9 * var(--bar-unit));
+  border-radius: var(--bar-radius);
+}
+.taskbar-preview-dock { grid-column: 2; justify-self: center; }
+.taskbar-preview-tray {
+  grid-column: 3;
+  justify-self: end;
+  gap: calc(10 * var(--bar-unit));
+  padding-inline: calc(16 * var(--bar-unit));
+}
+.taskbar-preview-apps, .taskbar-preview-status { gap: calc(3 * var(--bar-unit)); }
+.taskbar-preview-slot, .taskbar-preview-add {
+  display: grid;
+  flex: none;
+  width: var(--bar-slot);
+  height: var(--bar-slot);
+  place-items: center;
+  border-radius: calc(6 * var(--bar-unit));
+}
+.taskbar-preview-brand {
+  position: relative;
+  border: 1px solid #ffffff34;
+  background: #ffffff0d;
+}
+.taskbar-preview-brand::after {
+  position: absolute;
+  bottom: calc(2 * var(--bar-unit));
+  width: calc(11 * var(--bar-unit));
+  height: max(1px, calc(2 * var(--bar-unit)));
+  border-radius: 2px;
+  background: var(--signal);
+  content: "";
+}
+.taskbar-preview svg {
+  display: block;
+  width: calc(16 * var(--bar-unit));
+  height: calc(16 * var(--bar-unit));
+  flex: none;
+}
+.taskbar-preview-slot > svg { width: calc(22 * var(--bar-unit)); height: calc(22 * var(--bar-unit)); }
+.taskbar-preview-add { width: calc(32 * var(--bar-unit)); color: var(--signal); }
+[data-style="glass"] .taskbar-preview-slot > svg {
+  width: calc(var(--bar-slot) - 10 * var(--bar-unit));
+  height: calc(var(--bar-slot) - 10 * var(--bar-unit));
+  padding: calc(4 * var(--bar-unit));
+  border: 1px solid #c4d2e24a;
+  border-radius: calc(8 * var(--bar-unit));
+  background: linear-gradient(150deg, #718494, #394856 86%);
+  box-shadow: inset 0 1px #f6f8ff26;
+}
+[data-style="glass"] .taskbar-preview-brand { border-color: transparent; background: none; }
+[data-style="glass"] .taskbar-preview-folder > svg { background: linear-gradient(150deg, #817b70, #4d4942); }
+[data-style="glass"] .taskbar-preview-brand > svg { background: linear-gradient(150deg, #5d5449, #302a25); color: #f5e2bd; }
+.taskbar-preview-widgets {
+  gap: calc(5 * var(--bar-unit));
+  padding-inline-start: calc(7 * var(--bar-unit));
+  border-inline-start: 1px solid #ffffff33;
+}
+.taskbar-preview-widget {
+  gap: calc(6 * var(--bar-unit));
+  min-height: calc(34 * var(--bar-unit));
+  padding-inline: calc(8 * var(--bar-unit));
+  border: 1px solid var(--widget-edge);
+  border-radius: calc(7 * var(--bar-unit));
+  background: var(--widget-fill);
+  white-space: nowrap;
+}
+.taskbar-preview-widget[hidden], .taskbar-preview-widgets:not(:has(.taskbar-preview-widget:not([hidden]))) { display: none; }
+.taskbar-preview-time { display: grid; min-width: calc(58 * var(--bar-unit)); gap: 1px; text-align: center; white-space: nowrap; }
+.taskbar-preview-time small { color: #e3e5e9; font-size: calc(10 * var(--bar-unit)); }
+
+[data-format="obsidiana"] > .taskbar-preview {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-inline: 0;
+  margin-bottom: 0;
+  padding-inline: calc(12 * var(--bar-unit));
+}
+[data-format="obsidiana"] .taskbar-preview-dock { grid-column: 1; justify-self: start; }
+[data-format="obsidiana"] .taskbar-preview-tray { grid-column: 2; }
+[data-format="prisma"] .taskbar-preview-dock { padding: 0; }
+[data-format="prisma"] .taskbar-preview-apps, [data-format="prisma"] .taskbar-preview-add {
+  position: relative;
+  min-height: var(--bar-size);
+  border-radius: var(--bar-radius);
+}
+[data-format="prisma"] .taskbar-preview-apps { padding-inline: calc(7 * var(--bar-unit)); }
+[data-format="prisma"] .taskbar-preview-widgets { padding: 0; border: 0; }
+
+:is(
+  [data-format="enseada"] :is(.taskbar-preview-dock, .taskbar-preview-tray),
+  [data-format="obsidiana"] > .taskbar-preview,
+  [data-format="prisma"] :is(.taskbar-preview-apps, .taskbar-preview-add, .taskbar-preview-tray)
+) {
+  isolation: isolate;
+}
+:is(
+  [data-format="enseada"] :is(.taskbar-preview-dock, .taskbar-preview-tray),
+  [data-format="obsidiana"] > .taskbar-preview,
+  [data-format="prisma"] :is(.taskbar-preview-apps, .taskbar-preview-add, .taskbar-preview-tray)
+)::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 1px solid var(--chrome-edge);
+  border-radius: var(--bar-radius);
+  background: var(--chrome);
+  box-shadow: var(--sheen), 0 5px 13px #0b121f44;
+  backdrop-filter: var(--dock-blur, none);
+  content: "";
+}
+[data-format="obsidiana"] > .taskbar-preview::before { border-width: 1px 0 0; border-radius: 0; }
+
+[data-style="natal"] {
+  --garland: url("../assets/taskbar/christmas-taskbar-garland.png");
+  --garland-glow: url("../assets/taskbar/christmas-lights-glow.png");
+  --tree: url("../assets/taskbar/christmas-mini-tree.png");
+  --santa: url("../assets/taskbar/christmas-mini-santa.png");
+  --holly: url("../assets/taskbar/christmas-holly-left.png");
+  --presents: url("../assets/taskbar/christmas-tray-presents.png");
+}
+:is(
+  [data-style="natal"][data-format="enseada"] .taskbar-preview-dock,
+  [data-style="natal"][data-format="obsidiana"] > .taskbar-preview,
+  [data-style="natal"][data-format="prisma"] .taskbar-preview-apps,
+  [data-style="natal"]:not([data-format="obsidiana"]) .taskbar-preview-tray
+)::after {
+  position: absolute;
+  z-index: 1;
+  inset: auto calc(6 * var(--bar-unit)) calc(100% - 1px);
+  height: calc(48 * var(--bar-unit));
+  background:
+    var(--tree) left bottom / auto calc(45 * var(--bar-unit)) no-repeat,
+    var(--santa) right bottom / auto calc(29 * var(--bar-unit)) no-repeat,
+    var(--garland) left bottom / calc(162 * var(--bar-unit)) calc(22 * var(--bar-unit)) round no-repeat,
+    var(--garland-glow) left bottom / calc(162 * var(--bar-unit)) calc(22 * var(--bar-unit)) round no-repeat;
+  image-rendering: pixelated;
+  content: "";
+}
+[data-style="natal"] .taskbar-preview-tray {
+  --tree: var(--holly);
+  --santa: var(--presents);
+}
+[data-style="natal"]:not([data-format="obsidiana"]) .taskbar-preview-tray::after {
+  background-size: auto calc(18 * var(--bar-unit)), auto calc(19 * var(--bar-unit)), calc(162 * var(--bar-unit)) calc(22 * var(--bar-unit)), calc(162 * var(--bar-unit)) calc(22 * var(--bar-unit));
+}
+
+@container (max-width: 620px) {
+  .taskbar-preview { grid-template-columns: minmax(0, 1fr) auto; }
+  .taskbar-preview-dock { grid-column: 1; }
+  .taskbar-preview-tray { grid-column: 2; }
+}
+@container (max-width: 380px) {
+  .taskbar-scene-preview [data-preview-widget="music"] strong { display: none; }
+  .taskbar-scene-preview :is(.taskbar-preview-status, .taskbar-preview-tray-arrow) { display: none; }
+}
+@container (max-width: 330px) {
+  .taskbar-scene-preview > .taskbar-preview { --bar-unit: .46px; }
+}

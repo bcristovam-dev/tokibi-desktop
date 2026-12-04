@@ -25,3 +25,9 @@ dotnet publish $project --configuration Release --runtime win-x64 --self-contain
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
+
+$tapScript = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../platform/windows/TokibiTaskbarTap/build-taskbar-tap.ps1')).Path
+& powershell -NoProfile -ExecutionPolicy Bypass -File $tapScript
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}

@@ -37,6 +37,24 @@ const palettes = {
     wash: ["#ac795c25", "#4f24393a", "#1b102779"],
     fallback: ["#56505a", "#413744", "#2b2232"], stroke: "#94597161",
   },
+  "polar-village": {
+    texture: new URL("./assets/virada-calcada.jpg", import.meta.url).href,
+    rocks: ["#9b8269", "#c2a17b", "#746052", "#b19273", "#dab793"],
+    accent: "#ffe1a1aa", facet: "#e6bc9177", shadedRock: "#35242670",
+    depth: "#10252985", outerRim: "#d5b89021", innerRim: "#dcb38445", wall: "#4a3932",
+    light: "#fff0c7", glow: "#e6a65d88", transparentGlow: "#d9883a00", core: "#fff1ce",
+    wash: ["#715e4630", "#302d2c50", "#252a2b80"],
+    fallback: ["#8a7259", "#6b5749", "#4c4039"], stroke: "#e8bd9166",
+  },
+  "natal-em-sao-paulo": {
+    texture: new URL("./assets/sao-paulo-piso.jpg", import.meta.url).href,
+    rocks: ["#8b7686", "#ae8c7a", "#9a7e83", "#786a86", "#c49879"],
+    accent: "#ffe2a2aa", facet: "#e7b6a477", shadedRock: "#28213e75",
+    depth: "#101e3f85", outerRim: "#afa7d325", innerRim: "#bc9eab46", wall: "#463b53",
+    light: "#fff0bf", glow: "#e59b6588", transparentGlow: "#d1764100", core: "#fff1ce",
+    wash: ["#7d658132", "#37314e55", "#29223790"],
+    fallback: ["#876b74", "#5c4b63", "#453c58"], stroke: "#d7b2b86e",
+  },
 };
 /** @typedef {typeof palettes.sanctuary} TerrainPalette */
 

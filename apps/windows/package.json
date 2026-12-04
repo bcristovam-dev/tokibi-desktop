@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
     "host:build": "set DOTNET_CLI_TELEMETRY_OPTOUT=1&& set DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1&& dotnet build platform/windows/TokibiWallpaperHost/TokibiWallpaperHost.csproj --configuration Debug -p:RestoreIgnoreFailedSources=true -p:NuGetAudit=false",

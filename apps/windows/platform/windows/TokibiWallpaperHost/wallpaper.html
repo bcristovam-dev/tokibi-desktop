@@ -41,16 +41,32 @@
     #world[data-theme="lagoon"][data-artwork="qhd"] {
       background-image:url("./scenes/lagoon-v7-qhd.png");
     }
+    #world[data-theme="polar-village"] {
+      background:#123c48 url("./scenes/vila-da-virada.jpg") center / cover no-repeat;
+    }
+    #world[data-theme="polar-village"][data-artwork="qhd"] {
+      background-image:url("./scenes/vila-da-virada-qhd.jpg");
+    }
+    #world[data-theme="natal-em-sao-paulo"] {
+      background:#18324d url("./scenes/natal-em-sao-paulo.jpg") center / cover no-repeat;
+    }
+    #world[data-theme="natal-em-sao-paulo"][data-artwork="qhd"] {
+      background-image:url("./scenes/natal-em-sao-paulo-qhd.jpg");
+    }
+    #world[data-theme="natal-em-sao-paulo"]::before {
+      position:absolute;inset:0;pointer-events:none;content:"";
+      background:url("./scenes/natal-em-sao-paulo-enfeites.png") center / cover no-repeat;
+    }
     #ambient-motion,#reactive-terrain { display:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"]) { filter:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"]) > :is(svg:not(.lagoon-motion),.moon,.mist,.grain) { display:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"]) :is(#ambient-motion,#reactive-terrain) {
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) { filter:none; }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) > :is(svg:not(.lagoon-motion),.moon,.mist,.grain) { display:none; }
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) :is(#ambient-motion,#reactive-terrain) {
       position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;
     }
     #world[data-theme="lagoon"] #reactive-terrain {
       position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;pointer-events:none;
     }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"])::after {
+    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::after {
       position:absolute;inset:0;z-index:0;background:#000;opacity:var(--painted-shade,.12);pointer-events:none;content:"";
     }
     .windows { fill:var(--amber);opacity:.78;filter:drop-shadow(0 0 7px var(--glow)); }
@@ -116,7 +132,7 @@
       const world = document.getElementById("world");
       const layoutLayer = document.getElementById("desktop-layout");
       const labelsLayer = document.getElementById("desktop-labels");
-      const themes = new Set(["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon"]);
+      const themes = new Set(["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon", "polar-village", "natal-em-sao-paulo"]);
       const motion = createSceneMotion(document.getElementById("ambient-motion"), 24);
       const terrain = createReactiveTerrain(document.getElementById("reactive-terrain"));
       const systemMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

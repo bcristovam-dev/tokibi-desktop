@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Menu principal · Tokibi Desktop</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif;
+      color: #f1ede6;
+      background: #08090a;
+      --muted: #a9a6aa;
+      --quiet: #77767c;
+      --line: #302e30;
+      --accent: #e2bd83;
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; margin: 0; padding: clamp(0px, 1.1vw, 14px); }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    h1, h2, h3, p { margin: 0; }
+    .app-frame { max-width: 1500px; min-height: min(820px,calc(100dvh - 28px)); margin: 0 auto; overflow: hidden; border: 1px solid #363235; border-radius: 16px; background: #080809; box-shadow: 0 24px 90px #0008; }
+    .titlebar { position:relative; display:flex; min-height:50px; align-items:center; justify-content:space-between; gap:12px; padding:0 clamp(14px,2vw,24px); border-bottom:1px solid #ffffff08; user-select:none; }
+    .brand { display:flex; min-width:0; align-items:center; gap:10px; }
+    .brand-mark { display:grid; width:30px; height:30px; flex:none; place-items:center; border:1px solid #71573b; border-radius:8px 8px 11px 11px; background:linear-gradient(155deg,#30271c,#15120f 72%); color:#f0d5a7; font:21px Georgia,serif; }
+    .brand-name { font-weight:730; letter-spacing:-.025em; }
+    .brand-name small { color:#c5ae8c; font-size:10px; font-weight:600; }
+    .preview-tag,.status-tag { display:inline-flex; align-items:center; gap:7px; padding:4px 9px; border:1px solid #64533b; border-radius:999px; color:#dfc18d; font-size:10px; white-space:nowrap; }
+    .preview-tag::before { width:5px; height:5px; border-radius:50%; background:var(--accent); content:""; }
+    .window-tools { display:flex; align-items:center; gap:5px; }
+    .icon-button { display:grid; width:30px; height:30px; place-items:center; border:1px solid transparent; border-radius:8px; background:transparent; color:#b6b1b6; }
+    .icon-button:hover,.icon-button[aria-expanded="true"] { border-color:var(--line); background:#ffffff0a; color:var(--accent); }
+    .icon-button svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .settings-popover { position:absolute; z-index:5; top:46px; right:19px; width:min(290px,calc(100vw - 38px)); padding:14px; border:1px solid #4a4440; border-radius:12px; background:#111113f5; box-shadow:0 15px 40px #0009; backdrop-filter:blur(16px); }
+    .settings-popover h2 { font-size:13px; }
+    .settings-popover p { margin-top:5px; color:var(--muted); font-size:11px; }
+    .settings-popover .status-tag { margin-top:11px; }
+    .nav-row { display:grid; min-height:58px; place-items:center; padding:5px 12px 8px; }
+    .main-nav { display:flex; width:fit-content; max-width:100%; align-items:center; gap:5px; padding:5px; border:1px solid #ffffff18; border-radius:15px; background:linear-gradient(180deg,#18191c,#0b0c0e); box-shadow:inset 0 1px #ffffff0a; }
+    .nav-tab { display:inline-flex; min-height:36px; align-items:center; justify-content:center; gap:8px; padding:0 15px; border:1px solid transparent; border-radius:10px; background:transparent; color:#a7a3aa; font-size:12px; font-weight:620; white-space:nowrap; transition:background 150ms ease,border-color 150ms ease,color 150ms ease; }
+    .nav-tab:hover:not([aria-current="page"]) { background:#ffffff0a; color:#ece8e3; }
+    .nav-tab[aria-current="page"] { border-color:#a5804c66; background:linear-gradient(180deg,#352c20,#211c17); box-shadow:inset 0 1px #f2d9b01a,0 2px 7px #0005; color:#f5e8d3; }
+    .nav-icon { display:grid; width:24px; height:24px; flex:none; place-items:center; border:1px solid #ffffff0e; border-radius:7px; background:#ffffff08; color:#aca8ae; }
+    .nav-tab[aria-current="page"] .nav-icon { border-color:#ba955b42; background:#bb94521a; color:var(--accent); }
+    .nav-icon svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+    .scene { position:relative; isolation:isolate; height:clamp(210px,31vh,300px); overflow:hidden; margin:0 clamp(14px,2vw,24px); border:1px solid #514a40; border-radius:14px; background:#075363 url("../../apps/windows/frontend/public/scenes/lagoon-v7.jpg") center 54%/cover no-repeat; }
+    .scene::before { position:absolute; z-index:-1; inset:0; background:linear-gradient(90deg,#03070bd1,#07101334 56%,#06101205),linear-gradient(0deg,#0204064a,transparent 46%); content:""; }
+    .scene-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:11px; }
+    .scene-chip,.scene-button { display:inline-flex; min-height:29px; align-items:center; gap:7px; padding:0 10px; border:1px solid #f3eee52b; border-radius:999px; background:#0b0c0ecc; color:#f0e9dd; font-size:10px; backdrop-filter:blur(10px); }
+    .scene-button:hover { border-color:#c9aa77; background:#1b1814ee; }
+    .scene-caption { position:absolute; inset:auto auto 19px 18px; max-width:72%; pointer-events:none; }
+    .eyebrow,.section-kicker { display:block; margin-bottom:6px; color:#e9c787; font-size:10px; font-weight:700; letter-spacing:.11em; text-transform:uppercase; }
+    .scene-caption h1 { color:#fbefdc; font:400 clamp(28px,4vw,48px)/1.02 Georgia,serif; letter-spacing:-.04em; }
+    .scene-caption p { margin-top:7px; color:#e0d9ce; font-size:12px; }
+    .desktop-icons { position:absolute; inset:50px 14px 43px; pointer-events:none; }
+    .demo-icon { position:absolute; display:grid; width:56px; justify-items:center; gap:4px; color:#fff; font-size:10px; text-align:center; text-shadow:0 1px 4px #000d; }
+    .demo-icon svg { width:23px; height:23px; color:#f1c27e; fill:currentColor; filter:drop-shadow(0 2px 4px #0009); }
+    .demo-icon:nth-child(1) { left:6%; top:11%; }
+    .demo-icon:nth-child(2) { left:6%; top:58%; }
+    .demo-icon:nth-child(3) { right:7%; top:17%; }
+    .demo-icon:nth-child(4) { right:7%; top:61%; }
+    .mini-dock { position:absolute; left:50%; bottom:11px; translate:-50% 0; display:flex; max-width:calc(100% - 20px); overflow-x:auto; scrollbar-width:none; min-height:43px; align-items:center; justify-content:flex-start; gap:7px; padding:5px 9px; border:1px solid #e5e8eb3d; border-radius:13px; background:#18232cbf; box-shadow:0 8px 25px #06111d65,inset 0 1px #ffffff2d; backdrop-filter:blur(18px) saturate(1.1); transition:background 180ms ease,border-color 180ms ease,box-shadow 180ms ease; }
+    .mini-dock::-webkit-scrollbar { display:none; }
+    .mini-dock[data-style="dark"] { border-color:#9e7a4c66; background:#100f0ff0; box-shadow:0 7px 24px #0007,inset 0 1px #ffffff12; backdrop-filter:blur(8px); }
+    .mini-dock[data-style="glass"] { border-color:#d6e6ed70; background:#18232cbf; box-shadow:0 8px 25px #06111d65,inset 0 1px #ffffff2d; backdrop-filter:blur(18px) saturate(1.1); }
+    .mini-dock[data-style="natal"] { border-color:#c7d4db78; background:linear-gradient(180deg,#26364bef,#111a2df5); box-shadow:0 8px 25px #05101a88,inset 0 1px #f4f8ff24; }
+    .dock-button { display:grid; width:31px; height:31px; flex:none; place-items:center; border:0; border-radius:8px; background:transparent; color:#eee9df; }
+    .dock-button:hover { background:#ffffff18; }
+    .dock-button svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .dock-start { color:#e4c28b; font:24px Georgia,serif; }
+    .dock-separator { width:1px; height:22px; flex:none; background:#ffffff24; }
+    .dock-widget { display:flex; min-width:0; min-height:30px; align-items:center; gap:6px; padding:0 9px; border:1px solid #ffffff12; border-radius:8px; background:#090b10ad; color:#ddd7cf; font-size:10px; white-space:nowrap; }
+    .dock-widget[hidden] { display:none; }
+    .dock-widget svg { width:14px; height:14px; flex:none; color:#e5c18a; fill:none; stroke:currentColor; stroke-width:1.7; }
+    .dock-widget strong { color:#f7f1e9; font-size:10px; font-weight:600; }
+    .dock-plus { width:28px; color:#e7c48e; font-size:18px; }
+    .christmas-lights { display:none; position:absolute; left:11px; right:11px; top:-7px; height:7px; border-top:1px dotted #d8c99d; }
+    .christmas-lights::before { position:absolute; inset:-3px 0 auto; height:5px; background:radial-gradient(circle,#f3d786 0 1.5px,transparent 2px) 0 0/18px 5px repeat-x; filter:drop-shadow(0 0 3px #f4d987); content:""; }
+    .mini-dock[data-style="natal"] .christmas-lights { display:block; }
+    .mini-dock[data-style="natal"]::after { position:absolute; top:-11px; left:15px; color:#e7c98a; font-size:10px; content:"✦"; }
+    .module-viewport { padding:19px clamp(14px,2vw,24px) 21px; }
+    .module-header { display:flex; align-items:end; justify-content:space-between; gap:18px; margin-bottom:14px; }
+    .module-header h2 { font-size:20px; font-weight:690; letter-spacing:-.035em; }
+    .module-header p { margin-top:4px; color:var(--muted); font-size:12px; }
+    .section-kicker { margin-bottom:4px; color:#cfaa71; font-size:9px; letter-spacing:.12em; }
+    .panel { min-width:0; border:1px solid var(--line); border-radius:13px; background:linear-gradient(155deg,#151517,#101012 72%); }
+    .content-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,.85fr); gap:12px; align-items:stretch; }
+    .world-card { display:grid; grid-template-columns:minmax(160px,.85fr) minmax(0,1fr); align-items:center; gap:17px; min-height:154px; padding:13px; }
+    .world-cover { min-height:126px; overflow:hidden; border:1px solid #66543e; border-radius:9px; background:#0b474f url("../../apps/windows/frontend/public/scenes/lagoon-thumb.jpg") center/cover; }
+    .world-copy h3 { font-size:16px; font-weight:650; }
+    .world-copy p { margin-top:5px; color:var(--muted); font-size:11px; }
+    .world-detail { display:flex; align-items:center; gap:7px; margin-top:13px; color:#d2cdc6; font-size:10px; }
+    .world-detail .dot { width:6px; height:6px; border-radius:50%; background:#dab273; box-shadow:0 0 9px #dab27388; }
+    .world-state { display:inline-flex; width:max-content; margin-top:13px; padding:4px 8px; border:1px solid #6f5738; border-radius:999px; background:#2b2217; color:#e7c58e; font-size:10px; }
+    .taskbar-layout { display:grid; gap:12px; }
+    .taskbar-options,.widget-panel { display:grid; gap:13px; padding:15px; }
+    .option-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .option-heading h3 { font-size:13px; font-weight:650; }
+    .option-heading p { margin-top:3px; color:var(--muted); font-size:10px; }
+    .selected-style { display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border:1px solid #70583a; border-radius:999px; background:#211b14; color:#e7c58e; font-size:10px; white-space:nowrap; }
+    .selected-style::before { width:6px; height:6px; border-radius:50%; background:#e2bd83; box-shadow:0 0 7px #e2bd8377; content:""; }
+    .style-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; }
+    .style-option { display:grid; min-width:0; gap:10px; padding:8px; border:1px solid #333133; border-radius:12px; background:linear-gradient(160deg,#121214,#0b0c0d); color:#dad6cf; text-align:start; transition:border-color 160ms ease,background 160ms ease,transform 160ms ease,box-shadow 160ms ease; }
+    .style-option:hover { transform:translateY(-2px); border-color:#625440; }
+    .style-option[aria-pressed="true"] { border-color:#a48150; background:linear-gradient(150deg,#241d15,#141312); box-shadow:inset 0 0 0 1px #e0be8130,0 5px 15px #0003; color:#f0d8b1; }
+    .style-preview { position:relative; display:block; height:105px; overflow:hidden; border:1px solid #ffffff24; border-radius:8px; background:#133e43 url("../../apps/windows/frontend/public/scenes/lagoon-v7.jpg") center 54%/cover; }
+    .style-preview::before { position:absolute; inset:0; background:linear-gradient(180deg,#04090a05 15%,#05090b8c 100%); content:""; }
+    .style-preview[data-preview="dark"] { background-position:44% 54%; }
+    .style-preview[data-preview="dark"]::before { background:linear-gradient(180deg,#0a0a0b30,#08090be8); }
+    .style-preview[data-preview="glass"]::before { background:linear-gradient(135deg,#0d171733,#1e2e3930 50%,#0307097c); }
+    .style-preview[data-preview="natal"] { background-position:64% 45%; }
+    .style-preview[data-preview="natal"]::before { background:linear-gradient(180deg,#111c2b23,#091322a8); }
+    .sample-dock { position:absolute; inset:auto 12px 12px; display:flex; min-height:39px; align-items:center; justify-content:center; gap:5px; width:max-content; max-width:calc(100% - 24px); margin:auto; padding:4px 7px; border:1px solid #d9e0e52d; border-radius:10px; background:#101318ed; box-shadow:0 5px 16px #02060988,inset 0 1px #ffffff18; color:#f1eee9; }
+    .sample-dock[data-sample="dark"] { border-color:#9b7a4c7d; border-radius:8px; background:linear-gradient(180deg,#1a1a1cf5,#090a0bf7); box-shadow:0 4px 12px #000a,inset 0 1px #ffffff12; }
+    .sample-dock[data-sample="glass"] { border-color:#d8e9ef79; border-radius:12px; background:linear-gradient(160deg,#61758579,#17232bd9 72%); box-shadow:0 5px 18px #020a1188,inset 0 1px #ffffff35; backdrop-filter:blur(12px) saturate(1.2); }
+    .sample-dock[data-sample="natal"] { border-color:#c1d0dc86; border-radius:10px; background:linear-gradient(180deg,#27384ff5,#10192af7); box-shadow:0 5px 15px #020811a8,inset 0 1px #ffffff27; }
+    .sample-app { position:relative; display:grid; width:24px; height:26px; flex:none; place-items:center; border-radius:6px; background:#ffffff0b; color:#ddd9d2; font-size:11px; }
+    .sample-app::after { position:absolute; inset:auto auto -3px; width:4px; height:2px; border-radius:2px; background:#d5b478; content:""; }
+    .sample-app.start { background:linear-gradient(150deg,#34291c,#17120d); color:#edcb91; font:17px Georgia,serif; }
+    .sample-app.folder { color:#e2bd83; }
+    .sample-app.folder::before { width:15px; height:10px; border:1px solid currentColor; border-radius:2px; background:#bd955347; content:""; }
+    .sample-app.browser { color:#c5d5dc; font-size:14px; }
+    .sample-divider { width:1px; height:22px; flex:none; background:#ffffff2b; }
+    .sample-widget { display:flex; min-width:0; height:27px; align-items:center; gap:5px; padding:0 7px; border:1px solid #ffffff1c; border-radius:6px; background:#080a0de0; color:#e1ddd6; font-size:8px; white-space:nowrap; }
+    .sample-widget b { color:#e4c18b; font-size:11px; }
+    .sample-dock[data-sample="glass"] .sample-widget { background:#10151cbb; border-color:#e1ebf02d; }
+    .sample-dock[data-sample="natal"] .sample-widget { background:#101827e8; border-color:#d1dfeb36; }
+    .sample-lights { display:none; position:absolute; z-index:1; inset:6px 23px auto; height:7px; border-top:1px solid #cfc49cbb; }
+    .sample-lights::after { position:absolute; inset:-2px 0 auto; height:6px; background:radial-gradient(circle,#f4d88f 0 1.5px,transparent 2px) 0 0/20px 6px repeat-x; filter:drop-shadow(0 0 3px #f0d27b); content:""; }
+    .style-preview[data-preview="natal"] .sample-lights { display:block; }
+    .style-preview[data-preview="natal"]::after { position:absolute; top:10px; right:12px; color:#e9c97f; font-size:11px; content:"✦"; }
+    .style-copy { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 8px; padding:0 3px 2px; }
+    .style-name { font-size:12px; font-weight:670; }
+    .style-description { grid-column:1; color:var(--muted); font-size:10px; }
+    .style-selected { display:none; grid-column:2; grid-row:1 / span 2; align-items:center; gap:4px; color:#e7c58e; font-size:9px; }
+    .style-selected svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2; }
+    .style-option[aria-pressed="true"] .style-selected { display:inline-flex; }
+    .module-control-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+    .module-control-head strong { font-size:12px; font-weight:640; }
+    .module-control-head span { color:var(--quiet); font-size:10px; }
+    .widget-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+    .widget-toggle { display:grid; grid-template-columns:32px minmax(0,1fr) auto; min-width:0; min-height:54px; align-items:center; gap:9px; padding:7px 10px; border:1px solid #333133; border-radius:10px; background:linear-gradient(150deg,#151517,#0d0e10); color:#aaa7ac; text-align:start; transition:border-color 150ms ease,background 150ms ease; }
+    .widget-toggle:hover { border-color:#5b5040; }
+    .widget-toggle[aria-pressed="true"] { border-color:#735a38; background:linear-gradient(150deg,#241d15,#131211); color:#ead8bb; }
+    .widget-glyph { display:grid; width:31px; height:31px; place-items:center; border:1px solid #ffffff12; border-radius:8px; background:#ffffff08; color:#b6b2b8; }
+    .widget-toggle[aria-pressed="true"] .widget-glyph { border-color:#b48d5944; background:#b48d5917; color:#e3c087; }
+    .widget-glyph svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .widget-copy { display:grid; gap:2px; min-width:0; }
+    .widget-copy strong { overflow:hidden; color:inherit; font-size:11px; font-weight:620; text-overflow:ellipsis; }
+    .widget-copy small { color:var(--quiet); font-size:9px; }
+    .switch-indicator { position:relative; width:28px; height:16px; border:1px solid #555158; border-radius:999px; background:#242327; }
+    .switch-indicator::after { position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#98939a; transition:translate 150ms ease,background 150ms ease; content:""; }
+    .widget-toggle[aria-pressed="true"] .switch-indicator { border-color:#9a784a; background:#40311e; }
+    .widget-toggle[aria-pressed="true"] .switch-indicator::after { translate:12px 0; background:#e2bd83; }
+    .helper-note { display:flex; align-items:center; gap:8px; padding:7px 2px 0; color:#89858b; font-size:10px; }
+    .helper-note svg { width:14px; height:14px; flex:none; fill:none; stroke:#cfaa71; stroke-width:1.6; }
+    .taskbar-config-link { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid #353235; border-radius:12px; background:linear-gradient(100deg,#161516,#101012); }
+    .taskbar-config-icon { display:grid; width:35px; height:35px; flex:none; place-items:center; border:1px solid #6d5739; border-radius:9px; background:#241d15; color:#e0bd82; }
+    .taskbar-config-icon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .taskbar-config-copy { min-width:0; flex:1; }
+    .taskbar-config-copy strong { display:block; font-size:11px; }
+    .taskbar-config-copy p { margin-top:3px; color:var(--muted); font-size:10px; }
+    .route-link { min-height:31px; padding:0 10px; border:1px solid #685338; border-radius:8px; background:#241d15; color:#e7c58e; font-size:10px; white-space:nowrap; }
+    .route-link:hover { border-color:#a48150; background:#302416; }
+    .widgets-layout { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); gap:12px; }
+    .widget-panel { display:grid; align-content:start; gap:13px; padding:15px; }
+    .widget-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+    .widget-panel-heading h3 { font-size:13px; }
+    .widget-panel-heading p { margin-top:3px; color:var(--muted); font-size:10px; }
+    .widget-choices[data-columns="2"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .helper-note { display:flex; align-items:center; gap:8px; padding:10px 12px; color:#aaa6a3; font-size:10px; }
+    .helper-note svg { width:15px; height:15px; flex:none; fill:none; stroke:#cfaa71; stroke-width:1.6; }
+    .flow-panel { margin:0 clamp(14px,2vw,24px) 17px; padding:13px 15px; }
+    .flow-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:9px; }
+    .flow-heading h2 { font-size:11px; font-weight:650; }
+    .flow-heading span { color:var(--quiet); font-size:9px; }
+    .flow-scroll { overflow-x:auto; overscroll-behavior-inline:contain; }
+    .flow-diagram { display:block; width:100%; min-width:680px; height:auto; }
+    .flow-box { fill:#121315; stroke:#373435; stroke-width:1; }
+    .flow-box-active { fill:#211b14; stroke:#84683f; stroke-width:1; }
+    .flow-line { fill:none; stroke:#5a5350; stroke-width:1.4; }
+    .flow-arrow { fill:#a18b70; }
+    .flow-title { fill:#f1ede6; font:600 11px Inter,"Segoe UI",sans-serif; }
+    .flow-sub { fill:#aaa6a2; font:10px Inter,"Segoe UI",sans-serif; }
+    .footer { display:flex; justify-content:space-between; gap:14px; padding:0 clamp(14px,2vw,24px) 15px; color:#77737a; font-size:9px; }
+    .footer code { color:#aaa6a2; }
+    @media (max-width:760px) {
+      .content-grid,.widgets-layout { grid-template-columns:1fr; }
+      .desktop-icons { inset-inline:0; }
+      .demo-icon:nth-child(2) { top:53%; }
+      .demo-icon:nth-child(4) { top:56%; }
+      .flow-title { font-size:9px; }
+      .flow-sub { font-size:8px; }
+    }
+    @media (max-width:500px) {
+      .titlebar { min-height:46px; }
+      .preview-tag { display:none; }
+      .nav-row { min-height:54px; }
+      .nav-row { overflow-x:auto; justify-items:start; padding-inline:8px; }
+      .main-nav { max-width:calc(100vw - 16px); overflow-x:auto; scrollbar-width:none; }
+      .main-nav::-webkit-scrollbar { display:none; }
+      .nav-tab { gap:6px; min-height:34px; padding:0 9px; font-size:11px; }
+      .nav-icon { width:22px; height:22px; }
+      .scene { height:230px; }
+      .scene-caption { inset-inline:13px; max-width:90%; }
+      .scene-caption p { max-width:260px; font-size:10px; }
+      .scene-toolbar { padding:8px; }
+      .scene-chip,.scene-button { min-height:26px; padding-inline:8px; font-size:9px; }
+      .desktop-icons { inset:47px 0 43px; }
+      .demo-icon { transform:scale(.85); }
+      .mini-dock { gap:3px; padding:4px 5px; border-radius:11px; }
+      .dock-button { width:27px; height:29px; }
+      .dock-widget { gap:4px; padding-inline:6px; font-size:9px; }
+      .dock-widget strong { font-size:9px; }
+      .module-viewport { padding-top:15px; }
+      .module-header { align-items:flex-start; flex-direction:column; gap:7px; }
+      .world-card { grid-template-columns:1fr; gap:10px; }
+      .world-cover { min-height:145px; }
+      .style-options,.widget-choices { grid-template-columns:1fr; }
+      .widget-choices[data-columns="2"] { grid-template-columns:1fr; }
+      .style-preview { height:118px; }
+      .taskbar-options,.widget-panel { padding:12px; }
+      .taskbar-config-link { align-items:flex-start; flex-wrap:wrap; }
+      .route-link { margin-inline-start:47px; }
+      .style-options { gap:6px; }
+      .flow-diagram { min-height:82px; }
+      .footer { flex-direction:column; }
+    }
+    @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; } }
+  </style>
+</head>
+<body>
+  <main class="app-frame" aria-label="Tokibi Desktop, proposta para o menu principal">
+    <header class="titlebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span class="brand-name">Tokibi <small>Desktop</small></span><span class="preview-tag">Proposta navegável</span></div>
+      <div class="window-tools" aria-label="Ações simuladas">
+        <button class="icon-button" id="settings-button" type="button" aria-label="Abrir status de Ajustes" aria-expanded="false" aria-controls="settings-popover" title="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 14 4l1 1.8 2 .3 1.6-1 1.7 3-1.5 1.5.2 2 1.4 1.5-1.7 3-1.9-.7-1.8 1-.6 1.9h-3.5l-.5-2-1.9-.9-1.8.7-1.8-3 1.4-1.4-.2-2L4.8 8l1.8-3 1.8.9 1.8-1z"/><circle cx="12" cy="10.8" r="3"/></svg></button>
+        <button class="icon-button" type="button" aria-label="Minimizar, exemplo visual" title="Minimizar">−</button><button class="icon-button" type="button" aria-label="Fechar, exemplo visual" title="Fechar">×</button>
+      </div>
+      <div class="settings-popover" id="settings-popover" hidden><h2>Ajustes continuam no atalho superior</h2><p>O menu principal reúne Ambientes, Barra de Tarefas e Widgets e Gadgets.</p><span class="status-tag">Atalho preservado</span></div>
+    </header>
+    <nav class="nav-row" aria-label="Menu principal do Tokibi Desktop">
+      <div class="main-nav" role="tablist" aria-label="Módulos do Tokibi Desktop">
+        <button class="nav-tab" id="tab-worlds" type="button" role="tab" aria-selected="true" aria-controls="view-worlds" data-page="worlds"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="14" height="13" rx="2"/><path d="M8 3.5h11a2 2 0 0 1 2 2v11M7 15l3-3 2.2 2 2.1-2.5 2.7 3.5z"/></svg></span><span>Ambientes</span></button>
+        <button class="nav-tab" id="tab-taskbar" type="button" role="tab" aria-selected="false" aria-controls="view-taskbar" data-page="taskbar"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6.5 15.5h11M8 9v3m4-3v3m4-3v3"/></svg></span><span>Barra de Tarefas</span></button>
+        <button class="nav-tab" id="tab-widgets" type="button" role="tab" aria-selected="false" aria-controls="view-widgets" data-page="widgets"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg></span><span>Widgets e Gadgets</span></button>
+      </div>
+    </nav>
+    <section class="scene" aria-label="Prévia compartilhada da área de trabalho">
+      <div class="scene-toolbar"><span class="scene-chip"><span aria-hidden="true">●</span> Área de trabalho</span><div class="toolbar-actions"><button class="scene-button" id="desktop-toggle" type="button" aria-pressed="false" aria-label="Mostrar ícones simulados">Ver área de trabalho</button></div></div>
+      <div class="desktop-icons" id="desktop-icons" hidden aria-hidden="true">
+        <span class="demo-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6.7A2.7 2.7 0 0 1 4.7 4H10l2 2h7.3A2.7 2.7 0 0 1 22 8.7v9.6a2.7 2.7 0 0 1-2.7 2.7H4.7A2.7 2.7 0 0 1 2 18.3z"/></svg>Projetos</span>
+        <span class="demo-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6.7A2.7 2.7 0 0 1 4.7 4H10l2 2h7.3A2.7 2.7 0 0 1 22 8.7v9.6a2.7 2.7 0 0 1-2.7 2.7H4.7A2.7 2.7 0 0 1 2 18.3z"/></svg>Referências</span>
+        <span class="demo-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4 4v15H6zM14 2.5v5h4M9 12h6m-6 3h6"/></svg>Notas</span>
+        <span class="demo-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4 4v15H6zM14 2.5v5h4M9 12h6m-6 3h6"/></svg>Arquivos</span>
+      </div>
+      <div class="scene-caption"><span class="eyebrow" id="scene-eyebrow">Tokibi Desktop</span><h1>Enseada do Sonho</h1><p>O cenário continua visível enquanto você navega entre os módulos.</p></div>
+      <div class="mini-dock" id="mini-dock" data-style="glass" aria-label="Demonstração da barra de tarefas">
+        <span class="christmas-lights" aria-hidden="true"></span><button class="dock-button dock-start" type="button" aria-label="Iniciar, exemplo visual">T</button><span class="dock-separator" aria-hidden="true"></span>
+        <button class="dock-button" type="button" aria-label="Arquivos, exemplo visual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+        <button class="dock-button" type="button" aria-label="Navegador, exemplo visual"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h8l4 4-2 7m4-16-4 5 7 1"/></svg></button>
+        <span class="dock-widget" id="dock-music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg><span>Música</span><strong>Maré mansa</strong></span>
+        <span class="dock-widget" id="dock-focus"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 1M9 2h6"/></svg><strong>25:00</strong></span>
+        <span class="dock-widget" id="dock-clock" hidden><strong>16:20</strong></span>
+        <span class="dock-widget" id="dock-weather" hidden><strong>21°</strong><span>Clima</span></span>
+        <span class="dock-widget" id="dock-calendar" hidden><strong>12/03</strong><span>Agenda</span></span>
+        <button class="dock-button dock-plus" type="button" id="dock-plus" aria-label="Configurar widgets e gadgets" title="Abrir Widgets e Gadgets">+</button>
+      </div>
+    </section>
+    <div class="module-viewport">
+      <section class="module-view" id="view-worlds" role="tabpanel" aria-labelledby="tab-worlds">
+        <div class="module-header"><div><span class="section-kicker">Módulo atual</span><h2>Ambientes</h2><p>Escolha o mundo que acompanha sua área de trabalho.</p></div><span class="status-tag">1 ambiente disponível</span></div>
+        <div class="content-grid"><article class="panel world-card"><div class="world-cover" role="img" aria-label="Água turquesa, ilhas rochosas e vegetação tropical"></div><div class="world-copy"><h3>Enseada do Sonho</h3><p>Água turquesa · Canoas · Recife</p><span class="world-state">Ambiente selecionado</span><div class="world-detail"><span class="dot" aria-hidden="true"></span><span>Wallpaper vivo para Windows</span></div></div></article><aside class="panel helper-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>A barra de tarefas será outro módulo. A moldura e a cena permanecem no lugar quando a tela mudar.</span></aside></div>
+      </section>
+      <section class="module-view" id="view-taskbar" role="tabpanel" aria-labelledby="tab-taskbar" hidden>
+        <div class="module-header"><div><span class="section-kicker">Novo módulo · estudo visual</span><h2>Barra de Tarefas</h2><p>Escolha o acabamento e a composição visual da barra.</p></div><span class="status-tag">Prévia local</span></div>
+        <div class="taskbar-layout">
+          <section class="panel taskbar-options" aria-label="Estilos visuais da barra">
+            <div class="option-heading"><div><h3>Escolha o acabamento</h3><p>Compare a barra na sua área de trabalho. A cena permanece a mesma.</p></div><span class="selected-style" aria-live="polite">Em uso: <strong id="selected-style-name">Glass</strong></span></div>
+            <div class="style-options" role="group" aria-label="Estilo visual">
+              <button class="style-option" type="button" data-style-choice="dark" aria-pressed="false">
+                <span class="style-preview" data-preview="dark" aria-hidden="true"><span class="sample-dock" data-sample="dark"><span class="sample-app start">T</span><span class="sample-divider"></span><span class="sample-app folder"></span><span class="sample-app browser">◉</span><span class="sample-widget"><b>♪</b>Música</span><span class="sample-widget"><b>◷</b>25m</span></span></span>
+                <span class="style-copy"><span class="style-name">Escura</span><span class="style-description">Carvão fosco · contorno sutil</span><span class="style-selected"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.5"/></svg>Em uso</span></span>
+              </button>
+              <button class="style-option" type="button" data-style-choice="glass" aria-pressed="true">
+                <span class="style-preview" data-preview="glass" aria-hidden="true"><span class="sample-dock" data-sample="glass"><span class="sample-app start">T</span><span class="sample-divider"></span><span class="sample-app folder"></span><span class="sample-app browser">◉</span><span class="sample-widget"><b>♪</b>Música</span><span class="sample-widget"><b>◷</b>25m</span></span></span>
+                <span class="style-copy"><span class="style-name">Glass</span><span class="style-description">Vidro fumê · transparência leve</span><span class="style-selected"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.5"/></svg>Em uso</span></span>
+              </button>
+              <button class="style-option" type="button" data-style-choice="natal" aria-pressed="false">
+                <span class="style-preview" data-preview="natal" aria-hidden="true"><span class="sample-lights"></span><span class="sample-dock" data-sample="natal"><span class="sample-app start">T</span><span class="sample-divider"></span><span class="sample-app folder"></span><span class="sample-app browser">◉</span><span class="sample-widget"><b>♪</b>Música</span><span class="sample-widget"><b>◷</b>25m</span></span></span>
+                <span class="style-copy"><span class="style-name">Natal</span><span class="style-description">Azul noite · luzes quentes</span><span class="style-selected"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.5"/></svg>Em uso</span></span>
+              </button>
+            </div>
+          </section>
+          <aside class="taskbar-config-link"><span class="taskbar-config-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6 15.5h12M8 9v3m4-3v3m4-3v3"/></svg></span><div class="taskbar-config-copy"><strong>Widgets e Gadgets são configurados em outro módulo</strong><p>A barra apenas exibe os itens que você habilitar. O visual e a disposição ficam aqui.</p></div><button class="route-link" type="button" data-go-page="widgets">Configurar widgets e gadgets →</button></aside>
+        </div>
+      </section>
+      <section class="module-view" id="view-widgets" role="tabpanel" aria-labelledby="tab-widgets" hidden>
+        <div class="module-header"><div><span class="section-kicker">Módulo dedicado</span><h2>Widgets e Gadgets</h2><p>Configure o conteúdo aqui; a barra de tarefas reflete as escolhas feitas neste módulo.</p></div><span class="status-tag">Prévia local · configurações sincronizadas</span></div>
+        <div class="widgets-layout">
+          <section class="panel widget-panel" aria-label="Configuração de widgets">
+            <div class="widget-panel-heading"><div><h3>Widgets</h3><p>Atalhos e experiências que podem aparecer na barra.</p></div><span class="status-tag">3 exemplos</span></div>
+            <div class="widget-choices" role="group" aria-label="Widgets disponíveis">
+              <button class="widget-toggle" type="button" data-widget="music" aria-pressed="true"><span class="widget-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg></span><span class="widget-copy"><strong>Música</strong><small>Faixa e controles</small></span><span class="switch-indicator" aria-hidden="true"></span></button>
+              <button class="widget-toggle" type="button" data-widget="focus" aria-pressed="true"><span class="widget-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 1M9 2h6"/></svg></span><span class="widget-copy"><strong>Foco</strong><small>Temporizador</small></span><span class="switch-indicator" aria-hidden="true"></span></button>
+              <button class="widget-toggle" type="button" data-widget="clock" aria-pressed="false"><span class="widget-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="widget-copy"><strong>Relógio</strong><small>Hora e data</small></span><span class="switch-indicator" aria-hidden="true"></span></button>
+            </div>
+          </section>
+          <section class="panel widget-panel" aria-label="Configuração de gadgets">
+            <div class="widget-panel-heading"><div><h3>Gadgets</h3><p>Peças compactas de informação para o desktop e a barra.</p></div><span class="status-tag">Estudo visual</span></div>
+            <div class="widget-choices" data-columns="2" role="group" aria-label="Gadgets demonstrativos">
+              <button class="widget-toggle" type="button" data-widget="weather" aria-pressed="false"><span class="widget-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="15.5" cy="7.5" r="3.5"/><path d="M15.5 2v1M21 7.5h1M5 18h12a3 3 0 0 0 0-6 5 5 0 0 0-9.6-1.4A3.8 3.8 0 0 0 5 18z"/></svg></span><span class="widget-copy"><strong>Clima</strong><small>Condição local</small></span><span class="switch-indicator" aria-hidden="true"></span></button>
+              <button class="widget-toggle" type="button" data-widget="calendar" aria-pressed="false"><span class="widget-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m-3 3h6"/></svg></span><span class="widget-copy"><strong>Agenda</strong><small>Próximos eventos</small></span><span class="switch-indicator" aria-hidden="true"></span></button>
+            </div>
+            <p class="helper-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Clima e Agenda são exemplos para validar a separação dos módulos.</span></p>
+          </section>
+        </div>
+      </section>
+    </div>
+    <section class="panel flow-panel" aria-labelledby="flow-heading"><div class="flow-heading"><h2 id="flow-heading">Mapa proposto do menu</h2><span>Três áreas independentes</span></div>
+      <div class="flow-scroll" tabindex="0" aria-label="Diagrama do menu; role horizontalmente em telas estreitas">
+      <svg class="flow-diagram" viewBox="0 0 1000 100" role="img" aria-labelledby="flow-title flow-description" preserveAspectRatio="xMidYMid meet"><title id="flow-title">Módulos do Tokibi Desktop</title><desc id="flow-description">O menu principal oferece Ambientes, Barra de Tarefas e Widgets e Gadgets. Ajustes permanece como atalho no topo.</desc>
+        <path class="flow-line" d="M210 50H260 M260 18V82 M260 18H305 M260 50H305 M260 82H305"/><path class="flow-arrow" d="m300 14 7 4-7 4zm0 28 7 4-7 4zm0 28 7 4-7 4z"/>
+        <rect class="flow-box" x="20" y="28" width="190" height="44" rx="10"/><rect class="flow-box" x="307" y="5" width="235" height="26" rx="8"/><rect class="flow-box" x="307" y="37" width="235" height="26" rx="8"/><rect class="flow-box-active" x="307" y="69" width="235" height="26" rx="8"/><rect class="flow-box" x="650" y="28" width="280" height="44" rx="10"/>
+        <text class="flow-title" x="40" y="48">Menu principal</text><text class="flow-sub" x="40" y="63">Seleção de módulo</text><text class="flow-title" x="325" y="22">Ambientes · escolher um mundo</text><text class="flow-title" x="325" y="54">Barra de Tarefas · estilo e composição</text><text class="flow-title" x="325" y="86">Widgets e Gadgets · conteúdo</text><text class="flow-title" x="670" y="48">Ajustes</text><text class="flow-sub" x="670" y="63">Atalho preservado no topo</text>
+      </svg>
+      </div>
+    </section>
+    <footer class="footer"><span>Preview navegável · 3 dez 2026 · proposta, sem integração com o Windows</span><span>Abrir no navegador · origem: <code>apps/windows/frontend/index.html</code> + <code>previews/tokibi-taskbar/</code></span></footer>
+  </main>
+  <div class="sr-only" id="announcer" aria-live="polite"></div>
+  <script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const pages = [...document.querySelectorAll('[role="tabpanel"]')];
+    const announcer = document.querySelector('#announcer');
+    const dock = document.querySelector('#mini-dock');
+    const settingsButton = document.querySelector('#settings-button');
+    const settingsPopover = document.querySelector('#settings-popover');
+    function showPage(name, focus = false) {
+      tabs.forEach((tab) => { const selected = tab.dataset.page === name; tab.setAttribute('aria-selected',String(selected)); if(selected) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current'); tab.tabIndex = selected ? 0 : -1; });
+      pages.forEach((page) => { page.hidden = page.id !== `view-${name}`; });
+      const pageLabels = { worlds:'Tokibi Desktop', taskbar:'Barra de Tarefas', widgets:'Widgets e Gadgets' };
+      document.querySelector('#scene-eyebrow').textContent = pageLabels[name];
+      announcer.textContent = name === 'worlds' ? 'Ambientes. Enseada do Sonho selecionada.' : `${pageLabels[name]}.`;
+      settingsPopover.hidden = true; settingsButton.setAttribute('aria-expanded','false');
+      if(focus) tabs.find((tab) => tab.dataset.page === name)?.focus();
+    }
+    tabs.forEach((tab,index) => {
+      tab.addEventListener('click',() => showPage(tab.dataset.page));
+      tab.addEventListener('keydown',(event) => { if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return; event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length; showPage(tabs[next].dataset.page,true); });
+    });
+    document.querySelectorAll('[data-style-choice]').forEach((button) => button.addEventListener('click',() => { document.querySelectorAll('[data-style-choice]').forEach((item) => item.setAttribute('aria-pressed',String(item === button))); dock.dataset.style = button.dataset.styleChoice; const styleName = button.querySelector('.style-name').textContent; document.querySelector('#selected-style-name').textContent = styleName; announcer.textContent = `Estilo ${styleName} selecionado.`; }));
+    const widgets = { music:document.querySelector('#dock-music'), focus:document.querySelector('#dock-focus'), clock:document.querySelector('#dock-clock'), weather:document.querySelector('#dock-weather'), calendar:document.querySelector('#dock-calendar') };
+    document.querySelectorAll('[data-widget]').forEach((button) => button.addEventListener('click',() => { const enabled = button.getAttribute('aria-pressed') !== 'true'; button.setAttribute('aria-pressed',String(enabled)); widgets[button.dataset.widget].hidden = !enabled; const label = button.querySelector('.widget-copy strong').textContent; announcer.textContent = `${label} ${enabled ? 'adicionado à' : 'removido da'} barra demonstrativa.`; }));
+    document.querySelectorAll('[data-go-page]').forEach((button) => button.addEventListener('click',() => showPage(button.dataset.goPage,true)));
+    const desktopToggle = document.querySelector('#desktop-toggle'); const desktopIcons = document.querySelector('#desktop-icons');
+    desktopToggle.addEventListener('click',() => { const showing = desktopToggle.getAttribute('aria-pressed') !== 'true'; desktopToggle.setAttribute('aria-pressed',String(showing)); desktopIcons.hidden = !showing; desktopIcons.setAttribute('aria-hidden',String(!showing)); desktopToggle.setAttribute('aria-label',showing ? 'Ocultar ícones simulados' : 'Mostrar ícones simulados'); desktopToggle.textContent = showing ? 'Ver cena limpa' : 'Ver área de trabalho'; announcer.textContent = showing ? 'Ícones demonstrativos visíveis.' : 'Cena limpa.'; });
+    document.querySelector('#dock-plus').addEventListener('click',() => { showPage('widgets'); document.querySelector('#tab-widgets').focus(); });
+    settingsButton.addEventListener('click',() => { const open = settingsButton.getAttribute('aria-expanded') !== 'true'; settingsButton.setAttribute('aria-expanded',String(open)); settingsPopover.hidden = !open; });
+    document.addEventListener('keydown',(event) => { if(event.key === 'Escape' && !settingsPopover.hidden) { settingsPopover.hidden = true; settingsButton.setAttribute('aria-expanded','false'); settingsButton.focus(); } });
+    showPage('worlds');
+  </script>
+</body>
+</html>

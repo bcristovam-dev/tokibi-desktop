@@ -1,0 +1,18 @@
+[[permission]]
+identifier = "allow-wallpaper-controls"
+description = "A janela principal lê e configura o wallpaper."
+commands.allow = [
+  "wallpaper_monitors", "wallpaper_status", "wallpaper_start", "wallpaper_stop",
+  "wallpaper_pause", "wallpaper_set_theme", "wallpaper_set_intensity",
+  "wallpaper_set_clearance", "wallpaper_set_motion", "wallpaper_set_group_titles",
+]
+
+[[permission]]
+identifier = "allow-taskbar-controls"
+description = "A janela principal ativa, configura e restaura a barra do Windows."
+commands.allow = ["taskbar_set", "taskbar_status"]
+
+[[permission]]
+identifier = "allow-taskbar-surface"
+description = "A janela da barra aplica o layout e aciona os atalhos definidos pelo Core."
+commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_action", "taskbar_geometry"]

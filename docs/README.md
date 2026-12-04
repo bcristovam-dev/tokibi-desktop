@@ -10,6 +10,9 @@ Esta pasta registra a visão, o estado atual do shell e o plano para o wallpaper
 - [Referência técnica Deskland](referencia-deskland.md): o que existe no repositório público, como informa Tokibi e os limites de reutilização.
 - [Roadmap e critérios de aceite](roadmap-e-criterios.md): próximas etapas e condições para considerar o MVP pronto.
 - [Protocolo do host](protocolo-host-wallpaper.md): schema JSON Lines, comandos, eventos e limites do helper Windows.
+- [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
+- [Glossário técnico do código](conceitos/glossario-tecnico-de-codigo.md) para os termos da integração com o Windows.
+- [Substituição da barra de tarefas](seguranca/barra-de-tarefas.md) para permissões, restauração e limites de recuperação.
 - [Preview HTML da moldura Notch](../previews/tokibi-vivo/tokibi-vivo-preview.html): estudo standalone da janela Tokibi Desktop.
 - [ADR-0001: Deskland como base técnica](decisoes/ADR-0001-produto-proprio.md): decisão de produto, arquitetura híbrida e licença.
 
