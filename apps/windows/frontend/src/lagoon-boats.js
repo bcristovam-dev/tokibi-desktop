@@ -111,6 +111,31 @@ function createSailingWake() {
   return { group, draw };
 }
 
+/** Small reflections along the hull of the drifting canoe. */
+export function createCanoeRipples() {
+  const group = svg("g", { transform: "translate(1634 947) rotate(29)", fill: "#75b7ac" });
+  // The paths sit beside the painted hull and end before the stern (x = 0).
+  const upper = svg("path", {
+    d: "M-82 -39Q-69 -38 -56 -32Q-64 -34 -71 -36Z M-50 -29Q-43 -27 -37 -23Q-44 -25 -50 -29Z",
+  });
+  const lower = svg("path", {
+    d: "M-143 54Q-127 55 -109 50Q-128 57 -143 54Z M-102 48Q-95 46 -88 45Q-94 48 -102 48Z",
+  });
+  group.append(upper, lower);
+
+  /** @param {number} time */
+  function draw(time) {
+    const upperSwell = .5 + .5 * swell(time, 6.8);
+    const lowerSwell = .5 + .5 * swell(time + 2.4, 8.3);
+    upper.setAttribute("transform", `translate(0 ${-3 * upperSwell})`);
+    lower.setAttribute("transform", `translate(0 ${3 * lowerSwell})`);
+    upper.setAttribute("opacity", String(.2 * (1 - upperSwell)));
+    lower.setAttribute("opacity", String(.24 * (1 - lowerSwell)));
+  }
+
+  return { group, draw };
+}
+
 /**
  * Shows the patch and its boat together after both resources have loaded.
  * The original hull stays painted in if the cutout or patch is unavailable.

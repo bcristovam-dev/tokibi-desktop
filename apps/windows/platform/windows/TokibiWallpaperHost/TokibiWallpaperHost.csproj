@@ -28,6 +28,15 @@
     <Content Include="../../../frontend/src/lagoon-shore.js" Link="WallpaperSite/scenes/lagoon-shore.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/public/scenes/lagoon-v7.jpg" Link="WallpaperSite/scenes/lagoon-v7.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/public/scenes/lagoon-v7-qhd.png" Link="WallpaperSite/scenes/lagoon-v7-qhd.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/vila-da-virada.jpg" Link="WallpaperSite/scenes/vila-da-virada.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/vila-da-virada-qhd.jpg" Link="WallpaperSite/scenes/vila-da-virada-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/virada-calcada.jpg" Link="WallpaperSite/scenes/assets/virada-calcada.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/natal-em-sao-paulo.jpg" Link="WallpaperSite/scenes/natal-em-sao-paulo.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/natal-em-sao-paulo-qhd.jpg" Link="WallpaperSite/scenes/natal-em-sao-paulo-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/public/scenes/natal-em-sao-paulo-enfeites.png" Link="WallpaperSite/scenes/natal-em-sao-paulo-enfeites.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/sao-paulo-motion.js" Link="WallpaperSite/scenes/sao-paulo-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/sao-paulo-lago.png" Link="WallpaperSite/scenes/assets/sao-paulo-lago.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../frontend/src/assets/sao-paulo-piso.jpg" Link="WallpaperSite/scenes/assets/sao-paulo-piso.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/lagoon-*.png" Link="WallpaperSite/scenes/assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/reactive-terrain.js" Link="WallpaperSite/scenes/reactive-terrain.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/sanctuary-stone.jpg" Link="WallpaperSite/scenes/assets/sanctuary-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

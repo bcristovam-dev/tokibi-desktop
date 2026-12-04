@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, BufRead, BufReader, Read, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
@@ -11,7 +12,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
-const THEMES: [&str; 7] = ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon"];
+// IDs aceitos no comando de wallpaper, vinculados a recursos empacotados pelo host.
+const THEMES: [&str; 9] = [
+    "city",
+    "scriptorium",
+    "forest",
+    "harbor",
+    "sanctuary",
+    "cloister",
+    "lagoon",
+    "polar-village",
+    "natal-em-sao-paulo",
+];
 const STATUS_EVENT: &str = "wallpaper-status";
 const MAX_GROUP_TITLES: usize = 32;
 
@@ -26,13 +38,34 @@ struct GroupTitle {
 #[derive(Default, Clone)]
 struct WallpaperHost(Arc<Mutex<HostState>>);
 
+#[derive(Default)]
+struct WallpaperHosts(Mutex<HashMap<String, WallpaperHost>>);
+
 struct Session {
     child: Child,
     stdin: ChildStdin,
     next_id: u64,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WallpaperDiagnostics {
+    width: u32,
+    height: u32,
+    artwork: ArtworkQuality,
+    automatic_paused: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ArtworkQuality {
+    Standard,
+    Qhd,
+    Procedural,
+}
+
 struct HostState {
+    monitor_id: String,
     session: Option<Session>,
     generation: u64,
     revision: u64,
@@ -40,11 +73,13 @@ struct HostState {
     code: Option<String>,
     layer: Option<String>,
     groups: Option<Vec<Value>>,
+    diagnostics: Option<WallpaperDiagnostics>,
 }
 
 impl Default for HostState {
     fn default() -> Self {
         Self {
+            monitor_id: String::new(),
             session: None,
             generation: 0,
             revision: 0,
@@ -52,13 +87,17 @@ impl Default for HostState {
             code: None,
             layer: None,
             groups: None,
+            diagnostics: None,
         }
     }
 }
 
 impl HostState {
     fn snapshot(&self) -> Value {
-        json!({ "revision": self.revision, "phase": self.phase, "code": self.code, "layer": self.layer, "groups": self.groups })
+        json!({
+            "monitorId": self.monitor_id, "revision": self.revision, "phase": self.phase, "code": self.code, "layer": self.layer,
+            "groups": self.groups, "diagnostics": self.diagnostics,
+        })
     }
 
     fn notify(&mut self, app: &AppHandle) {
@@ -101,7 +140,7 @@ impl WallpaperHost {
         if let Err(error) = write_message(
             &mut stdin,
             &json!({
-                "v": 1, "id": 1, "command": "start", "themeId": theme,
+                "v": 1, "id": 1, "command": "start", "themeId": theme, "monitorId": state.monitor_id,
                 "intensity": intensity, "clearance": clearance, "reducedMotion": reduced_motion,
                 "groupTitles": group_titles,
             }),
@@ -121,6 +160,7 @@ impl WallpaperHost {
         state.code = None;
         state.layer = None;
         state.groups = None;
+        state.diagnostics = None;
         state.notify(app);
         drop(state);
 
@@ -249,6 +289,7 @@ impl WallpaperHost {
         }
         state.layer = None;
         state.groups = None;
+        state.diagnostics = None;
         state.notify(app);
     }
 
@@ -299,6 +340,9 @@ impl WallpaperHost {
                     }
                 };
                 state.layer = Some(layer.into());
+                state.diagnostics = serde_json::from_value::<WallpaperDiagnostics>(event["diagnostics"].clone())
+                    .ok()
+                    .filter(|display| display.width > 0 && display.height > 0);
                 state.code = None;
                 state.notify(app);
             }
@@ -444,8 +488,42 @@ fn send_to_session(
     write_message(&mut session.stdin, &request)
 }
 
+impl WallpaperHosts {
+    fn for_monitor(&self, app: &AppHandle, id: &str) -> Result<WallpaperHost, String> {
+        let displays = app.available_monitors().map_err(|_| "monitor_unavailable")?;
+        if !displays.iter().any(|monitor| monitor.name().is_some_and(|name| name == id)) {
+            return Err("monitor_unavailable".into());
+        }
+        let mut hosts = self.0.lock().map_err(|_| "host_state_unavailable")?;
+        let host = hosts.entry(id.into()).or_insert_with(|| {
+            WallpaperHost(Arc::new(Mutex::new(HostState {
+                monitor_id: id.into(),
+                ..HostState::default()
+            })))
+        });
+        Ok(host.clone())
+    }
+}
+
 #[tauri::command]
-fn wallpaper_status(app: AppHandle, host: State<'_, WallpaperHost>) -> Result<Value, String> {
+fn wallpaper_monitors(app: AppHandle) -> Result<Value, String> {
+    let primary = app.primary_monitor().map_err(|_| "monitor_unavailable")?;
+    let primary_name = primary.as_ref().and_then(|monitor| monitor.name());
+    let mut displays = app.available_monitors().map_err(|_| "monitor_unavailable")?;
+    displays.sort_by_key(|monitor| (monitor.name() != primary_name, monitor.position().x, monitor.position().y));
+    let monitors: Vec<Value> = displays.iter().filter_map(|monitor| {
+        let id = monitor.name()?;
+        Some(json!({
+            "id": id, "primary": Some(id) == primary_name,
+            "width": monitor.size().width, "height": monitor.size().height,
+        }))
+    }).collect();
+    Ok(json!({ "monitors": monitors, "available": host_path(&app).is_some() }))
+}
+
+#[tauri::command]
+fn wallpaper_status(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String) -> Result<Value, String> {
+    let host = hosts.for_monitor(&app, &monitor_id)?;
     let state = host.0.lock().map_err(|_| "host_state_unavailable")?;
     let mut info = state.snapshot();
     info["available"] = json!(host_path(&app).is_some());
@@ -455,14 +533,14 @@ fn wallpaper_status(app: AppHandle, host: State<'_, WallpaperHost>) -> Result<Va
 #[tauri::command]
 fn wallpaper_start(
     app: AppHandle,
-    host: State<'_, WallpaperHost>,
+    hosts: State<'_, WallpaperHosts>, monitor_id: String,
     theme_id: String,
     intensity: u8,
     clearance: u8,
     reduced_motion: bool,
     group_titles: Vec<GroupTitle>,
 ) -> Result<(), String> {
-    host.start(
+    hosts.for_monitor(&app, &monitor_id)?.start(
         &app,
         &theme_id,
         intensity,
@@ -474,56 +552,59 @@ fn wallpaper_start(
 
 #[tauri::command]
 fn wallpaper_set_group_titles(
-    host: State<'_, WallpaperHost>,
+    app: AppHandle,
+    hosts: State<'_, WallpaperHosts>, monitor_id: String,
     mut group_titles: Vec<GroupTitle>,
 ) -> Result<(), String> {
     validate_group_titles(&mut group_titles)?;
-    host.send("setGroupTitles", json!({ "groupTitles": group_titles }))
+    hosts.for_monitor(&app, &monitor_id)?.send("setGroupTitles", json!({ "groupTitles": group_titles }))
 }
 
 #[tauri::command]
-fn wallpaper_stop(app: AppHandle, host: State<'_, WallpaperHost>) -> Result<(), String> {
-    host.stop(&app)
+fn wallpaper_stop(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String) -> Result<(), String> {
+    hosts.for_monitor(&app, &monitor_id)?.stop(&app)
 }
 
 #[tauri::command]
-fn wallpaper_pause(host: State<'_, WallpaperHost>, paused: bool) -> Result<(), String> {
-    host.send(if paused { "pause" } else { "resume" }, json!({}))
+fn wallpaper_pause(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String, paused: bool) -> Result<(), String> {
+    hosts.for_monitor(&app, &monitor_id)?.send(if paused { "pause" } else { "resume" }, json!({}))
 }
 
 #[tauri::command]
-fn wallpaper_set_theme(host: State<'_, WallpaperHost>, theme_id: String) -> Result<(), String> {
+fn wallpaper_set_theme(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String, theme_id: String) -> Result<(), String> {
     validate_theme(&theme_id)?;
-    host.send("setTheme", json!({ "themeId": theme_id }))
+    hosts.for_monitor(&app, &monitor_id)?.send("setTheme", json!({ "themeId": theme_id }))
 }
 
 #[tauri::command]
-fn wallpaper_set_intensity(host: State<'_, WallpaperHost>, intensity: u8) -> Result<(), String> {
+fn wallpaper_set_intensity(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String, intensity: u8) -> Result<(), String> {
     validate_intensity(intensity)?;
-    host.send("setIntensity", json!({ "intensity": intensity }))
+    hosts.for_monitor(&app, &monitor_id)?.send("setIntensity", json!({ "intensity": intensity }))
 }
 
 #[tauri::command]
-fn wallpaper_set_clearance(host: State<'_, WallpaperHost>, clearance: u8) -> Result<(), String> {
+fn wallpaper_set_clearance(app: AppHandle, hosts: State<'_, WallpaperHosts>, monitor_id: String, clearance: u8) -> Result<(), String> {
     validate_clearance(clearance)?;
-    host.send("setClearance", json!({ "clearance": clearance }))
+    hosts.for_monitor(&app, &monitor_id)?.send("setClearance", json!({ "clearance": clearance }))
 }
 
 #[tauri::command]
 fn wallpaper_set_motion(
-    host: State<'_, WallpaperHost>,
+    app: AppHandle,
+    hosts: State<'_, WallpaperHosts>, monitor_id: String,
     reduced_motion: bool,
 ) -> Result<(), String> {
-    host.send(
+    hosts.for_monitor(&app, &monitor_id)?.send(
         "setReducedMotion",
         json!({ "reducedMotion": reduced_motion }),
     )
 }
 
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
-    builder
-        .manage(WallpaperHost::default())
+    crate::taskbar::install(builder)
+        .manage(WallpaperHosts::default())
         .invoke_handler(tauri::generate_handler![
+            wallpaper_monitors,
             wallpaper_status,
             wallpaper_start,
             wallpaper_stop,
@@ -532,12 +613,22 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             wallpaper_set_intensity,
             wallpaper_set_clearance,
             wallpaper_set_motion,
-            wallpaper_set_group_titles
+            wallpaper_set_group_titles,
+            crate::taskbar::taskbar_set,
+            crate::taskbar::taskbar_status,
+            crate::taskbar::taskbar_settings,
+            crate::taskbar::taskbar_layout,
+            crate::taskbar::taskbar_action,
+            crate::taskbar::taskbar_geometry
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                let host = window.state::<WallpaperHost>();
-                let _ = host.stop(window.app_handle());
+                let hosts = window.state::<WallpaperHosts>();
+                if let Ok(hosts) = hosts.0.lock() {
+                    for host in hosts.values() {
+                        let _ = host.stop(window.app_handle());
+                    }
+                };
             }
         })
 }

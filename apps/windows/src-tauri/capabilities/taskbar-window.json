@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "taskbar-window",
+  "description": "Recebe atualizações de aparência na barra do Tokibi.",
+  "windows": ["tokibi-taskbar"],
+  "permissions": [
+    "core:event:allow-listen",
+    "allow-taskbar-surface"
+  ]
+}

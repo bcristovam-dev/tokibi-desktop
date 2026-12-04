@@ -8,7 +8,7 @@ internal sealed class DesktopLayer
     private const uint NoActivate = 0x0010;
     private const uint FrameChanged = 0x0020;
     private const uint ShowWindow = 0x0040;
-    private const uint NextWindow = 2;
+    private const uint PreviousWindow = 3;
     private const int WindowStyle = -16;
     private const int ExtendedStyle = -20;
     private const long Child = 0x40000000;
@@ -32,7 +32,41 @@ internal sealed class DesktopLayer
 
     public string Mode => iconLayer == IntPtr.Zero ? "workerw" : "progman";
 
-    public static async Task<DesktopLayer> AttachAsync(IntPtr wallpaperWindow)
+    public static async Task<DesktopLayer> AttachAsync(IntPtr wallpaperWindow, Rectangle bounds)
+    {
+        // Os hosts de monitores diferentes compartilham a mesma camada do Explorer.
+        using var attachLock = new Mutex(false, @"Local\TokibiDesktop.DesktopLayer.Attach");
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            if (TryEnter(attachLock))
+            {
+                try
+                {
+                    return await AttachToExplorerAsync(wallpaperWindow, bounds);
+                }
+                finally
+                {
+                    attachLock.ReleaseMutex();
+                }
+            }
+            await Task.Delay(50);
+        }
+        throw new InvalidOperationException("desktop_attach_failed");
+    }
+
+    private static bool TryEnter(Mutex attachLock)
+    {
+        try
+        {
+            return attachLock.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task<DesktopLayer> AttachToExplorerAsync(IntPtr wallpaperWindow, Rectangle bounds)
     {
         var progman = FindWindow("Progman", null);
         if (progman == IntPtr.Zero) throw new InvalidOperationException("desktop_shell_unavailable");
@@ -61,28 +95,35 @@ internal sealed class DesktopLayer
         _ = SetParent(wallpaperWindow, layer.parent);
         if (GetParent(wallpaperWindow) != layer.parent)
             throw new InvalidOperationException("desktop_attach_failed");
-        if (!layer.Maintain(wallpaperWindow))
+        if (!layer.Maintain(wallpaperWindow, bounds))
             throw new InvalidOperationException("desktop_position_failed");
         return layer;
     }
 
-    public bool Maintain(IntPtr wallpaperWindow)
+    public bool Maintain(IntPtr wallpaperWindow, Rectangle bounds)
     {
         if (!IsWindow(parent) || GetParent(wallpaperWindow) != parent) return false;
         if (iconLayer != IntPtr.Zero && GetParent(iconLayer) != parent) return false;
-        if (Screen.PrimaryScreen is not { } screen) return false;
-
-        var bounds = screen.Bounds;
-        if (positionedBounds == bounds &&
-            (iconLayer == IntPtr.Zero || GetWindow(iconLayer, NextWindow) == wallpaperWindow)) return true;
+        if (positionedBounds == bounds && IsBelowIcons(wallpaperWindow)) return true;
 
         var origin = new NativePoint { X = bounds.X, Y = bounds.Y };
         if (!ScreenToClient(parent, ref origin)) return false;
         if (!SetWindowPos(wallpaperWindow, iconLayer, origin.X, origin.Y, bounds.Width, bounds.Height,
                 NoActivate | ShowWindow | FrameChanged)) return false;
-        if (iconLayer != IntPtr.Zero && GetWindow(iconLayer, NextWindow) != wallpaperWindow) return false;
+        if (!IsBelowIcons(wallpaperWindow)) return false;
         positionedBounds = bounds;
         return true;
+    }
+
+    private bool IsBelowIcons(IntPtr wallpaperWindow)
+    {
+        if (iconLayer == IntPtr.Zero) return true;
+        for (var window = GetWindow(wallpaperWindow, PreviousWindow); window != IntPtr.Zero;
+             window = GetWindow(window, PreviousWindow))
+        {
+            if (window == iconLayer) return true;
+        }
+        return false;
     }
 
     private static (IntPtr Worker, IntPtr IconView) FindWorker(IntPtr progman, IntPtr icons)

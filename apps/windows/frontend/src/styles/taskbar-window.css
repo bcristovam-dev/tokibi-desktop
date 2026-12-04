@@ -1,0 +1,95 @@
+.taskbar-live {
+  position: absolute;
+  inset: auto 0 0;
+  container-type: inline-size;
+}
+.taskbar-live > .taskbar-preview {
+  --bar-unit: min(.88px, calc((var(--native-height, 48px) - 3px) / 56));
+  display: block;
+  height: var(--native-height, 48px);
+  margin: 0;
+  padding: 0;
+}
+.taskbar-live > .taskbar-preview::before,
+.taskbar-live > .taskbar-preview::after { display: none; }
+.taskbar-native-chrome {
+  position: absolute;
+  bottom: 0;
+  height: calc(var(--native-height, 48px) + 4px);
+  border: 1px solid var(--chrome-edge);
+  border-radius: var(--bar-radius);
+  background: var(--chrome);
+  box-shadow: var(--sheen);
+  pointer-events: none;
+}
+.taskbar-live[data-height="compact"] .taskbar-native-chrome { height: calc(var(--native-height, 48px) + 2px); }
+.taskbar-live[data-format="obsidiana"] .taskbar-native-chrome { border-width: 1px 0 0; border-radius: 0; }
+.taskbar-live[data-format="prisma"] .taskbar-native-chrome,
+.taskbar-live[data-format="prisma"] .taskbar-live-tools:not([hidden]) { border-radius: calc(var(--bar-radius) * .65); }
+.taskbar-native-chrome[data-garland]::after {
+  position: absolute;
+  inset: auto 7px calc(100% - 1px);
+  height: 42px;
+  background:
+    url("../assets/taskbar/christmas-mini-tree.png") left bottom / auto 42px no-repeat,
+    url("../assets/taskbar/christmas-mini-santa.png") right bottom / auto 28px no-repeat,
+    url("../assets/taskbar/christmas-taskbar-garland.png") left bottom / 146px 20px round no-repeat,
+    url("../assets/taskbar/christmas-lights-glow.png") left bottom / 146px 20px round no-repeat;
+  image-rendering: pixelated;
+  content: "";
+}
+.taskbar-native-chrome[data-garland="tray"]::after {
+  height: 24px;
+  background:
+    url("../assets/taskbar/christmas-holly-left.png") left bottom / auto 18px no-repeat,
+    url("../assets/taskbar/christmas-tray-presents.png") right bottom / auto 19px no-repeat,
+    url("../assets/taskbar/christmas-taskbar-garland.png") left bottom / 146px 20px round no-repeat,
+    url("../assets/taskbar/christmas-lights-glow.png") left bottom / 146px 20px round no-repeat;
+}
+.taskbar-live-tools:not([hidden]) {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  height: calc(var(--native-height, 48px) + 4px);
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  padding-inline: 6px;
+  border: 1px solid var(--chrome-edge);
+  border-radius: var(--bar-radius);
+  background: var(--chrome);
+  box-shadow: var(--sheen);
+}
+.taskbar-live[data-height="compact"] .taskbar-live-tools:not([hidden]) { height: calc(var(--native-height, 48px) + 2px); }
+.taskbar-live[data-format="obsidiana"] .taskbar-live-tools:not([hidden]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.taskbar-live-tools .taskbar-preview-widgets { padding: 0; border: 0; }
+.taskbar-live-tools[data-narrow="true"] .taskbar-preview-widgets { display: none; }
+.taskbar-live button {
+  border-color: var(--widget-edge);
+  color: inherit;
+  cursor: pointer;
+}
+.taskbar-live button:hover { box-shadow: inset 0 0 0 1px #ffffff6b; }
+.taskbar-live button:focus-visible { outline-offset: -2px; }
+.taskbar-live-system-action {
+  display: grid;
+  width: calc(24 * var(--bar-unit));
+  height: calc(24 * var(--bar-unit));
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--signal);
+  font-size: calc(18 * var(--bar-unit));
+}
+.taskbar-live-feedback:not([hidden]) {
+  max-width: 160px;
+  color: #ffd2bb;
+  text-wrap: pretty;
+}

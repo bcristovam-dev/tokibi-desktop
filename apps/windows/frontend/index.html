@@ -11,28 +11,28 @@
       <main class="main-frame" aria-label="Tokibi Desktop">
         <header class="frame-titlebar" data-tauri-drag-region="deep">
           <div class="brand-lockup">
-            <span class="brand-mark" aria-hidden="true">T</span>
+            <span class="brand-mark" aria-hidden="true"></span>
             <span class="brand-name">Tokibi <small>Desktop</small></span>
-            <span class="build-state"><i aria-hidden="true"></i> Prévia local</span>
+            <span class="build-state" id="browser-preview-label" hidden>Prévia no navegador</span>
           </div>
-          <div class="window-controls" data-tauri-drag-region="false" aria-label="Controles da janela">
+          <div class="window-controls" data-tauri-drag-region="false" aria-label="Ajustes e controles da janela">
+            <button class="window-control window-control-settings" id="window-settings" type="button" aria-label="Ajustes" title="Ajustes" aria-controls="view-settings" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#settings"/></svg></button>
             <button class="window-control" id="window-minimize" type="button" aria-label="Minimizar" title="Minimizar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#remove"/></svg></button>
             <button class="window-control" id="window-maximize" type="button" aria-label="Maximizar" title="Maximizar" disabled><svg class="material-icon maximize-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#fullscreen"/></svg><svg class="material-icon restore-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#fullscreen-exit"/></svg></button>
             <button class="window-control window-control-close" id="window-close" type="button" aria-label="Fechar" title="Fechar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#close"/></svg></button>
           </div>
         </header>
 
-        <nav class="module-nav" data-tauri-drag-region="deep" aria-label="Seções do Tokibi Desktop">
-          <div class="module-nav-track" role="tablist" aria-label="Seções" data-active="worlds">
-            <span class="module-nav-selection" aria-hidden="true"></span>
-            <button class="module-tab is-active" type="button" role="tab" id="tab-worlds" aria-selected="true" aria-controls="view-worlds" data-view="worlds">
+        <nav class="module-nav" data-tauri-drag-region="deep" aria-label="Navegação principal">
+          <div class="module-nav-track" data-active="worlds" aria-label="Módulos do Tokibi Desktop">
+            <button class="module-tab is-active" type="button" id="tab-worlds" aria-current="page" aria-controls="view-worlds" data-view="worlds">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg></span><span>Ambientes</span>
             </button>
-            <button class="module-tab" type="button" role="tab" id="tab-performance" aria-selected="false" aria-controls="view-performance" tabindex="-1" data-view="performance">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#memory"/></svg></span><span>Desempenho</span>
+            <button class="module-tab" type="button" id="tab-taskbar" aria-controls="view-taskbar" data-view="taskbar">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 15.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 20h10M8 8h2v3H8zm6 0h2v3h-2z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>Barra de Tarefas</span>
             </button>
-            <button class="module-tab" type="button" role="tab" id="tab-settings" aria-selected="false" aria-controls="view-settings" tabindex="-1" data-view="settings">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#settings"/></svg></span><span>Ajustes</span>
+            <button class="module-tab" type="button" id="tab-widgets" aria-controls="view-widgets" data-view="widgets">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 16.75H20M16.75 13.5V20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span><span>Widgets e Gadgets</span>
             </button>
           </div>
         </nav>
@@ -69,8 +69,8 @@
           </defs>
         </svg>
 
-        <section class="desktop-scene" id="desktop-scene" data-theme="city" data-mode="desktop" data-motion="full" data-paused="false" aria-labelledby="scene-title">
-          <div class="scene-art" data-theme="city" aria-hidden="true">
+        <section class="desktop-scene" id="desktop-scene" data-theme="lagoon" data-active-view="worlds" data-mode="scenery" data-motion="full" data-paused="false" aria-labelledby="scene-title">
+          <div class="scene-art" data-theme="lagoon" aria-hidden="true">
             <canvas class="scene-ambient-motion" width="1" height="1"></canvas>
             <div class="scene-moon"></div>
             <div class="scene-haze scene-haze-one"></div>
@@ -83,18 +83,31 @@
             </svg>
           </div>
           <div class="scene-copy">
-            <h1 id="scene-title">Cidade sob a Vigília</h1>
-            <p id="scene-description">Torres antigas, névoa fria e janelas de âmbar.</p>
+            <h1 id="scene-title">Enseada do Sonho</h1>
+            <p id="scene-description">Uma canoa à deriva entre águas turquesa e margens de calcário.</p>
           </div>
           <div class="scene-toolbar">
-            <span class="scene-mode-label">Área de trabalho simulada</span>
+            <label class="scene-monitor" for="wallpaper-monitor-select" hidden>
+              <span>Monitor</span>
+              <select id="wallpaper-monitor-select" class="monitor-select" disabled>
+                <option value="">Prévia local</option>
+              </select>
+            </label>
             <div class="scene-actions">
-              <button class="scene-button desktop-groups-trigger" id="wallpaper-groups-open" type="button" aria-haspopup="dialog" hidden><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg>Grupos do desktop <span id="wallpaper-groups-count" hidden></span></button>
-              <button class="scene-button" id="scene-mode" type="button" aria-controls="desktop-demo"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span>Ver cena limpa</span></button>
-              <button class="scene-button scene-pause" id="scene-pause" type="button"><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg><span>Pausar prévia</span></button>
+              <button class="scene-button scene-wallpaper-toggle apply-button" id="wallpaper-apply" type="button" disabled aria-describedby="apply-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span id="wallpaper-apply-label">Ativar wallpaper</span><svg class="material-icon apply-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#lock"/></svg></button>
+              <button class="scene-button scene-mode-toggle" id="scene-mode" type="button" aria-controls="desktop-demo scene-options" aria-expanded="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span>Ver área de trabalho</span></button>
+              <span class="scene-wallpaper-note sr-only" id="apply-note" role="status">Ativação disponível no app Windows.</span>
+              <details class="scene-options" id="scene-options" hidden>
+                <summary class="scene-button scene-options-trigger" aria-label="Opções da área de trabalho" title="Opções da área de trabalho"><span class="hamburger-icon" aria-hidden="true"></span></summary>
+                <div class="scene-options-panel">
+                  <button class="scene-button scene-wallpaper-pause" id="wallpaper-pause" type="button" hidden><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg><span id="wallpaper-pause-label">Pausar wallpaper</span></button>
+                  <button class="scene-button desktop-groups-trigger" id="wallpaper-groups-open" type="button" aria-haspopup="dialog" hidden><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg>Grupos do desktop <span id="wallpaper-groups-count" hidden></span></button>
+                  <button class="scene-button scene-pause" id="scene-pause" type="button"><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg><span>Pausar prévia</span></button>
+                </div>
+              </details>
             </div>
           </div>
-          <div class="desktop-demo" id="desktop-demo">
+          <div class="desktop-demo" id="desktop-demo" hidden>
             <div class="demo-surface" id="demo-surface" role="group" aria-label="Ícones de exemplo">
               <canvas class="demo-reactive-terrain" width="1" height="1" aria-hidden="true"></canvas>
               <svg class="demo-terrain" aria-hidden="true" focusable="false"></svg>
@@ -120,89 +133,154 @@
               </button>
             </div>
             <div class="demo-footer">
-              <p id="desktop-preview-help">Aproxime os ícones para formar um grupo. Use o + para dar um título.</p>
+              <p id="desktop-preview-help">Arraste para agrupar os ícones. Use + para nomear.</p>
               <button class="demo-reset" id="demo-reset" type="button">Repor ícones</button>
             </div>
           </div>
+          <div class="taskbar-scene-preview" id="taskbar-scene-preview" data-style="glass" aria-hidden="true"></div>
           <div class="scene-grain" aria-hidden="true"></div>
         </section>
 
         <div class="module-viewport">
-          <section class="module-view" id="view-worlds" role="tabpanel" aria-labelledby="tab-worlds">
+          <section class="module-view" id="view-worlds" role="region" aria-labelledby="tab-worlds">
             <div class="world-layout">
               <section class="surface world-catalog" aria-labelledby="catalog-title">
                 <header class="world-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg></span>
-                  <h2 id="catalog-title">Escolha um mundo</h2>
+                  <span class="icon-tile world-catalog-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                      <path d="M8 11a4 4 0 1 1 8 0M12 3v1M5.5 5.5l.8.8m12.2-.8-.8.8"/>
+                      <path d="M3 14c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1M3 19c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/>
+                    </svg>
+                  </span>
+                  <h2 id="catalog-title">Ambientes</h2>
                 </header>
                 <div class="world-grid" id="world-grid" role="group" aria-label="Ambientes disponíveis">
-                  <button class="world-card" type="button" data-theme="lagoon" aria-pressed="false">
+                  <button class="world-card" type="button" data-theme="lagoon" aria-pressed="true">
                     <span class="world-cover" aria-hidden="true"><img src="./scenes/lagoon-v7-thumb.jpg" alt="" width="480" height="270" /></span>
                     <span class="world-card-footer">
                       <span class="world-copy"><strong>Enseada do Sonho</strong><small>Água turquesa · Canoas · Recife</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
                     </span>
                   </button>
-                  <button class="world-card" type="button" data-theme="sanctuary" aria-pressed="false">
-                    <span class="world-cover" aria-hidden="true"><img src="./scenes/sanctuary-thumb.jpg" alt="" width="480" height="270" /></span>
+                  <button class="world-card" type="button" data-theme="polar-village" aria-pressed="false">
+                    <span class="world-cover" aria-hidden="true"><img src="./scenes/vila-da-virada-thumb.jpg" alt="" width="480" height="270" /></span>
                     <span class="world-card-footer">
-                      <span class="world-copy"><strong>Santuário das Águas Azuis</strong><small>Ruínas · Água viva · Vista de cima</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
+                      <span class="world-copy"><strong>Vila da Virada</strong><small>Natal de verão · Réveillon à beira-mar</small></span>
                     </span>
                   </button>
-                  <button class="world-card" type="button" data-theme="cloister" aria-pressed="false">
-                    <span class="world-cover" aria-hidden="true"><img src="./scenes/cloister-thumb.jpg" alt="" width="480" height="270" /></span>
+                  <button class="world-card" type="button" data-theme="natal-em-sao-paulo" aria-pressed="false">
+                    <span class="world-cover" aria-hidden="true"><img src="./scenes/natal-em-sao-paulo-thumb.jpg" alt="" width="480" height="270" /></span>
                     <span class="world-card-footer">
-                      <span class="world-copy"><strong>Claustro do Eclipse</strong><small>Arcos · Velas · Pedra escura</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
-                    </span>
-                  </button>
-                  <button class="world-card" type="button" data-theme="city" aria-pressed="true">
-                    <span class="world-cover" aria-hidden="true">
-                      <svg viewBox="120 65 880 235" preserveAspectRatio="xMidYMid slice" focusable="false"><use href="#art-city"/></svg>
-                    </span>
-                    <span class="world-card-footer">
-                      <span class="world-copy"><strong>Cidade sob a Vigília</strong><small>Chuva · Âmbar · Pedra</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
-                    </span>
-                  </button>
-                  <button class="world-card" type="button" data-theme="scriptorium" aria-pressed="false">
-                    <span class="world-cover" aria-hidden="true">
-                      <svg viewBox="116 18 880 282" preserveAspectRatio="xMidYMid slice" focusable="false"><use href="#art-scriptorium"/></svg>
-                    </span>
-                    <span class="world-card-footer">
-                      <span class="world-copy"><strong>Scriptorium de Âmbar</strong><small>Vitral · Madeira · Estudo</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
-                    </span>
-                  </button>
-                  <button class="world-card" type="button" data-theme="forest" aria-pressed="false">
-                    <span class="world-cover" aria-hidden="true">
-                      <svg viewBox="125 38 850 262" preserveAspectRatio="xMidYMid slice" focusable="false"><use href="#art-forest"/></svg>
-                    </span>
-                    <span class="world-card-footer">
-                      <span class="world-copy"><strong>Bosque da Bruma</strong><small>Galhos · Neblina · Vagalumes</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
-                    </span>
-                  </button>
-                  <button class="world-card" type="button" data-theme="harbor" aria-pressed="false">
-                    <span class="world-cover" aria-hidden="true">
-                      <svg viewBox="130 85 860 215" preserveAspectRatio="xMidYMax slice" focusable="false"><use href="#art-harbor"/></svg>
-                    </span>
-                    <span class="world-card-footer">
-                      <span class="world-copy"><strong>Porto Lunar</strong><small>Lua · Água · Silêncio</small></span>
-                      <svg class="material-icon world-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#check"/></svg>
+                      <span class="world-copy"><strong>Natal em São Paulo</strong><small>Ibirapuera · Ponte Estaiada</small></span>
                     </span>
                   </button>
                 </div>
               </section>
 
-              <aside class="surface world-controls" aria-labelledby="theme-controls-heading">
-                <header class="world-panel-heading">
+            </div>
+          </section>
+
+          <section class="module-view app-module-view" id="view-taskbar" role="region" aria-labelledby="tab-taskbar" hidden>
+            <div class="viewport-heading module-page-heading">
+              <div><h2>Barra de Tarefas</h2><p>Escolha o acabamento, o formato e a altura da barra.</p></div>
+              <button class="taskbar-route-link" id="desktop-taskbar-toggle" type="button" hidden>Aplicar visual do Tokibi</button>
+            </div>
+
+            <section class="surface module-config-panel taskbar-options" aria-labelledby="taskbar-style-heading">
+              <header class="taskbar-style-heading">
+                <div><h3 id="taskbar-style-heading">Escolha o acabamento</h3><p>Compare os temas com o formato e a altura selecionados.</p></div>
+                <span class="selected-style" aria-live="polite">Em uso: <strong id="taskbar-selected-style">Glass</strong></span>
+              </header>
+              <div class="taskbar-style-grid" role="group" aria-label="Estilos da barra de tarefas">
+                <button class="taskbar-style-option" type="button" data-taskbar-style="dark" aria-pressed="false">
+                  <span class="taskbar-style-preview" data-style="dark" aria-hidden="true"></span>
+                  <span class="taskbar-style-copy"><strong>Dark</strong><small>Carvão fosco · contorno sutil</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                </button>
+                <button class="taskbar-style-option" type="button" data-taskbar-style="glass" aria-pressed="true">
+                  <span class="taskbar-style-preview" data-style="glass" aria-hidden="true"></span>
+                  <span class="taskbar-style-copy"><strong>Glass</strong><small>Vidro fumê · transparência leve</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                </button>
+                <button class="taskbar-style-option" type="button" data-taskbar-style="natal" aria-pressed="false">
+                  <span class="taskbar-style-preview" data-style="natal" aria-hidden="true"></span>
+                  <span class="taskbar-style-copy"><strong>Natal</strong><small>Azul-noite · luzes quentes</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                </button>
+              </div>
+              <div class="taskbar-layout-controls" role="group" aria-label="Formato e altura da barra">
+                <fieldset class="segment-control-block">
+                  <legend>Formato</legend>
+                  <div class="segmented-control" role="group" aria-label="Formato da barra de tarefas">
+                    <button class="segment-option" type="button" data-taskbar-format="enseada" aria-pressed="true">Enseada</button>
+                    <button class="segment-option" type="button" data-taskbar-format="obsidiana" aria-pressed="false">Obsidiana</button>
+                    <button class="segment-option" type="button" data-taskbar-format="prisma" aria-pressed="false">Prisma</button>
+                  </div>
+                </fieldset>
+                <fieldset class="segment-control-block">
+                  <legend>Altura</legend>
+                  <div class="segmented-control" role="group" aria-label="Altura da barra de tarefas">
+                    <button class="segment-option" type="button" data-taskbar-height="comfortable" aria-pressed="true">Confortável</button>
+                    <button class="segment-option" type="button" data-taskbar-height="compact" aria-pressed="false">Compacta</button>
+                  </div>
+                </fieldset>
+              </div>
+            </section>
+
+            <aside class="taskbar-config-link">
+              <span class="taskbar-config-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6 15.5h12M8 9v3m4-3v3m4-3v3"/></svg></span>
+              <div class="taskbar-config-copy"><strong>Widgets e Gadgets são configurados em outro módulo</strong><p>A barra exibe os itens que você habilitar. O visual e a disposição ficam aqui.</p></div>
+              <button class="taskbar-route-link" type="button" data-go-page="widgets">Configurar widgets e gadgets →</button>
+            </aside>
+
+            <p class="module-scope-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span id="desktop-taskbar-note">A barra do Tokibi pode ser ativada no aplicativo Windows.</span></p>
+          </section>
+
+          <section class="module-view app-module-view" id="view-widgets" role="region" aria-labelledby="tab-widgets" hidden>
+            <div class="viewport-heading module-page-heading">
+              <div><h2>Widgets e Gadgets</h2><p>Configure em um só lugar o conteúdo que deseja usar com o Tokibi.</p></div>
+              <span class="state-pill state-pill-active">Preferências salvas no app</span>
+            </div>
+
+            <div class="module-config-grid">
+              <section class="surface module-config-panel" aria-labelledby="widgets-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
+                  <div><h3 id="widgets-heading">Widgets da barra</h3><p>Atalhos de informação e controles compactos.</p></div>
+                </header>
+                <div class="module-option-list" role="group" aria-label="Widgets da barra">
+                  <button class="toggle-row module-option-row" type="button" data-widget-option="music" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="6" cy="18" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="17" cy="16" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Música</strong><small>Faixa e controles de reprodução.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                  <button class="toggle-row module-option-row" type="button" data-widget-option="focus" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4l2 1M9 2h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Foco</strong><small>Temporizador e ciclos de concentração.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                  <button class="toggle-row module-option-row" type="button" data-widget-option="clock" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Relógio</strong><small>Hora e data em um espaço compacto.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                </div>
+              </section>
+
+              <section class="surface module-config-panel" aria-labelledby="gadgets-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 9v-7h7v7z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7"/></svg></span>
+                  <div><h3 id="gadgets-heading">Gadgets</h3><p>Peças rápidas de informação para o seu espaço.</p></div>
+                </header>
+                <div class="module-option-list" role="group" aria-label="Gadgets disponíveis">
+                  <button class="toggle-row module-option-row" type="button" data-gadget-option="weather" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="15.5" cy="7.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15.5 2v1M21 7.5h1M5 18h12a3 3 0 0 0 0-6 5 5 0 0 0-9.6-1.4A3.8 3.8 0 0 0 5 18z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span class="toggle-copy"><strong>Clima</strong><small>Condição atual e temperatura local.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                  <button class="toggle-row module-option-row" type="button" data-gadget-option="calendar" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m-3 3h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"/></svg><span class="toggle-copy"><strong>Agenda</strong><small>Próximos eventos e compromissos.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                </div>
+              </section>
+            </div>
+
+            <p class="module-scope-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span>As escolhas são guardadas no Tokibi Desktop. Elas ainda não alteram a barra, a bandeja ou o Explorer do Windows.</span></p>
+          </section>
+
+          <section class="module-view" id="view-settings" role="region" aria-label="Ajustes" tabindex="0" hidden>
+            <div class="viewport-heading settings-heading">
+              <div class="settings-heading-copy"><h2>Ajustes</h2><p>Configure o ambiente, o wallpaper e as preferências do Tokibi Desktop.</p></div>
+              <span class="state-pill state-pill-active">Salvo automaticamente</span>
+            </div>
+
+            <div class="settings-core-layout">
+              <section class="surface settings-panel settings-theme-controls" aria-labelledby="theme-controls-heading">
+                <header class="settings-panel-heading">
                   <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#tune"/></svg></span>
                   <div class="world-panel-heading-copy">
-                    <h2 id="theme-controls-heading">Configurar tema</h2>
-                    <p id="theme-controls-title">Cidade sob a Vigília</p>
+                    <h3 id="theme-controls-heading">Configurar tema</h3>
+                    <p id="theme-controls-title">Enseada do Sonho</p>
                   </div>
+                  <span class="state-pill settings-theme-monitor" id="theme-controls-monitor" hidden></span>
                 </header>
                 <div class="control-list">
                   <label class="control-block" for="icon-clearance">
@@ -216,51 +294,61 @@
                     <span class="range-ends"><span>Suave</span><span>Envolvente</span></span>
                   </label>
                   <button class="toggle-row" id="motion-toggle" type="button" aria-pressed="false">
-                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><span class="toggle-copy"><strong>Reduzir movimento</strong><small>Suaviza as animações da prévia.</small></span><span class="switch-track" aria-hidden="true"><i></i></span>
+                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><span class="toggle-copy"><strong>Reduzir movimento</strong><small>Suaviza as animações do Tokibi.</small></span><span class="switch-track" aria-hidden="true"><i></i></span>
                   </button>
                 </div>
-                <div class="apply-area">
-                  <div class="wallpaper-actions">
-                    <button class="apply-button" id="wallpaper-apply" type="button" disabled aria-describedby="apply-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span id="wallpaper-apply-label">Ativar no desktop</span><svg class="material-icon apply-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#lock"/></svg></button>
-                    <button class="wallpaper-pause" id="wallpaper-pause" type="button" aria-label="Pausar wallpaper" hidden><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg></button>
-                  </div>
-                  <p class="apply-note" id="apply-note" role="status">Ativação disponível no app Windows.</p>
+              </section>
+
+              <article class="surface settings-panel settings-status-card" aria-labelledby="settings-monitor-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg></span>
+                  <div><h3 id="settings-monitor-heading">Wallpaper e monitor</h3><p id="performance-monitor-note">Ative o wallpaper para ver os dados do monitor.</p></div>
+                </header>
+                <div class="settings-status-badges"><span class="state-pill" id="wallpaper-state">Prévia local</span><span class="state-pill" id="wallpaper-monitor">Monitor principal</span></div>
+                <p class="settings-note" id="performance-wallpaper-note" role="status">A prévia está disponível nesta janela.</p>
+                <dl class="performance-details">
+                  <div><dt>Resolução física</dt><dd id="performance-resolution">—</dd></div>
+                  <div><dt>Arte carregada</dt><dd id="performance-artwork">—</dd></div>
+                  <div><dt>Pausa automática</dt><dd><span class="state-pill" id="performance-auto-pause">Em espera</span></dd></div>
+                </dl>
+                <p class="settings-note" id="performance-pause-note">Pausa a animação quando uma janela cobre este monitor.</p>
+              </article>
+            </div>
+
+            <div class="settings-layout">
+              <section class="surface settings-panel" aria-labelledby="settings-preview-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg></span>
+                  <div><h3 id="settings-preview-heading">Restauração</h3><p>Reponha os ícones de exemplo ou as opções visuais.</p></div>
+                </header>
+                <div class="settings-action-row">
+                  <div><strong>Posições dos ícones</strong><small>Volta os ícones da prévia para a organização original.</small></div>
+                  <button class="settings-action" id="settings-reset-layout" type="button">Repor posições</button>
                 </div>
+                <div class="settings-action-row">
+                  <div><strong>Opções visuais</strong><small>Restaura os ajustes do monitor selecionado.</small></div>
+                  <button class="settings-action" id="settings-reset-preferences" type="button">Restaurar opções</button>
+                </div>
+              </section>
+
+              <section class="surface settings-panel" aria-labelledby="settings-data-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#save"/></svg></span>
+                  <div><h3 id="settings-data-heading">Dados e privacidade</h3><p>Suas escolhas ficam neste dispositivo.</p></div>
+                </header>
+                <dl class="settings-facts">
+                  <div><dt>Preferências</dt><dd>Salvas localmente</dd></div>
+                  <div><dt>Conta e sincronização</dt><dd>Não utilizadas</dd></div>
+                </dl>
+                <p class="settings-note">O Tokibi não lê nomes nem conteúdo dos arquivos para montar a paisagem.</p>
+              </section>
+
+              <aside class="settings-about" aria-labelledby="settings-about-heading">
+                <header class="settings-panel-heading">
+                  <span class="brand-mark" aria-hidden="true"></span>
+                  <div><h3 id="settings-about-heading">Tokibi Desktop</h3><p>Ambientes customizados para Windows.</p></div>
+                </header>
               </aside>
-            </div>
-          </section>
-
-          <section class="module-view" id="view-performance" role="tabpanel" aria-labelledby="tab-performance" tabindex="0" hidden>
-            <div class="viewport-heading"><h2>Desempenho</h2></div>
-            <div class="status-grid">
-              <article class="surface info-card">
-                <div class="info-card-top"><span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#memory"/></svg></span><span class="state-pill state-pill-active" id="wallpaper-state">Prévia local</span></div>
-                <h3>Wallpaper</h3><p>Estado da cena na área de trabalho do Windows.</p>
-              </article>
-              <article class="surface info-card">
-                <div class="info-card-top"><span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg></span><span class="state-pill" id="wallpaper-monitor">Aguardando ativação</span></div>
-                <h3>Monitores</h3><p>A primeira integração usa o monitor principal.</p>
-              </article>
-              <article class="surface info-card">
-                <div class="info-card-top"><span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg></span><span class="state-pill">Planejada</span></div>
-                <h3>Pausa automática</h3><p>Planejada para quando a área de trabalho estiver encoberta.</p>
-              </article>
-            </div>
-          </section>
-
-          <section class="module-view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
-            <div class="viewport-heading"><h2>Ajustes</h2></div>
-            <div class="status-grid settings-grid">
-              <article class="surface info-card">
-                <div class="info-card-top"><span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#save"/></svg></span><span class="state-pill state-pill-active">Neste dispositivo</span></div>
-                <h3>Preferências da prévia</h3>
-                <p>O ambiente, a intensidade e o movimento são salvos automaticamente.</p>
-              </article>
-              <article class="surface info-card">
-                <div class="info-card-top"><span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#settings"/></svg></span><span class="state-pill">Planejada</span></div>
-                <h3>Integração com o Windows</h3>
-                <p>Inicialização com o sistema e perfis por monitor estão em planejamento.</p>
-              </article>
             </div>
           </section>
         </div>
@@ -300,8 +388,46 @@
           </div>
         </form>
       </dialog>
+      <dialog class="group-editor settings-reset-dialog" id="settings-reset-dialog" aria-labelledby="settings-reset-heading">
+        <form method="dialog">
+          <h2 id="settings-reset-heading">Restaurar opções visuais?</h2>
+          <p>O ambiente, a intensidade, a margem dos ícones e o movimento voltam aos valores iniciais para o monitor selecionado ou para a prévia local.</p>
+          <div class="group-editor-actions">
+            <button type="submit" value="cancel">Cancelar</button>
+            <button class="group-editor-save" type="submit" value="restore">Restaurar opções</button>
+          </div>
+        </form>
+      </dialog>
       <div class="sr-only" id="live-region" role="status" aria-live="polite"></div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <template id="taskbar-preview-template">
+      <span class="taskbar-preview">
+        <span class="taskbar-preview-dock">
+          <span class="taskbar-preview-apps">
+            <span class="taskbar-preview-slot" data-taskbar-action="apps"><svg><use href="./icons/taskbar-icons.svg#grid"/></svg></span>
+            <span class="taskbar-preview-slot taskbar-preview-folder" data-taskbar-action="files"><svg><use href="./icons/taskbar-icons.svg#folder"/></svg></span>
+            <span class="taskbar-preview-slot" data-taskbar-action="browser"><svg><use href="./icons/taskbar-icons.svg#web"/></svg></span>
+            <span class="taskbar-preview-slot" data-taskbar-action="music"><svg><use href="./icons/taskbar-icons.svg#music"/></svg></span>
+            <span class="taskbar-preview-slot taskbar-preview-brand" data-taskbar-action="settings"><svg><use href="./icons/taskbar-icons.svg#tokibi"/></svg></span>
+          </span>
+          <span class="taskbar-preview-widgets">
+            <span class="taskbar-preview-widget" data-preview-widget="music" data-taskbar-action="music"><svg><use href="./icons/taskbar-icons.svg#music"/></svg><strong>Maré mansa</strong></span>
+            <span class="taskbar-preview-widget" data-preview-widget="focus" data-taskbar-action="focus"><svg><use href="./icons/taskbar-icons.svg#focus-dial"/></svg><strong>25:00</strong></span>
+            <span class="taskbar-preview-widget" data-preview-widget="clock"><strong>16:20</strong></span>
+          </span>
+          <span class="taskbar-preview-add" data-taskbar-action="widgets"><svg><use href="./icons/taskbar-icons.svg#plus"/></svg></span>
+        </span>
+        <span class="taskbar-preview-tray">
+          <svg class="taskbar-preview-tray-arrow"><use href="./icons/taskbar-icons.svg#up"/></svg>
+          <span class="taskbar-preview-status">
+            <svg><use href="./icons/taskbar-icons.svg#network"/></svg>
+            <svg><use href="./icons/taskbar-icons.svg#icon-volume"/></svg>
+            <svg><use href="./icons/taskbar-icons.svg#battery"/></svg>
+          </span>
+          <span class="taskbar-preview-time"><time>16:20</time><small>03/12/2026</small></span>
+        </span>
+      </span>
+    </template>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

@@ -5,6 +5,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace TokibiWallpaperHost;
 
+internal sealed record WallpaperDiagnostics(int width, int height, string artwork, bool automaticPaused);
+
 internal sealed class WallpaperWindow : Form
 {
     private const string SceneHost = "tokibi-wallpaper.local";
@@ -26,7 +28,12 @@ internal sealed class WallpaperWindow : Form
     private string? activeTheme;
     private bool manuallyPaused;
     private bool animationPaused;
+    private (string Phase, WallpaperDiagnostics? Diagnostics)? lastPlaybackReport;
     private bool reducedMotionEnabled;
+    private string? monitorId;
+    private Mutex? monitorLock;
+
+    private Screen? TargetScreen => Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == monitorId);
 
     public WallpaperWindow(JsonLineProtocol protocol)
     {
@@ -44,6 +51,7 @@ internal sealed class WallpaperWindow : Form
             shellWatch.Dispose();
             dragWatch.Dispose();
             desktopLayoutTimer?.Dispose();
+            monitorLock?.Dispose();
             if (browser.CoreWebView2 is { } core)
                 core.WebMessageReceived -= OnDesktopGroupsReport;
         };
@@ -72,6 +80,7 @@ internal sealed class WallpaperWindow : Form
                 switch (command.Name)
                 {
                     case "start":
+                        SelectMonitor(command.MonitorId);
                         await StartWallpaperAsync(command.ThemeId!, command.Intensity!.Value, command.Clearance!.Value, command.ReducedMotion ?? false, command.GroupTitles ?? []);
                         break;
                     case "setTheme":
@@ -79,6 +88,7 @@ internal sealed class WallpaperWindow : Form
                         await PostStateAsync(themeId: command.ThemeId);
                         activeTheme = command.ThemeId;
                         RefreshDragWatch();
+                        ReportPlayback();
                         break;
                     case "setIntensity":
                         EnsureStarted();
@@ -102,13 +112,13 @@ internal sealed class WallpaperWindow : Form
                         EnsureStarted();
                         RefreshPlayback(true);
                         manuallyPaused = true;
-                        protocol.WriteWallpaperState("paused", attachedLayer?.Mode);
+                        ReportPlayback();
                         break;
                     case "resume":
                         EnsureStarted();
                         RefreshPlayback(false);
                         manuallyPaused = false;
-                        protocol.WriteWallpaperState("active", attachedLayer?.Mode);
+                        ReportPlayback();
                         break;
                     case "shutdown":
                         await StopWallpaperAsync();
@@ -136,6 +146,21 @@ internal sealed class WallpaperWindow : Form
         {
             commandGate.Release();
         }
+    }
+
+    private void SelectMonitor(string? requestedId)
+    {
+        if (isStarted) throw new InvalidOperationException("already_started");
+        monitorId = requestedId ?? Screen.PrimaryScreen?.DeviceName;
+        var target = TargetScreen ?? throw new InvalidOperationException("monitor_unavailable");
+        var key = Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(target.DeviceName));
+        var sessionLock = new Mutex(false, @"Local\TokibiDesktop.WallpaperHost." + key, out var created);
+        if (!created)
+        {
+            sessionLock.Dispose();
+            throw new InvalidOperationException("host_already_running");
+        }
+        monitorLock = sessionLock;
     }
 
     private async Task StartWallpaperAsync(string themeId, int intensity, int clearance, bool reducedMotion, GroupTitleSnapshot[] groupTitles)
@@ -192,20 +217,27 @@ internal sealed class WallpaperWindow : Form
             Close();
             return;
         }
-        attachedLayer = await DesktopLayer.AttachAsync(Handle);
+        var target = TargetScreen ?? throw new InvalidOperationException("monitor_unavailable");
+        attachedLayer = await DesktopLayer.AttachAsync(Handle, target.Bounds);
         isStarted = true;
         activeTheme = themeId;
         reducedMotionEnabled = reducedMotion;
         RefreshPlayback(manuallyPaused);
         shellWatch.Start();
-        protocol.WriteWallpaperState("active", attachedLayer.Mode);
+        ReportPlayback();
         StartDesktopLayoutFeed();
     }
 
     private void RefreshDesktop()
     {
         if (attachedLayer is null) return;
-        if (!IsHandleCreated || !attachedLayer.Maintain(Handle))
+        var target = TargetScreen;
+        if (target is null)
+        {
+            EndWithError("monitor_unavailable");
+            return;
+        }
+        if (!IsHandleCreated || !attachedLayer.Maintain(Handle, target.Bounds))
         {
             EndWithError("desktop_layer_lost");
             return;
@@ -215,6 +247,7 @@ internal sealed class WallpaperWindow : Form
         {
             PublishArtworkQuality();
             RefreshPlayback(manuallyPaused);
+            ReportPlayback();
         }
         catch (Exception exception) when (exception is COMException or InvalidOperationException)
         {
@@ -222,9 +255,30 @@ internal sealed class WallpaperWindow : Form
         }
     }
 
+    /// <summary>Publica o estado e a qualidade da arte quando mudam, com base no monitor que hospeda a cena.</summary>
+    private void ReportPlayback()
+    {
+        if (attachedLayer is not { } layer) return;
+
+        var phase = manuallyPaused ? "paused" : "active";
+        WallpaperDiagnostics? diagnostics = null;
+        if (TargetScreen is { } screen)
+        {
+            var artwork = activeTheme is "lagoon" or "sanctuary" or "cloister" or "polar-village" or "natal-em-sao-paulo"
+                ? (qhdArtwork == true ? "qhd" : "standard")
+                : "procedural";
+            diagnostics = new(screen.Bounds.Width, screen.Bounds.Height, artwork, animationPaused && !manuallyPaused);
+        }
+
+        var report = (phase, diagnostics);
+        if (lastPlaybackReport == report) return;
+        protocol.WriteWallpaperState(phase, layer.Mode, diagnostics);
+        lastPlaybackReport = report;
+    }
+
     private void RefreshPlayback(bool manualPause)
     {
-        var shouldPause = manualPause || (Screen.PrimaryScreen is { } screen && DesktopCoverage.IsCovered(screen));
+        var shouldPause = manualPause || (TargetScreen is { } screen && DesktopCoverage.IsCovered(screen));
         if (animationPaused != shouldPause)
         {
             var core = browser.CoreWebView2 ?? throw new InvalidOperationException("renderer_unavailable");
@@ -237,7 +291,7 @@ internal sealed class WallpaperWindow : Form
 
     private void PublishArtworkQuality()
     {
-        if (browser.CoreWebView2 is not { } core || Screen.PrimaryScreen is not { } monitor)
+        if (browser.CoreWebView2 is not { } core || TargetScreen is not { } monitor)
             return;
 
         // PerMonitorV2 gives us physical monitor pixels, independent of the Windows scale setting.
@@ -305,9 +359,11 @@ internal sealed class WallpaperWindow : Form
             animationPaused ? Timeout.Infinite : 0, animationPaused ? Timeout.Infinite : 900);
     }
 
+    /// <summary>Limita a projeção do arraste às cenas com terreno reativo e descarta o arraste ao desativá-la.</summary>
     private void RefreshDragWatch()
     {
-        dragWatch.Enabled = isStarted && activeTheme is ("sanctuary" or "cloister" or "lagoon") && !animationPaused && !reducedMotionEnabled;
+        dragWatch.Enabled = isStarted && activeTheme is ("sanctuary" or "cloister" or "lagoon" or "polar-village" or "natal-em-sao-paulo")
+            && !animationPaused && !reducedMotionEnabled;
         if (dragWatch.Enabled) return;
         dragTracker.Reset();
         lastDrag = null;
@@ -341,7 +397,7 @@ internal sealed class WallpaperWindow : Form
 
         try
         {
-            if (attachedLayer is null || Screen.PrimaryScreen is not { } screen)
+            if (attachedLayer is null || TargetScreen is not { } screen)
                 return;
 
             var monitor = screen.Bounds;
@@ -430,7 +486,7 @@ internal sealed class WallpaperWindow : Form
         if (exception is InvalidOperationException invalid && new[]
             {
                 "already_started", "desktop_shell_unavailable", "desktop_layer_unavailable",
-                "desktop_attach_failed", "desktop_position_failed", "primary_monitor_unavailable",
+                "desktop_attach_failed", "desktop_position_failed", "monitor_unavailable", "host_already_running",
                 "renderer_navigation_failed", "renderer_unavailable", "wallpaper_not_started",
             }.Contains(invalid.Message, StringComparer.Ordinal))
             return invalid.Message;

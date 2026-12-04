@@ -30,20 +30,22 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
 
   let groups: DesktopGroup[] = [];
   let hasLayout = false;
-  let titles = readTitles();
+  let storageKey = STORAGE_KEY;
+  let titles = readTitles(storageKey);
+  let displaySize = { width: window.screen.width, height: window.screen.height };
   let assigned = new Map<string, GroupTitle>();
   let editingGroup: DesktopGroup | undefined;
   let changed: () => void = () => {};
   let saveTimer = 0;
 
   function getDistance(a: Pick<GroupTitle, "x" | "y">, b: Pick<DesktopGroup, "x" | "y">): number {
-    const screenWidth = Math.max(1, window.screen.width);
-    const screenHeight = Math.max(1, window.screen.height);
+    const screenWidth = Math.max(1, displaySize.width);
+    const screenHeight = Math.max(1, displaySize.height);
     return Math.hypot((a.x - b.x) * screenWidth, (a.y - b.y) * screenHeight);
   }
 
   function matchRadius(): number {
-    return Math.max(112, Math.min(window.screen.width, window.screen.height) * 0.14);
+    return Math.max(112, Math.min(displaySize.width, displaySize.height) * 0.14);
   }
 
   function matchTitles(): boolean {
@@ -86,7 +88,10 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     groups = detected;
     if (matchTitles()) {
       window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(persistTitles, 180);
+      saveTimer = window.setTimeout(() => {
+        saveTimer = 0;
+        persistTitles();
+      }, 180);
     }
     render();
   }
@@ -95,7 +100,7 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     if (groups.length) return "";
     return hasLayout
       ? "Nenhum grupo detectado. Aproxime dois ou mais ícones no desktop."
-      : "Buscando grupos no monitor principal…";
+      : "Buscando grupos no monitor selecionado…";
   }
 
   function render(): void {
@@ -182,10 +187,10 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     if (saved) announce(title ? "Título do grupo salvo." : "Título do grupo removido.");
   }
 
-  function persistTitles(): boolean {
-    changed();
+  function persistTitles(notify = true): boolean {
+    if (notify) changed();
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(titles));
+      window.localStorage.setItem(storageKey, JSON.stringify(titles));
       return true;
     } catch {
       announce("Não foi possível salvar os títulos dos grupos neste dispositivo.");
@@ -212,7 +217,22 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
 
   render();
   return {
-    getTitles: () => titles.map((title) => ({ ...title })),
+    selectMonitor(display: { id: string; primary: boolean; width: number; height: number } | undefined) {
+      if (saveTimer) {
+        window.clearTimeout(saveTimer);
+        saveTimer = 0;
+        persistTitles(false);
+      }
+      setGroups(false, null);
+      assigned = new Map();
+      displaySize = display ?? window.screen;
+      storageKey = display ? STORAGE_KEY + "." + display.id : STORAGE_KEY;
+      titles = readTitles(storageKey, display?.primary === true);
+    },
+    getTitles: (display?: { id: string; primary: boolean }) => {
+      const source = display ? readTitles(STORAGE_KEY + "." + display.id, display.primary) : titles;
+      return source.map((title) => ({ ...title }));
+    },
     setGroups,
     onTitlesChanged: (callback: () => void) => { changed = callback; },
   };
@@ -227,9 +247,9 @@ function isDesktopGroup(value: unknown): value is DesktopGroup {
     && Number.isInteger(group.count) && group.count! >= 2 && group.count! <= 512;
 }
 
-function readTitles(): GroupTitle[] {
+function readTitles(key: string, useLegacy = false): GroupTitle[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key) ?? (useLegacy ? window.localStorage.getItem(STORAGE_KEY) : null);
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
