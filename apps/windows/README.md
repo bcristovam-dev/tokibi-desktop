@@ -10,9 +10,10 @@ Este é o aplicativo independente do Tokibi para wallpapers vivos. O Tokibi Dock
 - Host separado em C#/.NET 10 + WinForms/WebView2, com cena local e protocolo JSON Lines versionado.
 - Core Rust com comandos fechados para iniciar, pausar, retomar, trocar tema/intensidade e encerrar o helper.
 - Ativação experimental no monitor principal pelas builds de desenvolvimento com o helper compilado.
-- A cena ativa consulta somente os retângulos visíveis dos ícones do monitor principal e adapta a composição com áreas atmosféricas. A margem configurada na interface também controla essa composição.
+- A cena ativa usa a posição, a seleção e chaves locais dos ícones do Explorer para adaptar as áreas atmosféricas.
 - Com o wallpaper ativo, abra **Grupos do desktop** no topo da cena e escolha **Dar título** ao lado do grupo desejado. A posição aproximada ajuda a localizar o grupo e o texto aparece junto aos ícones no desktop.
-- Títulos e âncoras normalizadas são salvos localmente; nomes e caminhos dos itens reais não são lidos. O simulador segue disponível para experimentar títulos e posicionamento manual sem ativar o wallpaper.
+- O título é salvo localmente para o conjunto de ícones. Ele acompanha o grupo quando a composição muda de lugar e reaparece ao reunir os mesmos ícones. Para mover o conjunto, selecione os ícones no desktop com Ctrl e arraste a seleção. O posicionamento segue as opções de organização do Explorer.
+- As chaves são derivadas dos nomes acessíveis fornecidos pelo Explorer. Renomear um ícone pode mudar sua chave. Quando há nomes iguais na captura, o Tokibi mantém o terreno e deixa o grupo sem associação de título até identificá-lo de forma única. Títulos antigos por posição aparecem como sugestão no editor.
 
 ## Preparar o ambiente
 
@@ -47,7 +48,7 @@ Na Enseada, os grupos de ícones acompanham o contorno do terreno em terra firme
 
 Na **Vila da Virada**, a espuma avança pela praia, os lampiões cintilam no casario e pequenos fogos de Réveillon aparecem sobre o mar em intervalos. Os grupos de ícones usam a textura do calçadão de pedra portuguesa. O host inclui uma versão QHD (2560 × 1440) redimensionada da pintura de 1672 × 941.
 
-Em **Natal em São Paulo**, a árvore do Ibirapuera e a Ponte Estaiada aparecem na mesma composição artística. As ondulações movem os próprios reflexos do lago, com um brilho que acompanha a estrela. A iluminação sobe pela árvore até a estrela e percorre os cabos da ponte em um ciclo de 14 segundos. Pares de faróis e lanternas percorrem três vias com rastros que acompanham as curvas. Os grupos de ícones usam uma textura do piso do parque. A arte QHD vem do refinamento da pintura original no ComfyUI, com super-resolução Real-ESRGAN x2 e detalhes retrabalhados pelo SDXL em recortes sobrepostos.
+Em **Natal em São Paulo**, a árvore do Ibirapuera e a Ponte Estaiada aparecem na mesma composição artística. As ondulações movem os reflexos do lago, com um brilho que acompanha a estrela. A iluminação sobe pela árvore até a estrela e percorre os cabos da ponte em um ciclo de 14 segundos. Pares de faróis e lanternas percorrem três vias com rastros que acompanham as curvas. Uma estrela e um cordão de luzes brilham suavemente em duas fachadas. Os enfeites continuam visíveis com movimento reduzido. Um cordão de luz e um sombreado translúcido delimitam os grupos de ícones. A arte QHD vem do refinamento da pintura original no ComfyUI, com super-resolução Real-ESRGAN x2 e detalhes retrabalhados pelo SDXL em recortes sobrepostos.
 
 Arraste um ícone para perto de outro para ver as plataformas de pedra se juntarem. Ao separar os ícones, a margem se divide. **Margem dos ícones** ajusta o espaço do terreno ao redor deles. O fluxo também está disponível na área de trabalho simulada.
 

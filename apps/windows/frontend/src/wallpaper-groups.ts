@@ -6,13 +6,19 @@ export interface DesktopGroup {
 }
 
 export interface GroupTitle {
+  /** Chave da composição. Ausente só em títulos legados usados como sugestão. */
+  id?: string;
   x: number;
   y: number;
   title: string;
 }
 
-const STORAGE_KEY = "tokibi-desktop.wallpaper-group-titles.v1";
+const STORAGE_KEY = "tokibi-desktop.wallpaper-group-titles.v2";
+const LEGACY_KEY = "tokibi-desktop.wallpaper-group-titles.v1";
 const MAX_TITLES = 32;
+
+/** @param id Chave do conjunto de ícones derivada no renderizador do wallpaper. */
+const isGroupIdentity = (id: unknown): id is string => typeof id === "string" && /^m-[a-f0-9]{32}$/.test(id);
 
 export function setupWallpaperGroups(announce: (message: string) => void) {
   const list = document.querySelector<HTMLUListElement>("#wallpaper-groups-list")!;
@@ -30,13 +36,13 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
 
   let groups: DesktopGroup[] = [];
   let hasLayout = false;
-  let storageKey = STORAGE_KEY;
-  let titles = readTitles(storageKey);
+  let titles = Array.from(new Map(readTitles(STORAGE_KEY)
+    .filter(({ id }) => isGroupIdentity(id)).map(title => [title.id, title])).values());
+  let legacyTitles = readTitles(LEGACY_KEY);
   let displaySize = { width: window.screen.width, height: window.screen.height };
   let assigned = new Map<string, GroupTitle>();
   let editingGroup: DesktopGroup | undefined;
   let changed: () => void = () => {};
-  let saveTimer = 0;
 
   function getDistance(a: Pick<GroupTitle, "x" | "y">, b: Pick<DesktopGroup, "x" | "y">): number {
     const screenWidth = Math.max(1, displaySize.width);
@@ -48,34 +54,16 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     return Math.max(112, Math.min(displaySize.width, displaySize.height) * 0.14);
   }
 
-  function matchTitles(): boolean {
-    const next = new Map<string, GroupTitle>();
-    const used = new Set<GroupTitle>();
-    let moved = false;
-    for (const group of groups) {
-      let nearest: GroupTitle | undefined;
-      let nearestDistance = matchRadius();
-      for (const title of titles) {
-        if (used.has(title)) continue;
-        const distance = getDistance(title, group);
-        if (distance < nearestDistance) {
-          nearest = title;
-          nearestDistance = distance;
-        }
-      }
-      if (!nearest) continue;
-      used.add(nearest);
-      next.set(group.id, nearest);
-      if (getDistance(nearest, group) >= 18) {
-        nearest.x = group.x;
-        nearest.y = group.y;
-        moved = true;
-      }
-    }
-    assigned = next;
-    return moved;
+  /** Indexa os títulos pela composição, independentemente de onde o grupo apareça. */
+  function matchTitles(): void {
+    assigned = new Map(titles.flatMap(title => title.id ? [[title.id, title]] : []));
   }
 
+  /**
+   * Atualiza a lista a partir da captura confirmada do monitor.
+   * @param running Indica que o wallpaper desse monitor está ativo.
+   * @param next Grupos confirmados pelo host, ou nulo enquanto aguarda a primeira leitura.
+   */
   function setGroups(running: boolean, next: DesktopGroup[] | null): void {
     trigger.hidden = !running;
     hasLayout = running && next !== null;
@@ -86,13 +74,7 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     const detected = running && next ? next.filter(isDesktopGroup).slice(0, MAX_TITLES) : [];
     if (JSON.stringify(detected) === JSON.stringify(groups) && empty.textContent === emptyMessage()) return;
     groups = detected;
-    if (matchTitles()) {
-      window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => {
-        saveTimer = 0;
-        persistTitles();
-      }, 180);
-    }
+    matchTitles();
     render();
   }
 
@@ -103,6 +85,7 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
       : "Buscando grupos no monitor selecionado…";
   }
 
+  /** Atualiza as linhas e limita a edição aos grupos com composição identificável. */
   function render(): void {
     count.textContent = String(groups.length);
     count.hidden = !hasLayout;
@@ -131,6 +114,10 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
       edit.dataset.groupId = group.id;
       edit.setAttribute("aria-label", title ? "Editar título de " + title.title : "Adicionar título ao Grupo " + (index + 1));
       edit.title = title ? "Editar título" : "Adicionar título";
+      if (!isGroupIdentity(group.id)) {
+        edit.disabled = true;
+        edit.title = "O Explorer não identificou de forma única os ícones deste grupo.";
+      }
       if (!title) {
         const plus = document.createElement("span");
         plus.setAttribute("aria-hidden", "true");
@@ -152,10 +139,20 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     (rowAction ?? closeList).focus();
   }
 
+  /**
+   * Abre o editor da composição atual, com o título antigo próximo apenas como sugestão.
+   * @param group Grupo confirmado que será associado ao título.
+   * @param current Título que já pertence à composição, se houver.
+   */
   function openEditor(group: DesktopGroup, current?: GroupTitle): void {
+    if (!isGroupIdentity(group.id)) return;
     editingGroup = group;
     heading.textContent = current ? "Editar título do grupo" : "Adicionar título ao grupo";
-    input.value = current?.title ?? "";
+    const suggestion = current ? undefined : legacyTitles
+      .map(title => ({ title, distance: getDistance(title, group) }))
+      .filter(candidate => candidate.distance < matchRadius())
+      .sort((a, b) => a.distance - b.distance)[0]?.title;
+    input.value = current?.title ?? suggestion?.title ?? "";
     input.setCustomValidity("");
     remove.hidden = !current;
     dialog.showModal();
@@ -163,34 +160,45 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     input.select();
   }
 
+  /**
+   * Salva ou remove o nome da composição aberta no editor.
+   * @param value Nome digitado ou string vazia para remover a associação.
+   */
   function saveTitle(value: string): void {
-    if (!editingGroup) return;
+    if (!editingGroup || !groups.some(group => group.id === editingGroup?.id)) {
+      dialog.close();
+      announce("O grupo mudou. Abra o grupo atual para dar um título.");
+      return;
+    }
     const existing = assigned.get(editingGroup.id);
     const title = value.trim().slice(0, 32);
+    const previous = titles;
     if (existing) {
-      if (title) existing.title = title;
+      if (title) titles = titles.map(entry => entry === existing ? { ...entry, title } : entry);
       else titles = titles.filter((entry) => entry !== existing);
     } else if (title && titles.length < MAX_TITLES) {
-      titles.push({ x: editingGroup.x, y: editingGroup.y, title });
+      titles = [...titles, { id: editingGroup.id, x: editingGroup.x, y: editingGroup.y, title }];
     } else if (title) {
       announce("Você já tem 32 títulos de grupo salvos.");
       return;
     }
-    assigned = new Map();
+    if (!persistTitles()) {
+      titles = previous;
+      return;
+    }
     matchTitles();
-    window.clearTimeout(saveTimer);
-    const saved = persistTitles();
     const groupId = editingGroup.id;
     dialog.close();
     render();
     focusGroup(groupId);
-    if (saved) announce(title ? "Título do grupo salvo." : "Título do grupo removido.");
+    announce(title ? "Título do grupo salvo." : "Título do grupo removido.");
   }
 
-  function persistTitles(notify = true): boolean {
-    if (notify) changed();
+  /** Grava as composições em armazenamento local e só propaga ao wallpaper após a gravação. */
+  function persistTitles(): boolean {
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(titles));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(titles));
+      changed();
       return true;
     } catch {
       announce("Não foi possível salvar os títulos dos grupos neste dispositivo.");
@@ -217,22 +225,14 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
 
   render();
   return {
+    /** @param display Monitor cujas capturas e sugestões legadas devem aparecer no painel. */
     selectMonitor(display: { id: string; primary: boolean; width: number; height: number } | undefined) {
-      if (saveTimer) {
-        window.clearTimeout(saveTimer);
-        saveTimer = 0;
-        persistTitles(false);
-      }
       setGroups(false, null);
       assigned = new Map();
       displaySize = display ?? window.screen;
-      storageKey = display ? STORAGE_KEY + "." + display.id : STORAGE_KEY;
-      titles = readTitles(storageKey, display?.primary === true);
+      legacyTitles = readTitles(display ? LEGACY_KEY + "." + display.id : LEGACY_KEY, display?.primary === true);
     },
-    getTitles: (display?: { id: string; primary: boolean }) => {
-      const source = display ? readTitles(STORAGE_KEY + "." + display.id, display.primary) : titles;
-      return source.map((title) => ({ ...title }));
-    },
+    getTitles: () => titles.map((title) => ({ ...title })),
     setGroups,
     onTitlesChanged: (callback: () => void) => { changed = callback; },
   };
@@ -247,9 +247,14 @@ function isDesktopGroup(value: unknown): value is DesktopGroup {
     && Number.isInteger(group.count) && group.count! >= 2 && group.count! <= 512;
 }
 
+/**
+ * Lê os títulos locais e ignora entradas malformadas.
+ * @param key Chave de armazenamento atual ou do monitor legado.
+ * @param useLegacy Permite consultar a chave antiga sem monitor no monitor principal.
+ */
 function readTitles(key: string, useLegacy = false): GroupTitle[] {
   try {
-    const raw = window.localStorage.getItem(key) ?? (useLegacy ? window.localStorage.getItem(STORAGE_KEY) : null);
+    const raw = window.localStorage.getItem(key) ?? (useLegacy ? window.localStorage.getItem(LEGACY_KEY) : null);
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
@@ -257,7 +262,7 @@ function readTitles(key: string, useLegacy = false): GroupTitle[] {
       typeof entry === "object" && Number.isFinite(entry.x) && entry.x >= 0 && entry.x <= 1 &&
       Number.isFinite(entry.y) && entry.y >= 0 && entry.y <= 1 &&
       typeof entry.title === "string" && entry.title.trim().length > 0 && entry.title.trim().length <= 32)
-      .map((entry) => ({ x: entry.x, y: entry.y, title: entry.title.trim() }));
+      .map((entry) => ({ id: isGroupIdentity(entry.id) ? entry.id : undefined, x: entry.x, y: entry.y, title: entry.title.trim() }));
   } catch {
     return [];
   }

@@ -15,7 +15,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ const DEFAULT_TRAY_ACCENT_FLAGS: u32 = 0x13;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0100;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0800;
-const TAP_DLL_NAME: &str = "Tokibi.TaskbarTap.V3.dll";
+const TAP_DLL_NAME: &str = "Tokibi.TaskbarTap.V4.dll";
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -121,7 +121,7 @@ fn is_safe_tap_file(path: &Path) -> bool {
         .is_ok_and(|dir_meta| (dir_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
 }
 
-/// Localiza a DLL `Tokibi.TaskbarTap.V1.dll` empacotada junto ao app ou compilada no workspace.
+/// Localiza a DLL do TAP empacotada junto ao app ou compilada no workspace.
 ///
 /// # Retorno
 /// Caminho validado da DLL ou `None` se nenhum artefato confiável existir.
@@ -301,14 +301,152 @@ pub struct NativeGeometry {
     pub height: i32,
     /// Controles originais mensurados no host de aplicativos e na bandeja.
     pub controls: Vec<[i32; 2]>,
-    /// Controles do host de aplicativos que permanecem na ilha XAML.
-    pub app_controls: Vec<[i32; 2]>,
+    /// Posição inicial do HWND de bandeja em relação ao início da barra, em pixels físicos.
+    pub tray_offset: i32,
     /// Altura física do HWND de bandeja, usada para criar regiões em coordenadas locais.
     pub tray_height: i32,
     /// Controles da bandeja, relativos ao início de `TrayNotifyWnd`.
     pub tray_controls: Vec<[i32; 2]>,
     /// Limites dos grupos que recebem as molduras visuais do Tokibi.
     pub intervals: Vec<[i32; 2]>,
+}
+
+/// Intervalo mínimo entre consultas locais de geometria ao Explorer.
+const GEOMETRY_SAMPLE_INTERVAL: Duration = Duration::from_millis(125);
+/// Tempo mínimo para aceitar uma medição que possa conter a animação da setinha.
+const OVERFLOW_LAYOUT_SETTLE: Duration = Duration::from_millis(400);
+
+/// Confirma somente as medições em que um controle da bandeja parece cruzar sua borda.
+///
+/// # Parâmetros
+/// - `applied`: última geometria aplicada à mesma sessão, se existir.
+/// - `pending`: medição diferente mais recente e instante em que começou a se repetir.
+/// - `next`: nova geometria medida em pixels físicos.
+/// - `now`: instante monotônico da medição, usado para confirmar que a mudança persiste.
+///
+/// Aplicativos novos e mudanças do HWND da bandeja são publicados na primeira medição válida.
+fn confirm_control_layout(
+    applied: Option<&NativeGeometry>,
+    pending: &mut Option<(NativeGeometry, Instant)>,
+    next: &NativeGeometry,
+    now: Instant,
+) -> bool {
+    if applied.is_none_or(|current| {
+        current == next
+            || current.shell_hwnd != next.shell_hwnd
+            || current.left != next.left
+            || current.bottom != next.bottom
+            || current.width != next.width
+            || current.height != next.height
+            || current.tray_height != next.tray_height
+            || current.tray_offset != next.tray_offset
+            || current.tray_controls.first().zip(next.tray_controls.first())
+                .is_none_or(|(before, after)| after[0] <= before[0])
+            // Durante a animação, a setinha pode aparecer como um grupo estreito antes da bandeja.
+            || !next.intervals.iter().any(|&[left, right]| {
+                right <= next.tray_offset
+                    && right >= next.tray_offset - next.height / 2
+                    && left >= next.tray_offset - next.height
+            })
+    }) {
+        *pending = None;
+        return true;
+    }
+
+    if let Some((candidate, first_seen)) = pending {
+        if candidate == next {
+            return now.duration_since(*first_seen) >= OVERFLOW_LAYOUT_SETTLE;
+        }
+    }
+    *pending = Some((next.clone(), now));
+    false
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    /// Reproduz os recortes transitórios observados ao abrir e fechar os ícones ocultos.
+    fn overflow_transition_keeps_the_applied_layout() {
+        let now = Instant::now();
+        let groups = vec![[1082, 1479], [2314, 2560]];
+        let applied = NativeGeometry {
+            shell_hwnd: 1,
+            left: 0,
+            bottom: 1440,
+            width: 2560,
+            height: 48,
+            controls: groups.clone(),
+            tray_offset: 2314,
+            tray_height: 48,
+            tray_controls: vec![[0, 246]],
+            intervals: groups,
+        };
+        let mut pending = None;
+        assert!(confirm_control_layout(None, &mut pending, &applied, now));
+
+        // A captura mostra um recorte temporário ao abrir e outro ao fechar o painel.
+        for chevron_left in [2303, 2301] {
+            let mut transition = applied.clone();
+            transition.controls = vec![[1082, 1479], [chevron_left, 2314], [2346, 2560]];
+            transition.tray_controls = vec![[32, 246]];
+            transition.intervals = transition.controls.clone();
+            assert!(!confirm_control_layout(Some(&applied), &mut pending, &transition, now));
+            assert!(!confirm_control_layout(
+                Some(&applied),
+                &mut pending,
+                &transition,
+                now + Duration::from_millis(280),
+            ));
+            assert!(confirm_control_layout(
+                Some(&applied),
+                &mut pending,
+                &applied,
+                now + Duration::from_millis(315),
+            ));
+            assert!(pending.is_none());
+            assert!(!confirm_control_layout(Some(&applied), &mut pending, &transition, now));
+            assert!(confirm_control_layout(
+                Some(&applied),
+                &mut pending,
+                &transition,
+                now + OVERFLOW_LAYOUT_SETTLE,
+            ));
+        }
+
+        let mut opened = applied.clone();
+        opened.controls[0] = [1060, 1503];
+        opened.intervals = opened.controls.clone();
+        assert!(confirm_control_layout(Some(&applied), &mut pending, &opened, now));
+        assert!(confirm_control_layout(Some(&opened), &mut pending, &applied, now));
+
+        let mut new_tray_icon = opened.clone();
+        new_tray_icon.tray_offset -= 32;
+        new_tray_icon.tray_controls = vec![[0, 278]];
+        new_tray_icon.controls[1][0] = new_tray_icon.tray_offset;
+        new_tray_icon.intervals = new_tray_icon.controls.clone();
+        assert!(confirm_control_layout(Some(&opened), &mut pending, &new_tray_icon, now));
+
+        let mut resized = applied.clone();
+        resized.width = 1920;
+        assert!(confirm_control_layout(Some(&applied), &mut pending, &resized, now));
+        assert!(pending.is_none());
+    }
+}
+
+/// Compara o recorte atual de `hwnd` com o recorte proposto em `expected`.
+///
+/// As duas referências precisam ser válidas durante a chamada. Uma falha de leitura
+/// permite que o chamador tente reaplicar o recorte.
+pub(crate) unsafe fn window_region_matches(hwnd: HWND, expected: HRGN) -> bool {
+    let current = CreateRectRgn(0, 0, 0, 0);
+    if current.is_null() {
+        return false;
+    }
+    let matches = GetWindowRgn(hwnd, current) != 0 && EqualRgn(current, expected) != 0;
+    DeleteObject(current);
+    matches
 }
 
 /// Mantém o canal da sessão aberto. O fim do canal dispara a restauração pelo auxiliar.
@@ -323,7 +461,9 @@ pub struct Replacement {
 
 impl Replacement {
     /// Inicia o auxiliar e só devolve a sessão após o Explorer aceitar o recorte.
-    pub fn start() -> Result<Self, String> {
+    ///
+    /// `on_geometry_changed` avisa o renderer após uma atualização posterior à ativação.
+    pub fn start(on_geometry_changed: impl Fn() + Send + 'static) -> Result<Self, String> {
         let executable = env::current_exe().map_err(|error| error.to_string())?;
         let mut child = Command::new(executable)
             .arg(HELPER_ARG)
@@ -361,6 +501,8 @@ impl Replacement {
                 }
                 if let Some(sender) = first.take() {
                     let _ = sender.send(());
+                } else {
+                    on_geometry_changed();
                 }
             }
             drop(first);
@@ -611,9 +753,14 @@ impl OriginalRegion {
             }
             regions.push(region);
         }
-        // Aplica os recortes e devolve as duas janelas ao estado original se qualquer chamada falhar.
+        // Evita redesenhar janelas cujo recorte já está correto e restaura a sessão se a aplicação falhar.
         for index in 0..self.windows.len() {
             let saved = &self.windows[index];
+            if unsafe { window_region_matches(saved.hwnd, regions[index]) } {
+                unsafe { DeleteObject(regions[index]) };
+                regions[index] = null_mut();
+                continue;
+            }
             if unsafe { SetWindowRgn(saved.hwnd, regions[index], 1) } == 0 {
                 unsafe { DeleteObject(regions[index]) };
                 regions[index] = null_mut();
@@ -839,7 +986,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         width,
         height,
         controls,
-        app_controls,
+        tray_offset,
         tray_height,
         tray_controls,
         intervals,
@@ -994,10 +1141,11 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
     });
     let mut native = None::<OriginalRegion>;
     let mut published = None;
+    let mut pending_layout = None;
     let mut failures = 0;
     // Mede a bandeja até o pai fechar, ou desiste se o Explorer não voltar após uma interrupção.
     while matches!(
-        parent.recv_timeout(Duration::from_millis(250)),
+        parent.recv_timeout(GEOMETRY_SAMPLE_INTERVAL),
         Err(mpsc::RecvTimeoutError::Timeout)
     ) {
         let frame = visible_shell_bar().and_then(|bar| {
@@ -1022,7 +1170,17 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
             if native.is_none() {
                 native = OriginalRegion::capture(&bar);
             }
-            native.as_mut()?.retain_controls(&frame).then_some(frame)
+            let native = native.as_mut()?;
+            // Na abertura e no fechamento do painel oculto, a UIA pode medir a setinha fora da posição final.
+            if !confirm_control_layout(
+                native.applied.as_ref(),
+                &mut pending_layout,
+                &frame,
+                Instant::now(),
+            ) {
+                return native.applied.clone();
+            }
+            native.retain_controls(&frame).then_some(frame)
         });
         if let Some(frame) = frame {
             failures = 0;
@@ -1036,8 +1194,10 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
                 published = Some(frame);
             }
         } else {
+            pending_layout = None;
             failures += 1;
-            if failures == if published.is_some() { 48 } else { 12 } {
+            // Preserva a tolerância de 12 segundos após ativar ou 3 segundos na primeira leitura.
+            if failures == if published.is_some() { 96 } else { 24 } {
                 break;
             }
         }

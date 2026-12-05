@@ -33,3 +33,19 @@ O preview usa as imagens de referência fornecidas pelo usuário, com caminhos r
 - **Interações:** alternar os módulos, abrir o atalho de Ajustes, alternar cena limpa/ícones, escolher acabamento da barra e configurar widgets e gadgets em página separada. Essas escolhas refletem na miniatura da barra. Todas as ações são locais à prévia.
 - **Como abrir:** abra `tokibi-taskbar-menu/tokibi-taskbar-menu-preview.html` no navegador. O wallpaper usa arte local de `apps/windows/frontend/public/scenes/`.
 - **Data e estado:** 3 de dezembro de 2026; galeria refinada conforme o retorno. Inspeção visual pendente porque o navegador bloqueou abertura direta do HTML local. A nova aba ainda é uma proposta e não foi integrada ao app.
+
+## Notch
+
+- [Top Notch](tokibi-notch/tokibi-top-notch-preview.html). Abra o HTML com o CSS do Calendário e o script de ícones climáticos na mesma pasta. Compare Automático, Compacto, Hover e Painel aberto. O Calendário segue a grade e as ilustrações da janela do Tokibi Dock. A bancada usa dados de exemplo, e o Top Notch nativo usa a previsão do Open-Meteo. Atualizado em 4 de dezembro de 2026. Conferência visual pendente.
+
+- [Widget Tokibi na barra de tarefas](tokibi-notch/tokibi-taskbar-notch-widget-preview.html). Abra no navegador a partir do repositório para comparar Enseada, Obsidiana e Prisma em Resumo ou Detalhes, com acabamentos Dark, Glass e Natal e alturas Compacta e Confortável. A bancada usa o recorte de `#taskbar-preview-template`, ícones e estilos do frontend do Tokibi, com o Taskbar Notch aprovado e dados locais. Atualizado em 4 de dezembro de 2026.
+
+- A aba Notch usa a área de trabalho e o widget inferior de [tokibi-notch-preview.html](tokibi-notch/tokibi-notch-preview.html), com o recorte dedicado do Top Notch sobre o cenário.
+
+- [Configurações do Notch no menu principal](tokibi-notch/tokibi-notch-settings-preview.html). Abra o HTML com `assets/` ao lado para comparar repouso, Top Notch, notch da barra e ambos sobre o cenário da Enseada. Os ajustes de ativação, abertura e módulo inicial valem na sessão. A cápsula permite explorar os módulos sem alterar o padrão. Proposta de 4 de dezembro de 2026 baseada no menu de `apps/windows/frontend/index.html` e na prévia aprovada do Dock.
+
+- Abra a [prévia interativa da tela Notch](tokibi-notch/tokibi-notch-preview.html) diretamente no navegador. É um HTML autocontido, sem pasta de recursos adicional.
+- A composição parte do preview aprovado do Top Notch. A vista inicial reproduz a captura enviada: player Música com faixa e capa demonstrativas, fila de execução e a navegação do notch-widget da barra. O Top Notch e o widget compartilham a seleção entre sete módulos, incluindo Rotinas.
+- Clique na cápsula superior para recolher ou expandir, use a navegação para trocar de módulo e abra **Tokibi** na barra inferior para ver o notch-widget. Reprodução, fila, volume, agenda, rituais, foco e rotinas usam apenas dados locais de exemplo.
+- **Origem:** `tokibi-dock-ai/previews/tokibi-top-notch/tokibi-top-notch-preview.html` como base visual; `#dock-surface` e `#taskbar-hover-card` em `tokibi-dock-ai/apps/windows/frontend/index.html`, com comportamento em `src/components/dock.ts` e estilos em `src/styles/dock.css` e `src/styles/taskbar-hover-card.css`.
+- **Modo e estado:** simulação local de 4 de dezembro de 2026. As capturas do Edge mostram o estado inicial em desktop e o notch-widget aberto. A inspeção manual em 375 px e dos controles no navegador ficou pendente: a política do CUA bloqueou a URL `file://` e não permite contornar a restrição por outra superfície de navegador. Os controles não se conectam aos serviços do Dock.

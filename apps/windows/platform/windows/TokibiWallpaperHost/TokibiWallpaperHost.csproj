@@ -36,7 +36,6 @@
     <Content Include="../../../frontend/public/scenes/natal-em-sao-paulo-enfeites.png" Link="WallpaperSite/scenes/natal-em-sao-paulo-enfeites.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/sao-paulo-motion.js" Link="WallpaperSite/scenes/sao-paulo-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/sao-paulo-lago.png" Link="WallpaperSite/scenes/assets/sao-paulo-lago.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/src/assets/sao-paulo-piso.jpg" Link="WallpaperSite/scenes/assets/sao-paulo-piso.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/lagoon-*.png" Link="WallpaperSite/scenes/assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/reactive-terrain.js" Link="WallpaperSite/scenes/reactive-terrain.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/sanctuary-stone.jpg" Link="WallpaperSite/scenes/assets/sanctuary-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

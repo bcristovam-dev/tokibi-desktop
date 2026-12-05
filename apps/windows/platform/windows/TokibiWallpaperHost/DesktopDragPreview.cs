@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace TokibiWallpaperHost;
 
-/// <summary>Projects a desktop icon during a mouse drag without capturing input or changing Explorer state.</summary>
+/// <summary>Projeta a seleção que o Explorer arrasta, sem capturar entrada nem alterar posições reais.</summary>
 internal sealed class DesktopDragPreview
 {
     private const int LeftButton = 0x01;
@@ -11,8 +11,13 @@ internal sealed class DesktopDragPreview
     private bool buttonWasDown;
     private Point origin;
     private DesktopIconBounds? pickedIcon;
+    private string[] selectedIds = [];
     private Rectangle originMonitor;
 
+    /// <summary>Fixa a seleção no início do gesto e mede seu deslocamento até a soltura.</summary>
+    /// <param name="icons">Última captura de ícones e seleção confirmados pelo Explorer.</param>
+    /// <param name="monitor">Limites físicos usados para normalizar o deslocamento.</param>
+    /// <param name="iconView">Janela do Explorer da qual o gesto deve partir.</param>
     public DragProjection? Sample(IReadOnlyList<DesktopIconBounds> icons, Rectangle monitor, IntPtr iconView)
     {
         var button = SystemInformation.MouseButtonsSwapped ? RightButton : LeftButton;
@@ -34,6 +39,9 @@ internal sealed class DesktopDragPreview
             if (target == IntPtr.Zero || desktopRoot == IntPtr.Zero || GetAncestor(target, RootWindow) != desktopRoot)
                 return null;
             pickedIcon = PickIcon(icons, monitor, cursor);
+            selectedIds = pickedIcon is { Selected: true, Id: not null }
+                ? icons.Where(icon => icon.Selected && icon.Id is not null).Select(icon => icon.Id!).ToArray()
+                : [];
         }
 
         if (pickedIcon is not { } icon || originMonitor != monitor || !monitor.Contains(cursor))
@@ -46,13 +54,15 @@ internal sealed class DesktopDragPreview
             Math.Abs(dy) < Math.Max(4, dragSize.Height / 2))
             return null;
 
-        return new DragProjection(icon.X, icon.Y, (double)dx / monitor.Width, (double)dy / monitor.Height);
+        return new DragProjection(icon.X, icon.Y, (double)dx / monitor.Width, (double)dy / monitor.Height, selectedIds);
     }
 
+    /// <summary>Descarta a seleção capturada para que o próximo gesto leia a seleção atual do Explorer.</summary>
     public void Reset()
     {
         buttonWasDown = false;
         pickedIcon = null;
+        selectedIds = [];
     }
 
     private static DesktopIconBounds? PickIcon(IReadOnlyList<DesktopIconBounds> icons, Rectangle monitor, Point cursor)
@@ -87,4 +97,5 @@ internal sealed class DesktopDragPreview
     private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 }
 
-internal sealed record DragProjection(double X, double Y, double DX, double DY);
+/// <summary>Posição inicial, deslocamento normalizado e chaves da seleção fixada no começo do gesto.</summary>
+internal sealed record DragProjection(double X, double Y, double DX, double DY, string[] SelectedIds);

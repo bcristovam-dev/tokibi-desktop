@@ -15,6 +15,7 @@
 .taskbar-native-chrome {
   position: absolute;
   bottom: 0;
+  width: calc(var(--chrome-width) + var(--dock-extension, 0px));
   height: calc(var(--native-height, 48px) + 4px);
   border: 1px solid var(--chrome-edge);
   border-radius: var(--bar-radius);
@@ -24,8 +25,6 @@
 }
 .taskbar-live[data-height="compact"] .taskbar-native-chrome { height: calc(var(--native-height, 48px) + 2px); }
 .taskbar-live[data-format="obsidiana"] .taskbar-native-chrome { border-width: 1px 0 0; border-radius: 0; }
-.taskbar-live[data-format="prisma"] .taskbar-native-chrome,
-.taskbar-live[data-format="prisma"] .taskbar-live-tools:not([hidden]) { border-radius: calc(var(--bar-radius) * .65); }
 .taskbar-native-chrome[data-garland]::after {
   position: absolute;
   inset: auto 7px calc(100% - 1px);
@@ -61,7 +60,8 @@
   box-shadow: var(--sheen);
 }
 .taskbar-live[data-height="compact"] .taskbar-live-tools:not([hidden]) { height: calc(var(--native-height, 48px) + 2px); }
-.taskbar-live[data-format="obsidiana"] .taskbar-live-tools:not([hidden]) {
+.taskbar-live:is([data-format="obsidiana"], [data-format="prisma"]) .taskbar-live-tools:not([hidden]),
+.taskbar-live-tools[data-joined]:not([hidden]) {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -87,6 +87,23 @@
   background: transparent;
   color: var(--signal);
   font-size: calc(18 * var(--bar-unit));
+}
+.taskbar-live[data-format="prisma"] .taskbar-live-tools:not([hidden]) {
+  align-items: center;
+  gap: calc(10 * var(--bar-unit));
+  padding-inline: 0;
+}
+.taskbar-live[data-format="prisma"] .taskbar-preview-widgets {
+  align-items: center;
+  gap: calc(5 * var(--bar-unit));
+}
+.taskbar-live[data-format="prisma"] .taskbar-live-system-action {
+  width: calc(32 * var(--bar-unit));
+  height: 100%;
+  border: 1px solid var(--chrome-edge);
+  border-radius: var(--bar-radius);
+  background: var(--chrome);
+  box-shadow: var(--sheen);
 }
 .taskbar-live-feedback:not([hidden]) {
   max-width: 160px;

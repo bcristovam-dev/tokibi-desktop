@@ -36,10 +36,10 @@ namespace wuxm = winrt::Windows::UI::Xaml::Media;
 
 namespace {
 
-// CLSID exclusivo da geração V3 para isolar a fábrica COM dentro do Explorer.
+// CLSID da versão V4, que pode ser carregada com a versão anterior ainda residente no Explorer.
 constexpr CLSID kTokibiTaskbarTapClsid = {
-    0x8e64f9c3, 0xab37, 0x4f5c,
-    {0xb2, 0x46, 0x93, 0x0a, 0x57, 0xe2, 0x64, 0x3b}};
+    0x90f11d32, 0xebca, 0x4e59,
+    {0xab, 0x2f, 0xc2, 0xfe, 0x8a, 0xa4, 0x51, 0x69}};
 
 /// Despachante híbrido compatível tanto com `CoreDispatcher` quanto com `DispatcherQueue` de XAML Islands.
 struct UiThreadScheduler {
@@ -170,7 +170,7 @@ struct ComObjectCounter {
 /// @return Caminho completo do Named Pipe da sessão.
 std::wstring PipeNameForPid(DWORD pid) {
     wchar_t buffer[128]{};
-    swprintf_s(buffer, L"\\\\.\\pipe\\TokibiDesktop.TaskbarTap.V3.%lu", pid);
+    swprintf_s(buffer, L"\\\\.\\pipe\\TokibiDesktop.TaskbarTap.V4.%lu", pid);
     return buffer;
 }
 
@@ -180,7 +180,7 @@ std::wstring PipeNameForPid(DWORD pid) {
 /// @return Nome completo do evento Win32.
 std::wstring EventNameForPid(PCWSTR kind, DWORD pid) {
     wchar_t buffer[128]{};
-    swprintf_s(buffer, L"Local\\TokibiDesktop.TaskbarTap.V3.%s.%lu", kind, pid);
+    swprintf_s(buffer, L"Local\\TokibiDesktop.TaskbarTap.V4.%s.%lu", kind, pid);
     return buffer;
 }
 
@@ -286,9 +286,9 @@ bool ClassEndsWith(winrt::hstring const& fullName, std::wstring_view suffix) {
     return view.size() == suffix.size() || view[view.size() - suffix.size() - 1] == L'.';
 }
 
-/// Sobe pela árvore visual a partir de um nó para localizar o `Taskbar.TaskbarFrame` que o contém.
+/// Localiza o `Taskbar.TaskbarFrame` ancestral de um nó que pertence à faixa da barra.
 /// @param[in] element Elemento XAML inicial na thread da ilha.
-/// @return `Taskbar.TaskbarFrame` ancestral ou `nullptr` se o nó pertencer a outra superfície.
+/// @return O frame ancestral ou `nullptr` quando o nó faz parte de um painel flutuante ou de outra superfície.
 wux::FrameworkElement FindEnclosingTaskbarFrame(wux::DependencyObject element) {
     wux::DependencyObject current = element;
     // Percorre no máximo 24 níveis até encontrar a raiz `Taskbar.TaskbarFrame`.
@@ -296,6 +296,12 @@ wux::FrameworkElement FindEnclosingTaskbarFrame(wux::DependencyObject element) {
         const winrt::hstring cls = winrt::get_class_name(current);
         if (cls == L"Taskbar.TaskbarFrame") {
             return current.try_as<wux::FrameworkElement>();
+        }
+        if (cls == L"Taskbar.TaskbarBackground") {
+            if (auto background = current.try_as<wux::FrameworkElement>();
+                background && background.Name() == L"HoverFlyoutBackgroundControl") {
+                return nullptr;
+            }
         }
         try {
             current = wuxm::VisualTreeHelper::GetParent(current);
@@ -396,7 +402,7 @@ void ScanTaskbarSubtree(
 
 /// Executa na thread XAML de cada frame rastreado para ocultar ou restaurar `BackgroundFill` e `BackgroundStroke`.
 /// @param[in] collapse `true` oculta o fundo do frame primário; `false` restaura todos os retângulos alterados.
-/// @return Quantidade de retângulos afetados nesta operação.
+/// @return Quantidade de fundos gerenciados ao ocultar ou restaurados ao encerrar.
 uint32_t ApplyOrRestoreFrames(bool collapse) {
     std::vector<TrackedFrame> framesSnapshot;
     std::vector<CollapsedRecord> previousCollapsed;
@@ -425,6 +431,7 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
                 },
                 1500);
         }
+        return totalAffected.load();
     }
 
     struct CandidateFrame {
@@ -441,7 +448,7 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
         bool hasPrimary = false;
         bool sizeMatch = false;
         item.scheduler.RunSync(
-            [weakFrame = item.frame, targetW, targetH, collapse, &alive, &hasPrimary, &sizeMatch, &totalAffected]() {
+            [weakFrame = item.frame, targetW, targetH, &alive, &hasPrimary, &sizeMatch]() {
                 if (auto frame = weakFrame.get()) {
                     alive = true;
                     double scale = 1.0;
@@ -461,26 +468,12 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
 
                     std::vector<wux::UIElement> rects;
                     ScanTaskbarSubtree(frame, rects, hasPrimary);
-                    if (!collapse) {
-                        // Na restauração, garante `ClearValue` em qualquer retângulo remanescente.
-                        for (auto const& rect : rects) {
-                            try {
-                                rect.ClearValue(wux::UIElement::VisibilityProperty());
-                                totalAffected.fetch_add(1);
-                            } catch (...) {
-                            }
-                        }
-                    }
                 }
             },
             1500);
         if (alive) {
             evaluated.push_back(CandidateFrame{item, hasPrimary, sizeMatch});
         }
-    }
-
-    if (!collapse) {
-        return totalAffected.load();
     }
 
     bool anyPrimaryFlag = false;
@@ -505,13 +498,34 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
                     std::vector<wux::UIElement> rects;
                     bool dummy = false;
                     ScanTaskbarSubtree(frame, rects, dummy);
-                    std::scoped_lock lock(g_stateMutex);
-                    // Oculta cada retângulo de fundo e registra referência fraca para restauração.
+                    // Altera somente os fundos que precisam ser ocultados e registra o efeito para restauração.
                     for (auto const& rect : rects) {
                         try {
+                            const bool collapsed = rect.Visibility() == wux::Visibility::Collapsed;
+                            {
+                                std::scoped_lock lock(g_stateMutex);
+                                if (!g_active.load()) return;
+                                bool trackedAlready = false;
+                                // Procura um registro vivo do fundo e descarta referências expiradas.
+                                for (auto it = g_collapsedElements.begin(); it != g_collapsedElements.end();) {
+                                    if (auto existing = it->element.get()) {
+                                        trackedAlready |= existing == rect;
+                                        ++it;
+                                    } else {
+                                        it = g_collapsedElements.erase(it);
+                                    }
+                                }
+                                if (collapsed) {
+                                    if (trackedAlready) totalAffected.fetch_add(1);
+                                    continue;
+                                }
+                                if (!trackedAlready) {
+                                    g_collapsedElements.push_back(
+                                        CollapsedRecord{winrt::make_weak(rect), tracked.scheduler});
+                                }
+                            }
+                            // XAML pode disparar o observador durante a alteração, fora do mutex.
                             rect.Visibility(wux::Visibility::Collapsed);
-                            g_collapsedElements.push_back(
-                                CollapsedRecord{winrt::make_weak(rect), tracked.scheduler});
                             totalAffected.fetch_add(1);
                         } catch (...) {
                         }
@@ -620,7 +634,7 @@ DWORD WINAPI TapSessionWorkerThread(LPVOID unused) {
     return 0;
 }
 
-/// Observador da árvore visual XAML que registra `Taskbar.TaskbarFrame` diretamente ou via descendentes.
+/// Observador XAML que acompanha somente a criação da barra e de seus fundos.
 class VisualTreeWatcher : public winrt::implements<
                               VisualTreeWatcher,
                               IVisualTreeServiceCallback,
@@ -671,7 +685,7 @@ public:
         }
     }
 
-    /// Recebe adições e remoções de elementos XAML no Explorer.
+    /// Reage a adições e remoções do frame e de fundos da barra sem redesenhar por causa de outros painéis.
     /// @param[in] relation Vínculo pai-filho reportado pelo serviço XAML.
     /// @param[in] element Metadados e handle do elemento mutado.
     /// @param[in] mutationType Tipo da mutação (`Add` ou `Remove`).
@@ -686,17 +700,23 @@ public:
         try {
             if (mutationType == Add) {
                 const bool isFrame = (wcscmp(element.Type, L"Taskbar.TaskbarFrame") == 0);
-                const bool isTaskbarNode =
-                    isFrame ||
-                    wcscmp(element.Type, L"Taskbar.TaskbarBackground") == 0 ||
-                    wcscmp(element.Type, L"SystemTray.SystemTrayFrame") == 0;
+                const bool isBackground = wcscmp(element.Type, L"Taskbar.TaskbarBackground") == 0;
+                const bool isRectangle = g_active.load() &&
+                    ClassEndsWith(element.Type, L"Rectangle");
 
-                if (isTaskbarNode) {
+                // Retângulos de outros painéis do Explorer não devem reativar a pintura da barra.
+                if (isFrame || isBackground || isRectangle) {
                     wf::IInspectable inspectable;
                     if (SUCCEEDED(m_diagnostics->GetIInspectableFromHandle(
                             element.Handle,
                             reinterpret_cast<::IInspectable**>(winrt::put_abi(inspectable))))) {
                         if (auto dep = inspectable.try_as<wux::DependencyObject>()) {
+                            if (isRectangle) {
+                                const auto rect = dep.try_as<wux::FrameworkElement>();
+                                if (!rect) return S_OK;
+                                const auto name = rect.Name();
+                                if (name != L"BackgroundFill" && name != L"BackgroundStroke") return S_OK;
+                            }
                             wux::FrameworkElement frame =
                                 isFrame ? dep.try_as<wux::FrameworkElement>()
                                         : FindEnclosingTaskbarFrame(dep);
@@ -711,12 +731,6 @@ public:
                                 }
                             }
                         }
-                    }
-                } else if (g_active.load() && wcsstr(element.Type, L"Rectangle") != nullptr) {
-                    if (!g_refreshQueued.exchange(true)) {
-                        HANDLE thread = CreateThread(nullptr, 0, AsyncRefreshThread, nullptr, 0, nullptr);
-                        if (thread) CloseHandle(thread);
-                        else g_refreshQueued.store(false);
                     }
                 }
             } else if (mutationType == Remove && element.Handle != 0) {

@@ -1,0 +1,384 @@
+.main-frame:has(.desktop-scene[data-active-view="notch"]) {
+  grid-template-rows: 52px 52px minmax(0, 1fr);
+}
+.desktop-scene[data-active-view="notch"] {
+  display: none;
+}
+.main-frame:has(.desktop-scene[data-active-view="notch"]) .module-viewport {
+  padding: clamp(12px, 1.3vw, 26px) clamp(16px, 2.1vw, 48px);
+  background: radial-gradient(ellipse at 46% 0, #211b153b, transparent 55%);
+}
+#view-notch {
+  width: min(100%, 1480px);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: clamp(12px, 1.3vw, 20px);
+}
+/* Os estados da prévia precisam prevalecer sobre o display explícito de grid e flex. */
+#view-notch [hidden] {
+  display: none;
+}
+.notch-page-heading {
+  display: flex;
+  align-items: center;
+  padding: 5px 2px 8px;
+}
+.notch-page-heading h2 {
+  font-size: clamp(28px, 2.6vw, 42px);
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+.notch-page-heading p,
+.notch-preview-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.notch-layout {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
+  gap: clamp(12px, 1.2vw, 20px);
+  align-items: start;
+}
+.notch-preview-card {
+  container-type: inline-size;
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  grid-template-rows: auto auto auto;
+  overflow: hidden;
+  border: 1px solid #3e3530;
+  border-radius: 18px;
+  background: #121214;
+  box-shadow: 0 16px 48px #0005;
+}
+.notch-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: clamp(12px, 1.05vw, 21px);
+  background: linear-gradient(110deg, #201b17, #141416 65%);
+}
+.notch-preview-head h3 {
+  margin: 0;
+  font-size: clamp(15px, 1.1vw, 22px);
+  letter-spacing: -.015em;
+}
+.notch-segments {
+  width: fit-content;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 4px;
+  border-color: #2b2a2e;
+  border-radius: 12px;
+  background: #101013;
+}
+.notch-segments .segment-option {
+  min-height: 34px;
+  padding: 4px clamp(8px, 1vw, 16px);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.notch-segments .segment-option[aria-pressed="true"] {
+  border-color: #6e5638;
+  background: #32291e;
+  color: #f8e6c9;
+  box-shadow: none;
+}
+.notch-preview-stage {
+  position: relative;
+  min-height: max(clamp(340px, 44vh, 528px), var(--notch-top-height, 34px));
+  background: #171827;
+}
+
+.notch-preview-stage[data-scene="both"] {
+  min-height: max(clamp(440px, 52vh, 620px), calc(var(--notch-top-height, 34px) + 312px));
+}
+
+.notch-top-preview {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  width: 262px;
+  max-width: 100%;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color-scheme: dark;
+  transform: translateX(-50%);
+}
+
+.notch-approved-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #101014;
+}
+.notch-preview-foot {
+  padding: 11px clamp(12px, 1.05vw, 21px);
+  color: #aaa6af;
+  font-size: 12px;
+}
+.notch-form {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  margin: 0;
+  border: 1px solid #3e3530;
+  border-radius: 18px;
+  background: linear-gradient(155deg, #1c1917, #121214 36%);
+  --notch-rail-inset: clamp(14px, 1.3vw, 24px);
+}
+.notch-form-heading,
+.notch-card,
+.notch-form-foot {
+  padding: 14px var(--notch-rail-inset);
+}
+.notch-form-heading h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.notch-card,
+.notch-form-foot {
+  border-top: 1px solid #ded0bb20;
+}
+.notch-card {
+  display: grid;
+  align-content: start;
+}
+.notch-card-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.notch-card-head h3 {
+  margin: 0;
+  font-size: clamp(14px, 1vw, 17px);
+}
+.notch-card-head small {
+  display: block;
+  color: #aaa6af;
+  font-size: 12px;
+}
+.notch-surface-icon {
+  display: inline-grid;
+  flex: none;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border: 1px solid #5b4832;
+  border-radius: 8px;
+  background: #292117;
+  color: #e2bd83;
+  font-size: 17px;
+}
+.notch-surface-icon[data-position] {
+  position: relative;
+}
+.notch-surface-icon[data-position]::before,
+.notch-surface-icon[data-position]::after {
+  position: absolute;
+  content: "";
+}
+.notch-surface-icon[data-position]::before {
+  inset: 11px 9px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+.notch-surface-icon[data-position]::after {
+  width: 9px;
+  height: 3px;
+  border-radius: 3px;
+  background: currentColor;
+}
+.notch-surface-icon[data-position="top"]::after { top: 12px; }
+.notch-surface-icon[data-position="bottom"]::after { bottom: 12px; }
+.notch-switch {
+  position: relative;
+  flex: none;
+  width: 37px;
+  height: 21px;
+  margin: 0 0 0 auto;
+  border: 1px solid #626068;
+  border-radius: 20px;
+  background: #2d2c31;
+  appearance: none;
+  cursor: pointer;
+}
+.notch-switch::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d5d0d7;
+  content: "";
+}
+.notch-switch:checked {
+  border-color: #b08d58;
+  background: #614b30;
+}
+.notch-switch:checked::before {
+  left: 19px;
+  background: #f6d8a5;
+}
+.notch-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 13px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notch-browser-panel {
+  min-width: 0;
+  padding: 14px clamp(14px, 1.35vw, 22px);
+  border: 1px solid #4c3b2b;
+  border-radius: 15px;
+  background: linear-gradient(110deg, #211a15, #151416 58%);
+}
+
+.notch-browser-head,
+.notch-browser-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notch-browser-head {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.notch-action {
+  min-height: 35px;
+  padding: 6px 13px;
+  border: 1px solid #cba16a;
+  border-radius: 8px;
+  background: #e2bd83;
+  color: #241a11;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.notch-action:hover { background: #f3d5a7; }
+.notch-action:disabled { opacity: .6; cursor: wait; }
+
+.notch-install-guide,
+.notch-pairing {
+  display: grid;
+  gap: 8px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid #ded0bb20;
+}
+
+.notch-install-guide h4,
+.notch-install-guide p,
+.notch-pairing p {
+  margin: 0;
+}
+
+.notch-install-guide h4 { font-size: 13px; }
+.notch-install-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.notch-install-guide p,
+.notch-pairing p,
+.notch-browser-status {
+  color: #bcb7c0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.notch-install-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: min(100%, 780px);
+}
+
+.notch-browser-status:not(:empty) {
+  display: block;
+  margin-top: 10px;
+  color: #f1c991;
+}
+
+.notch-browser-actions .notch-reset,
+.notch-install-path .notch-reset {
+  margin-left: 0;
+}
+
+.notch-field select,
+.notch-field input[readonly],
+.notch-install-path input {
+  min-width: 0;
+  width: 100%;
+  min-height: 39px;
+  padding: 8px 11px;
+  border: 1px solid #444047;
+  border-radius: 8px;
+  background: #1e1d21;
+  color: var(--text);
+  cursor: pointer;
+}
+.notch-field select:disabled {
+  cursor: default;
+  opacity: .45;
+}
+.notch-field small,
+.notch-form-foot {
+  color: #aaa6af;
+  font-size: 11px;
+}
+.notch-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.notch-reset {
+  min-height: 34px;
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid #59482f;
+  border-radius: 8px;
+  background: #221b14;
+  color: #e2bd83;
+  cursor: pointer;
+}
+.notch-reset:hover {
+  border-color: #755f45;
+  color: #fff;
+}
+@media (max-width: 950px) {
+  .notch-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 290px);
+  }
+}
+@media (max-width: 800px) {
+  .notch-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 460px) {
+  .notch-install-path { grid-template-columns: minmax(0, 1fr); }
+  .notch-install-path .notch-reset { justify-self: start; }
+}

@@ -13,5 +13,11 @@ export default defineConfig({
   build: {
     outDir: "../dist",
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: "frontend/index.html",
+        topNotch: "frontend/top-notch.html",
+      },
+    },
   },
 });
