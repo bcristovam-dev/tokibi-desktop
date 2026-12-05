@@ -9,3 +9,5 @@
 Thumbs.db
 Desktop.ini
 *.log
+
+target/*
