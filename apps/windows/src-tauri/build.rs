@@ -11,7 +11,7 @@ fn main() {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let tap_dir = manifest_dir.join("../platform/windows/TokibiTaskbarTap");
         let script = tap_dir.join("build-taskbar-tap.ps1");
-        let dll = tap_dir.join("bin/Tokibi.TaskbarTap.V3.dll");
+        let dll = tap_dir.join("bin/Tokibi.TaskbarTap.V4.dll");
         let cpp = tap_dir.join("taskbar_tap.cpp");
         let def = tap_dir.join("TokibiTaskbarTap.def");
 
@@ -38,7 +38,7 @@ fn main() {
                 .expect("falha ao invocar build-taskbar-tap.ps1");
             assert!(
                 status.success(),
-                "falha ao compilar Tokibi.TaskbarTap.V3.dll"
+                "falha ao compilar Tokibi.TaskbarTap.V4.dll"
             );
         }
     }

@@ -24,6 +24,9 @@ const treeRings = [
 ];
 const star = { x: 491, y: 101 };
 const parkLights = [[406, 290], [642, 305], [738, 305], [827, 278], [697, 422]];
+// Posições alinhadas ao cordão e à estrela da camada natal-em-sao-paulo-enfeites.png.
+const facadeBulbs = [[168, 85.5], [176, 86], [184, 86], [191, 85.5]];
+const facadeStar = { x: 343, y: 58 };
 // Os pontos das extremidades dos cabos são locais da pintura, da torre ao tabuleiro da ponte.
 const bridgeCables = [
   [685, 62, 615, 139], [687, 68, 631, 141], [689, 74, 646, 143],
@@ -202,7 +205,7 @@ function glow(ctx, sprite, x, y, radius, opacity) {
 }
 
 /**
- * Faz a luz subir pelos cordões da árvore, alcançar a estrela e percorrer os cabos da ponte.
+ * Anima os cordões da árvore, os cabos da ponte e os dois enfeites do casario.
  * @param {CanvasRenderingContext2D} ctx Contexto em pixels de referência, com mistura de luz ativa.
  * @param {HTMLCanvasElement} sprite Textura compartilhada dos halos da árvore e dos postes.
  * @param {number} seconds Tempo animado da cena, em segundos.
@@ -254,6 +257,14 @@ function drawDecorations(ctx, sprite, seconds, beat) {
   for (const [x, y] of parkLights) {
     glow(ctx, sprite, x, y, 9.5, .27 + Math.sin(seconds * 1.8 + x * .35) * .13);
   }
+
+  // Desloca o brilho suave entre as lâmpadas da fachada. A decoração base permanece na camada estática.
+  for (const [index, [x, y]] of facadeBulbs.entries()) {
+    const shimmer = .5 + .5 * Math.sin(seconds * 1.25 - index * .9);
+    glow(ctx, sprite, x, y, 2.7, .11 + shimmer * .25);
+  }
+  const facadeShimmer = .5 + .5 * Math.sin(seconds * .9 + 1.8);
+  glow(ctx, sprite, facadeStar.x, facadeStar.y, 6, .16 + facadeShimmer * .27);
 }
 
 /**

@@ -147,9 +147,35 @@
       let lastGroupReport = "";
       let dragPreview = null;
       let releaseTimer = 0;
+      let layoutRevision = 0;
+      const isIconId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+      const isGroupId = id => typeof id === "string" && /^m-[a-f0-9]{32}$/.test(id);
 
+      /**
+       * Deriva uma chave do conjunto exato de ícones, independente da ordem e posição.
+       * @param {Array<{id: string|null}>} group Ícones confirmados pelo Explorer no grupo atual.
+       * @returns {Promise<string|null>} Chave local, ou nulo se houver identidade ambígua.
+       */
+      async function groupIdentity(group) {
+        const ids = group.map(icon => icon.id);
+        if (group.length < 2 || !ids.every(isIconId) || new Set(ids).size !== ids.length) return null;
+        try {
+          const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ids.sort().join("")));
+          return "m-" + Array.from(new Uint8Array(digest, 0, 16), value => value.toString(16).padStart(2, "0")).join("");
+        } catch {
+          return null;
+        }
+      }
+
+      /**
+       * Projeta a captura e agrupa ícones vizinhos sem depender de suas chaves.
+       * @param {Array<object>} layout Captura vigente, com posições e dimensões normalizadas.
+       * @param {DOMRect} bounds Área visível onde os retângulos são projetados.
+       * @param {number} margin Folga configurada para o terreno, em pixels de layout.
+       */
       function groupIcons(layout, bounds, margin) {
         const icons = layout.map(icon => ({
+          id: icon.id ?? null,
           left: icon.x * bounds.width,
           top: icon.y * bounds.height,
           right: (icon.x + icon.width) * bounds.width,
@@ -164,6 +190,7 @@
           }
           return index;
         }
+        // Une pares vizinhos até percorrer todos os ícones visíveis.
         for (let first = 0; first < icons.length; first++) {
           for (let second = first + 1; second < icons.length; second++) {
             const a = icons[first];
@@ -188,6 +215,12 @@
         dragPreview = null;
       }
 
+      /**
+       * Projeta a seleção durante o arraste, preservando a distância entre seus ícones.
+       * @param {DOMRect} bounds Área visível do wallpaper, em pixels de layout.
+       * @param {number} margin Folga atual dos grupos, em pixels de layout.
+       * @param {Array<Array<object>>} [stableGroups] Grupos pré-calculados da captura confirmada.
+       */
       function renderTerrain(bounds = world.getBoundingClientRect(), margin = Number(world.dataset.clearance) || 20, stableGroups) {
         const theme = world.dataset.theme;
         if (!isPaintedScene(theme)) {
@@ -197,35 +230,39 @@
         if (!latestIcons || !bounds.width || !bounds.height) return;
         let layout = latestIcons;
         if (dragPreview && canAnimate()) {
-          const { x, y, dx, dy } = dragPreview;
+          const { x, y, dx, dy, ids } = dragPreview;
           const index = layout.findIndex(icon => Math.abs(icon.x - x) + Math.abs(icon.y - y) < 0.005);
           if (index >= 0) {
-            const icon = layout[index];
-            layout = layout.slice();
-            layout[index] = {
-              ...icon,
-              x: Math.min(1 - icon.width, Math.max(0, x + dx)),
-              y: Math.min(1 - icon.height, Math.max(0, y + dy)),
-            };
+            const selected = new Set(ids);
+            const moving = layout.filter((icon, position) => position === index || selected.has(icon.id));
+            const shiftX = Math.min(Math.min(...moving.map(icon => 1 - icon.x - icon.width)), Math.max(-Math.min(...moving.map(icon => icon.x)), dx));
+            const shiftY = Math.min(Math.min(...moving.map(icon => 1 - icon.y - icon.height)), Math.max(-Math.min(...moving.map(icon => icon.y)), dy));
+            const movingSet = new Set(moving);
+            layout = layout.map(icon => movingSet.has(icon) ? { ...icon, x: icon.x + shiftX, y: icon.y + shiftY } : icon);
           }
         }
         const groups = layout === latestIcons && stableGroups ? stableGroups : groupIcons(layout, bounds, margin);
         terrain.update(theme, groups, bounds.width, bounds.height, margin, canAnimate(), Boolean(dragPreview && !releaseTimer));
       }
 
-      function renderDesktopLayout() {
+      /** Desenha a captura confirmada e associa títulos apenas após resolver sua composição. */
+      async function renderDesktopLayout() {
+        const revision = ++layoutRevision;
         const bounds = world.getBoundingClientRect();
         if (!latestIcons || !bounds.width || !bounds.height) return;
         const margin = Number(world.dataset.clearance) || 20;
         const groups = groupIcons(latestIcons, bounds, margin);
         renderTerrain(bounds, margin, groups);
+        const reportable = groups.filter(group => group.length >= 2).slice(0, 32);
+        const ids = new Map(await Promise.all(reportable.map(async group => [group, await groupIdentity(group)])));
+        if (revision !== layoutRevision) return;
         const showHalos = !isPaintedScene(world.dataset.theme);
         const groupSummaries = [];
-        const usedTitleAnchors = new Set();
 
         const fragment = document.createDocumentFragment();
         const labels = document.createDocumentFragment();
         const padding = margin + 30;
+        // Atualiza o contorno e o título de cada grupo da captura mais recente.
         for (const group of groups) {
           const groupLeft = Math.min(...group.map(icon => icon.left));
           const groupTop = Math.min(...group.map(icon => icon.top));
@@ -235,10 +272,11 @@
           const centerY = (groupTop + groupBottom) / 2;
           const x = centerX / bounds.width;
           const y = centerY / bounds.height;
-          const isReportableGroup = group.length >= 2 && groupSummaries.length < 32;
+          const isReportableGroup = ids.has(group);
+          const stableId = ids.get(group);
           if (isReportableGroup) {
             groupSummaries.push({
-              id: "g-" + Math.round(x * 1000) + "-" + Math.round(y * 1000) + "-" + group.length,
+              id: stableId ?? "u-" + groupSummaries.length,
               x, y, count: group.length
             });
           }
@@ -256,17 +294,11 @@
             fragment.append(halo);
           }
           if (isReportableGroup) {
-            const matchLimit = Math.max(112, Math.min(bounds.width, bounds.height) * 0.14);
-            const matchedTitle = groupTitles
-              .map((title, index) => ({ title, index, distance: Math.hypot((title.x - x) * bounds.width, (title.y - y) * bounds.height) }))
-              .filter(candidate => !usedTitleAnchors.has(candidate.index))
-              .filter(candidate => candidate.distance <= matchLimit)
-              .sort((a, b) => a.distance - b.distance)[0];
+            const matchedTitle = stableId && groupTitles.find(title => title.id === stableId);
             if (matchedTitle) {
-              usedTitleAnchors.add(matchedTitle.index);
               const label = document.createElement("span");
               label.className = "icon-sanctuary-label";
-              label.textContent = matchedTitle.title.title;
+              label.textContent = matchedTitle.title;
               label.style.setProperty("--label-x", (x * 100) + "%");
               const above = groupTop - 28;
               const below = groupBottom + 6;
@@ -301,7 +333,9 @@
             }, 240);
           } else if (message.preview && ["x", "y", "dx", "dy"].every(key => Number.isFinite(message.preview[key]))) {
             clearDrag();
-            dragPreview = message.preview;
+            const ids = Array.isArray(message.preview.ids) && message.preview.ids.length <= 512
+              ? message.preview.ids.filter(isIconId) : [];
+            dragPreview = { ...message.preview, ids };
             renderTerrain();
           }
           return;
@@ -336,11 +370,9 @@
           layoutChanged = true;
         }
         if (Array.isArray(message.groupTitles) && message.groupTitles.length <= 32) {
-          groupTitles = message.groupTitles.filter(title => title &&
-            Number.isFinite(title.x) && title.x >= 0 && title.x <= 1 &&
-            Number.isFinite(title.y) && title.y >= 0 && title.y <= 1 &&
+          groupTitles = message.groupTitles.filter(title => title && isGroupId(title.id) &&
             typeof title.title === "string" && title.title.trim().length > 0 && title.title.trim().length <= 32)
-            .map(title => ({ x: title.x, y: title.y, title: title.title.trim() }));
+            .map(title => ({ id: title.id, title: title.title.trim() }));
           layoutChanged = true;
         }
         if (layoutChanged) renderDesktopLayout();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 namespace TokibiWallpaperHost;
 
@@ -26,8 +27,16 @@ internal sealed class WallpaperWindow : Form
     private (Rectangle Monitor, IReadOnlyList<DesktopIconBounds> Icons)? latestIcons;
     private DragProjection? lastDrag;
     private string? activeTheme;
+    private int activeIntensity = 76;
+    private int activeClearance = 20;
+    private GroupTitleSnapshot[] activeGroupTitles = [];
     private bool manuallyPaused;
     private bool animationPaused;
+    private bool waitingForLayer;
+    private int missingMonitorTicks;
+    private DateTime gpuFailureWindowStart;
+    private int gpuFailureCount;
+    private bool gpuRecovering;
     private (string Phase, WallpaperDiagnostics? Diagnostics)? lastPlaybackReport;
     private bool reducedMotionEnabled;
     private string? monitorId;
@@ -35,6 +44,8 @@ internal sealed class WallpaperWindow : Form
 
     private Screen? TargetScreen => Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == monitorId);
 
+    /// <summary>Inicializa a janela oculta do WebView2 e assina eventos do shell e do sistema.</summary>
+    /// <param name="protocol">Canal JSON Lines usado para responder comandos e reportar estados ao Core.</param>
     public WallpaperWindow(JsonLineProtocol protocol)
     {
         this.protocol = protocol;
@@ -44,16 +55,25 @@ internal sealed class WallpaperWindow : Form
         AutoScaleMode = AutoScaleMode.None;
         Bounds = new Rectangle(-32000, -32000, 1, 1);
         Controls.Add(browser);
-        shellWatch.Tick += (_, _) => RefreshDesktop();
+        shellWatch.Tick += async (_, _) => await RefreshDesktopAsync();
         dragWatch.Tick += (_, _) => PublishDragPreview();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         FormClosed += (_, _) =>
         {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             shellWatch.Dispose();
             dragWatch.Dispose();
             desktopLayoutTimer?.Dispose();
             monitorLock?.Dispose();
             if (browser.CoreWebView2 is { } core)
+            {
                 core.WebMessageReceived -= OnDesktopGroupsReport;
+                core.ProcessFailed -= OnRendererProcessFailed;
+            }
         };
     }
 
@@ -93,6 +113,7 @@ internal sealed class WallpaperWindow : Form
                     case "setIntensity":
                         EnsureStarted();
                         await PostStateAsync(intensity: command.Intensity);
+                        activeIntensity = command.Intensity!.Value;
                         break;
                     case "setReducedMotion":
                         EnsureStarted();
@@ -103,10 +124,12 @@ internal sealed class WallpaperWindow : Form
                     case "setClearance":
                         EnsureStarted();
                         await PostStateAsync(clearance: command.Clearance);
+                        activeClearance = command.Clearance!.Value;
                         break;
                     case "setGroupTitles":
                         EnsureStarted();
-                        await PostStateAsync(groupTitles: command.GroupTitles ?? []);
+                        activeGroupTitles = command.GroupTitles ?? [];
+                        await PostStateAsync(groupTitles: activeGroupTitles);
                         break;
                     case "pause":
                         EnsureStarted();
@@ -177,7 +200,7 @@ internal sealed class WallpaperWindow : Form
         browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
         browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
         browser.CoreWebView2.Settings.IsZoomControlEnabled = false;
-        browser.CoreWebView2.ProcessFailed += (_, _) => EndWithError("renderer_unavailable");
+        browser.CoreWebView2.ProcessFailed += OnRendererProcessFailed;
         browser.CoreWebView2.SetVirtualHostNameToFolderMapping(
             SceneHost, Path.Combine(AppContext.BaseDirectory, "WallpaperSite"), CoreWebView2HostResourceAccessKind.Deny);
         browser.CoreWebView2.NavigationStarting += (_, args) => args.Cancel = args.Uri != SceneUri;
@@ -221,38 +244,269 @@ internal sealed class WallpaperWindow : Form
         attachedLayer = await DesktopLayer.AttachAsync(Handle, target.Bounds);
         isStarted = true;
         activeTheme = themeId;
+        activeIntensity = intensity;
+        activeClearance = clearance;
+        activeGroupTitles = groupTitles;
         reducedMotionEnabled = reducedMotion;
+        waitingForLayer = false;
+        missingMonitorTicks = 0;
+        EnsureBrowserSurface(forceRepaint: true);
         RefreshPlayback(manuallyPaused);
         shellWatch.Start();
         ReportPlayback();
         StartDesktopLayoutFeed();
     }
 
-    private void RefreshDesktop()
+    /// <summary>Encerra ou recupera o WebView2 conforme a gravidade da falha do subprocesso.</summary>
+    /// <param name="sender">WebView2 que emitiu a notificação.</param>
+    /// <param name="args">Classificação de falha fornecida pelo WebView2.</param>
+    private void OnRendererProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs args)
     {
-        if (attachedLayer is null) return;
-        var target = TargetScreen;
-        if (target is null)
+        if (!IsHandleCreated || IsDisposed) return;
+        if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+            or CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
         {
-            EndWithError("monitor_unavailable");
+            BeginInvoke(new Action(() => EndWithError("renderer_unavailable")));
             return;
         }
-        if (!IsHandleCreated || !attachedLayer.Maintain(Handle, target.Bounds))
+        if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited)
         {
-            EndWithError("desktop_layer_lost");
+            BeginInvoke(new Action(() => _ = RecoverGpuSurfaceAsync()));
+        }
+    }
+
+    /// <summary>Recarrega a cena e restaura a superfície layered após queda transitória do processo de GPU.</summary>
+    private async Task RecoverGpuSurfaceAsync()
+    {
+        if (!isStarted || IsDisposed || !IsHandleCreated || gpuRecovering) return;
+        var now = DateTime.UtcNow;
+        if ((now - gpuFailureWindowStart).TotalSeconds > 30)
+        {
+            gpuFailureWindowStart = now;
+            gpuFailureCount = 0;
+        }
+        gpuFailureCount++;
+        if (gpuFailureCount > 2)
+        {
+            EndWithError("renderer_unavailable");
             return;
         }
 
+        await commandGate.WaitAsync();
+        gpuRecovering = true;
         try
         {
+            if (!isStarted || IsDisposed || !IsHandleCreated || browser.CoreWebView2 is not { } web) return;
+            EnsureBrowserSurface(forceRepaint: true);
+
+            var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+            {
+                web.NavigationCompleted -= OnNavigationCompleted;
+                navigation.TrySetResult(args.IsSuccess);
+            }
+            web.NavigationCompleted += OnNavigationCompleted;
+            try
+            {
+                web.Reload();
+                if (!await navigation.Task.WaitAsync(TimeSpan.FromSeconds(8)))
+                {
+                    EndWithError("renderer_unavailable");
+                    return;
+                }
+            }
+            finally
+            {
+                web.NavigationCompleted -= OnNavigationCompleted;
+            }
+
+            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnStateApplied(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+            {
+                if (args.WebMessageAsJson == "\"tokibi-state-applied-v1\"") rendered.TrySetResult();
+            }
+            web.WebMessageReceived += OnStateApplied;
+            try
+            {
+                qhdArtwork = null;
+                PublishArtworkQuality();
+                await PostStateAsync(
+                    themeId: activeTheme,
+                    intensity: activeIntensity,
+                    clearance: activeClearance,
+                    paused: animationPaused,
+                    reducedMotion: reducedMotionEnabled,
+                    groupTitles: activeGroupTitles);
+                await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                EnsureBrowserSurface(forceRepaint: true);
+                StartDesktopLayoutFeed();
+            }
+            finally
+            {
+                web.WebMessageReceived -= OnStateApplied;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
+        {
+            EndWithError("renderer_unavailable");
+        }
+        finally
+        {
+            gpuRecovering = false;
+            commandGate.Release();
+        }
+    }
+
+    /// <summary>Revalida posição, estilos e superfície do wallpaper, aguardando transições temporárias do Explorer.</summary>
+    /// <param name="forceSurfaceRefresh">Quando verdadeiro, força recomposição do WebView2 após eventos do sistema.</param>
+    private async Task RefreshDesktopAsync(bool forceSurfaceRefresh = false)
+    {
+        if (forceSurfaceRefresh)
+            await commandGate.WaitAsync();
+        else if (!commandGate.Wait(0))
+            return;
+
+        try
+        {
+            if (!isStarted || IsDisposed) return;
+            if (!IsHandleCreated)
+            {
+                EndWithError("desktop_layer_lost");
+                return;
+            }
+
+            var target = TargetScreen;
+            if (target is null)
+            {
+                missingMonitorTicks++;
+                waitingForLayer = true;
+                RefreshPlayback(true);
+                if (missingMonitorTicks >= 3)
+                    EndWithError("monitor_unavailable");
+                return;
+            }
+            missingMonitorTicks = 0;
+
+            var repaired = false;
+            if (attachedLayer is not null && !attachedLayer.Maintain(Handle, target.Bounds, out repaired))
+                attachedLayer = null;
+
+            if (attachedLayer is null)
+            {
+                try
+                {
+                    attachedLayer = await DesktopLayer.AttachAsync(Handle, target.Bounds);
+                    waitingForLayer = false;
+                    repaired = true;
+                    lastPlaybackReport = null;
+                    latestIcons = null;
+                    dragTracker.Reset();
+                    lastDrag = null;
+                    StartDesktopLayoutFeed();
+                }
+                catch (Exception exception) when (exception is COMException or InvalidOperationException)
+                {
+                    // Em bloqueio de tela ou reinício do Explorer, aguarda a camada voltar antes de desistir.
+                    waitingForLayer = true;
+                    RefreshPlayback(true);
+                    return;
+                }
+            }
+
+            waitingForLayer = false;
+            EnsureBrowserSurface(forceRepaint: repaired || forceSurfaceRefresh);
+            if (repaired) lastPlaybackReport = null;
             PublishArtworkQuality();
             RefreshPlayback(manuallyPaused);
             ReportPlayback();
         }
-        catch (Exception exception) when (exception is COMException or InvalidOperationException)
+        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
         {
-            // Retry on the next refresh if the WebView2 controller was temporarily unavailable.
+            // Transições do shell ou energia não devem encerrar o processo por exceção não tratada em evento.
         }
+        finally
+        {
+            commandGate.Release();
+        }
+    }
+
+    /// <summary>Garante que o controle WebView2 ocupe a janela visível e força recomposição DWM quando necessário.</summary>
+    /// <param name="forceRepaint">Indica se a camada layered e o WebView2 devem ser invalidados imediatamente.</param>
+    private void EnsureBrowserSurface(bool forceRepaint)
+    {
+        if (IsDisposed) return;
+        if (!browser.Visible) browser.Visible = true;
+        if (browser.Bounds != ClientRectangle) browser.Bounds = ClientRectangle;
+        if (!forceRepaint || !IsHandleCreated) return;
+        browser.Invalidate(true);
+        DesktopLayer.ForceLayeredRefresh(Handle);
+    }
+
+    /// <summary>Agenda na thread da UI a verificação imediata da camada do desktop.</summary>
+    /// <param name="forceSurfaceRefresh">Indica se a superfície visual deve ser redesenhada após o evento.</param>
+    private void ScheduleRefresh(bool forceSurfaceRefresh)
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        try
+        {
+            BeginInvoke(new Action(() => _ = RefreshDesktopAsync(forceSurfaceRefresh)));
+        }
+        catch (InvalidOperationException)
+        {
+            // A janela está em encerramento.
+        }
+    }
+
+    /// <summary>Reage a mudanças de resolução, escala ou reconexão de monitores.</summary>
+    /// <param name="sender">Origem do evento do sistema.</param>
+    /// <param name="args">Argumentos do evento de configuração de vídeo.</param>
+    private void OnDisplaySettingsChanged(object? sender, EventArgs args) => ScheduleRefresh(forceSurfaceRefresh: true);
+
+    /// <summary>Pausa na suspensão e revalida camada e superfície ao retomar energia.</summary>
+    /// <param name="sender">Origem do evento do sistema.</param>
+    /// <param name="args">Modo de transição de energia reportado pelo Windows.</param>
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs args)
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        if (args.Mode == PowerModes.Suspend)
+        {
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (isStarted && browser.CoreWebView2 is not null) RefreshPlayback(true);
+                }));
+            }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        if (args.Mode == PowerModes.Resume)
+            ScheduleRefresh(forceSurfaceRefresh: true);
+    }
+
+    /// <summary>Pausa no bloqueio da sessão e revalida a camada ao desbloquear a área de trabalho.</summary>
+    /// <param name="sender">Origem do evento do sistema.</param>
+    /// <param name="args">Motivo da mudança de sessão reportado pelo Windows.</param>
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs args)
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        if (args.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
+        {
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (isStarted && browser.CoreWebView2 is not null) RefreshPlayback(true);
+                }));
+            }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        if (args.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon
+            or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+            ScheduleRefresh(forceSurfaceRefresh: true);
     }
 
     /// <summary>Publica o estado e a qualidade da arte quando mudam, com base no monitor que hospeda a cena.</summary>
@@ -276,9 +530,11 @@ internal sealed class WallpaperWindow : Form
         lastPlaybackReport = report;
     }
 
+    /// <summary>Sincroniza o estado de pausa da cena com o bloqueio manual, espera da camada e cobertura do monitor.</summary>
+    /// <param name="manualPause">Indica se a pausa manual ou temporária do host deve manter a cena parada.</param>
     private void RefreshPlayback(bool manualPause)
     {
-        var shouldPause = manualPause || (TargetScreen is { } screen && DesktopCoverage.IsCovered(screen));
+        var shouldPause = manualPause || waitingForLayer || (TargetScreen is { } screen && DesktopCoverage.IsCovered(screen));
         if (animationPaused != shouldPause)
         {
             var core = browser.CoreWebView2 ?? throw new InvalidOperationException("renderer_unavailable");
@@ -306,7 +562,7 @@ internal sealed class WallpaperWindow : Form
     private async Task PostStateAsync(string? themeId = null, int? intensity = null, int? clearance = null, bool? paused = null, bool? reducedMotion = null, GroupTitleSnapshot[]? groupTitles = null)
     {
         if (browser.CoreWebView2 is null) throw new InvalidOperationException("renderer_unavailable");
-        var titles = groupTitles?.Select(title => new { x = title.X, y = title.Y, title = title.Title });
+        var titles = groupTitles?.Select(title => new { id = title.Id, x = title.X, y = title.Y, title = title.Title });
         var message = JsonSerializer.Serialize(new { type = "state", themeId, intensity, clearance, paused, reducedMotion, groupTitles = titles });
         browser.CoreWebView2.PostWebMessageAsJson(message);
         await Task.CompletedTask;
@@ -377,7 +633,7 @@ internal sealed class WallpaperWindow : Form
         var next = dragTracker.Sample(layout.Icons, layout.Monitor, layer.IconViewHandle);
         if (next == lastDrag) return;
         var finished = lastDrag is not null && next is null;
-        var preview = next is null ? null : new { x = next.X, y = next.Y, dx = next.DX, dy = next.DY };
+        var preview = next is null ? null : new { x = next.X, y = next.Y, dx = next.DX, dy = next.DY, ids = next.SelectedIds };
         try
         {
             core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "desktopDrag", preview }));
@@ -469,8 +725,11 @@ internal sealed class WallpaperWindow : Form
         Hide();
     }
 
+    /// <summary>Informa uma falha terminal do auxiliar para que o Core possa decidir se deve recuperá-lo.</summary>
+    /// <param name="code">Código fixo de falha da camada, do monitor ou do WebView2.</param>
     private void EndWithError(string code)
     {
+        if (IsDisposed || Disposing) return;
         protocol.Fail(0, code);
         Close();
     }

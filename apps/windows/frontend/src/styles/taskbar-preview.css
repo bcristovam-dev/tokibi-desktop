@@ -167,7 +167,9 @@
 }
 [data-format="obsidiana"] .taskbar-preview-dock { grid-column: 1; justify-self: start; }
 [data-format="obsidiana"] .taskbar-preview-tray { grid-column: 2; }
-[data-format="prisma"] .taskbar-preview-dock { padding: 0; }
+[data-format="enseada"] > .taskbar-preview { --bar-radius: calc(18 * var(--bar-unit)); }
+[data-format="prisma"] > .taskbar-preview { --bar-radius: calc(6 * var(--bar-unit)); }
+[data-format="prisma"] .taskbar-preview-dock { gap: calc(10 * var(--bar-unit)); padding: 0; }
 [data-format="prisma"] .taskbar-preview-apps, [data-format="prisma"] .taskbar-preview-add {
   position: relative;
   min-height: var(--bar-size);

@@ -47,6 +47,7 @@ const errors: Record<string, string> = {
   monitor_unavailable: "Este monitor não está mais disponível.",
   unknown_field: "Atualize o componente de wallpaper para usar a seleção de monitor.",
   host_exited: "O componente de wallpaper foi encerrado.",
+  host_reconnecting: "Reconectando o wallpaper à área de trabalho…",
 };
 
 function messageFor(error: unknown): string {
@@ -174,7 +175,7 @@ export function setupWallpaperControls(
       : individualLabel);
 
     const states: Record<Phase, string> = {
-      idle: "Prévia local", starting: "Iniciando", active: "Ativo",
+      idle: "Prévia local", starting: status.code === "host_reconnecting" ? "Reconectando" : "Iniciando", active: "Ativo",
       paused: "Pausado", stopping: "Encerrando", error: "Indisponível",
     };
     setText(badge, autoPaused ? "Pausa automática" : states[status.phase]);

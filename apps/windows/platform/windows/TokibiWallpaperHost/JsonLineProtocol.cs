@@ -3,7 +3,8 @@ using System.Text.Json;
 
 namespace TokibiWallpaperHost;
 
-internal sealed record GroupTitleSnapshot(double X, double Y, string Title);
+/// <summary>Título indexado pela composição; coordenadas antigas servem à compatibilidade de leitura.</summary>
+internal sealed record GroupTitleSnapshot(double X, double Y, string Title, string? Id);
 
 internal sealed record HostCommand(
     long Id,
@@ -18,7 +19,7 @@ internal sealed record HostCommand(
 /// <summary>Protocolo local JSON Lines v1; stdout contém somente eventos serializados.</summary>
 internal sealed class JsonLineProtocol
 {
-    private const int MaximumLineLength = 4096;
+    private const int MaximumLineLength = 16384;
     // O protocolo aceita somente cenas cujos recursos o host conhece.
     private static readonly HashSet<string> ThemeIds =
         ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon", "polar-village", "natal-em-sao-paulo"];
@@ -206,15 +207,19 @@ internal sealed class JsonLineProtocol
         }
     }
 
+    /// <summary>Valida tamanho, conteúdo e chaves locais dos títulos recebidos pelo canal do host.</summary>
+    /// <param name="value">Array JSON de títulos e, opcionalmente, suas chaves de composição.</param>
     private static GroupTitleSnapshot[] ParseGroupTitles(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > 32)
             throw new ProtocolException("invalid_group_titles");
 
         var titles = new List<GroupTitleSnapshot>(value.GetArrayLength());
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        // Percorre o array limitado a 32 títulos e rejeita chaves repetidas ou de formato desconhecido.
         foreach (var entry in value.EnumerateArray())
         {
-            if (entry.ValueKind != JsonValueKind.Object || entry.EnumerateObject().Count() != 3 ||
+            if (entry.ValueKind != JsonValueKind.Object || entry.EnumerateObject().Any(field => field.Name is not ("id" or "x" or "y" or "title")) ||
                 !entry.TryGetProperty("x", out var xValue) || !xValue.TryGetDouble(out var x) || !double.IsFinite(x) || x is < 0 or > 1 ||
                 !entry.TryGetProperty("y", out var yValue) || !yValue.TryGetDouble(out var y) || !double.IsFinite(y) || y is < 0 or > 1 ||
                 !entry.TryGetProperty("title", out var titleValue) || titleValue.ValueKind != JsonValueKind.String)
@@ -222,11 +227,23 @@ internal sealed class JsonLineProtocol
 
             var title = titleValue.GetString()!.Trim();
             if (title.Length is 0 or > 32) throw new ProtocolException("invalid_group_titles");
-            titles.Add(new GroupTitleSnapshot(x, y, title));
+            string? id = null;
+            if (entry.TryGetProperty("id", out var idValue))
+            {
+                if (idValue.ValueKind != JsonValueKind.String || !IsGroupIdentity(idValue.GetString()) || !ids.Add(idValue.GetString()!))
+                    throw new ProtocolException("invalid_group_titles");
+                id = idValue.GetString();
+            }
+            titles.Add(new GroupTitleSnapshot(x, y, title, id));
         }
 
         return titles.ToArray();
     }
+
+    /// <summary>Confere a chave hexadecimal derivada da composição do grupo.</summary>
+    /// <param name="id">Chave opaca enviada pelo renderizador ou lida das preferências locais.</param>
+    internal static bool IsGroupIdentity(string? id) => id is { Length: 34 } && id.StartsWith("m-", StringComparison.Ordinal)
+        && id.AsSpan(2).IndexOfAnyExcept("0123456789abcdef") < 0;
 
     private void WriteEvent<T>(T value)
     {

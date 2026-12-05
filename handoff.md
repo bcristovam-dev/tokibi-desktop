@@ -427,3 +427,234 @@ Registre ao final do arquivo uma entrada por entrega, com a data, as mudanças f
 - Suavizei a junção entre as faixas de água para manter a ondulação contínua e deixar o detalhe da arte QHD aparecer sob os reflexos. O reflexo da árvore recebe uma pulsação ligeiramente atrasada em relação à estrela, e o brilho dos cabos perde intensidade gradualmente.
 - Os faróis seguem curvas amostradas por distância. Os rastros acompanham a curvatura das três vias. A árvore e os lampiões reutilizam a textura de halo no mesmo canvas ambiental.
 - Compilei o frontend e o host Release. No Edge, conferi a prévia em 1440 × 900 e 1180 × 720, as camadas em QHD, a mudança de tema, pausa, retomada e movimento reduzido. Gravei a animação final em 1280 × 720. O instalador existente antecede este acabamento.
+
+## 2026-12-04 — Enfeites discretos no casario de São Paulo
+
+- Acrescentei um cordão de luzes quentes sobre uma fachada e uma estrela dourada em outro prédio. Os dois detalhes ficam numa camada transparente de cerca de 5 KiB que acompanha o enquadramento da pintura.
+- Compilei o frontend e o host Release. Conferi o posicionamento na prévia e no renderizador QHD, a presença dos enfeites com movimento reduzido e a troca para a Vila da Virada.
+
+## 2026-12-04 — Cordões de luz nos grupos de São Paulo
+
+- Substituí as bases de pedra por lâmpadas âmbar no contorno superior de cada grupo e uma sombra difusa sob os nomes. A pintura fica visível através da sombra. Ícones isolados recebem apenas o sombreado.
+- Os cordões usam o contorno reativo e acompanham o arraste. Removi a textura de piso de São Paulo dos recursos do host.
+- Compilei o frontend e o host Release e conferi a prévia, o renderizador QHD, título, arraste simulado, ícone isolado, movimento reduzido e troca de tema. O arraste físico no Explorer ainda precisa de verificação.
+
+## 2026-12-04 — Memória de composição dos grupos do desktop
+
+- O nome salvo passou a identificar o conjunto confirmado de ícones. Ele acompanha deslocamentos, some quando a composição muda e reaparece ao reunir os mesmos ícones. O armazenamento é global entre monitores. Os nomes da versão por posição aparecem como sugestões quando o usuário confirma um grupo.
+- A seleção múltipla continua no Explorer. O host lê o estado de seleção e projeta os ícones juntos, com o mesmo deslocamento, enquanto o usuário arrasta. O nome é associado a partir do layout confirmado da próxima captura.
+- A captura usa chaves locais derivadas dos nomes acessíveis. Ícones ambíguos não recebem títulos até poderem ser identificados de forma única. Renomear um ícone pode alterar sua chave.
+- O frontend, o host Release e `cargo check --offline` passaram. A captura nativa em modo somente leitura retornou 13 chaves estáveis em duas leituras. No Edge isolado, conferi troca e retorno da composição, persistência após recarregar e mudar de monitor, títulos legados e arraste múltiplo simulado. O arraste físico do desktop ainda precisa de conferência.
+
+## 2026-12-04 — Recuperação do wallpaper vivo
+
+- A checagem do Explorer volta a mostrar uma janela de wallpaper ocultada e tenta religá-la se perder a camada de fundo. Saídas recuperáveis dos subprocessos do WebView2 deixaram de encerrar a cena.
+- Depois de uma ativação bem-sucedida, o Core recria o auxiliar em até quatro tentativas para falhas transitórias, reaplica as preferências e a pausa manual, e cancela a recuperação quando o usuário desativa ou encerra o app.
+- Passei o build do frontend e do host Release, além de dois testes Rust da política de recuperação. No Explorer, uma janela isolada de teste voltou a aparecer após ser ocultada e retomou a camada após perder o vínculo. Não reproduzi a causa específica do desaparecimento relatado nem substituí a sessão instalada.
+
+## 2026-12-04 — Redesenho da barra ao trocar de aplicativo
+
+- A camada visual reutiliza as molduras existentes e só envia a região clicável quando seus limites ou a escala mudam. O Core e o auxiliar comparam a região atual de cada janela com o recorte calculado antes de pedir um novo desenho ao Windows.
+- O build do frontend e `cargo check --offline` passaram. O Edge isolado, com respostas simuladas do Explorer, confirmou que leituras e preferências repetidas deixam a região intacta, enquanto mudanças de posição, grupos e tema ainda atualizam a barra e preservam o temporizador. A reprodução do clique intermitente no Explorer da instalação atual segue pendente.
+
+## 2026-12-04 — Painel de ícones ocultos da bandeja
+
+- O observador XAML deixou de solicitar redesenho para retângulos de painéis do Explorer. Ele acompanha apenas o frame e os fundos da barra, reaproveita os fundos já ocultos e restaura somente os elementos que alterou.
+- O módulo nativo passou para V4 porque a DLL V3 permanece em uso pelo Explorer da sessão atual. O pacote passou a incluir apenas a DLL em uso pela versão atual do Tokibi. O clique físico na setinha ainda precisa de verificação com o módulo atualizado.
+
+## 2026-12-04 — Estabilidade ao abrir e fechar a bandeja
+
+- A captura na sessão com V4 confirmou que, ao abrir e fechar o painel oculto, o Explorer expunha por uma leitura um recorte provisório para a setinha. O auxiliar aplicava essa leitura e voltava aos limites anteriores logo depois.
+- Em uma janela com as mesmas dimensões, mudanças nos intervalos só chegam aos recortes do Explorer e à interface depois de persistirem por pelo menos 400 ms. A primeira aplicação e mudanças da posição ou tamanho da janela continuam imediatas.
+- O teste Rust reproduziu os dois recortes transitórios da captura e confirmou uma mudança persistente. Com a versão recompilada, a captura real mostrou os mesmos recortes antes, durante e depois do clique. O usuário confirmou que o piscar desapareceu.
+
+## 2026-12-04 — Distinção visual dos formatos da barra
+
+- Enseada une aplicativos e widgets em uma moldura arredondada quando há espaço ao lado dos aplicativos. Em vãos menores, os widgets permanecem em uma área livre. Prisma mantém os módulos separados com cantos menores, e Obsidiana preenche a faixa.
+- O build do frontend passou. Conferi os três formatos na prévia principal e nos cartões da janela do Tokibi, restaurei a seleção Enseada e confirmei no Explorer que a região real da moldura inclui os widgets e fica separada da bandeja.
+
+## 2026-12-04 — Finalização de Natal em São Paulo
+
+- O cordão e a estrela de duas fachadas ganharam uma pulsação suave no canvas ambiental existente. A camada pintada mantém os enfeites visíveis em pausa e com movimento reduzido.
+- Conferi os JPEGs de 1920 × 1080, 2560 × 1440 e 480 × 270. O renderizador publicado passou no Edge isolado com QHD, brilho nas fachadas, pausa, movimento reduzido, retomada e troca para Vila da Virada.
+- Recarreguei os recursos no Tokibi de desenvolvimento e conferi a pausa e retomada do monitor principal. Após reativar o wallpaper, as duas instâncias permaneceram visíveis na camada `Progman` do Explorer, nas resoluções de 2560 × 1440 e 1920 × 1080. Preservei os ícones do Explorer.
+- Gerei o instalador NSIS x64 `Tokibi Desktop_0.1.0_x64-setup.exe` com 101,70 MiB. O manifesto inclui a arte QHD, a camada de enfeites, o renderizador e o host de wallpaper. O SHA-256 é `7916825A7EAAC7CF6D1FCE6A1E7F609D31AA504CA0B561F6BE2DE6B508E08D01`. O executável não tem assinatura Authenticode e não foi instalado sobre a sessão atual.
+
+## 2026-12-04 — Ícones da barra ao abrir um aplicativo
+
+- Na captura anterior ao ajuste, o Explorer passou temporariamente para a faixa normal de janelas e o Tokibi permaneceu por até 355 ms na faixa prioritária, por cima dos ícones. Os recortes da barra permaneciam iguais durante a troca.
+- A camada visual passou a seguir a posição do Explorer em uma chamada Win32. O aviso de mudança de aplicativo aciona a sincronização e inicia uma verificação curta de 650 ms, com intervalo de 16 ms. A checagem regular continua como recuperação fora desse período.
+- O `cargo check --offline` passou. Duas janelas de teste confirmaram as transições normal e prioritária em um reposicionamento. Com o Tokibi recompilado, a segunda captura mostrou o Explorer acima da camada visual nas duas faixas e nenhuma inversão observada durante a abertura do app. O instalador de Natal anterior não inclui este ajuste.
+
+## 2026-12-04 — Latência ao atualizar os ícones da barra
+
+- A confirmação de 400 ms ficou restrita ao caso em que a medição perde o início dos controles da bandeja e aparece um grupo estreito imediatamente antes da sua borda. O auxiliar aplica entradas e saídas de apps e mudanças reais da posição da bandeja na primeira leitura válida.
+- A geometria é medida a cada 125 ms. O Core avisa a janela visual quando recebe um recorte novo e a interface coalesce avisos que chegam durante a mesma leitura, mantendo a sondagem periódica de recuperação.
+- O build do frontend e o teste Rust passaram. O teste cobre abertura, fechamento, entrada de ícone na bandeja e os recortes transitórios da setinha registrados no Explorer. A barra recompilada voltou a usar Natal + Enseada.
+- Em uma abertura e fechamento reais de uma janela de teste, a moldura acompanhou o recorte nativo na mesma amostra de abertura e até 16 ms depois no fechamento. A ordem do Explorer permaneceu correta. A entrada de um ícone de notificação foi coberta pelo teste Rust.
+
+## 2026-12-04 — Prévia da tela Notch
+
+- Refiz `previews/tokibi-notch/tokibi-notch-preview.html` sobre o HTML aprovado do Top Notch depois do retorno de que a primeira proposta estava distante da referência. A abertura mostra Música com capa editorial sintética, faixa atual, badge de reprodução, playlist e os quatro controles da captura enviada.
+- Incluí Rotinas na navegação dos dois notches para acompanhar o módulo atual do Dock. O notch-widget é aberto pelo atalho da barra e mantém sua própria cápsula de navegação; os sete módulos continuam dentro da tela Notch.
+- A prévia segue autocontida e usa estado local de demonstração. Áudio, agenda, Skills, Ritual, Foco, Rotinas e atividade de agente não são conectados.
+- As capturas do Edge mostram o estado inicial em desktop e o notch-widget aberto. A inspeção manual em 375 px e dos controles no navegador ficou pendente: a política do CUA bloqueou a URL `file://` e não permite contornar a restrição por outra superfície de navegador. A integração da tela Notch no Tokibi Desktop continua fora desta entrega, aguardando a avaliação da prévia.
+
+## 2026-12-04 — Configurações do Notch no menu principal
+
+- A proposta em `previews/tokibi-notch/tokibi-notch-settings-preview.html` acrescenta Notch ao menu principal simulado. Reúne ativação e modo de abertura independentes para as duas superfícies, um módulo inicial compartilhado e uma miniatura que responde às preferências em memória.
+- Refinamento: a miniatura abre no Top Notch, permite comparar repouso e os dois painéis abertos e mostra conteúdo de exemplo para cada módulo inicial. A inspeção visual desta revisão ficou pendente.
+- Redesenho: a tela ganhou bancada sobre a Enseada, quatro composições para comparação e cápsulas navegáveis. Os resumos do widget inferior distinguem sua vista de Música da playlist superior. Conferi em captura a vista inicial e a abertura simultânea em desktop. Em 375 px, a captura diagnóstica levou ao ajuste do menu para duas linhas.
+
+## 2026-12-04 — Persistência do wallpaper vivo após transições do Explorer e energia
+
+- A checagem agora lê a geometria real da janela e compara o vínculo com as camadas atuais do Explorer, inclusive quando o WorkerW antigo ainda existe. No desktop elevado, mantém o wallpaper entre a camada de fundo e a de ícones. A compilação Debug final passou em 4 de dezembro. A revisão automática impediu a identificação da sessão em execução por limite de uso, então a observação prolongada segue pendente.
+
+- `DesktopLayer` passou a conferir e restaurar estilos `WS_CHILD`/`WS_EX_LAYERED`/`WS_EX_TRANSPARENT` e alfa layered `255`, além de forçar recomposição (`SetLayeredWindowAttributes` após `SetParent` e `RedrawWindow`) e reenviar `0x052C` se o `WorkerW` de fundo estiver oculto.
+- `WallpaperWindow` agora assina `DisplaySettingsChanged`, `PowerModeChanged` e `SessionSwitch`, recarrega e reaplica o estado da cena em `GpuProcessExited` (tratando `RenderProcessUnresponsive` e `FrameRenderProcessExited` como reinício recuperável), mantém a sessão aguardando em pausa durante bloqueio de tela ou reinício do Explorer sem encerrar o host e garante visibilidade e tamanho do controle WebView2.
+- `wallpaper.rs` passou a observar e retomar automaticamente sessões desejadas quando um monitor ausente após `monitor_unavailable` volta a ficar disponível além da janela inicial de retentativas, preservando o cancelamento pelo usuário ao desativar.
+- Compilei `TokibiWallpaperHost` em Debug e Release (0 erros e 0 avisos), `npm run check` (`tsc --noEmit`) passou e `cargo test --offline` passou os 4 testes unitários em target isolado (o diretório `src-tauri/target` estava bloqueado por processo externo). A validação visual prolongada no desktop real fica pendente ao reabrir a sessão.
+
+## 2026-12-04 — Alinhamento e altura dos widgets no tema Prisma da barra
+
+- Em `taskbar-window.ts`, quando o vão escolhido fica imediatamente à direita dos aplicativos (`followingGap`), os widgets passam a alinhar pela esquerda junto ao bloco de ícones também nos formatos `prisma` e `obsidiana`, em vez de encostar na bandeja à direita.
+- Em `taskbar-window.css`, os botões de ação no formato `prisma` (`+` e `×`) passaram a acompanhar a altura total das molduras (`height: 100%`, largura `32 * var(--bar-unit)`, borda `--chrome-edge`, fundo `--chrome` e `--sheen`), mantendo os widgets centralizados na altura do preview (`34 * var(--bar-unit)`) com espaçamento de `10 * var(--bar-unit)` para o bloco de ações.
+- `npm run check` (`tsc --noEmit`) passou sem erros (`vite build` esbarrou no `EPERM` de `realpath` do Node 26 na unidade `H:`); a conferência visual na barra nativa do Windows segue pendente ao recarregar o app.
+
+## 2026-12-04 — Tela Notch no menu principal do Tokibi Desktop
+
+- Acrescentei **Notch** ao menu principal em `index.html`, com a bancada interativa sobre a Enseada (`Repouso`, `Top Notch`, `Barra de tarefas` e `Ambos`), cápsulas navegáveis dos 7 módulos e os cartões de configuração (`Top Notch`, `Notch da barra de tarefas` e `Módulo inicial`).
+- Criei `src/styles/notch-settings.css` e `src/notch-settings.ts` mantendo a composição aprovada na prévia `previews/tokibi-notch/tokibi-notch-settings-preview.html`, com troca por clique, ponteiro, tecla `Esc` e restauração de padrões; ocultei a faixa superior `.desktop-scene` enquanto a aba **Notch** está ativa para liberar a altura da bancada e usei `/scenes/lagoon-v7.jpg` em alta definição no fundo da prévia.
+- Integrei as preferências em `AppModulePreferences` (`main.ts`) salvas localmente em `localStorage`. A tela informa que as superfícies flutuantes fora da janela do app ainda não estão integradas ao Windows.
+- `npm run check` (`tsc --noEmit`) passou sem erros; a conferência visual dentro do Tokibi Desktop em execução segue pendente ao recarregar o app.
+
+## 2026-12-04 — Enquadramento da tela Notch no aplicativo
+
+- A tela Notch aproveita a largura e altura da janela e organiza a prévia da Enseada e os ajustes em duas molduras alinhadas. Em janela estreita, os ajustes ficam abaixo da prévia.
+- A miniatura recolhida esconde o player e a cápsula de módulos. Aberta, ganha largura proporcional ao cenário, títulos com reticências e detalhes de player. As preferências existentes continuam com o mesmo contrato.
+- A checagem TypeScript passou. Renderizei o HTML, CSS e controlador do módulo no Edge em 2560, 1600 e 720 px. Conferi o Top Notch aberto, os dois painéis abertos e o repouso. A captura do modo Ambos inclui a arte da Enseada. A conferência dentro da janela nativa do Tauri segue pendente.
+
+## 2026-12-04 — Prévia aprovada dentro da aba Notch
+
+- A aba Notch importa o próprio `previews/tokibi-notch/tokibi-notch-preview.html` e incorpora a área de trabalho original. Saiu a miniatura paralela. Os estados da bancada e as preferências configuram a demonstração por um canal limitado entre a aba e o iframe isolado.
+- A checagem TypeScript passou. O Vite empacotou o HTML aprovado em uma saída isolada usando a opção temporária `preserveSymlinks` para o erro de realpath no ambiente Windows. A janela nativa do Tauri ainda precisa de conferência.
+
+## 2026-12-04 — Prévia do widget Tokibi na faixa da barra
+
+- O estudo em `previews/tokibi-notch/tokibi-taskbar-notch-widget-preview.html` posiciona o atalho Tokibi logo após os aplicativos. A bancada compara rótulo e ícone compacto em Música, Foco e Repouso.
+- O clique no atalho abre o próprio painel aprovado, carregado em um iframe isolado. A variante de estudo não muda a apresentação da aba Notch nem as preferências do aplicativo. Conferi no Edge a abertura do painel no estudo e a sintaxe dos scripts.
+
+## 2026-12-04 — Widget vivo nos três formatos de barra
+
+- A bancada do widget compara Enseada flutuante, Obsidiana contínua e Prisma em blocos, com Resumo para atividade e tempo e Detalhes para a faixa ou sessão. Pausa de música e início do timer usam o estado do painel aprovado.
+- Conferi em capturas do Edge Enseada com Detalhes, Obsidiana com Resumo em janela estreita e Prisma com o painel aprovado aberto. Os scripts passaram na checagem de sintaxe.
+
+## 2026-12-04 — Fidelidade da bancada do widget à barra Tokibi
+
+- A bancada passou a mostrar o recorte de `#taskbar-preview-template` com os ícones do app, as molduras de `taskbar-preview.css` e os enfeites de Natal. Compare os três formatos, três acabamentos e duas alturas. O contexto visual usa a cena Natal em São Paulo das capturas.
+- As referências externas guiaram a leitura compacta de atividade e a vista com detalhes. A largura da faixa e os widgets vizinhos seguem o padrão local. O próprio painel aprovado abre acima da moldura e das decorações.
+- Os recursos do recorte foram incorporados para abrir a prévia local em iframe isolado. Conferi no Edge Enseada, Obsidiana em janela estreita e Prisma com o painel aberto.
+
+## 2026-12-04 — Primeira superfície nativa do Notch
+
+- Criei a janela flutuante tokibi-top-notch, transparente, sem foco e sempre no topo. A janela carrega o HTML aprovado em previews/tokibi-notch/tokibi-notch-preview.html e mostra apenas o painel superior; a configuração envia Top Notch, modo de abertura e módulo inicial.
+- O tamanho acompanha os estados compacto, hover e aberto. O iframe não recebe APIs Tauri; a janela host valida a origem e o contrato da mensagem, e o Core valida novamente rótulo e limites antes de centralizar a superfície no monitor principal.
+- Acrescentei capability própria para a janela, comandos nomeados para a janela principal e para o Top Notch, e fecho explícito da superfície no comando Sair da bandeja.
+- Os painéis mantêm os dados de demonstração aprovados. Música real e demais serviços do Dock ainda não foram ligados, e o notch-widget da barra segue para a próxima etapa.
+- `npm run check` passou. O build Vite gerou `dist/index.html` e `dist/top-notch.html` com `preserveSymlinks` passado somente ao comando; o build comum continua limitado pelo `EPERM` de `realpath` no volume `H:` do Node 26. As capturas Edge do estado compacto e do painel aberto mostram a cápsula aprovada nos dois estados.
+- `cargo check --offline` chegou à etapa de build do Tauri, mas a dependência em cache tentou gravar documentação gerada fora da pasta gravável e recebeu `PermissionDenied`. A compilação e a execução nativas da nova janela ainda precisam ser verificadas num ambiente em que o Cargo possa gravar essa saída.
+
+## 2026-12-04 — Top Notch com estados e aparência do Tokibi Dock
+
+- O recorte de `previews/tokibi-notch/tokibi-top-notch-preview.html` vem do preview aprovado do Tokibi Dock. A aba Notch e a janela flutuante carregam o mesmo componente sem sombras, com cantos côncavos e o módulo Rotinas do Desktop. A bancada mantém o cenário e o widget inferior da prévia combinada.
+- **Estado do componente** salva Automático, Compacto, Hover ou Painel aberto. Preferências antigas de clique são migradas para Compacto e as de ponteiro para Automático. Clique abre o painel e o recolhimento devolve o comportamento automático, como no Dock.
+- A geometria inclui a cápsula de módulos e acompanha as mudanças de tamanho. O host serializa as solicitações nativas e conserva a medição mais recente. As origens isoladas e os limites dos comandos continuam validados.
+- `npm run check` passou. No Edge, as capturas confirmaram as dimensões dos quatro estados e o painel aberto sobre fundo visível, sem o halo anterior. A execução da janela nativa do Tauri no Windows segue pendente.
+
+## 2026-12-04 — Troca de estado do Top Notch sem recarregar
+
+- A janela flutuante e a aba aplicam a seleção no iframe já montado. A primeira seleção aguarda o carregamento e o aviso de prontidão. Cada mensagem de geometria carrega a revisão da seleção que a originou, para descartar medidas atrasadas.
+- As alterações do formulário chegam ao Core na ordem da seleção. A janela atualiza estado e tamanho sem navegar; medidas de transição são agrupadas para não redimensionar o host a cada quadro.
+- `npm run check` passou. Uma inspeção com o host simulado verificou as quatro seleções no mesmo iframe e o descarte de medidas antigas. A execução da janela nativa no Windows segue pendente.
+
+## 2026-12-04 — Mídia ativa do Windows no Top Notch
+
+- O worker SMTC seleciona a sessão que está tocando (ou a sessão atual pausada), envia título, artista, aplicativo, reprodução, progresso e capa reduzida. O primeiro snapshot também pode ser consultado pela janela para cobrir eventos anteriores ao listener.
+- Os botões de reproduzir/pausar e anterior/próxima encaminham somente ações SMTC autorizadas. O iframe permanece isolado e a UI abandona o conteúdo fictício quando recebe o primeiro snapshot, inclusive quando não há player compatível.
+- Navegadores e jogos dependem de publicar dados no SMTC. O rótulo do site só aparece se o próprio Windows o fornecer; quando a origem é Chrome/Edge, o Top Notch mostra o nome do navegador. Aplicativos sem sessão SMTC não são inspecionados.
+- Na troca dos estados, o iframe permanece montado; a janela não navega nem recebe recarga. A medição imediata inicia o ajuste visual e a confirmação nativa de tamanho é agrupada depois que a animação estabiliza. Capas ainda indisponíveis são consultadas novamente a cada cinco segundos.
+- `npm run check` já havia passado depois das mudanças de interface; `node --check` passou nos scripts inline da prévia. Uma verificação Rust isolada com as dependências travadas do projeto compilou `media_smtc.rs` e `top_notch.rs` (`cargo check --offline --locked`). O `cargo check` integral continua bloqueado no `tauri_build::try_build` por acesso negado antes da compilação da lib do app. A execução da janela nativa e a conferência com sessões reais de mídia seguem pendentes.
+
+## 2026-12-04 — Piscar da janela nativa do Top Notch
+
+- O Dock conserva a janela WebView em um tamanho fixo ao mudar de estado. O Desktop agora também mantém a superfície fixa, centralizada no topo do monitor principal. O IPC atualiza apenas o recorte Win32, reaproveitando a comparação de regiões da barra de tarefas. O desktop fora do recorte recebe os cliques normalmente.
+- O Core aplica posição e tamanho em uma única operação quando os limites físicos precisam mudar. A janela só é exibida se estava oculta, depois de aplicar o recorte. A medição da cápsula usa sua caixa de layout para não cortar a animação de entrada.
+
+## 2026-12-04 — Blocos claros nas margens do Top Notch
+
+- Na captura do usuário, os blocos terminavam nas bordas do recorte nativo de 262 px do estado compacto. Removi a aplicação de `SetWindowRgn` dessa janela. A WebView agora compõe sua área transparente inteira e o Core encaminha cliques de fora do retângulo medido ao desktop com `set_ignore_cursor_events`, como no Dock.
+- A leitura do ponteiro roda somente enquanto o Notch está ativo. O temporizador é cancelado ao desativá-lo ou sair pela bandeja. A verificação Rust isolada dos módulos passou com as dependências travadas do projeto. A recorrência do artefato ainda precisa ser observada na janela nativa recompilada.
+
+## 2026-12-04 — Ícone da origem da mídia no Top Notch
+
+- O ícone substitui o T durante a reprodução em todos os estados do componente. Pausar ou encerrar a sessão restaura o T. A janela nativa espera a sessão real antes de exibir um ícone. A bancada mostra os ícones com as faixas sintéticas.
+- O Core usa o identificador do player e os nomes de serviço nos metadados do SMTC. Se o navegador não publicar o serviço, o componente mostra o ícone do próprio navegador. Os símbolos são locais e a dica do botão informa a origem.
+- Passaram a checagem TypeScript, a sintaxe do script HTML e a checagem Rust isolada. A conferência com reprodução real na janela nativa continua pendente.
+
+## 2026-12-04 — Identificação do site no Brave
+
+- O SMTC do Brave pode fornecer título e capa com Brave como origem. Quando a janela em primeiro plano é do navegador reportado e o título da aba corresponde à mídia, o Core consulta o endereço pelo campo nativo de acessibilidade. Um domínio conhecido seleciona o ícone local, inclusive YouTube e YouTube Music.
+- A confirmação vale para o item de mídia em curso e é descartada ao mudar de item ou desativar o Top Notch. A URL permanece no Core apenas durante a classificação. Quando a aba não é confirmada, a origem continua sendo o navegador.
+- A checagem Rust isolada do leitor de origem, do SMTC e dos comandos do Notch passou. A conferência com o Brave em execução e a compilação integral do aplicativo ficam pendentes.
+
+## 2026-12-04 — Favicon da aba audível
+
+- Substituí a leitura da barra de endereços e o mapa de domínios pelo favicon da aba audível na extensão em `apps/windows/browser-extension`. A aba pode ficar em segundo plano. O Desktop usa o PNG da extensão com prioridade sobre os símbolos locais e usa um símbolo genérico quando o navegador não oferece ícone.
+- A tela Notch fornece o código de pareamento local. O Core valida e limita envios, guarda o código no cofre Windows e mantém o estado das abas em memória enquanto o Top Notch está ligado. O pacote inclui os arquivos da extensão para carregamento no navegador.
+- Passaram a checagem TypeScript, a análise de sintaxe dos scripts e a checagem Rust isolada. Instalação da extensão, pareamento e reprodução real no Brave seguem pendentes.
+
+## 2026-12-04 — Entrega do favicon à janela flutuante
+
+- A extensão 0.1.1 pede a permissão de favicon do Chromium para ler a imagem no cache do navegador. O endereço do ícone permanece como alternativa quando houver permissão. O popup diferencia problemas de conexão, código, áudio e imagem.
+- A tela Notch explica que a prévia usa mídia de exemplo e mostra se o canal recebeu uma aba, um favicon ou o snapshot que vai para a janela real. O status é restrito à janela principal e não inclui dados da aba.
+- Passaram a checagem TypeScript, a sintaxe da extensão e a checagem Rust isolada do IPC e da mídia. Não havia uma sessão do Brave e do Tokibi acessível para confirmar a aparência da janela em execução.
+
+## 2026-12-04 — Favicon livre e capa do conteúdo em reprodução
+
+- Retirei o fundo e a borda do favicon nos estados compacto, hover e aberto. O Tokibi copia o código de pareamento pelo botão da tela Notch e preserva o código salvo na extensão entre atualizações.
+- A versão 0.1.2 da extensão pede acesso opcional para ler capas das abas audíveis. Ela tenta Media Session, poster do vídeo e Open Graph da mídia. O Core recebe só a imagem reduzida e separa capa de favicon. Sem capa confirmada de uma página, o player mostra um espaço neutro em vez da miniatura do navegador.
+- Passaram TypeScript, sintaxe dos scripts e a checagem Rust isolada. A capa da sessão real do Prime Video depende dos metadados que ela publicar e ainda precisa ser conferida no Brave.
+
+## 2026-12-04 — Capa do Prime Video pelo catálogo
+
+- O usuário confirmou a capa do YouTube com a extensão 0.1.2. Para o Prime Video, a extensão 0.1.3 passou a consultar a ficha pública do ID que a aba está reproduzindo quando o player não entrega a imagem. A consulta ocorre em segundo plano, usa a autorização de capas existente e mantém em memória a capa reduzida por título.
+- Conferi no catálogo público que a ficha da edição estendida da captura tem uma imagem associada ao mesmo título. A sintaxe dos scripts passou. A atualização e a reprodução no Brave do usuário ainda precisam ser conferidas.
+
+## 2026-12-04 — Identificadores de catálogo do Prime Video
+
+- A versão 0.1.3 rejeitava IDs que começam com zero e têm 26 caracteres, inclusive o da edição estendida mostrada na captura. A versão 0.1.4 aceita esse formato e mantém os formatos anteriores.
+- Conferi a função do worker com o ID público do filme e o de uma série, incluindo rota de reprodução, rota com slug, fallback canônico, rejeição de origem externa e seleção da imagem da ficha em HTML representativo. Ainda falta conferir a reprodução no Brave do usuário.
+
+## 2026-12-04 — Continuidade da capa do Prime Video
+
+- A extensão 0.1.5 reaproveita a capa confirmada após a retomada do processo em segundo plano. A associação considera ID ou título na mesma aba e origem quando o player perde o endereço canônico. Leituras lentas têm prazo para liberar o próximo envio.
+- O alarme periódico é preservado ao retomar e eventos de aba também acionam o envio. O popup distingue capa enviada de favicon enviado. A extensão preserva o pareamento e a permissão de capas da versão anterior.
+- Conferi a restauração com um processo simulado, a queda temporária do endereço canônico, o descarte ao trocar de título ou aba e a liberação de uma leitura pendente. A execução prolongada no Brave do usuário segue pendente.
+
+## 2026-12-04 — Instalação da extensão pela tela Notch
+
+- Separei a mídia do navegador dos ajustes dos painéis e reencaixei a tela em uma largura máxima centralizada. A prévia ocupa a altura necessária, cresce para mostrar os dois painéis e usa apenas a rolagem externa do app.
+- **Instalar extensão** consulta a associação HTTPS do Windows, abre a página interna do navegador padrão reconhecido e mostra a pasta ou o manifesto distribuído com o Tokibi. As instruções orientam o carregamento local no Chromium ou temporário no Firefox. O pareamento fica recolhido e o código só aparece se a cópia automática falhar.
+- Passaram TypeScript e a checagem Rust isolada. A consulta Win32 neste ambiente encontrou o seletor OpenWith em vez de um navegador padrão reconhecido. A abertura do Brave e a conferência visual na janela real continuam pendentes.
+
+## 2026-12-04 — Calendário do Dock no Top Notch
+
+- O painel ganhou mês e dia atuais, configuração de cidade, temperatura, previsão para seis horas e cinco dias, umidade, probabilidade de chuva e nascer do sol. A previsão e a busca de cidades usam o Open-Meteo via WinHTTP. A localização aproximada por IP só é consultada pelo botão.
+- O iframe mantém os dados de exemplo na bancada, e o Core só entrega previsão à janela nativa autorizada. A Agenda indica que nenhum calendário está conectado, como no Dock.
+- Passaram TypeScript, sintaxe do JavaScript incorporado e checagem Rust isolada. A consulta ao provedor pela janela nativa ainda precisa ser conferida após recompilar o aplicativo.
+
+## 2026-12-04 — Composição do Calendário da janela do Dock
+
+- O Calendário usa como origem a janela real do Tokibi Dock. O painel aberto tem 880 px de largura, mês com destaque no dia atual, ilustrações meteorológicas animadas, seis horas, cinco dias e Agenda com o estado vazio do Dock. As métricas incluem vento, nascer e pôr do sol.
+- O HTML compartilha os mesmos estilos e ilustrações entre a bancada e o iframe isolado da janela. O seletor na bancada usa São Paulo como exemplo local. Na janela nativa, a busca e a previsão continuam pelo Open-Meteo.
+- A checagem de TypeScript e a sintaxe dos scripts passaram. O navegador integrado não alcançou o servidor de prévia local, e a automação do Brave e do Edge não foi autorizada. A comparação visual e a consulta pela janela recompilada seguem pendentes.

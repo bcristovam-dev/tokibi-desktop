@@ -1,0 +1,427 @@
+//! Janela flutuante do Top Notch, reaproveitando o painel aprovado e isolando o redimensionamento.
+
+use std::{cell::RefCell, ptr::null_mut, sync::Mutex};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, EventTarget, Manager, State, WebviewWindow};
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT, RECT},
+    UI::WindowsAndMessaging::{
+        GetCursorPos, GetWindowRect, KillTimer, SetTimer, SetWindowPos, SWP_NOACTIVATE,
+        SWP_NOOWNERZORDER, SWP_NOZORDER,
+    },
+};
+
+const LABEL: &str = "tokibi-top-notch";
+// Área máxima, em pixels CSS. O cursor atravessa a parte ociosa da janela.
+const SURFACE_WIDTH: u32 = 1_004;
+const SURFACE_HEIGHT: u32 = 800;
+const CURSOR_TIMER: usize = 0x544F_4B49;
+
+/// Área clicável em pixels físicos do desktop e último modo de entrada aplicado pelo Tauri.
+struct CursorArea {
+    window: WebviewWindow,
+    bounds: RECT,
+    ignores_cursor: Option<bool>,
+}
+
+// O IPC síncrono e o temporizador do HWND usam a mesma thread da janela.
+thread_local! {
+    static CURSOR_AREA: RefCell<Option<CursorArea>> = const { RefCell::new(None) };
+}
+
+/// Encaminha os cliques de fora da área de interação ao desktop sem alterar a pintura da WebView.
+/// Retorna um erro se o Tauri não aceitar a mudança. O próximo tick pode tentar novamente.
+fn sync_cursor_area() -> Result<(), String> {
+    let update = CURSOR_AREA.with_borrow(|area| {
+        let area = area.as_ref()?;
+        let mut cursor = POINT::default();
+        let cursor_found = unsafe { GetCursorPos(&mut cursor) } != 0;
+        let inside = cursor_found
+            && (area.bounds.left..area.bounds.right).contains(&cursor.x)
+            && (area.bounds.top..area.bounds.bottom).contains(&cursor.y);
+        let ignores_cursor = !inside;
+        (area.ignores_cursor != Some(ignores_cursor)).then(|| (area.window.clone(), ignores_cursor))
+    });
+    if let Some((window, ignores_cursor)) = update {
+        window.set_ignore_cursor_events(ignores_cursor).map_err(|error| error.to_string())?;
+        CURSOR_AREA.with_borrow_mut(|area| {
+            if let Some(area) = area {
+                area.ignores_cursor = Some(ignores_cursor);
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Reavalia a entrada enquanto o Top Notch está ativo, inclusive quando o ponteiro está fora da WebView.
+///
+/// # Parâmetros
+/// - `_hwnd`: janela proprietária do temporizador, garantida pelo Windows.
+/// - `_message`: código da mensagem de timer, sem participação no cálculo.
+/// - `_id`: identificador fixo registrado para a janela do Top Notch.
+/// - `_time`: instante da mensagem, sem participação no cálculo.
+unsafe extern "system" fn cursor_tick(_hwnd: HWND, _message: u32, _id: usize, _time: u32) {
+    let _ = sync_cursor_area();
+}
+
+/// Remove o temporizador da janela e libera a referência usada pelo rastreamento do ponteiro.
+///
+/// # Parâmetros
+/// - `window`: janela flutuante, já oculta ou prestes a fechar na thread principal.
+pub(crate) fn stop_cursor_tracking(window: &WebviewWindow) {
+    if let Ok(handle) = window.hwnd() {
+        unsafe { KillTimer(handle.0, CURSOR_TIMER) };
+    }
+    CURSOR_AREA.with_borrow_mut(|area| *area = None);
+}
+
+/// Estados iniciais aceitos pela superfície, incluindo a interação automática.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Presentation {
+    Auto,
+    Compact,
+    Hover,
+    Open,
+}
+
+/// Módulos compartilhados pela navegação visual do Top Notch.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Module {
+    Music,
+    Calendar,
+    Developer,
+    Skills,
+    Ritual,
+    Focus,
+    Routines,
+}
+
+/// Preferências validadas que a janela flutuante consome ao iniciar ou atualizar.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub enabled: bool,
+    pub presentation: Presentation,
+    pub initial_module: Module,
+}
+
+/// Define a configuração inicial oculta até o renderer principal aplicar preferências persistidas.
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            presentation: Presentation::Auto,
+            initial_module: Module::Music,
+        }
+    }
+}
+
+/// Guarda as preferências de sessão compartilhadas entre a janela principal e o Top Notch.
+#[derive(Default)]
+pub struct TopNotchState(pub Mutex<Settings>);
+
+/// Confere que comandos de configuração vêm da janela principal.
+///
+/// # Parâmetros
+/// - window: janela Tauri que iniciou a operação; é consultada somente pelo rótulo.
+///
+/// # Retorno
+/// Ok(()) para a janela principal; erro simples para qualquer outra origem.
+fn require_main(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err("Operação indisponível nesta janela.".into())
+    }
+}
+
+/// Entrega o código da extensão somente à tela de ajustes do app.
+///
+/// # Parâmetros
+/// - `window`: janela de origem, restrita à janela principal do Tokibi.
+/// - `bridge`: canal local que valida os envios da extensão.
+/// - `rotate`: invalida o pareamento anterior quando o usuário pede um novo código.
+#[tauri::command]
+pub fn top_notch_browser_pair(
+    window: WebviewWindow,
+    bridge: State<'_, crate::media_browser::BrowserBridge>,
+    rotate: bool,
+) -> Result<String, String> {
+    require_main(&window)?;
+    bridge.pairing_code(rotate)
+}
+
+/// Devolve à janela principal somente a etapa atual de conexão com a extensão.
+///
+/// # Parâmetros
+/// - `window`: origem da consulta, restrita à janela principal.
+/// - `bridge`: estado do canal local de mídia.
+/// - `media`: snapshot usado pela janela flutuante.
+#[tauri::command]
+pub fn top_notch_browser_status(
+    window: WebviewWindow,
+    bridge: State<'_, crate::media_browser::BrowserBridge>,
+    media: State<'_, crate::media_smtc::MediaHandle>,
+) -> Result<crate::media_browser::BrowserMediaStatus, String> {
+    require_main(&window)?;
+    Ok(bridge.status(media.snapshot().favicon_data_url.is_some()))
+}
+
+/// Abre o gerenciador de extensões pelo botão da janela principal.
+///
+/// # Parâmetros
+/// - `window`: origem do comando, restrita à janela de ajustes do Tokibi.
+#[tauri::command]
+pub fn top_notch_browser_setup(window: WebviewWindow) -> Result<crate::browser_setup::BrowserSetup, String> {
+    require_main(&window)?;
+    crate::browser_setup::open_extensions(window.app_handle())
+}
+
+/// Confere que consultas e limites pertencem à janela flutuante do Top Notch.
+///
+/// # Parâmetros
+/// - window: janela Tauri que iniciou a operação; é consultada somente pelo rótulo.
+///
+/// # Retorno
+/// Ok(()) para o Top Notch; erro simples para qualquer outra origem.
+fn require_surface(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == LABEL {
+        Ok(())
+    } else {
+        Err("Operação indisponível nesta janela.".into())
+    }
+}
+
+/// Consulta clima ou cidades na thread de trabalho, sem bloquear a janela flutuante.
+///
+/// # Parâmetros
+/// - `window`: origem da solicitação, restrita à janela nativa do Top Notch.
+/// - `query`: seleção validada entre previsão, pesquisa de cidade e localização aproximada.
+#[tauri::command]
+pub async fn top_notch_weather(
+    window: WebviewWindow,
+    query: crate::notch_weather::Query,
+) -> Result<crate::notch_weather::Reply, String> {
+    require_surface(&window)?;
+    tauri::async_runtime::spawn_blocking(move || crate::notch_weather::query(query))
+        .await
+        .map_err(|_| "weather_unavailable".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Atualiza o estado do Top Notch e mostra ou oculta a janela nativa já declarada no app.
+///
+/// # Parâmetros
+/// - window: janela principal que autoriza a alteração.
+/// - state: preferências compartilhadas, atualizadas somente após validar a origem.
+/// - enabled: indica se a superfície deve ficar ativa.
+/// - presentation: estado inicial entre automático, compacto, hover e aberto.
+/// - initial_module: identifica a vista inicial da cápsula.
+///
+/// # Retorno
+/// Ok(()) após guardar a preferência e encaminhar a mudança à WebView flutuante pelo rótulo.
+#[tauri::command]
+pub fn top_notch_set(
+    window: WebviewWindow,
+    state: State<'_, TopNotchState>,
+    enabled: bool,
+    presentation: Presentation,
+    initial_module: Module,
+) -> Result<(), String> {
+    require_main(&window)?;
+    let settings = Settings {
+        enabled,
+        presentation,
+        initial_module,
+    };
+    *state.0.lock().map_err(|error| error.to_string())? = settings.clone();
+    if let Some(bridge) = window.try_state::<crate::media_browser::BrowserBridge>() {
+        bridge.set_enabled(enabled);
+    }
+
+    let surface = window
+        .app_handle()
+        .get_webview_window(LABEL)
+        .ok_or("A janela do Top Notch não está disponível.")?;
+    surface
+        .emit_to(EventTarget::webview_window(LABEL), "top-notch-settings", settings)
+        .map_err(|error| error.to_string())?;
+    if !enabled {
+        surface.hide().map_err(|error| error.to_string())?;
+        stop_cursor_tracking(&surface);
+    }
+    Ok(())
+}
+
+/// Envia um controle de reprodução fechado à sessão SMTC atualmente selecionada.
+///
+/// # Parâmetros
+/// - `window`: origem Tauri que precisa ser a superfície do Top Notch.
+/// - `media`: worker Windows que escolhe a sessão do sistema e encaminha a ação permitida.
+/// - `action`: uma opção entre `play_pause`, `previous` e `next`.
+///
+/// # Retorno
+/// `Ok(())` quando o Windows aceita a ação ou erro estável se não houver sessão compatível.
+#[tauri::command]
+pub fn top_notch_media_control(
+    window: WebviewWindow,
+    media: State<'_, crate::media_smtc::MediaHandle>,
+    action: String,
+) -> Result<(), String> {
+    if window.label() != LABEL {
+        return Err("Operação indisponível nesta janela.".into());
+    }
+    media.control(&action).map_err(str::to_owned)
+}
+
+/// Devolve a sessão de mídia atual para inicializar a janela sem depender do primeiro evento.
+///
+/// # Parâmetros
+/// - `window`: origem Tauri que precisa ser a superfície do Top Notch.
+/// - `media`: estado efêmero mantido pelo worker SMTC do Windows.
+///
+/// # Retorno
+/// Snapshot mais recente, com revisão monotônica para descartar leituras antigas.
+#[tauri::command]
+pub fn top_notch_media_snapshot(
+    window: WebviewWindow,
+    media: State<'_, crate::media_smtc::MediaHandle>,
+) -> Result<crate::media_smtc::MediaSnapshot, String> {
+    require_surface(&window)?;
+    Ok(media.snapshot())
+}
+
+/// Devolve as preferências atuais apenas à janela flutuante autorizada.
+///
+/// # Parâmetros
+/// - window: janela solicitante, validada pelo rótulo nativo.
+/// - state: configuração de sessão escrita pela janela principal.
+///
+/// # Retorno
+/// Cópia das opções usadas para iniciar ou atualizar o preview isolado.
+#[tauri::command]
+pub fn top_notch_settings(
+    window: WebviewWindow,
+    state: State<'_, TopNotchState>,
+) -> Result<Settings, String> {
+    require_surface(&window)?;
+    state
+        .0
+        .lock()
+        .map(|settings| settings.clone())
+        .map_err(|error| error.to_string())
+}
+
+/// Aplica a área de interação dentro de uma janela com tamanho estável entre os estados.
+///
+/// # Parâmetros
+/// - window: janela flutuante validada pelo rótulo nativo.
+/// - state: indica se a janela continua habilitada antes de exibi-la.
+/// - width: largura clicável em pixels CSS, de 250 a 1.004, incluindo os cantos.
+/// - height: altura clicável em pixels CSS, de 34 a 800, incluindo a cápsula de módulos.
+///
+/// # Retorno
+/// `Ok(())` após sincronizar a janela, ou sem efeito se ela estiver desativada.
+/// Se a configuração do cursor falhar na abertura, a janela continua oculta.
+#[tauri::command]
+pub fn top_notch_layout(
+    window: WebviewWindow,
+    state: State<'_, TopNotchState>,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    require_surface(&window)?;
+    if !(250..=SURFACE_WIDTH).contains(&width) || !(34..=SURFACE_HEIGHT).contains(&height) {
+        return Err("Dimensões do Top Notch fora do intervalo permitido.".into());
+    }
+    if !state
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .enabled
+    {
+        return Ok(());
+    }
+
+    let monitor = window
+        .primary_monitor()
+        .map_err(|error| error.to_string())?
+        .or(window.current_monitor().map_err(|error| error.to_string())?)
+        .ok_or("Nenhum monitor disponível para o Top Notch.")?;
+    let scale = monitor.scale_factor();
+    let monitor_size = monitor.size();
+    let surface_width = ((f64::from(SURFACE_WIDTH) * scale).round() as u32).min(monitor_size.width);
+    let surface_height = ((f64::from(SURFACE_HEIGHT) * scale).round() as u32).min(monitor_size.height);
+    let requested_width = ((f64::from(width) * scale).round() as u32).min(surface_width);
+    let requested_height = ((f64::from(height) * scale).round() as u32).min(surface_height);
+    let x = monitor.position().x + ((monitor_size.width - surface_width) / 2) as i32;
+    let y = monitor.position().y;
+
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    let mut bounds = RECT::default();
+    // O comando síncrono roda na thread da janela. O HWND pertence ao Tauri durante a chamada.
+    if unsafe { GetWindowRect(hwnd, &mut bounds) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    if bounds.left != x
+        || bounds.top != y
+        || bounds.right - bounds.left != surface_width as i32
+        || bounds.bottom - bounds.top != surface_height as i32
+    {
+        // Aplica posição e tamanho juntos somente na abertura ou quando o monitor muda.
+        if unsafe {
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                x,
+                y,
+                surface_width as i32,
+                surface_height as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+    }
+
+    let was_visible = window.is_visible().map_err(|error| error.to_string())?;
+    let left = x + ((surface_width - requested_width) / 2) as i32;
+    let hitbox = RECT {
+        left,
+        top: y,
+        right: left + requested_width as i32,
+        bottom: y + requested_height as i32,
+    };
+    CURSOR_AREA.with_borrow_mut(|area| {
+        if let Some(area) = area {
+            area.bounds = hitbox;
+        } else {
+            // O HWND cancela o timer quando a janela é destruída. Desativar o Top Notch também o cancela.
+            if unsafe { SetTimer(hwnd, CURSOR_TIMER, 10, Some(cursor_tick)) } == 0 {
+                return Err("Não foi possível acompanhar o ponteiro do Top Notch.");
+            }
+            *area = Some(CursorArea {
+                window: window.clone(),
+                bounds: hitbox,
+                ignores_cursor: None,
+            });
+        }
+        Ok(())
+    })?;
+    if let Err(error) = sync_cursor_area() {
+        stop_cursor_tracking(&window);
+        let _ = window.hide();
+        return Err(error);
+    }
+    if !was_visible {
+        if let Err(error) = window.show() {
+            stop_cursor_tracking(&window);
+            return Err(error.to_string());
+        }
+    }
+    Ok(())
+}

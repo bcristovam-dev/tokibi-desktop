@@ -16,3 +16,13 @@ commands.allow = ["taskbar_set", "taskbar_status"]
 identifier = "allow-taskbar-surface"
 description = "A janela da barra aplica o layout e aciona os atalhos definidos pelo Core."
 commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_action", "taskbar_geometry"]
+
+[[permission]]
+identifier = "allow-top-notch-controls"
+description = "A janela principal configura o Top Notch e abre a página de extensões do navegador padrão."
+commands.allow = ["top_notch_set", "top_notch_browser_pair", "top_notch_browser_status", "top_notch_browser_setup"]
+
+[[permission]]
+identifier = "allow-top-notch-surface"
+description = "A janela do Top Notch consulta preferências, informa dimensões limitadas e controla a sessão de mídia atual."
+commands.allow = ["top_notch_settings", "top_notch_layout", "top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot"]

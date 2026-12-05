@@ -34,6 +34,9 @@
             <button class="module-tab" type="button" id="tab-widgets" aria-controls="view-widgets" data-view="widgets">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 16.75H20M16.75 13.5V20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span><span>Widgets e Gadgets</span>
             </button>
+            <button class="module-tab" type="button" id="tab-notch" aria-controls="view-notch" data-view="notch">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 4.5v2.8a1.7 1.7 0 0 0 1.7 1.7h3.6a1.7 1.7 0 0 0 1.7-1.7V4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Notch</span>
+            </button>
           </div>
         </nav>
 
@@ -266,6 +269,120 @@
             <p class="module-scope-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span>As escolhas são guardadas no Tokibi Desktop. Elas ainda não alteram a barra, a bandeja ou o Explorer do Windows.</span></p>
           </section>
 
+          <section class="module-view app-module-view" id="view-notch" role="region" aria-labelledby="tab-notch" hidden>
+            <header class="viewport-heading notch-page-heading">
+              <div><h2>Notch</h2><p>Personalize o painel do topo e experimente o atalho da barra de tarefas.</p></div>
+            </header>
+
+            <section class="notch-browser-panel" id="notch-browser" aria-labelledby="notch-browser-heading" hidden>
+              <header class="notch-browser-head">
+                <div class="notch-card-head">
+                  <span class="notch-surface-icon" aria-hidden="true">♪</span>
+                  <div>
+                    <h3 id="notch-browser-heading">Mídia do navegador</h3>
+                    <small id="notch-browser-connection">Consultando a extensão…</small>
+                  </div>
+                </div>
+                <div class="notch-browser-actions">
+                  <button class="notch-action" id="notch-browser-install" type="button">Instalar extensão</button>
+                  <button class="notch-reset" id="notch-browser-pair-toggle" type="button" aria-expanded="false" aria-controls="notch-browser-pairing">Pareamento</button>
+                </div>
+              </header>
+              <div class="notch-install-guide" id="notch-browser-guide" hidden>
+                <div class="notch-install-heading">
+                  <h4 id="notch-browser-install-title">Instalação</h4>
+                  <button class="notch-reset" id="notch-browser-guide-close" type="button">Fechar instruções</button>
+                </div>
+                <p id="notch-browser-install-help"></p>
+                <div class="notch-install-path">
+                  <input id="notch-browser-path" aria-label="Caminho da extensão" readonly spellcheck="false">
+                  <button class="notch-reset" id="notch-browser-path-copy" type="button">Copiar caminho</button>
+                </div>
+                <p>Depois de carregar a extensão, abra o popup dela e cole o código de pareamento.</p>
+              </div>
+              <div class="notch-pairing" id="notch-browser-pairing" hidden>
+                <div class="notch-browser-actions">
+                  <button class="notch-reset" id="notch-browser-pair" type="button">Copiar código</button>
+                  <button class="notch-reset" id="notch-browser-rotate" type="button">Gerar novo código</button>
+                </div>
+                <p>Um código novo desconecta as extensões pareadas.</p>
+                <label class="notch-field" id="notch-browser-code-field" hidden>
+                  Código para copiar manualmente
+                  <input id="notch-browser-code" type="text" readonly autocomplete="off" spellcheck="false">
+                </label>
+              </div>
+              <output id="notch-browser-status" class="notch-browser-status" aria-live="polite"></output>
+            </section>
+
+            <div class="notch-layout">
+              <figure class="surface notch-preview-card" aria-labelledby="notch-preview-heading">
+                <div class="notch-preview-head">
+                  <div>
+                    <h3 id="notch-preview-heading">Prévia da área de trabalho</h3>
+                    <p>Mídia de exemplo</p>
+                  </div>
+                  <div class="segmented-control notch-segments" aria-label="Estado da prévia" role="group">
+                    <button class="segment-option" type="button" data-notch-scene="rest" aria-pressed="false">Repouso</button>
+                    <button class="segment-option" type="button" data-notch-scene="top" aria-pressed="true">Top Notch</button>
+                    <button class="segment-option" type="button" data-notch-scene="bottom" aria-pressed="false">Barra de tarefas</button>
+                    <button class="segment-option" type="button" data-notch-scene="both" aria-pressed="false">Ambos</button>
+                  </div>
+                </div>
+                <div class="notch-preview-stage">
+                  <iframe class="notch-approved-preview" id="notch-approved-preview" title="Prévia da área de trabalho e do notch da barra" sandbox="allow-scripts"></iframe>
+                  <iframe class="notch-top-preview" id="notch-top-preview" title="Prévia do Top Notch" sandbox="allow-scripts" hidden></iframe>
+                </div>
+                <figcaption class="notch-preview-foot">
+                  Use os seletores acima ou abra os painéis diretamente na prévia.
+                </figcaption>
+              </figure>
+
+              <form class="notch-form" id="notch-preferences" aria-label="Configurações do Notch">
+                <header class="notch-form-heading"><h3>Ajustes dos painéis</h3></header>
+                <section class="notch-card" aria-labelledby="notch-top-heading">
+                  <div class="notch-card-head">
+                    <span class="notch-surface-icon" data-position="top" aria-hidden="true"></span>
+                    <div><h3 id="notch-top-heading">Top Notch</h3><small>Na borda superior da tela</small></div>
+                    <input class="notch-switch" role="switch" id="notch-top-enabled" aria-label="Mostrar Top Notch" type="checkbox" checked />
+                  </div>
+                  <label class="notch-field">Estado inicial
+                    <select id="notch-top-state">
+                      <option value="auto">Automático</option>
+                      <option value="compact">Compacto</option>
+                      <option value="hover">Hover</option>
+                      <option value="open">Painel aberto</option>
+                    </select>
+                  </label>
+                </section>
+
+                <section class="notch-card" aria-labelledby="notch-bottom-heading">
+                  <div class="notch-card-head">
+                    <span class="notch-surface-icon" data-position="bottom" aria-hidden="true"></span>
+                    <div><h3 id="notch-bottom-heading">Notch da barra de tarefas</h3><small>Prévia do atalho Tokibi</small></div>
+                    <input class="notch-switch" role="switch" id="notch-bottom-enabled" aria-label="Mostrar atalho do notch na barra" type="checkbox" checked />
+                  </div>
+                  <label class="notch-field">Abrir painel
+                    <select id="notch-bottom-mode"><option value="click">Ao clicar</option><option value="hover">Ao passar o ponteiro ou clicar</option></select>
+                  </label>
+                </section>
+
+                <section class="notch-card notch-shared" aria-labelledby="notch-shared-heading">
+                  <div class="notch-card-head">
+                    <span class="notch-surface-icon" aria-hidden="true">▦</span>
+                    <div><h3 id="notch-shared-heading">Módulo inicial</h3><small>Compartilhado pelos dois notches</small></div>
+                  </div>
+                  <label class="notch-field">
+                    <span class="sr-only">Módulo inicial</span>
+                    <select id="notch-initial-module"></select>
+                  </label>
+                </section>
+
+                <div class="notch-form-foot"><output id="notch-status" aria-live="polite"></output><button class="notch-reset" type="reset">Restaurar padrões</button></div>
+              </form>
+            </div>
+
+          </section>
+
           <section class="module-view" id="view-settings" role="region" aria-label="Ajustes" tabindex="0" hidden>
             <div class="viewport-heading settings-heading">
               <div class="settings-heading-copy"><h2>Ajustes</h2><p>Configure o ambiente, o wallpaper e as preferências do Tokibi Desktop.</p></div>
@@ -374,6 +491,7 @@
           </header>
         </form>
         <p id="wallpaper-groups-empty" role="status"></p>
+        <p>Para mover um grupo, selecione seus ícones no desktop com Ctrl e arraste a seleção.</p>
         <ul class="wallpaper-groups-list" id="wallpaper-groups-list"></ul>
       </dialog>
       <dialog class="group-editor wallpaper-group-editor" id="wallpaper-group-editor" aria-labelledby="wallpaper-group-editor-heading">

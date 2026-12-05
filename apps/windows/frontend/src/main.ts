@@ -6,6 +6,7 @@ import { allowsMotion, cancelMotion, playMotion, setMotionPreference } from "./i
 import { setupWallpaperControls, type WallpaperMonitor } from "./wallpaper-controls";
 import { createSceneMotion, isPaintedScene } from "./scene-motion.js";
 import { setupWallpaperGroups } from "./wallpaper-groups";
+import { DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, setupNotchSettings, type NotchPreferences } from "./notch-settings";
 import "./styles.css";
 
 /** Contrato de apresentação fechado para cada ambiente desta prévia do Tokibi Desktop. */
@@ -39,6 +40,7 @@ interface AppModulePreferences {
   taskbarHeight: TaskbarHeightId;
   widgets: { music: boolean; focus: boolean; clock: boolean };
   gadgets: { weather: boolean; calendar: boolean };
+  notch: NotchPreferences;
 }
 
 /** Catálogo local de cenas próprias; nenhum item lê assets remotos ou do Deskland. */
@@ -66,6 +68,7 @@ const DEFAULT_APP_MODULE_PREFERENCES: AppModulePreferences = {
   taskbarHeight: "comfortable",
   widgets: { music: true, focus: true, clock: false },
   gadgets: { weather: false, calendar: false },
+  notch: { ...DEFAULT_NOTCH_PREFERENCES },
 };
 
 const scene = requireElement<HTMLElement>("#desktop-scene");
@@ -138,7 +141,7 @@ const wallpaper = setupWallpaperControls((display) => {
     intensity: settings.intensity,
     clearance: settings.themeClearance[theme.id] ?? theme.clearance,
     reducedMotion: settings.reducedMotion || systemMotionPreference.matches,
-    groupTitles: wallpaperGroups.getTitles(target?.id === selectedMonitor?.id ? undefined : target),
+    groupTitles: wallpaperGroups.getTitles(),
   };
 }, wallpaperGroups.setGroups, (display) => {
   if (settingsResetDialog.open) settingsResetDialog.close("cancel");
@@ -146,7 +149,7 @@ const wallpaper = setupWallpaperControls((display) => {
   wallpaperGroups.selectMonitor(display);
   applyVisualPreferences(preferencesForMonitor(display));
 }, announce);
-wallpaperGroups.onTitlesChanged(wallpaper.syncPreferences);
+wallpaperGroups.onTitlesChanged(wallpaper.syncAllPreferences);
 let noticeTimer = 0;
 
 function preferencesForMonitor(display?: WallpaperMonitor): PreviewPreferences {
@@ -378,6 +381,7 @@ function loadAppModulePreferences(): AppModulePreferences {
     ...DEFAULT_APP_MODULE_PREFERENCES,
     widgets: { ...DEFAULT_APP_MODULE_PREFERENCES.widgets },
     gadgets: { ...DEFAULT_APP_MODULE_PREFERENCES.gadgets },
+    notch: { ...DEFAULT_APP_MODULE_PREFERENCES.notch },
   };
   try {
     const raw = window.localStorage.getItem(APP_MODULE_PREFERENCES_KEY);
@@ -416,6 +420,7 @@ function loadAppModulePreferences(): AppModulePreferences {
         weather: typeof gadgets.weather === "boolean" ? gadgets.weather : fallback.gadgets.weather,
         calendar: typeof gadgets.calendar === "boolean" ? gadgets.calendar : fallback.gadgets.calendar,
       },
+      notch: parseNotchPreferences(value.notch),
     };
   } catch {
     return fallback;
@@ -665,6 +670,9 @@ pauseButton.addEventListener("click", () => {
 });
 
 syncAppModuleControls();
+setupNotchSettings(appModulePreferences.notch, (message) => {
+  if (saveAppModulePreferences()) announce(message);
+});
 tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => selectView(tab));
   tab.addEventListener("keydown", (event: KeyboardEvent) => {

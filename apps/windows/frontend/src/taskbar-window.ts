@@ -15,8 +15,6 @@ interface Geometry {
   width: number;
   height: number;
   intervals: Array<[left: number, right: number]>;
-  /** Limites CSS individuais dos controles nativos, usados para reaplicar os recortes. */
-  controls: Array<[left: number, right: number]>;
 }
 
 /** Desenha o tema ao redor dos controles do Explorer e monta apenas os widgets do Tokibi. */
@@ -122,11 +120,14 @@ export async function startTaskbar(): Promise<void> {
   let frame = 0;
   let applying = false;
   let polling = false;
+  let geometryPending = false;
   let previousLayout = "";
+  let previousScale = 0;
   let geometry: Geometry | undefined;
   let settings: Settings | undefined;
+  let attachedDock: HTMLElement | undefined;
 
-  /** Desenha o acabamento e instala os widgets no maior vão entre os controles originais. */
+  /** Desenha o formato escolhido e encaixa os widgets nos vãos livres do Explorer. */
   function render(): void {
     if (!settings || !geometry) return;
     const { height, intervals, width } = geometry;
@@ -150,27 +151,43 @@ export async function startTaskbar(): Promise<void> {
     const lastGroupEnd = intervals.at(-1)?.[1];
     // A barra contínua ocupa toda a faixa; os outros formatos emolduram cada grupo nativo.
     const groups = settings.taskbarFormat === "obsidiana" ? [[0, width]] : intervals;
-    frames.replaceChildren(...groups.map(([start, end]) => {
-      const block = document.createElement("span");
-      block.className = "taskbar-native-chrome";
-      if (settings?.taskbarStyle === "natal") {
-        if (settings.taskbarFormat === "obsidiana" || start === mainGroup?.[0]) {
-          block.dataset.garland = "dock";
-        } else if (end === lastGroupEnd) {
-          block.dataset.garland = "tray";
-        }
+    const { taskbarStyle, taskbarFormat } = settings;
+    attachedDock = undefined;
+    // Reutiliza cada moldura para preservar sua pintura quando o Explorer ajusta a posição dos ícones.
+    for (const [index, [start, end]] of groups.entries()) {
+      let block = frames.children[index] as HTMLElement | undefined;
+      if (!block) {
+        block = document.createElement("span");
+        block.className = "taskbar-native-chrome";
+        frames.append(block);
+      }
+      if (taskbarStyle === "natal" && (taskbarFormat === "obsidiana" || start === mainGroup?.[0])) {
+        block.dataset.garland = "dock";
+      } else if (taskbarStyle === "natal" && end === lastGroupEnd) {
+        block.dataset.garland = "tray";
+      } else {
+        delete block.dataset.garland;
       }
       const left = Math.max(0, start - 4);
       block.style.left = `${left}px`;
-      block.style.width = `${Math.min(width, end + 4) - left}px`;
-      return block;
-    }));
+      block.style.setProperty("--chrome-width", `${Math.min(width, end + 4) - left}px`);
+      if (taskbarFormat === "enseada" && followingGap && start === mainGroup?.[0]) {
+        attachedDock = block;
+      } else {
+        block.style.removeProperty("--dock-extension");
+      }
+    }
+    // Remove somente as molduras cujos grupos deixaram de existir.
+    while (frames.children.length > groups.length) frames.lastElementChild?.remove();
 
-    const gapWidth = Math.max(0, gap[1] - gap[0] - 16);
+    const dockSide = Boolean(attachedDock) || (Boolean(followingGap) && gap[0] === mainGroup?.[1]);
+    const gapWidth = Math.max(0, gap[1] - gap[0] - (dockSide && !attachedDock ? 20 : 16));
     tools.hidden = gapWidth < 28;
     tools.dataset.narrow = String(gapWidth < 226);
+    tools.toggleAttribute("data-joined", Boolean(attachedDock));
     tools.style.maxWidth = `${gapWidth}px`;
-    tools.style.right = `${width - gap[1] + 8}px`;
+    tools.style.left = attachedDock ? `${gap[0] + 4}px` : dockSide ? `${gap[0] + 10}px` : "";
+    tools.style.right = dockSide ? "" : `${width - gap[1] + 8}px`;
     const preferences = settings.widgets;
     // Os elementos permanecem montados para preservar o estado do temporizador.
     for (const sample of tools.querySelectorAll<HTMLElement>("[data-preview-widget]")) {
@@ -185,14 +202,21 @@ export async function startTaskbar(): Promise<void> {
     if (frame || applying || !geometry || !settings) return;
     frame = window.requestAnimationFrame(() => {
       frame = 0;
+      if (attachedDock) {
+        // A moldura única acompanha a largura real dos widgets e inclui os enfeites no recorte.
+        const width = tools.getBoundingClientRect().width;
+        attachedDock.style.setProperty("--dock-extension", `${width}px`);
+      }
       const rects = [...frames.children, ...(tools.hidden ? [] : [tools])].map((node) => {
         const { left, top, right, bottom } = node.getBoundingClientRect();
         const trim = getComputedStyle(node, "::after");
         return { left, right, bottom, top: top - (trim.content === "none" ? 0 : parseFloat(trim.height) || 0) };
       }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
-      const layout = JSON.stringify([geometry, rects]);
+      const scale = window.devicePixelRatio;
+      const layout = JSON.stringify([scale, rects]);
       if (!rects.length || layout === previousLayout) return;
       previousLayout = layout;
+      previousScale = scale;
       applying = true;
       void invoke("taskbar_layout", { rects }).catch(fail).finally(() => {
         applying = false;
@@ -207,16 +231,23 @@ export async function startTaskbar(): Promise<void> {
     void invoke("taskbar_action", { action: "failed", detail: String(error) }).catch(console.error);
   }
 
-  /** Atualiza a decoração se a disposição dos controles reais mudou. */
+  /** Atualiza a decoração ao receber uma geometria nova e agrupa avisos durante a leitura. */
   async function refreshGeometry(): Promise<void> {
+    geometryPending = true;
     if (polling) return;
     polling = true;
     try {
-      const measured = await invoke<Geometry>("taskbar_geometry");
-      if (JSON.stringify(measured) !== JSON.stringify(geometry)) {
-        geometry = measured;
-        render();
+      // Reconsulta apenas se uma nova atualização chegou enquanto a leitura estava em andamento.
+      while (geometryPending) {
+        geometryPending = false;
+        const measured = await invoke<Geometry>("taskbar_geometry");
+        if (JSON.stringify(measured) !== JSON.stringify(geometry)) {
+          geometry = measured;
+          render();
+        }
       }
+      // A escala física pode mudar mesmo que a geometria CSS permaneça igual.
+      if (window.devicePixelRatio !== previousScale) queueLayout();
     } finally {
       polling = false;
     }
@@ -226,11 +257,13 @@ export async function startTaskbar(): Promise<void> {
   resize.observe(host);
   resize.observe(tools);
   await listen<Settings>("taskbar-settings", ({ payload }) => {
+    if (JSON.stringify(payload) === JSON.stringify(settings)) return;
     settings = payload;
     render();
   });
   const initialSettings = await invoke<Settings>("taskbar_settings");
   settings ??= initialSettings;
+  await listen("taskbar-geometry-changed", () => { void refreshGeometry().catch(fail); });
   await refreshGeometry();
   window.setInterval(() => { void refreshGeometry().catch(fail); }, 400);
 }

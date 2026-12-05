@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tokibi Desktop · Mídia</title>
+  <style>
+    body { width: 280px; padding: 14px; margin: 0; color: #f3eee5; background: #181719; font: 14px system-ui; }
+    h1 { font-size: 16px; margin-top: 0; }
+    p { line-height: 1.4; }
+    input { box-sizing: border-box; width: 100%; margin: 6px 0 12px; padding: 7px; }
+    button { cursor: pointer; padding: 6px 10px; }
+    #status { display: block; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Tokibi Desktop · Mídia</h1>
+  <form id="pair">
+    <label for="token">Código do Tokibi Desktop</label>
+    <input type="password" id="token" autocomplete="off" placeholder="Cole o código da tela Notch">
+    <button type="submit" value="covers">Conectar com capas</button>
+    <button type="submit" value="favicon">Só favicon</button>
+  </form>
+  <output id="status" aria-live="polite"></output>
+  <button id="media-covers" type="button" hidden>Mostrar capas no Top Notch</button>
+  <button id="site-icons" type="button" hidden>Permitir leitura dos ícones dos sites</button>
+  <script src="popup.js"></script>
+</body>
+</html>

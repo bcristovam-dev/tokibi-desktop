@@ -74,8 +74,17 @@ fn show_main_window(app: &AppHandle<Wry>) {
     }
 }
 
+/// Encerra as janelas do Tokibi e libera o rastreamento de cursor do Top Notch antes de fechar.
+///
+/// # Parâmetros
+/// - `app`: estado e janelas do aplicativo, consultados na thread do evento da bandeja.
 fn quit_app(app: &AppHandle<Wry>) {
     app.state::<QuitState>().0.store(true, Ordering::Release);
+    if let Some(top_notch) = app.get_webview_window("tokibi-top-notch") {
+        #[cfg(windows)]
+        crate::top_notch::stop_cursor_tracking(&top_notch);
+        let _ = top_notch.close();
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.close();
     } else {

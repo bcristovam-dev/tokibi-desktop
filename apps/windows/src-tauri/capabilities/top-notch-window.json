@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "top-notch-window",
+  "description": "A janela flutuante do Top Notch consulta suas preferências e ajusta somente os próprios limites.",
+  "windows": ["tokibi-top-notch"],
+  "permissions": [
+    "core:event:allow-listen",
+    "allow-top-notch-surface"
+  ]
+}

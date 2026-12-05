@@ -1,4 +1,4 @@
-LIBRARY "Tokibi.TaskbarTap.V3.dll"
+LIBRARY "Tokibi.TaskbarTap.V4.dll"
 EXPORTS
     DllGetClassObject PRIVATE
     DllCanUnloadNow PRIVATE

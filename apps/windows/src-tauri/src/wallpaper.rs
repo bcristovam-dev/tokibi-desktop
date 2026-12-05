@@ -5,7 +5,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,14 @@ const THEMES: [&str; 9] = [
 ];
 const STATUS_EVENT: &str = "wallpaper-status";
 const MAX_GROUP_TITLES: usize = 32;
+const MAX_HOST_EVENT_BYTES: usize = 16_384;
+const RECOVERY_DELAYS: [u64; 4] = [1, 3, 8, 20];
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupTitle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     x: f64,
     y: f64,
     title: String,
@@ -74,6 +78,13 @@ struct HostState {
     layer: Option<String>,
     groups: Option<Vec<Value>>,
     diagnostics: Option<WallpaperDiagnostics>,
+    // Configuração validada da última ativação, mantida apenas enquanto ela é desejada.
+    desired: Option<Value>,
+    manually_paused: bool,
+    has_played: bool,
+    healthy_since: Option<Instant>,
+    recovery_attempts: usize,
+    monitor_absent_after_error: bool,
 }
 
 impl Default for HostState {
@@ -88,6 +99,12 @@ impl Default for HostState {
             layer: None,
             groups: None,
             diagnostics: None,
+            desired: None,
+            manually_paused: false,
+            has_played: false,
+            healthy_since: None,
+            recovery_attempts: 0,
+            monitor_absent_after_error: false,
         }
     }
 }
@@ -103,6 +120,31 @@ impl HostState {
     fn notify(&mut self, app: &AppHandle) {
         self.revision += 1;
         let _ = app.emit_to("main", STATUS_EVENT, self.snapshot());
+    }
+
+    /// Retorna o próximo intervalo de recuperação para uma sessão previamente ativa.
+    fn recovery_delay(&self) -> Option<Duration> {
+        let recoverable = matches!(self.code.as_deref(),
+            Some("desktop_layer_lost" | "desktop_shell_unavailable" | "desktop_layer_unavailable"
+                | "desktop_attach_failed" | "desktop_position_failed" | "monitor_unavailable"
+                | "renderer_unavailable" | "renderer_timeout" | "renderer_navigation_failed"
+                | "host_exited" | "host_start_failed" | "host_protocol_write_failed"));
+        RECOVERY_DELAYS.get(self.recovery_attempts).copied()
+            .filter(|_| recoverable && self.has_played && self.desired.is_some())
+            .map(Duration::from_secs)
+    }
+
+    /// Cancela o desejo ativo de wallpaper e invalida recuperações pendentes em estado de erro ou início.
+    fn cancel_desired(&mut self) -> bool {
+        self.desired = None;
+        self.monitor_absent_after_error = false;
+        if self.session.is_none() && matches!(self.phase, "starting" | "error") {
+            self.generation += 1;
+            self.phase = "idle";
+            self.code = None;
+            return true;
+        }
+        false
     }
 }
 
@@ -121,10 +163,36 @@ impl WallpaperHost {
         validate_clearance(clearance)?;
         validate_group_titles(&mut group_titles)?;
         let mut state = self.0.lock().map_err(|_| "host_state_unavailable")?;
-        if state.session.is_some() {
+        if state.session.is_some() || state.phase == "starting" {
             return Err("host_already_running".into());
         }
 
+        state.desired = Some(json!({
+            "themeId": theme, "monitorId": state.monitor_id, "intensity": intensity,
+            "clearance": clearance, "reducedMotion": reduced_motion, "groupTitles": group_titles,
+        }));
+        state.manually_paused = false;
+        state.has_played = false;
+        state.healthy_since = None;
+        state.recovery_attempts = 0;
+        state.monitor_absent_after_error = false;
+        let result = self.launch(app, &mut state);
+        if result.is_err() {
+            state.desired = None;
+        }
+        result
+    }
+
+    /// Abre um novo auxiliar e reaplica a configuração validada para o monitor.
+    ///
+    /// # Parâmetros
+    /// - `app`: acesso aos recursos empacotados e aos eventos da janela principal.
+    /// - `state`: estado do monitor, bloqueado pelo chamador durante toda a troca de processo.
+    fn launch(&self, app: &AppHandle, state: &mut HostState) -> Result<(), String> {
+        let mut request = state.desired.clone().ok_or("host_not_running")?;
+        request["v"] = json!(1);
+        request["id"] = json!(1);
+        request["command"] = json!("start");
         let exe = host_path(app).ok_or("host_executable_not_found")?;
         let mut child = Command::new(exe)
             .stdin(Stdio::piped())
@@ -137,33 +205,31 @@ impl WallpaperHost {
             terminate(&mut child);
             return Err("host_start_failed".into());
         };
-        if let Err(error) = write_message(
-            &mut stdin,
-            &json!({
-                "v": 1, "id": 1, "command": "start", "themeId": theme, "monitorId": state.monitor_id,
-                "intensity": intensity, "clearance": clearance, "reducedMotion": reduced_motion,
-                "groupTitles": group_titles,
-            }),
-        ) {
+        if let Err(error) = write_message(&mut stdin, &request) {
             terminate(&mut child);
             return Err(error);
         }
 
         state.generation += 1;
         let generation = state.generation;
-        state.session = Some(Session {
+        let mut session = Session {
             child,
             stdin,
             next_id: 2,
-        });
+        };
+        if state.manually_paused {
+            if let Err(error) = send_to_session(&mut session, "pause", json!({})) {
+                terminate(&mut session.child);
+                return Err(error);
+            }
+        }
+        state.session = Some(session);
         state.phase = "starting";
-        state.code = None;
+        state.code = (state.recovery_attempts > 0).then(|| "host_reconnecting".into());
         state.layer = None;
         state.groups = None;
         state.diagnostics = None;
         state.notify(app);
-        drop(state);
-
         let host = self.clone();
         let app_for_reader = app.clone();
         thread::spawn(move || host.watch(stdout, &app_for_reader, generation));
@@ -188,16 +254,28 @@ impl WallpaperHost {
         send_to_session(
             state.session.as_mut().ok_or("host_not_running")?,
             command,
-            fields,
-        )
+            fields.clone(),
+        )?;
+        if matches!(command, "pause" | "resume") {
+            state.manually_paused = command == "pause";
+        } else if let (Some(desired), Some(updated)) = (state.desired.as_mut().and_then(Value::as_object_mut), fields.as_object()) {
+            desired.extend(updated.clone());
+        }
+        Ok(())
     }
 
     fn stop(&self, app: &AppHandle) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|_| "host_state_unavailable")?;
         if state.phase == "stopping" {
+            state.desired = None;
+            state.monitor_absent_after_error = false;
             return Ok(());
         }
+        let cancelled = state.cancel_desired();
         let Some(session) = state.session.as_mut() else {
+            if cancelled {
+                state.notify(app);
+            }
             return Ok(());
         };
         if send_to_session(session, "shutdown", json!({})).is_err() {
@@ -245,18 +323,25 @@ impl WallpaperHost {
         });
     }
 
+    /// Acompanha os eventos do auxiliar e decide a recuperação somente depois de recolher o processo anterior.
+    ///
+    /// # Parâmetros
+    /// - `stdout`: canal exclusivo de eventos JSON do auxiliar.
+    /// - `app`: janela que recebe o estado da sessão.
+    /// - `generation`: geração do auxiliar para descartar eventos de sessões substituídas.
     fn watch(&self, stdout: impl Read, app: &AppHandle, generation: u64) {
         let mut reader = BufReader::new(stdout);
+        // Lê até EOF, erro de protocolo ou substituição desta sessão.
         loop {
             // Bound the amount read into memory for each JSON Lines message.
             let mut line = Vec::with_capacity(256);
-            let read = reader.by_ref().take(4097).read_until(b'\n', &mut line);
+            let read = reader.by_ref().take((MAX_HOST_EVENT_BYTES + 1) as u64).read_until(b'\n', &mut line);
             if matches!(read, Ok(0)) {
                 break;
             }
 
             let message = match read {
-                Ok(1..=4096) if line.last() == Some(&b'\n') => {
+                Ok(size) if size <= MAX_HOST_EVENT_BYTES && line.last() == Some(&b'\n') => {
                     serde_json::from_slice::<Value>(&line).ok()
                 }
                 _ => None,
@@ -281,16 +366,124 @@ impl WallpaperHost {
         if let Some(mut session) = state.session.take() {
             terminate(&mut session.child);
         }
-        if state.phase == "stopping" && state.code.is_none() {
-            state.phase = "idle";
-        } else {
-            state.phase = "error";
-            state.code.get_or_insert_with(|| "host_exited".into());
+        if state.healthy_since.take().is_some_and(|started| started.elapsed() >= Duration::from_secs(60)) {
+            state.recovery_attempts = 0;
         }
         state.layer = None;
         state.groups = None;
         state.diagnostics = None;
+        if state.desired.is_none() {
+            state.phase = "idle";
+            state.code = None;
+        } else {
+            state.phase = "error";
+            if state.code.as_deref().is_none_or(|code| code == "host_reconnecting") {
+                state.code = Some("host_exited".into());
+            }
+            if self.schedule_recovery(app, &mut state) {
+                return;
+            }
+            if state.code.as_deref() == Some("monitor_unavailable") && state.has_played && state.desired.is_some() {
+                self.watch_monitor_return(app, &mut state);
+            }
+        }
         state.notify(app);
+    }
+
+    /// Reativa o host se o monitor ficou ausente após `monitor_unavailable` e voltou a ficar disponível.
+    ///
+    /// # Parâmetros
+    /// - `app`: acesso aos recursos e eventos da janela principal.
+    /// - `state`: estado do monitor bloqueado pelo chamador.
+    /// - `present`: indica se o monitor existe atualmente na lista do sistema.
+    ///
+    /// # Retorno
+    /// `true` quando a espera por retorno foi encerrada (por retorno ou cancelamento) e não precisa continuar.
+    fn reconcile_monitor_return(&self, app: &AppHandle, state: &mut HostState, present: bool) -> bool {
+        if state.phase != "error"
+            || state.session.is_some()
+            || state.desired.is_none()
+            || state.code.as_deref() != Some("monitor_unavailable")
+        {
+            return true;
+        }
+        if !present {
+            state.monitor_absent_after_error = true;
+            return false;
+        }
+        if !state.monitor_absent_after_error {
+            return false;
+        }
+        state.monitor_absent_after_error = false;
+        state.recovery_attempts = 0;
+        if let Err(error) = self.launch(app, state) {
+            state.phase = "error";
+            state.code = Some(error);
+            if !self.schedule_recovery(app, state) {
+                state.notify(app);
+            }
+        }
+        true
+    }
+
+    /// Observa o retorno de um monitor que adormeceu ou foi desconectado além da janela inicial de retentativas.
+    ///
+    /// # Parâmetros
+    /// - `app`: acesso à enumeração de monitores do Tauri e aos eventos da janela principal.
+    /// - `state`: estado do monitor bloqueado pelo chamador após esgotar as tentativas imediatas.
+    fn watch_monitor_return(&self, app: &AppHandle, state: &mut HostState) {
+        let generation = state.generation;
+        let monitor_id = state.monitor_id.clone();
+        let host = self.clone();
+        let app = app.clone();
+        thread::spawn(move || {
+            // Verifica periodicamente se o monitor ausente voltou a aparecer, encerrando se a sessão for cancelada ou substituída.
+            loop {
+                thread::sleep(Duration::from_secs(5));
+                let present = app
+                    .available_monitors()
+                    .map(|displays| displays.iter().any(|monitor| monitor.name().is_some_and(|name| *name == monitor_id)))
+                    .unwrap_or(false);
+                let Ok(mut state) = host.0.lock() else { return };
+                if state.generation != generation || host.reconcile_monitor_return(&app, &mut state, present) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Agenda uma tentativa limitada para falhas transitórias depois da primeira ativação bem-sucedida.
+    ///
+    /// # Parâmetros
+    /// - `app`: acesso aos recursos locais e aos eventos de estado.
+    /// - `state`: estado do mesmo monitor, bloqueado pelo chamador.
+    fn schedule_recovery(&self, app: &AppHandle, state: &mut HostState) -> bool {
+        let Some(delay) = state.recovery_delay() else { return false };
+        state.recovery_attempts += 1;
+        state.phase = "starting";
+        state.code = Some("host_reconnecting".into());
+        state.notify(app);
+        let generation = state.generation;
+        let host = self.clone();
+        let app = app.clone();
+        thread::spawn(move || {
+            thread::sleep(delay);
+            let Ok(mut state) = host.0.lock() else { return };
+            if state.generation != generation || state.phase != "starting" || state.desired.is_none() {
+                return;
+            }
+            if let Err(error) = host.launch(&app, &mut state) {
+                state.phase = "error";
+                state.code = Some(error);
+                if !host.schedule_recovery(&app, &mut state) {
+                    if state.code.as_deref() == Some("monitor_unavailable") && state.has_played && state.desired.is_some() {
+                        host.watch_monitor_return(&app, &mut state);
+                    }
+                    state.notify(&app);
+                }
+            }
+        });
+        true
     }
 
     fn consume_event(
@@ -339,6 +532,8 @@ impl WallpaperHost {
                         return true;
                     }
                 };
+                state.has_played = true;
+                state.healthy_since.get_or_insert_with(Instant::now);
                 state.layer = Some(layer.into());
                 state.diagnostics = serde_json::from_value::<WallpaperDiagnostics>(event["diagnostics"].clone())
                     .ok()
@@ -380,6 +575,62 @@ impl WallpaperHost {
     }
 }
 
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    /// Garante que uma perda da camada reaparece com retentativas limitadas e que Desativar as cancela.
+    #[test]
+    fn recovers_only_while_the_wallpaper_is_desired() {
+        let mut state = HostState {
+            desired: Some(json!({ "themeId": "lagoon" })),
+            code: Some("desktop_layer_lost".into()),
+            ..HostState::default()
+        };
+        assert_eq!(state.recovery_delay(), None);
+        state.has_played = true;
+        assert_eq!(state.recovery_delay(), Some(Duration::from_secs(1)));
+        state.recovery_attempts = 3;
+        assert_eq!(state.recovery_delay(), Some(Duration::from_secs(20)));
+        state.recovery_attempts = 4;
+        assert_eq!(state.recovery_delay(), None);
+        state.recovery_attempts = 1;
+        state.desired = None;
+        assert_eq!(state.recovery_delay(), None);
+    }
+
+    /// Uma resposta incompatível no canal não inicia um ciclo de reabertura do mesmo auxiliar.
+    #[test]
+    fn protocol_errors_do_not_restart_the_host() {
+        let state = HostState {
+            desired: Some(json!({ "themeId": "lagoon" })),
+            code: Some("host_protocol_error".into()),
+            has_played: true,
+            ..HostState::default()
+        };
+        assert_eq!(state.recovery_delay(), None);
+    }
+
+    /// Garante que Desativar sobre uma sessão já em erro zera o desejo e invalida a geração pendente.
+    #[test]
+    fn stop_from_error_clears_desired_and_advances_generation() {
+        let mut state = HostState {
+            generation: 2,
+            phase: "error",
+            code: Some("monitor_unavailable".into()),
+            desired: Some(json!({ "themeId": "lagoon" })),
+            monitor_absent_after_error: true,
+            ..HostState::default()
+        };
+        assert!(state.cancel_desired());
+        assert_eq!(state.generation, 3);
+        assert_eq!(state.phase, "idle");
+        assert_eq!(state.code, None);
+        assert!(!state.monitor_absent_after_error);
+        assert_eq!(state.recovery_delay(), None);
+    }
+}
+
 fn host_path(app: &AppHandle) -> Option<PathBuf> {
     let bundled = app.path().resource_dir().ok().map(|dir| {
         dir.join("TokibiWallpaperHost")
@@ -414,10 +665,16 @@ fn validate_clearance(clearance: u8) -> Result<(), String> {
         .ok_or_else(|| "invalid_clearance".into())
 }
 
+/// Valida chaves e títulos antes de enviá-los ao host do Explorer.
+///
+/// # Parâmetros
+/// - `titles`: títulos locais recebidos da interface, com espaços externos removidos no lugar.
 fn validate_group_titles(titles: &mut Vec<GroupTitle>) -> Result<(), String> {
     if titles.len() > MAX_GROUP_TITLES {
         return Err("invalid_group_titles".into());
     }
+    let mut used = std::collections::HashSet::new();
+    // Valida os títulos enviados e rejeita chaves duplicadas no mesmo conjunto.
     for title in titles {
         if !title.x.is_finite()
             || !(0.0..=1.0).contains(&title.x)
@@ -425,6 +682,14 @@ fn validate_group_titles(titles: &mut Vec<GroupTitle>) -> Result<(), String> {
             || !(0.0..=1.0).contains(&title.y)
         {
             return Err("invalid_group_titles".into());
+        }
+        if let Some(id) = title.id.as_deref() {
+            if id.len() != 34 || !id.starts_with("m-")
+                || !id.as_bytes()[2..].iter().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+                || !used.insert(id)
+            {
+                return Err("invalid_group_titles".into());
+            }
         }
         title.title = title.title.trim().to_owned();
         let length = title.title.encode_utf16().count();
@@ -506,11 +771,23 @@ impl WallpaperHosts {
 }
 
 #[tauri::command]
-fn wallpaper_monitors(app: AppHandle) -> Result<Value, String> {
+fn wallpaper_monitors(app: AppHandle, hosts: State<'_, WallpaperHosts>) -> Result<Value, String> {
     let primary = app.primary_monitor().map_err(|_| "monitor_unavailable")?;
     let primary_name = primary.as_ref().and_then(|monitor| monitor.name());
     let mut displays = app.available_monitors().map_err(|_| "monitor_unavailable")?;
     displays.sort_by_key(|monitor| (monitor.name() != primary_name, monitor.position().x, monitor.position().y));
+    let present_ids: std::collections::HashSet<&str> = displays
+        .iter()
+        .filter_map(|monitor| monitor.name().map(String::as_str))
+        .collect();
+    if let Ok(tracked) = hosts.0.lock() {
+        // Reativa imediatamente monitores que voltaram após ausência em erro por suspensão ou desconexão.
+        for (id, host) in tracked.iter() {
+            if let Ok(mut state) = host.0.lock() {
+                let _ = host.reconcile_monitor_return(&app, &mut state, present_ids.contains(id.as_str()));
+            }
+        }
+    }
     let monitors: Vec<Value> = displays.iter().filter_map(|monitor| {
         let id = monitor.name()?;
         Some(json!({
@@ -603,6 +880,12 @@ fn wallpaper_set_motion(
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     crate::taskbar::install(builder)
         .manage(WallpaperHosts::default())
+        .manage(crate::top_notch::TopNotchState::default())
+        .setup(|app| {
+            app.manage(crate::media_browser::BrowserBridge::start());
+            app.manage(crate::media_smtc::start(app.handle().clone()));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             wallpaper_monitors,
             wallpaper_status,
@@ -619,7 +902,16 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::taskbar::taskbar_settings,
             crate::taskbar::taskbar_layout,
             crate::taskbar::taskbar_action,
-            crate::taskbar::taskbar_geometry
+            crate::taskbar::taskbar_geometry,
+            crate::top_notch::top_notch_set,
+            crate::top_notch::top_notch_browser_pair,
+            crate::top_notch::top_notch_browser_status,
+            crate::top_notch::top_notch_browser_setup,
+            crate::top_notch::top_notch_settings,
+            crate::top_notch::top_notch_layout,
+            crate::top_notch::top_notch_weather,
+            crate::top_notch::top_notch_media_control,
+            crate::top_notch::top_notch_media_snapshot
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {

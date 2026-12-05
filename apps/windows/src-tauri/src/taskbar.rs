@@ -1,12 +1,13 @@
 //! Janela do visual Tokibi que ocupa a faixa do Explorer sem substituir seus controles.
 
 use std::{
+    cell::Cell,
     ptr::{null, null_mut},
     sync::{mpsc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use crate::taskbar_shell::{NativeGeometry, Replacement};
+use crate::taskbar_shell::{window_region_matches, NativeGeometry, Replacement};
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
@@ -16,19 +17,36 @@ use windows_sys::Win32::{
     Foundation::{HWND, RECT as WinRect},
     Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR},
     UI::{
+        Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Shell::ShellExecuteW,
         WindowsAndMessaging::{
-            GetWindow, GetWindowLongPtrW, IsWindow, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-            GWL_STYLE, GW_HWNDPREV, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNORMAL, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
-            WS_OVERLAPPEDWINDOW, WS_POPUP,
+            GetWindow, GetWindowLongPtrW, IsWindow, KillTimer, SetTimer, SetWindowLongPtrW,
+            SetWindowPos, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+            SWP_NOZORDER, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT,
+            WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         },
     },
 };
 
 const LABEL: &str = "tokibi-taskbar";
 const WINDOW_HEIGHT: f64 = 116.0;
+const FOREGROUND_SETTLE: Duration = Duration::from_millis(650);
+
+/// Acompanha mudanças da janela ativa na mesma thread que controla a barra.
+#[derive(Clone, Copy)]
+struct StackWatch {
+    hwnd: HWND,
+    shell: HWND,
+    hook: HWINEVENTHOOK,
+    timer: usize,
+    settle_until: Instant,
+}
+
+thread_local! {
+    static STACK_WATCH: Cell<Option<StackWatch>> = const { Cell::new(None) };
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -134,6 +152,7 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                     WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
                 )
             {
+                stop_stack_watch();
                 release_replacement(window.app_handle(), true);
             }
             if !matches!(event, WindowEvent::Destroyed) {
@@ -265,17 +284,22 @@ pub fn taskbar_settings(window: WebviewWindow) -> Result<Settings, String> {
         .ok_or_else(|| "Preferências da barra indisponíveis.".into())
 }
 
-/// Verifica se `shell_hwnd` está acima de `hwnd` sem nenhuma janela não-topmost entre elas.
+/// Verifica se a barra do Tokibi segue abaixo do Explorer na mesma faixa da ordem Z.
 ///
 /// # Parâmetros
 /// - `hwnd`: janela da barra do Tokibi.
 /// - `shell_hwnd`: janela `Shell_TrayWnd` do Explorer que deve ficar na frente.
 ///
 /// # Retorno
-/// `true` apenas quando `hwnd` está na banda `TOPMOST` e abaixo de `shell_hwnd`.
+/// `true` quando o Explorer precede a barra dentro da faixa normal ou prioritária.
 unsafe fn shell_is_above(hwnd: HWND, shell_hwnd: HWND) -> bool {
+    let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    let topmost = ex_style & WS_EX_TOPMOST;
+    if (GetWindowLongPtrW(shell_hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST) != topmost {
+        return false;
+    }
     let mut current = GetWindow(hwnd, GW_HWNDPREV);
-    // Sobe na lista Z exigindo que todas as janelas intermediárias sejam `TOPMOST`.
+    // Sobe na lista Z somente na faixa atual, até encontrar a barra do Explorer ou o limite.
     for _ in 0..512 {
         if current.is_null() {
             return false;
@@ -284,12 +308,117 @@ unsafe fn shell_is_above(hwnd: HWND, shell_hwnd: HWND) -> bool {
             return true;
         }
         let ex_style = GetWindowLongPtrW(current, GWL_EXSTYLE) as u32;
-        if (ex_style & WS_EX_TOPMOST) == 0 {
+        if (ex_style & WS_EX_TOPMOST) != topmost {
             return false;
         }
         current = GetWindow(current, GW_HWNDPREV);
     }
     false
+}
+
+/// Recoloca `hwnd` diretamente atrás de `shell` quando sua posição ou faixa muda.
+///
+/// # Parâmetros
+/// - `hwnd`: janela visual do Tokibi, modificada somente se os dois identificadores seguirem válidos.
+/// - `shell`: janela principal do Explorer, consultada para definir o nível e a posição.
+unsafe fn sync_stack(hwnd: HWND, shell: HWND) {
+    if IsWindow(hwnd) != 0 && IsWindow(shell) != 0 && !shell_is_above(hwnd, shell) {
+        SetWindowPos(
+            hwnd,
+            shell,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+    }
+}
+
+/// Acompanha a troca de aplicativo por alguns quadros, até o Explorer estabilizar sua faixa.
+///
+/// # Parâmetros
+/// - `_hook`, `_event`, `_window`, `_object`, `_child`, `_thread`, `_time`: dados da notificação do
+///   Windows. O observador usa só o aviso de mudança e consulta as duas janelas da barra.
+unsafe extern "system" fn foreground_changed(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _window: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if let Some(mut watch) = STACK_WATCH.get() {
+        watch.settle_until = Instant::now() + FOREGROUND_SETTLE;
+        if watch.timer == 0 {
+            watch.timer = SetTimer(null_mut(), 0, 16, Some(settle_stack));
+        }
+        STACK_WATCH.set(Some(watch));
+        sync_stack(watch.hwnd, watch.shell);
+    }
+}
+
+/// Confere a ordem durante a transição e encerra o temporizador ao atingir o limite.
+///
+/// # Parâmetros
+/// - `id`: identificador do temporizador nesta thread.
+/// - `_hwnd`, `_message`, `_time`: metadados do temporizador. O prazo usa um relógio monotônico.
+unsafe extern "system" fn settle_stack(_hwnd: HWND, _message: u32, id: usize, _time: u32) {
+    if let Some(mut watch) = STACK_WATCH.get().filter(|watch| watch.timer == id) {
+        if Instant::now() >= watch.settle_until {
+            KillTimer(null_mut(), id);
+            watch.timer = 0;
+            STACK_WATCH.set(Some(watch));
+        }
+        sync_stack(watch.hwnd, watch.shell);
+    }
+}
+
+/// Registra o aviso de troca de aplicativo na thread principal enquanto o visual estiver ativo.
+///
+/// # Parâmetros
+/// - `hwnd`: janela do Tokibi que receberá o ajuste de ordem.
+/// - `shell`: barra do Explorer usada como referência, atualizada se o Explorer recriar a janela.
+unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
+    if let Some(watch) = STACK_WATCH.get() {
+        STACK_WATCH.set(Some(StackWatch {
+            hwnd,
+            shell,
+            ..watch
+        }));
+        return;
+    }
+    let hook = SetWinEventHook(
+        EVENT_SYSTEM_FOREGROUND,
+        EVENT_SYSTEM_FOREGROUND,
+        null_mut(),
+        Some(foreground_changed),
+        0,
+        0,
+        WINEVENT_OUTOFCONTEXT,
+    );
+    if !hook.is_null() {
+        STACK_WATCH.set(Some(StackWatch {
+            hwnd,
+            shell,
+            hook,
+            timer: 0,
+            settle_until: Instant::now(),
+        }));
+    }
+}
+
+/// Libera o observador e o temporizador na thread que controla a janela da barra.
+fn stop_stack_watch() {
+    if let Some(watch) = STACK_WATCH.take() {
+        unsafe {
+            if watch.timer != 0 {
+                KillTimer(null_mut(), watch.timer);
+            }
+            UnhookWinEvent(watch.hook);
+        }
+    }
 }
 
 /// Garante estilos sem moldura e mantém a camada do Tokibi logo atrás de `Shell_TrayWnd`.
@@ -327,34 +456,7 @@ unsafe fn sync_bar_chrome_and_zorder(hwnd: HWND, shell_hwnd: HWND) {
             SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
         );
     }
-    if shell_hwnd.is_null() || IsWindow(shell_hwnd) == 0 {
-        return;
-    }
-    let shell_topmost = (GetWindowLongPtrW(shell_hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST) != 0;
-    if !shell_is_above(hwnd, shell_hwnd) {
-        if shell_topmost {
-            SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
-        }
-        // Ancora a barra do Tokibi imediatamente abaixo do Explorer para que ícones e bandeja
-        // permaneçam sempre na frente, clicáveis e sem escurecimento.
-        SetWindowPos(
-            hwnd,
-            shell_hwnd,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-    }
+    sync_stack(hwnd, shell_hwnd);
 }
 
 #[tauri::command]
@@ -421,6 +523,7 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
             let shell_hwnd = shell_hwnd_raw as HWND;
             let outcome = unsafe {
                 sync_bar_chrome_and_zorder(hwnd, shell_hwnd);
+                watch_stack(hwnd, shell_hwnd);
                 let region = CreateRectRgn(0, 0, 0, 0);
                 if region.is_null() {
                     Err("Não foi possível criar a região da barra.".into())
@@ -443,6 +546,9 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
                     if !combined_ok {
                         DeleteObject(region);
                         Err("Não foi possível combinar as regiões da barra.".into())
+                    } else if window_region_matches(hwnd, region) {
+                        DeleteObject(region);
+                        Ok(())
                     } else if SetWindowRgn(hwnd, region, 1) == 0 {
                         DeleteObject(region);
                         Err("Não foi possível aplicar a região da barra.".into())
@@ -494,7 +600,10 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         guard.session.is_none()
     };
     if start {
-        let replacement = Replacement::start()?;
+        let surface = window.clone();
+        let replacement = Replacement::start(move || {
+            let _ = surface.emit_to(LABEL, "taskbar-geometry-changed", ());
+        })?;
         let mut guard = state.0.lock().map_err(|error| error.to_string())?;
         if guard.closing || window.app_handle().get_webview_window(LABEL).is_none() {
             drop(guard);
@@ -521,6 +630,7 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         let shell_hwnd_raw = geometry.shell_hwnd;
         let _ = window.run_on_main_thread(move || unsafe {
             sync_bar_chrome_and_zorder(hwnd_raw as HWND, shell_hwnd_raw as HWND);
+            watch_stack(hwnd_raw as HWND, shell_hwnd_raw as HWND);
         });
     }
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
@@ -528,7 +638,6 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         "width": f64::from(geometry.width) / scale,
         "height": f64::from(geometry.height) / scale,
         "intervals": geometry.intervals.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
-        "controls": geometry.controls.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
     }))
 }
 

@@ -46,15 +46,6 @@ const palettes = {
     wash: ["#715e4630", "#302d2c50", "#252a2b80"],
     fallback: ["#8a7259", "#6b5749", "#4c4039"], stroke: "#e8bd9166",
   },
-  "natal-em-sao-paulo": {
-    texture: new URL("./assets/sao-paulo-piso.jpg", import.meta.url).href,
-    rocks: ["#8b7686", "#ae8c7a", "#9a7e83", "#786a86", "#c49879"],
-    accent: "#ffe2a2aa", facet: "#e7b6a477", shadedRock: "#28213e75",
-    depth: "#101e3f85", outerRim: "#afa7d325", innerRim: "#bc9eab46", wall: "#463b53",
-    light: "#fff0bf", glow: "#e59b6588", transparentGlow: "#d1764100", core: "#fff1ce",
-    wash: ["#7d658132", "#37314e55", "#29223790"],
-    fallback: ["#876b74", "#5c4b63", "#453c58"], stroke: "#d7b2b86e",
-  },
 };
 /** @typedef {typeof palettes.sanctuary} TerrainPalette */
 
@@ -240,6 +231,114 @@ function drawPlatform(ctx, { x, y, points, opacity, lights }, pattern, palette) 
   ctx.restore();
 }
 
+/**
+ * Desenha um cordão de luz sobre a borda superior do grupo sem atravessar os ícones.
+ * @param {CanvasRenderingContext2D} ctx Contexto em pixels de layout já configurado com a opacidade do grupo.
+ * @param {Point[]} points Contorno ordenado do grupo, começando pelo topo.
+ */
+function drawSaoPauloCord(ctx, points) {
+  const corner = EDGES / 4 - 1;
+  const edge = [...points.slice(EDGES - corner), ...points.slice(0, corner + 1)];
+  const first = edge[0];
+  const knots = [first];
+  let previous = first;
+  let cordLength = 0;
+  ctx.beginPath();
+  ctx.moveTo(first.x, first.y - 1.5);
+
+  // Mantém o fio e as lâmpadas sobre a mesma curva arredondada, de um ombro do grupo até o outro.
+  for (let i = 1; i < edge.length - 1; i++) {
+    const control = edge[i];
+    const next = edge[i + 1];
+    const end = { x: (control.x + next.x) / 2, y: (control.y + next.y) / 2 };
+    ctx.quadraticCurveTo(control.x, control.y - 1.5, end.x, end.y - 1.5);
+    // Amostra cada trecho para espaçar as lâmpadas pela distância percorrida no fio.
+    for (let sample = 1; sample <= 3; sample++) {
+      const t = sample / 3;
+      const midX = lerp(previous.x, control.x, t);
+      const midY = lerp(previous.y, control.y, t);
+      const point = { x: lerp(midX, lerp(control.x, end.x, t), t), y: lerp(midY, lerp(control.y, end.y, t), t) };
+      const last = knots[knots.length - 1];
+      cordLength += Math.hypot(point.x - last.x, point.y - last.y);
+      knots.push(point);
+    }
+    previous = end;
+  }
+  ctx.strokeStyle = "#a67b505c";
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+
+  const spacing = Math.max(16, cordLength / 26);
+  let gap = spacing / 2;
+  let bulb = 0;
+  // Avança em passos constantes e limita a quantidade mesmo para grupos que ocupem grande parte do desktop.
+  for (let i = 1; i < knots.length && bulb < 26; i++) {
+    const a = knots[i - 1], b = knots[i];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    // Pode haver várias lâmpadas em um único trecho comprido. O próximo trecho continua do último intervalo.
+    while (gap < length && bulb < 26) {
+      const x = lerp(a.x, b.x, gap / length);
+      const y = lerp(a.y, b.y, gap / length);
+      const coral = bulb % 6 === 4;
+      const radius = coral ? 6 : 8;
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      halo.addColorStop(0, coral ? "#f29675a1" : "#ffc774bf");
+      halo.addColorStop(.36, coral ? "#df7c5848" : "#ec9b4b54");
+      halo.addColorStop(1, "#ff9d4500");
+      ctx.fillStyle = halo;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      ctx.fillStyle = coral ? "#ffd3ae" : "#fff0c6";
+      ctx.beginPath();
+      ctx.arc(x, y, coral ? 1.15 : 1.32, 0, Math.PI * 2);
+      ctx.fill();
+      bulb++;
+      gap += spacing;
+    }
+    gap -= length;
+  }
+}
+
+/**
+ * Delimita os grupos de São Paulo com luz quente e sombra difusa sob os rótulos.
+ * @param {CanvasRenderingContext2D} ctx Contexto em pixels de layout, restaurado antes de sair.
+ * @param {Platform} platform Forma e opacidade interpoladas do grupo atual.
+ */
+function drawSaoPauloGroup(ctx, { points, opacity, lights }) {
+  if (opacity <= 0) return;
+  const top = Math.min(...points.map(point => point.y));
+  const bottom = Math.max(...points.map(point => point.y));
+  const shading = ctx.createLinearGradient(0, top, 0, bottom);
+  shading.addColorStop(0, "#13152330");
+  shading.addColorStop(.56, "#10121f67");
+  shading.addColorStop(1, "#13152180");
+
+  ctx.save();
+  const cordOpacity = Math.min(1, lights);
+  ctx.globalAlpha = opacity * (.68 + cordOpacity * .32);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  trace(ctx, points);
+  const scale = ctx.getTransform().a;
+  ctx.filter = `blur(${Math.max(2, scale * 8)}px)`;
+  ctx.fillStyle = shading;
+  ctx.fill();
+  ctx.filter = "none";
+
+  // Um ícone isolado recebe só a sombra. O fio surge aos poucos quando ele entra em um grupo.
+  if (cordOpacity > 0) {
+    ctx.globalAlpha = opacity * cordOpacity;
+    const rim = ctx.createLinearGradient(0, top, 0, bottom);
+    rim.addColorStop(0, "#e5b57b3f");
+    rim.addColorStop(.55, "#d7a67414");
+    rim.addColorStop(1, "#76809713");
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    drawSaoPauloCord(ctx, points);
+  }
+  ctx.restore();
+}
+
 /** @param {CanvasRenderingContext2D} ctx @param {Platform} platform */
 function drawLagoonGround(ctx, {x, y, points, opacity}) {
   ctx.save();
@@ -384,6 +483,7 @@ export function createReactiveTerrain(canvas, art = canvas) {
     source.src = url;
   }
 
+  /** Atualiza o terreno temático e encerra o redesenho quando as transições estabilizam. */
   function draw() {
     timer = 0;
     const ctx = canvas.getContext("2d");
@@ -406,7 +506,11 @@ export function createReactiveTerrain(canvas, art = canvas) {
       ctx.clip(shore.land);
       for (const platform of platforms) drawLagoonGround(ctx, platform);
       ctx.restore();
+    } else if (activeTheme === "natal-em-sao-paulo") {
+      // O cordão acompanha uma forma por grupo, incluindo os grupos que estão desaparecendo após o arraste.
+      for (const item of transitions) drawSaoPauloGroup(ctx, interpolate(item, now));
     } else {
+      // Aplica o terreno mineral aos grupos dos demais cenários que usam a textura em repetição.
       for (const item of transitions) drawPlatform(ctx, interpolate(item, now), pattern, palette);
     }
     if (!document.hidden && transitions.some(item => now < item.started + item.duration)) schedule();
@@ -431,13 +535,22 @@ export function createReactiveTerrain(canvas, art = canvas) {
   }
 
   return {
-    /** @param {PaintedScene} theme @param {IconRect[][]} groups @param {number} w @param {number} h @param {number} margin @param {boolean} animate @param {boolean} [dragging] */
+    /**
+     * Retargeta as formas com o layout de ícones e os recursos locais do ambiente.
+     * @param {PaintedScene} theme ID da cena usada para selecionar a aparência do grupo.
+     * @param {IconRect[][]} groups Retângulos em pixels de layout, agrupados pela proximidade dos ícones.
+     * @param {number} w Largura visível em pixels de layout.
+     * @param {number} h Altura visível em pixels de layout.
+     * @param {number} margin Folga adicional em pixels de layout em torno dos ícones.
+     * @param {boolean} animate Indica se o grupo pode interpolar a posição ou deve aparecer direto na posição final.
+     * @param {boolean} [dragging] Usa duração mais curta durante o arraste.
+     */
     update(theme, groups, w, h, margin, animate, dragging = false) {
       if (!w || !h) return;
       if (theme !== activeTheme) {
         clear();
         activeTheme = theme;
-        if (theme !== "lagoon") palette = palettes[theme];
+        if (theme !== "lagoon" && theme !== "natal-em-sao-paulo") palette = palettes[theme];
       }
       const now = performance.now();
       const resized = w !== width || h !== height;
@@ -453,7 +566,7 @@ export function createReactiveTerrain(canvas, art = canvas) {
       if (theme === "lagoon") {
         shore = projectLagoonCoast(art, canvas, w, h);
       }
-      if (targets.length) loadTexture(theme === "lagoon" ? cloudTexture : palette.texture);
+      if (targets.length && theme !== "natal-em-sao-paulo") loadTexture(theme === "lagoon" ? cloudTexture : palette.texture);
       transitions = retarget(resized ? [] : transitions, targets, margin, now, duration);
       if (duration > 0) {
         schedule();
