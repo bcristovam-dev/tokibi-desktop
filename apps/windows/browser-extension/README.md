@@ -6,8 +6,10 @@ A extensão envia ao Top Notch o favicon que o navegador informa para cada aba c
 
 1. No Tokibi Desktop, abra **Notch → Mídia do navegador → Instalar extensão**. Se o Brave for o padrão do Windows, a tela abre `brave://extensions` e mostra o caminho da extensão. Também é possível abrir essa página diretamente no Brave.
 2. Ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e selecione a pasta que o app informou. Em uma instalação empacotada do Tokibi Desktop, ela se chama `TokibiBrowserExtension`.
-3. No Tokibi Desktop, abra **Mídia do navegador → Pareamento → Copiar código**.
-4. Clique no ícone da extensão, cole o código e escolha **Conectar com capas** ou **Só favicon**. O navegador solicita as permissões de acordo com a escolha.
+3. Clique no ícone do **Tokibi** na barra do navegador e clique em **Conectar com 1 clique** (e depois em **Permitir conexão** caso o Tokibi Desktop peça confirmação, ou abra **Pareamento** no app antes de clicar na extensão).
+4. Reproduza áudio em uma página. A aba pode ficar em segundo plano.
+
+Se preferir o pareamento manual, abra **Pareamento → Copiar código** no Tokibi Desktop e use a seção **Usar código manual** no popup da extensão.
 5. Reproduza áudio em uma página. A aba pode ficar em segundo plano.
 
 Se a extensão já estiver carregada, clique em **Recarregar** no cartão dela em `brave://extensions`. O código salvo continua válido. O cartão **Ícone da aba de mídia** na tela Notch informa quando o Desktop recebeu e selecionou o favicon.

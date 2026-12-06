@@ -12,6 +12,7 @@
 #undef GetCurrentTime
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -36,10 +37,10 @@ namespace wuxm = winrt::Windows::UI::Xaml::Media;
 
 namespace {
 
-// CLSID da versão V4, que pode ser carregada com a versão anterior ainda residente no Explorer.
+// CLSID da versão V8, que pode ser carregada com a versão anterior ainda residente no Explorer.
 constexpr CLSID kTokibiTaskbarTapClsid = {
-    0x90f11d32, 0xebca, 0x4e59,
-    {0xab, 0x2f, 0xc2, 0xfe, 0x8a, 0xa4, 0x51, 0x69}};
+    0x26dca10e, 0xc9af, 0x4289,
+    {0xa2, 0x5b, 0x47, 0xc5, 0x2f, 0x81, 0xe2, 0x6e}};
 
 /// Despachante híbrido compatível tanto com `CoreDispatcher` quanto com `DispatcherQueue` de XAML Islands.
 struct UiThreadScheduler {
@@ -123,6 +124,20 @@ struct TapActivationRequest {
     int32_t primaryWidth{};
     /// Altura física esperada da `Shell_TrayWnd` principal.
     int32_t primaryHeight{};
+    /// Modo inicial de divisão dos ícones (`0` desativado, `-1` meio, `1..4` após N ícones).
+    int32_t splitMode{};
+    /// Largura do vão em DIPs entre os dois grupos de ícones.
+    int32_t gapDip{};
+};
+
+/// Comando enviado durante a sessão ativa para atualizar a divisão ou encerrar.
+struct TapCommand {
+    /// Código da operação (`1` = atualizar divisão, `2` = encerrar e restaurar).
+    uint32_t opcode{};
+    /// Modo de divisão desejado.
+    int32_t splitMode{};
+    /// Largura do vão em DIPs.
+    int32_t gapDip{};
 };
 
 /// Representa um `Taskbar.TaskbarFrame` observado pelo XAML Diagnostics sem reter referência forte.
@@ -143,10 +158,21 @@ struct CollapsedRecord {
     UiThreadScheduler scheduler;
 };
 
+/// Guarda um botão da barra cuja margem foi ajustada para restaurar no encerramento ou troca.
+struct MarginedButtonRecord {
+    /// Referência fraca ao `Taskbar.TaskListButton` ajustado.
+    winrt::weak_ref<wux::FrameworkElement> element;
+    /// Agendador da thread XAML proprietária do botão.
+    UiThreadScheduler scheduler;
+    /// Margem esquerda aplicada em DIPs.
+    double gapDip{};
+};
+
 HMODULE g_module = nullptr;
 std::mutex g_stateMutex;
 std::vector<TrackedFrame> g_frames;
 std::vector<CollapsedRecord> g_collapsedElements;
+std::vector<MarginedButtonRecord> g_marginedButtons;
 std::vector<winrt::com_ptr<IUnknown>> g_watchers;
 HANDLE g_readyEvent = nullptr;
 HANDLE g_wakeEvent = nullptr;
@@ -156,6 +182,8 @@ std::atomic_bool g_active{false};
 std::atomic_bool g_refreshQueued{false};
 std::atomic<int32_t> g_primaryWidth{0};
 std::atomic<int32_t> g_primaryHeight{0};
+std::atomic<int32_t> g_splitMode{0};
+std::atomic<int32_t> g_splitGapDip{0};
 std::atomic<long> g_comObjects{0};
 std::atomic<long> g_serverLocks{0};
 
@@ -170,7 +198,7 @@ struct ComObjectCounter {
 /// @return Caminho completo do Named Pipe da sessão.
 std::wstring PipeNameForPid(DWORD pid) {
     wchar_t buffer[128]{};
-    swprintf_s(buffer, L"\\\\.\\pipe\\TokibiDesktop.TaskbarTap.V4.%lu", pid);
+    swprintf_s(buffer, L"\\\\.\\pipe\\TokibiDesktop.TaskbarTap.V8.%lu", pid);
     return buffer;
 }
 
@@ -180,7 +208,7 @@ std::wstring PipeNameForPid(DWORD pid) {
 /// @return Nome completo do evento Win32.
 std::wstring EventNameForPid(PCWSTR kind, DWORD pid) {
     wchar_t buffer[128]{};
-    swprintf_s(buffer, L"Local\\TokibiDesktop.TaskbarTap.V4.%s.%lu", kind, pid);
+    swprintf_s(buffer, L"Local\\TokibiDesktop.TaskbarTap.V8.%s.%lu", kind, pid);
     return buffer;
 }
 
@@ -350,13 +378,15 @@ void RegisterTaskbarFrameOnCurrentThread(InstanceHandle handle, wux::FrameworkEl
     }
 }
 
-/// Percorre a subárvore de um `Taskbar.TaskbarFrame` coletando os retângulos de fundo e sinais do monitor primário.
+/// Percorre a subárvore de um `Taskbar.TaskbarFrame` coletando fundos, botões de apps e sinais da barra principal.
 /// @param[in] root Elemento raiz inspecionado na thread XAML.
 /// @param[out] rects Recebe `BackgroundFill` e `BackgroundStroke` fora de flyouts de miniatura.
+/// @param[out] buttons Recebe botões visíveis `Taskbar.TaskListButton` presentes na barra.
 /// @param[out] hasPrimaryControl Indica presença de controles exclusivos da barra principal.
 void ScanTaskbarSubtree(
     wux::DependencyObject const& root,
     std::vector<wux::UIElement>& rects,
+    std::vector<wux::FrameworkElement>& buttons,
     bool& hasPrimaryControl) {
     int32_t count = 0;
     try {
@@ -391,35 +421,211 @@ void ScanTaskbarSubtree(
                 name == L"HoverFlyoutBackgroundControl") {
                 continue;
             }
+            if (clsView == L"Taskbar.TaskListButton") {
+                try {
+                    if (fe.Visibility() == wux::Visibility::Visible && fe.ActualWidth() > 1.0) {
+                        buttons.push_back(fe);
+                    }
+                } catch (...) {
+                }
+                continue;
+            }
             if (ClassEndsWith(className, L"Rectangle") &&
                 (name == L"BackgroundFill" || name == L"BackgroundStroke")) {
                 rects.push_back(fe);
             }
         }
-        ScanTaskbarSubtree(child, rects, hasPrimaryControl);
+        ScanTaskbarSubtree(child, rects, buttons, hasPrimaryControl);
     }
 }
 
-/// Executa na thread XAML de cada frame rastreado para ocultar ou restaurar `BackgroundFill` e `BackgroundStroke`.
-/// @param[in] collapse `true` oculta o fundo do frame primário; `false` restaura todos os retângulos alterados.
-/// @return Quantidade de fundos gerenciados ao ocultar ou restaurados ao encerrar.
+/// Remove margens aplicadas anteriormente, preservando `keepTarget` quando a largura ainda coincide.
+/// @param[in] keepTarget Botão que deve manter o vão atual caso já esteja aplicado.
+/// @param[in] expectedGap Margem esperada em DIPs para reaproveitar sem repintar.
+/// @return `true` se `keepTarget` já possuía exatamente `expectedGap`.
+bool ClearButtonMarginsOnCurrentThread(wux::FrameworkElement const& keepTarget, double expectedGap) {
+    bool targetAlreadyApplied = false;
+    std::vector<wux::FrameworkElement> toClear;
+    {
+        std::scoped_lock lock(g_stateMutex);
+        // Percorre os registros salvos e remove os expirados ou diferentes do alvo atual.
+        for (auto it = g_marginedButtons.begin(); it != g_marginedButtons.end();) {
+            auto locked = it->element.get();
+            if (!locked) {
+                it = g_marginedButtons.erase(it);
+                continue;
+            }
+            if (keepTarget && locked == keepTarget && std::abs(it->gapDip - expectedGap) < 0.5) {
+                targetAlreadyApplied = true;
+                ++it;
+            } else {
+                toClear.push_back(locked);
+                it = g_marginedButtons.erase(it);
+            }
+        }
+    }
+    // Restaura o valor padrão da propriedade `Margin` fora do mutex.
+    for (auto const& button : toClear) {
+        try {
+            button.ClearValue(wux::FrameworkElement::MarginProperty());
+        } catch (...) {
+        }
+    }
+    return targetAlreadyApplied;
+}
+
+/// Aplica ou remove a margem central que separa os ícones da barra para o widget do Tokibi.
+/// @param[in] frame Raiz `Taskbar.TaskbarFrame` da barra principal.
+/// @param[in] buttons Botões visíveis encontrados na barra.
+/// @param[in] scheduler Agendador XAML da thread proprietária.
+/// @param[in] splitMode Modo configurado (`0` desligado, `-1` metade, `1..4` após N ícones).
+/// @param[in] gapDip Largura do vão central em DIPs.
+void ApplyButtonSplitOnCurrentThread(
+    wux::FrameworkElement const& frame,
+    std::vector<wux::FrameworkElement>& buttons,
+    UiThreadScheduler const& scheduler,
+    int32_t splitMode,
+    int32_t gapDip) {
+    if (!frame || splitMode == 0 || gapDip <= 0 || buttons.size() < 2) {
+        ClearButtonMarginsOnCurrentThread(nullptr, 0.0);
+        return;
+    }
+
+    struct PlacedButton {
+        wux::FrameworkElement element{nullptr};
+        double x{};
+        double right{};
+    };
+    std::vector<PlacedButton> placed;
+    placed.reserve(buttons.size());
+
+    // Calcula a posição horizontal de cada botão para ordenar mesmo após arraste manual no Windows.
+    for (auto const& button : buttons) {
+        try {
+            auto transform = button.TransformToVisual(frame);
+            const wf::Point origin = transform.TransformPoint(wf::Point{0.0f, 0.0f});
+            const double width = button.ActualWidth();
+            if (width > 1.0 && origin.X >= -16.0) {
+                placed.push_back(PlacedButton{
+                    button, static_cast<double>(origin.X), static_cast<double>(origin.X) + width});
+            }
+        } catch (...) {
+        }
+    }
+    if (placed.size() < 2) {
+        ClearButtonMarginsOnCurrentThread(nullptr, 0.0);
+        return;
+    }
+
+    std::sort(placed.begin(), placed.end(), [](PlacedButton const& a, PlacedButton const& b) {
+        return a.x < b.x;
+    });
+
+    double minX = placed.front().x;
+    double maxRight = placed.back().right;
+    double existingGap = 0.0;
+    {
+        std::scoped_lock lock(g_stateMutex);
+        // Soma a folga atualmente aplicada a algum botão dessa fila para medir a largura natural.
+        for (auto const& entry : g_marginedButtons) {
+            if (auto locked = entry.element.get()) {
+                for (auto const& item : placed) {
+                    if (item.element == locked) {
+                        existingGap = entry.gapDip;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    const double frameWidth = frame.ActualWidth();
+    const double naturalDockWidth = (maxRight - minX) - existingGap;
+    if (frameWidth > 0.0 && naturalDockWidth + static_cast<double>(gapDip) > frameWidth - 380.0) {
+        ClearButtonMarginsOnCurrentThread(nullptr, 0.0);
+        return;
+    }
+
+    size_t splitIndex = splitMode < 0
+                            ? placed.size() / 2
+                            : std::min<size_t>(static_cast<size_t>(splitMode), placed.size() - 1);
+    splitIndex = std::clamp<size_t>(splitIndex, 1, placed.size() - 1);
+
+    auto const target = placed[splitIndex].element;
+    const double targetGap = static_cast<double>(gapDip);
+    if (ClearButtonMarginsOnCurrentThread(target, targetGap)) {
+        return;
+    }
+
+    {
+        std::scoped_lock lock(g_stateMutex);
+        g_marginedButtons.push_back(MarginedButtonRecord{winrt::make_weak(target), scheduler, targetGap});
+    }
+    try {
+        target.Margin(wux::Thickness{targetGap, 0.0, 0.0, 0.0});
+    } catch (...) {
+    }
+}
+
+/// Lista os tamanhos físicos das barras complementares visíveis do processo `pid` do Explorer.
+/// @param[in] pid Processo já validado para a sessão XAML.
+/// @return Largura e altura de cada janela Win32 que pode conter um frame de barra complementar.
+std::vector<SIZE> SecondaryTaskbarSizes(DWORD pid) {
+    std::vector<SIZE> sizes;
+    HWND previous = nullptr;
+    // Limita a leitura às janelas de barra complementar da sessão atual.
+    for (size_t index = 0; index < 32; ++index) {
+        HWND bar = FindWindowExW(nullptr, previous, L"Shell_SecondaryTrayWnd", nullptr);
+        if (!bar) break;
+        previous = bar;
+        DWORD owner = 0;
+        GetWindowThreadProcessId(bar, &owner);
+        RECT bounds{};
+        if (owner == pid && IsWindowVisible(bar) && GetWindowRect(bar, &bounds)) {
+            sizes.push_back(SIZE{bounds.right - bounds.left, bounds.bottom - bounds.top});
+        }
+    }
+    return sizes;
+}
+
+/// Executa na thread XAML de cada frame rastreado para ocultar/dividir ou restaurar os elementos modificados.
+/// @param[in] collapse `true` aplica ocultação do fundo e divisão opcional; `false` restaura todos os elementos.
+/// @return Quantidade de fundos gerenciados ao aplicar ou restaurados ao encerrar.
 uint32_t ApplyOrRestoreFrames(bool collapse) {
     std::vector<TrackedFrame> framesSnapshot;
     std::vector<CollapsedRecord> previousCollapsed;
+    std::vector<MarginedButtonRecord> previousMargined;
     {
         std::scoped_lock lock(g_stateMutex);
         framesSnapshot = g_frames;
         if (!collapse) {
             previousCollapsed.swap(g_collapsedElements);
+            previousMargined.swap(g_marginedButtons);
         }
     }
 
     const int32_t targetW = g_primaryWidth.load();
     const int32_t targetH = g_primaryHeight.load();
+    const int32_t splitMode = g_splitMode.load();
+    const int32_t gapDip = g_splitGapDip.load();
     std::atomic<uint32_t> totalAffected{0};
 
     if (!collapse) {
-        // Primeiro limpa diretamente todos os retângulos guardados na sessão ativa.
+        // Limpa todas as margens aplicadas aos ícones da barra ao encerrar.
+        for (auto const& item : previousMargined) {
+            if (!item.scheduler.IsValid()) continue;
+            item.scheduler.RunSync(
+                [weakEl = item.element]() {
+                    if (auto el = weakEl.get()) {
+                        try {
+                            el.ClearValue(wux::FrameworkElement::MarginProperty());
+                        } catch (...) {
+                        }
+                    }
+                },
+                1500);
+        }
+        // Limpa diretamente todos os retângulos guardados na sessão ativa.
         for (auto const& item : previousCollapsed) {
             if (!item.scheduler.IsValid()) continue;
             item.scheduler.RunSync(
@@ -438,8 +644,10 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
         TrackedFrame tracked;
         bool hasPrimaryControl{};
         bool matchesSize{};
+        bool matchesSecondary{};
     };
     std::vector<CandidateFrame> evaluated;
+    const auto secondarySizes = SecondaryTaskbarSizes(GetCurrentProcessId());
 
     // Inspeciona cada frame em sua respectiva thread XAML para identificar a barra principal com segurança.
     for (auto const& item : framesSnapshot) {
@@ -447,57 +655,80 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
         bool alive = false;
         bool hasPrimary = false;
         bool sizeMatch = false;
+        bool secondaryMatch = false;
         item.scheduler.RunSync(
-            [weakFrame = item.frame, targetW, targetH, &alive, &hasPrimary, &sizeMatch]() {
+            [weakFrame = item.frame, targetW, targetH, &secondarySizes, &alive, &hasPrimary, &sizeMatch, &secondaryMatch]() {
                 if (auto frame = weakFrame.get()) {
                     alive = true;
                     double scale = 1.0;
                     double dipW = frame.ActualWidth();
                     double dipH = frame.ActualHeight();
+                    double rootW = dipW;
+                    double rootH = dipH;
                     if (auto root = frame.XamlRoot()) {
                         if (root.RasterizationScale() > 0.0) {
                             scale = root.RasterizationScale();
                         }
-                        if (dipW <= 0.0) dipW = root.Size().Width;
-                        if (dipH <= 0.0) dipH = root.Size().Height;
+                        rootW = root.Size().Width;
+                        rootH = root.Size().Height;
+                        if (dipW <= 0.0) dipW = rootW;
+                        if (dipH <= 0.0) dipH = rootH;
                     }
                     const int32_t physW = static_cast<int32_t>(std::lround(dipW * scale));
                     const int32_t physH = static_cast<int32_t>(std::lround(dipH * scale));
-                    sizeMatch = (targetW <= 0 || std::abs(physW - targetW) <= 6) &&
-                                (targetH <= 0 || std::abs(physH - targetH) <= 6);
+                    const int32_t islandW = static_cast<int32_t>(std::lround(rootW * scale));
+                    const int32_t islandH = static_cast<int32_t>(std::lround(rootH * scale));
+                    // A ilha pode ocupar a barra inteira quando o frame interno é mais estreito.
+                    sizeMatch = ((targetW <= 0 || std::abs(physW - targetW) <= 6) &&
+                                 (targetH <= 0 || std::abs(physH - targetH) <= 6)) ||
+                                ((targetW <= 0 || std::abs(islandW - targetW) <= 6) &&
+                                 (targetH <= 0 || std::abs(islandH - targetH) <= 6));
+                    secondaryMatch = std::any_of(secondarySizes.begin(), secondarySizes.end(), [&](SIZE size) {
+                        return (std::abs(physW - size.cx) <= 6 && std::abs(physH - size.cy) <= 6) ||
+                               (std::abs(islandW - size.cx) <= 6 && std::abs(islandH - size.cy) <= 6);
+                    });
 
                     std::vector<wux::UIElement> rects;
-                    ScanTaskbarSubtree(frame, rects, hasPrimary);
+                    std::vector<wux::FrameworkElement> buttons;
+                    ScanTaskbarSubtree(frame, rects, buttons, hasPrimary);
                 }
             },
             1500);
         if (alive) {
-            evaluated.push_back(CandidateFrame{item, hasPrimary, sizeMatch});
+            evaluated.push_back(CandidateFrame{item, hasPrimary, sizeMatch, secondaryMatch});
         }
     }
 
-    bool anyPrimaryFlag = false;
-    // Verifica se algum frame expôs os controles exclusivos da barra principal.
+    size_t matchingFrames = 0;
+    size_t matchingPrimaryFlags = 0;
+    // Usa a geometria como fallback só quando ela distingue um único frame.
     for (auto const& cand : evaluated) {
-        if (cand.hasPrimaryControl) {
-            anyPrimaryFlag = true;
-            break;
+        if (cand.matchesSize) {
+            ++matchingFrames;
+            if (cand.hasPrimaryControl) ++matchingPrimaryFlags;
         }
     }
 
-    // Recolhe `BackgroundFill` e `BackgroundStroke` apenas no frame da barra principal (`Shell_TrayWnd`).
+    // Recolhe fundos dos frames de aplicativos. Só o frame principal pode receber divisão.
     for (auto const& cand : evaluated) {
-        const bool select = anyPrimaryFlag
-                                ? (cand.hasPrimaryControl && (cand.matchesSize || evaluated.size() == 1))
-                                : cand.matchesSize;
-        if (!select) continue;
+        const bool isPrimary = (evaluated.size() == 1 && cand.hasPrimaryControl) ||
+            (cand.matchesSize &&
+             (matchingPrimaryFlags > 0 ? matchingPrimaryFlags == 1 && cand.hasPrimaryControl : matchingFrames == 1));
+        const bool ambiguousPrimary = cand.matchesSize && matchingFrames > 1;
+        if (!isPrimary && !cand.matchesSecondary) continue;
 
         cand.tracked.scheduler.RunSync(
-            [tracked = cand.tracked, &totalAffected]() {
+            [tracked = cand.tracked, isPrimary, ambiguousPrimary, splitMode, gapDip, &totalAffected]() {
                 if (auto frame = tracked.frame.get()) {
                     std::vector<wux::UIElement> rects;
+                    std::vector<wux::FrameworkElement> buttons;
                     bool dummy = false;
-                    ScanTaskbarSubtree(frame, rects, dummy);
+                    ScanTaskbarSubtree(frame, rects, buttons, dummy);
+                    if (isPrimary) {
+                        ApplyButtonSplitOnCurrentThread(frame, buttons, tracked.scheduler, splitMode, gapDip);
+                    } else if (buttons.empty()) {
+                        return;
+                    }
                     // Altera somente os fundos que precisam ser ocultados e registra o efeito para restauração.
                     for (auto const& rect : rects) {
                         try {
@@ -516,7 +747,7 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
                                     }
                                 }
                                 if (collapsed) {
-                                    if (trackedAlready) totalAffected.fetch_add(1);
+                                    if (trackedAlready && (isPrimary || ambiguousPrimary)) totalAffected.fetch_add(1);
                                     continue;
                                 }
                                 if (!trackedAlready) {
@@ -526,7 +757,7 @@ uint32_t ApplyOrRestoreFrames(bool collapse) {
                             }
                             // XAML pode disparar o observador durante a alteração, fora do mutex.
                             rect.Visibility(wux::Visibility::Collapsed);
-                            totalAffected.fetch_add(1);
+                            if (isPrimary || ambiguousPrimary) totalAffected.fetch_add(1);
                         } catch (...) {
                         }
                     }
@@ -591,6 +822,8 @@ DWORD WINAPI TapSessionWorkerThread(LPVOID unused) {
 
         g_primaryWidth.store(req.primaryWidth);
         g_primaryHeight.store(req.primaryHeight);
+        g_splitMode.store(req.splitMode);
+        g_splitGapDip.store(req.gapDip);
         if (g_frameSeenEvent) {
             WaitForSingleObject(g_frameSeenEvent, 2500);
         }
@@ -607,21 +840,43 @@ DWORD WINAPI TapSessionWorkerThread(LPVOID unused) {
         DWORD bytesWritten = 0;
         if (!WriteFile(pipe, &applied, sizeof(applied), &bytesWritten, nullptr) || applied == 0) {
             g_active.store(false);
+            g_splitMode.store(0);
+            g_splitGapDip.store(0);
             ApplyOrRestoreFrames(false);
             CloseHandle(pipe);
             continue;
         }
         FlushFileBuffers(pipe);
 
-        // Permanece bloqueado até o Tokibi pedir desativação ou o processo auxiliar encerrar/cair.
-        BYTE stopByte = 0;
-        DWORD stopRead = 0;
-        const BOOL graceful = ReadFile(pipe, &stopByte, 1, &stopRead, nullptr);
+        bool gracefulStop = false;
+        // Atende atualizações de divisão enquanto o pipe permanecer conectado ao processo auxiliar.
+        for (;;) {
+            TapCommand cmd{};
+            DWORD cmdRead = 0;
+            if (!ReadFile(pipe, &cmd, sizeof(cmd), &cmdRead, nullptr) || cmdRead != sizeof(cmd)) {
+                break;
+            }
+            if (cmd.opcode == 1) {
+                g_splitMode.store(cmd.splitMode);
+                g_splitGapDip.store(cmd.gapDip);
+                const uint32_t ack = ApplyOrRestoreFrames(true);
+                DWORD ackWritten = 0;
+                WriteFile(pipe, &ack, sizeof(ack), &ackWritten, nullptr);
+                FlushFileBuffers(pipe);
+                continue;
+            }
+            if (cmd.opcode == 2) {
+                gracefulStop = true;
+            }
+            break;
+        }
 
         g_active.store(false);
+        g_splitMode.store(0);
+        g_splitGapDip.store(0);
         ApplyOrRestoreFrames(false);
 
-        if (graceful && stopRead == 1) {
+        if (gracefulStop) {
             const BYTE ack = 'D';
             DWORD ackWritten = 0;
             WriteFile(pipe, &ack, 1, &ackWritten, nullptr);
@@ -703,9 +958,11 @@ public:
                 const bool isBackground = wcscmp(element.Type, L"Taskbar.TaskbarBackground") == 0;
                 const bool isRectangle = g_active.load() &&
                     ClassEndsWith(element.Type, L"Rectangle");
+                const bool isTaskButton = g_active.load() && g_splitMode.load() != 0 &&
+                    (wcscmp(element.Type, L"Taskbar.TaskListButton") == 0);
 
                 // Retângulos de outros painéis do Explorer não devem reativar a pintura da barra.
-                if (isFrame || isBackground || isRectangle) {
+                if (isFrame || isBackground || isRectangle || isTaskButton) {
                     wf::IInspectable inspectable;
                     if (SUCCEEDED(m_diagnostics->GetIInspectableFromHandle(
                             element.Handle,
@@ -733,15 +990,25 @@ public:
                         }
                     }
                 }
-            } else if (mutationType == Remove && element.Handle != 0) {
-                std::scoped_lock lock(g_stateMutex);
-                // Remove frames destruídos pelo Explorer (como ao desconectar um monitor).
-                for (auto it = g_frames.begin(); it != g_frames.end();) {
-                    if (it->handle == element.Handle) {
-                        it = g_frames.erase(it);
-                    } else {
-                        ++it;
+            } else if (mutationType == Remove) {
+                if (element.Handle != 0) {
+                    std::scoped_lock lock(g_stateMutex);
+                    // Remove frames destruídos pelo Explorer (como ao desconectar um monitor).
+                    for (auto it = g_frames.begin(); it != g_frames.end();) {
+                        if (it->handle == element.Handle) {
+                            it = g_frames.erase(it);
+                        } else {
+                            ++it;
+                        }
                     }
+                }
+                if (g_active.load() && g_splitMode.load() != 0 &&
+                    wcscmp(element.Type, L"Taskbar.TaskListButton") == 0 &&
+                    !g_refreshQueued.exchange(true)) {
+                    HANDLE thread = CreateThread(
+                        nullptr, 0, AsyncRefreshThread, nullptr, 0, nullptr);
+                    if (thread) CloseHandle(thread);
+                    else g_refreshQueued.store(false);
                 }
             }
         } catch (...) {
@@ -923,6 +1190,8 @@ extern "C" HRESULT __stdcall TokibiActivateTaskbarTap(
     DWORD explorerPid,
     INT32 primaryWidth,
     INT32 primaryHeight,
+    INT32 splitMode,
+    INT32 gapDip,
     HANDLE* sessionHandle) {
     if (!sessionHandle) return E_POINTER;
     *sessionHandle = nullptr;
@@ -991,8 +1260,10 @@ extern "C" HRESULT __stdcall TokibiActivateTaskbarTap(
         }
 
         HRESULT lastSuccess = static_cast<HRESULT>(0x80040201L);
-        // Percorre os endpoints diagnósticos até conectar ao `XamlDiagnostics` do Explorer.
-        for (int index = 1; index <= 2048; ++index) {
+        const bool multipleBars = !SecondaryTaskbarSizes(explorerPid).empty();
+        int lastEndpoint = 2048;
+        // Com mais de uma barra, procura ilhas adicionais logo após a primeira descoberta.
+        for (int index = 1; index <= lastEndpoint; ++index) {
             wchar_t connName[64]{};
             swprintf_s(connName, L"VisualDiagConnection%d", index);
             HRESULT hr = initDiag(
@@ -1002,8 +1273,9 @@ extern "C" HRESULT __stdcall TokibiActivateTaskbarTap(
             }
             if (SUCCEEDED(hr)) {
                 lastSuccess = hr;
-                if (WaitForSingleObject(frameEvent, 1200) == WAIT_OBJECT_0) {
-                    break;
+                if (lastEndpoint == 2048 && WaitForSingleObject(frameEvent, 1200) == WAIT_OBJECT_0) {
+                    if (!multipleBars) break;
+                    lastEndpoint = std::min(2048, index + 16);
                 }
             }
         }
@@ -1051,7 +1323,7 @@ extern "C" HRESULT __stdcall TokibiActivateTaskbarTap(
         return static_cast<HRESULT>(0x80040203L);
     }
 
-    TapActivationRequest req{primaryWidth, primaryHeight};
+    TapActivationRequest req{primaryWidth, primaryHeight, splitMode, gapDip};
     uint32_t appliedCount = 0;
     if (!TransferOverlappedExact(pipe, &req, sizeof(req), true, 2000) ||
         !TransferOverlappedExact(pipe, &appliedCount, sizeof(appliedCount), false, 4500)) {
@@ -1067,15 +1339,36 @@ extern "C" HRESULT __stdcall TokibiActivateTaskbarTap(
     return S_OK;
 }
 
+/// Atualiza o modo e o vão da divisão de ícones na sessão TAP ativa sem reiniciar o Explorer.
+/// @param[in] sessionHandle Pipe retornado por `TokibiActivateTaskbarTap`.
+/// @param[in] splitMode Novo modo de divisão (`0` lateral, `-1` metade, `1..4` após N ícones).
+/// @param[in] gapDip Largura desejada do vão em DIPs.
+/// @return `S_OK` quando o Explorer confirmou a atualização.
+extern "C" HRESULT __stdcall TokibiUpdateTaskbarSplit(
+    HANDLE sessionHandle,
+    INT32 splitMode,
+    INT32 gapDip) {
+    if (!sessionHandle || sessionHandle == INVALID_HANDLE_VALUE) {
+        return E_HANDLE;
+    }
+    TapCommand cmd{1, splitMode, gapDip};
+    uint32_t ack = 0;
+    if (!TransferOverlappedExact(sessionHandle, &cmd, sizeof(cmd), true, 1200) ||
+        !TransferOverlappedExact(sessionHandle, &ack, sizeof(ack), false, 2000)) {
+        return static_cast<HRESULT>(0x80040206L);
+    }
+    return S_OK;
+}
+
 /// Sinaliza encerramento limpo ao TAP e aguarda a confirmação da restauração XAML antes de fechar o canal.
 /// @param[in] sessionHandle Pipe retornado por `TokibiActivateTaskbarTap`.
 extern "C" void __stdcall TokibiDeactivateTaskbarTap(HANDLE sessionHandle) {
     if (!sessionHandle || sessionHandle == INVALID_HANDLE_VALUE) {
         return;
     }
-    BYTE stop = 'S';
+    TapCommand stop{2, 0, 0};
     BYTE ack = 0;
-    if (TransferOverlappedExact(sessionHandle, &stop, 1, true, 400)) {
+    if (TransferOverlappedExact(sessionHandle, &stop, sizeof(stop), true, 400)) {
         TransferOverlappedExact(sessionHandle, &ack, 1, false, 800);
     }
     CloseHandle(sessionHandle);

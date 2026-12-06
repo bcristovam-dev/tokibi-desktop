@@ -249,15 +249,22 @@
 }
 
 @media (min-width: 561px) and (max-height: 760px) {
-  .main-frame { grid-template-rows: 42px 46px var(--scene-min-height, 240px) minmax(0, 1fr); }
+  .main-frame { grid-template-rows: 42px 46px clamp(145px, 29dvh, 220px) minmax(0, 1fr); }
 }
 
 @media (min-width: 701px) and (min-height: 640px) {
-  .main-frame:has(.desktop-scene[data-active-view="worlds"][data-theme="natal-em-sao-paulo"]) {
+  /* A prévia ampla pertence à aba Ambientes e permanece estável ao trocar de cena. */
+  .main-frame:has(.desktop-scene[data-active-view="worlds"]) {
     grid-template-rows: clamp(42px, 6vh, 52px) clamp(46px, 6vh, 52px) clamp(352px, 56vh, 860px) minmax(0, 1fr);
   }
   .desktop-scene[data-active-view="worlds"] .scene-art[data-theme="natal-em-sao-paulo"] {
     --painted-position-y: 48%;
+  }
+}
+
+@media (min-width: 701px) and (max-height: 760px) {
+  .main-frame:has(.desktop-scene[data-active-view="worlds"]) {
+    grid-template-rows: 42px 46px clamp(200px, 38dvh, 290px) minmax(0, 1fr);
   }
 }
 

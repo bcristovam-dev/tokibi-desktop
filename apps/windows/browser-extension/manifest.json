@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Tokibi Desktop · Mídia",
-  "version": "0.1.5",
-  "description": "Mostra no Top Notch o favicon e a capa da mídia da aba com áudio.",
+  "version": "0.2.0",
+  "description": "Mostra no Top Notch e no widget da barra o favicon e a capa da mídia da aba com áudio.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["tabs", "storage", "alarms"],
   "optional_permissions": ["favicon", "scripting"],
   "host_permissions": ["http://127.0.0.1/*"],
@@ -11,7 +17,13 @@
     "service_worker": "background.js",
     "scripts": ["background.js"]
   },
-  "action": { "default_popup": "popup.html" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
   "browser_specific_settings": {
     "gecko": {
       "id": "media@tokibi.desktop",

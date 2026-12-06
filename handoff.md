@@ -658,3 +658,170 @@ Registre ao final do arquivo uma entrada por entrega, com a data, as mudanças f
 - O Calendário usa como origem a janela real do Tokibi Dock. O painel aberto tem 880 px de largura, mês com destaque no dia atual, ilustrações meteorológicas animadas, seis horas, cinco dias e Agenda com o estado vazio do Dock. As métricas incluem vento, nascer e pôr do sol.
 - O HTML compartilha os mesmos estilos e ilustrações entre a bancada e o iframe isolado da janela. O seletor na bancada usa São Paulo como exemplo local. Na janela nativa, a busca e a previsão continuam pelo Open-Meteo.
 - A checagem de TypeScript e a sintaxe dos scripts passaram. O navegador integrado não alcançou o servidor de prévia local, e a automação do Brave e do Edge não foi autorizada. A comparação visual e a consulta pela janela recompilada seguem pendentes.
+
+## 2026-12-05 — Notch acoplado à barra de tarefas
+
+- A barra do Tokibi monta o atalho Tokibi no vão entre os controles do Explorer. Em faixa estreita, reduz o atalho a um ícone e o recolhe se faltar espaço junto aos controles da barra. O painel abre acima do atalho e acompanha os ajustes de visibilidade, abertura por clique ou ponteiro e módulo inicial da aba Notch.
+- O cartão inferior reaproveita a navegação e as interações locais da prévia aprovada, dentro de um iframe isolado. O recorte Win32 inclui o cartão apenas enquanto aberto, e fechar ou desativar a barra encerra o painel junto com ela.
+- TypeScript, o build Vite e `cargo check --offline` passaram. O teste isolado no Edge confirmou a abertura dentro do iframe, o fechamento pelo atalho, a abertura por ponteiro no modo compacto e a desativação pelas preferências. A inspeção visual na barra do Windows permanece pendente.
+
+## 2026-12-05 — Fidelidade do notch-widget à prévia da barra
+
+- A faixa usa indicador de atividade, tempo e ação rápida, com marca, título e contexto quando há espaço para Detalhes. A variante Resumo mantém o indicador, o tempo e a ação. Música e Foco compartilham o estado demonstrativo do painel, e os demais módulos exibem o atalho em repouso.
+- O painel reutiliza o modo de estudo da prévia aprovada, com a navegação responsiva, a altura do cartão e o espaço acima dos enfeites de Natal. Os formatos Enseada, Obsidiana e Prisma continuam usando as molduras da barra do Tokibi.
+- TypeScript e o build Vite passaram. No Edge isolado, conferi a pausa de Música em Detalhes e a atualização do resumo de Foco ao iniciar o temporizador do painel. A comparação visual na barra nativa segue pendente.
+
+## 2026-12-05 — Ícone do Tokibi ao fechar a janela
+
+- O Tauri aceita um único callback de inicialização. O callback da mídia substituía o da bandeja no Windows, enquanto o evento de fechar ainda ocultava a janela principal. A inicialização agora registra o ícone e inicia os serviços de mídia no mesmo callback.
+- `cargo check --offline` e o build do executável de teste passaram. Em uma instância isolada no Windows, fechar a janela ocultou a interface, manteve o processo ativo e preservou o mesmo ícone registrado na bandeja antes e depois do fechamento.
+
+## 2026-12-05 — Painel compartilhado e nova faixa do Notch
+
+- O Notch da barra passou a abrir o mesmo componente do Top Notch, com os sete módulos e a previsão do Calendário. A escolha de cidade usa a mesma chave e é sincronizada entre janelas. Módulos com estado local, como o Pomodoro, mantêm uma sessão por painel.
+- A faixa usa mais espaço disponível para mostrar capa ou favicon, título, origem, tempo e progresso da mídia, com play/pause na própria barra. O painel inferior recebe o mesmo snapshot SMTC, incluindo os dados da extensão, mesmo com o Top Notch desativado.
+- A capability da barra permite mídia e clima enquanto o Notch inferior está habilitado. A área clicável do painel continua limitada às medidas do componente e à janela nativa.
+- TypeScript, Vite e `cargo check --offline` passaram. Validei a sintaxe do recorte e o contrato de mídia. Os navegadores em modo headless não retornaram o DOM do teste, então a conferência visual e a reprodução real na barra do Windows seguem pendentes.
+
+## 2026-12-05 — Composição do notch-widget do Tokibi Dock
+
+- Consultei `platform/windows/taskbar-host/src/taskbar_hook.cpp` e `apps/windows/frontend/src/styles/taskbar-hover-card.css` no projeto vizinho `tokibi-dock-ai`. A faixa do Desktop segue a cápsula do Dock de 238 × 42 px quando há espaço, com monograma, identificação Tokibi e subtítulo da sessão.
+- O painel inferior passou a acompanhar o centro da cápsula dentro do monitor. A navegação fica no cabeçalho com o botão de recolher. No layout largo, Música, Foco e Agenda ocupam os três espaços nessa ordem. A base tem as abas côncavas inferiores do Dock. Os controles de mídia e os módulos continuam no painel compartilhado.
+
+## 2026-12-05 — Encaixe do Notch na barra de tarefas
+
+- A base do painel e o topo da moldura compartilham a mesma medida nas alturas confortável e compacta. Retirei a folga extra de 42 px no tema Natal e mantive os enfeites em primeiro plano na junção.
+
+## 2026-12-05 — Composição própria para o Notch inferior
+
+- Música passou a ocupar um painel compacto de 540 px, com capa e controles na mesma linha quando há espaço e progresso logo abaixo. Os sete módulos ficam na navegação inferior. Agenda e Foco têm as próprias abas.
+- A superfície inferior recebeu acabamento grafite e uma base curta voltada à cápsula. A folha de estilos entra somente no documento da barra. TypeScript, build Vite e o teste de montagem passaram. A conferência visual no Windows segue pendente.
+
+## 2026-12-05 — Cor e estabilidade das abas do Notch inferior
+
+- O painel e o encaixe usam o preto do Notch. O menu centralizado divide o espaço em sete posições iguais. A aba ativa destaca cor e contorno sem deslocar os demais botões.
+- A janela mantém largura e altura ao trocar de aba. O conteúdo rola internamente e volta ao início na troca de módulo. TypeScript, Vite e a checagem isolada das sete abas passaram. A conferência visual no Windows segue pendente.
+
+- Ampliei o painel inferior de 540 para 880 px úteis, com 912 px incluindo as margens. A barra e o documento usam a mesma medida. Em telas estreitas, a janela se limita à largura disponível. TypeScript, Vite e a checagem das abas passaram.
+- Aumentei a altura máxima de 300 para 440 px, mantendo a base junto à barra e o limite da altura disponível.
+
+## 2026-12-05 — Players locais e MPC no Top Notch e no widget da barra
+
+- Criei `apps/windows/src-tauri/src/media_local.rs` para detectar players locais sem SMTC (incluindo `MPC-HC`, `MPC-BE`, `MPC-QT`, `VLC`, `PotPlayer`, `mpv`, `Windows Media Player`, `KMPlayer`, `GOM Player`, `SMPlayer`, `Kodi`, `AIMP`, `foobar2000`, `MusicBee` e `Winamp`) via `EnumWindows`, `QueryFullProcessImageNameW` (`PROCESS_QUERY_LIMITED_INFORMATION`), leitura de estado/tempo nos controles filhos da classe `MediaPlayerClassicW` e sessões de áudio WASAPI (`IAudioSessionManager2`).
+- Integrei a arbitragem e os comandos de transporte (`WM_APPCOMMAND` e fallback `WM_COMMAND` no MPC) em `apps/windows/src-tauri/src/media_smtc.rs`, preservando a prioridade para mídia em reprodução ativa (SMTC, navegador pareado ou player local) e mantendo um player local pausado visível quando ele era a sessão mais recente.
+- Adicionei ícones SVG locais para MPC, VLC e players de mídia em `previews/tokibi-notch/tokibi-top-notch-preview.html` e documentei os limites e controles em `docs/seguranca/notch-preview.md`.
+- `npm run check`, a verificação de sintaxe do script da prévia e os 10 testes unitários de `cargo test --offline --locked` passaram em target isolado. A validação ao vivo com o aplicativo recompilado e um arquivo em reprodução no MPC do usuário segue pendente.
+
+## 2026-12-05 — Ícone real do player Windows sem moldura
+
+- Criei `apps/windows/src-tauri/src/media_icon.rs` para extrair o ícone instalado do aplicativo (por caminho do executável em players locais como MPC-HC/VLC ou `shell:AppsFolder\<AUMID>` em apps SMTC não navegadores como `Media Player`) via `IShellItemImageFactory` (`SIIGBF_ICONONLY`) e codificar em PNG compacto (`faviconDataUrl` até 8.192 caracteres), com cache em memória na thread de mídia.
+- Removi a borda e o fundo quadrado ao redor do ícone do player em `previews/tokibi-notch/tokibi-top-notch-preview.html` (`.brand-mark[data-media-provider]`) e passei a exibir o mesmo ícone livre também na cápsula da barra em `apps/windows/frontend/src/taskbar-notch.ts` e `apps/windows/frontend/src/styles/taskbar-window.css`.
+
+## 2026-12-05 — Detecção de DAWs e ferramentas de áudio
+
+- Adicionei suporte em `apps/windows/src-tauri/src/media_local.rs` para DAWs e softwares de produção/DJ (`FL Studio`, `Ableton Live`, `Pro Tools`, `REAPER`, `Cubase`, `Nuendo`, `Studio One`, `Bitwig Studio`, `Reason`, `Cakewalk`, `Audacity`, `Adobe Audition`, `rekordbox`, `Serato DJ`, `VirtualDJ` e `TRAKTOR`), com extração do nome do projeto e do ícone real do executável.
+- Como DAWs mantêm a sessão WASAPI ativa mesmo paradas, passei a medir o pico de áudio com `IAudioMeterInformation::GetPeakValue` (feature `Win32_Media_Audio_Endpoints`) e adicionei uma retenção de 2,5 s em `apps/windows/src-tauri/src/media_smtc.rs` para evitar oscilações entre notas/pausas curtas, exibindo também uma DAW em primeiro plano quando não há outra mídia reproduzindo e mantendo os controles de transporte desativados para não roubar foco.
+
+## 2026-12-05 — Sincronização em 1 clique e novo visual da extensão do navegador
+
+- Adicionei o endpoint local `POST /v1/pair` em `apps/windows/src-tauri/src/media_browser.rs` com validação de `Origin` de extensão e desafio efêmero de 256 bits (`challenge`), permitindo conectar em 1 clique quando a janela de pareamento de 90 s está aberta ou mediante confirmação explícita (**Permitir conexão** / **Recusar**) na aba Notch de `main` (`top_notch_browser_pair_window` e `top_notch_browser_pair_decision`).
+- Redesenhei o popup em `apps/windows/browser-extension/popup.html` e `popup.js` no padrão visual escuro/dourado do Tokibi, com botão principal de conexão em 1 clique, pílula de status ao vivo, cartões de permissão e entrada manual recolhida; também adicionei os ícones da extensão em `apps/windows/browser-extension/icons/` e atualizei `manifest.json` para a versão `0.2.0`.
+
+## 2026-12-05 — Enquadramento proporcional das abas do Notch da barra
+
+- Removi o tamanho fixo de 912 × 440 px em `apps/windows/frontend/src/styles/taskbar-notch-panel.css`, `apps/windows/frontend/src/styles/taskbar-window.css` e `apps/windows/frontend/src/taskbar-notch.ts`, dando largura e altura naturais para cada módulo (`480 px` em Música, `700 px` em Dev, `860 px` em Calendário e `680 px` nos demais módulos, com altura automática limitada ao espaço disponível).
+- Ajustei `publishLayout` em `previews/tokibi-notch/tokibi-top-notch-preview.html` e `top-notch-content.ts` (`data-taskbar-panel`) para medir e sincronizar exatamente o contorno visível com o recorte Win32 da barra e ocultei o círculo redundante `.provider-mark` no cabeçalho do popover inferior.
+
+## 2026-12-05 — Capa do álbum e letreiro na cápsula da barra
+
+- Em `apps/windows/frontend/src/taskbar-notch.ts` e `apps/windows/frontend/src/styles/taskbar-window.css`, a miniatura da cápsula na barra passa a priorizar a capa da mídia (`artworkDataUrl`) com recorte arredondado, mantendo o favicon ou o ícone do app quando não houver capa.
+- O nome da faixa em reprodução agora rola continuamente como letreiro (`taskbar-notch-marquee`) com bordas suavizadas por máscara e sem reiniciar a animação nas atualizações periódicas de progresso, respeitando `prefers-reduced-motion: reduce`.
+- O título principal da cápsula da barra agora exibe a origem da mídia ativa (`YouTube`, `Spotify`, `FL Studio`, `MPC-HC`, etc., convertendo domínios comuns do navegador) e volta para `Tokibi` quando não há mídia.
+
+## 2026-12-05 — Top Notch compacto com ícone da mídia e ondas ao vivo
+
+- Criei `apps/windows/src-tauri/src/media_wave.rs` (registrado em `lib.rs` e alimentado por `media_smtc.rs`) para amostrar em segundo plano os picos estéreo/mono WASAPI (`IAudioMeterInformation::GetChannelsPeakValues` e `GetPeakValue`, com `media_local::process_stem` para processos auxiliares de navegador e fallback no endpoint padrão de reprodução), normalizar quatro barras de onda (`16..=100`) com resposta a transientes e emitir `top-notch-audio-wave` às janelas `tokibi-top-notch` e `tokibi-taskbar`.
+- Adicionei `parseMediaWave` em `apps/windows/frontend/src/notch-media.ts` e encaminhei o evento validado de `apps/windows/frontend/src/top-notch.ts` e `taskbar-notch.ts` ao iframe.
+- Atualizei `previews/tokibi-notch/tokibi-top-notch-preview.html` para o Top Notch compacto mostrar as barras de onda + contador `MM:SS` à esquerda (ocultando o tempo quando a origem não informa posição, como DAWs) e o ícone da mídia em execução à direita, independente do módulo aberto, com cor de destaque por provedor (`Spotify`, `YouTube`, `FL Studio`, `MPC-HC`, etc.) e retorno ao formato padrão quando pausado.
+- Documentei a leitura escalar WASAPI em `docs/seguranca/notch-preview.md`; `cargo test --offline --locked --lib` (18 testes), `npm run check`, a checagem do script da prévia e `git diff --check` passaram. A conferência visual ao vivo depende de recompilar e reiniciar o app.
+
+## 2026-12-05 — Prévia ao vivo da área de trabalho, ajuste das ondas e tempo em playlists
+
+- Ajustei a altura máxima das barras de onda ao vivo (`13px`) em `previews/tokibi-notch/tokibi-top-notch-preview.html` e a curva/pesos escalonados em `apps/windows/src-tauri/src/media_wave.rs` (`powf(0.88)`) para manter variação entre barras mesmo em áudios com pico alto.
+- Corrigi a exibição do contador de tempo em faixas/playlists do navegador: `read_session` em `media_smtc.rs` passou a aceitar `StartTime`/`LastUpdatedTime` ausentes; `titles_match` em `media_browser.rs` passou a casar segmentos de título com prefixo de artista/canal (e sufixos de site); `background.js` passou a ler `currentTime`/`duration` de `<video>`/`<audio>` como reserva com extrapolação pelo tempo decorrido (`with_elapsed_position`).
+- Substituí o mockup antigo da **Prévia da área de trabalho** em `apps/windows/frontend/index.html`, `src/notch-settings.ts` e `src/styles/notch-settings.css` pelas superfícies reais em funcionamento: fundo sincronizado com o wallpaper ativo, `#notch-top-preview` ao vivo com ondas/tempo/ícone, barra de tarefas real com cápsula compartilhada (`createTaskbarCapsule` em `notch-media.ts` e `styles/taskbar-capsule.css`), popover real do widget (`#notch-bottom-preview` com `taskbar: true` e escala proporcional) e relógio do sistema, alimentados apenas enquanto `#view-notch` está aberto (`top_notch_preview_active`).
+- `cargo test --offline --locked --lib` (20 testes), `npm run check` (`tsc --noEmit`), `node --check apps/windows/browser-extension/background.js` e `git diff --check` passaram. (`vite build` no sandbox segue bloqueado pela limitação do Node 26 `realpath` na unidade `H:` já registrada anteriormente).
+
+## 2026-12-05 — Refino visual da aba Notch e widget entre os ícones em Enseada e Obsidiana
+
+- Removi o limite de largura e os fundos alaranjados em `apps/windows/frontend/src/styles/panels.css` e `notch-settings.css` para que **Widgets e Gadgets** e **Notch** ocupem toda a divisão no padrão escuro do Notch, movi **Mídia do navegador** para baixo de **Ajustes dos painéis** com selo de status ao vivo e adicionei o seletor `Posição na barra` (`side`, `balanced`, `after-1`..`after-4`) com orientação visual para divisões simétricas (`1|1`, `2|2`, `4|4`).
+- Evoluí `apps/windows/platform/windows/TokibiTaskbarTap/taskbar_tap.cpp` (V5: `Tokibi.TaskbarTap.V5.dll`, `TokibiUpdateTaskbarSplit`, `TokibiTaskbarTap.def`, `build.rs`, `tauri.bundle.conf.json`) para aplicar e limpar de forma reversível `FrameworkElement::MarginProperty` nos botões `Taskbar.TaskListButton`, abrindo o vão central apenas em `Enseada` e `Obsidiana` quando há pelo menos 2 ícones e espaço disponível.
+- Atualizei `taskbar_shell.rs` e `taskbar.rs` para enviar atualizações em tempo real pelo canal do auxiliar sem reiniciar a sessão, e atualizei `taskbar-window.ts` + `taskbar-notch.ts` para mover somente a cápsula do widget para o vão central (com moldura única contínua em `Enseada` e barra contínua em `Obsidiana`), mantendo `+` e `×` (*Restaurar barra do Windows*) fixos na posição original e espelhando a prévia em `notch-settings.ts`.
+- Documentei a divisão reversível em `docs/seguranca/barra-de-tarefas.md`. Compilação de `Tokibi.TaskbarTap.V5.dll`, `cargo test --offline --locked --lib` (22 testes), `npm run check` e `git diff --check` passaram; a conferência visual ao vivo no Explorer depende de recompilar e aplicar a barra no Windows.
+
+## 2026-12-05 — Responsividade da moldura
+
+- A bancada do Notch tem altura própria, limitada pela janela, e mede largura e altura para encaixar os painéis isolados acima da barra. A coluna de ajustes deixa de esticar a prévia e passa abaixo dela quando falta largura.
+- As grades de Barra de Tarefas, Widgets e Gadgets, Ambientes e Ajustes passam a usar a largura útil da área rolável. A cena principal também ocupa menos altura em janelas baixas, inclusive no tema Natal em São Paulo.
+- TypeScript e 16 combinações de geometria da bancada passaram. A revisão visual no aplicativo nativo segue pendente.
+
+## 2026-12-05 — Prévia ampla em Ambientes
+
+- Todos os ambientes usam a moldura ampla de Natal em São Paulo. A proporção da prévia acompanha a altura da janela e a aba usa o mesmo espaço ao trocar de ambiente. Cada pintura preserva seu ponto focal.
+
+## 2026-12-05 — Dimensões da moldura
+
+- A barra de título mostra largura × altura em pixels lógicos e atualiza o valor ao redimensionar. TypeScript e o build Vite passaram.
+- A abertura e o mínimo da janela principal agora são 1180 × 1045 px lógicos.
+
+## 2026-12-05 — Visual dos ajustes do Notch
+
+- A coluna de ajustes e o cartão da extensão adotaram o preto do Notch, ícones monocromáticos e controles compactos. O verde identifica a extensão conectada. Simplifiquei a instrução de posição da cápsula e preservei os controles de configuração e pareamento. TypeScript e o build Vite passaram.
+
+## 2026-12-05 — Barra de tarefas em múltiplos monitores
+
+- O auxiliar publica a barra principal e as complementares identificadas no Explorer. A janela principal preserva o formato escolhido, e cada barra complementar usa Obsidiana. A topologia atualiza as janelas sem exigir reativação manual. O Notch recebe os dados de mídia em cada superfície autorizada.
+- O módulo TAP V7 recupera fundos e regiões do Explorer ao desativar a barra. A divisão de ícones continua restrita à barra principal.
+- Na sessão Windows com dois monitores, conferi a barra de 2560 px no principal e a faixa contínua Obsidiana de 1920 px no complementar. O auxiliar restaurou as regiões do Explorer em teste isolado. A sessão do usuário já estava ativa com as duas barras e foi preservada. A versão final V7 compilou. O executável de testes unitários falhou ao iniciar com `STATUS_ENTRYPOINT_NOT_FOUND`, enquanto TypeScript e o build Vite passaram.
+
+## 2026-12-06 — Fundo nativo atrás dos ícones no monitor complementar
+
+- O TAP V8 também reconhece as ilhas XAML das barras complementares pelas dimensões físicas das janelas do Explorer e das respectivas raízes XAML. A ocultação atua sobre os retângulos de fundo e borda, preserva os botões nativos e mantém a divisão de ícones restrita à barra principal identificada.
+- O build nativo passou. Em uma sessão de teste com dois monitores, a captura da Obsidiana de 1920 px mostrou a faixa contínua por trás dos ícones, sem o retângulo escuro anterior. O teste isolado do auxiliar confirmou a restauração das regiões do Explorer.
+- O próximo pacote Windows deve incluir o TAP V8.
+
+## 2026-12-06 — Preferências da barra de tarefas do Windows
+
+- A sessão do Tokibi deixou de desativar temporariamente a ocultação automática do Explorer. Esse comportamento respeita a preferência definida pelo usuário no Windows.
+- A página Barra de Tarefas explica que posição, alinhamento, ocultação automática e exibição em monitores continuam sendo controlados pelo sistema e oferece um atalho para as configurações de barra do Windows.
+- A compatibilidade de geometria com barras posicionadas fora da borda inferior ainda precisa ser conferida em uma instalação que ofereça essa opção.
+
+## 2026-12-06 — Recuperação após falha de medição da barra
+
+- Quando a leitura dos controles do Explorer falha, a janela Tokibi fecha e o auxiliar restaura as regiões. O evento de falha agora também atualiza o botão na tela principal para oferecer novamente a ativação, evitando que a interface permaneça presa no estado “Restaurar visual do Windows”.
+- O botão continua sendo a restauração imediata do visual original. As opções de comportamento do Explorer permanecem acessíveis pelo atalho para Configurações do Windows.
+- A validação TypeScript passou. A compilação Rust da leitura de preferências estava pendente e foi concluída na entrada de sincronização abaixo.
+
+## 2026-12-06 — Sincronização com preferências ativas do Windows
+
+- A configuração da barra agora consulta periodicamente posição, alinhamento dos ícones, tamanho, ocultação automática, agrupamento e quais barras recebem aplicativos. Esses valores vêm do Explorer e aparecem no painel de configurações do Tokibi.
+- A leitura de UI Automation ignora controles transitórios que desaparecem durante a enumeração, evitando que um elemento inválido cancele a medição de todos os botões.
+- O Windows segue como fonte de verdade e o Tokibi mede novamente os controles e monitores conforme o Explorer os reorganiza. TypeScript e `cargo check --offline --locked --features tauri/custom-protocol` passaram.
+
+## 2026-12-06 — Ocultação automática e barra superior
+
+- O Tokibi desativa a camada customizada e devolve as regiões ao Explorer quando a ocultação automática é ativada. O botão da página fica indisponível enquanto essa opção estiver ligada.
+- A borda superior agora é medida no Explorer, posiciona a janela Tokibi no topo e ancora a barra visual e o painel do Notch para baixo. A mudança de borda enquanto está ativa é aplicada pela leitura contínua de geometria.
+- A barra lateral preserva a barra nativa e desativa a opção de aplicar o visual Tokibi, porque seus componentes foram construídos para orientação horizontal.
+- TypeScript, a checagem Rust incremental e o build do executável passaram. Foi necessário usar um diretório de build isolado por um bloqueio persistente no target Debug usual. A validação visual no Explorer segue pendente.
+
+## Ocultação automática sem encerrar o visual do Tokibi
+
+- A sessão acompanha a exposição de cada barra do Explorer, incluindo ativação com a barra já recolhida. Ao ocultar, mantém a WebView pronta para a volta e restaura a região externa para o Windows detectar o mouse. Ao revelar, mede novamente os controles e reaplica o tema.
+- As duas operações de visibilidade usam a mesma API Win32, na thread principal. A exibição só ocorre após aplicar a região atual.
+- TypeScript, Vite e o build Windows passaram. No teste nativo, as barras dos dois monitores ficaram recolhidas por 13 segundos e as mesmas janelas reapareceram ao levar o mouse às respectivas bordas. A preferência anterior do Windows e a posição do cursor foram restauradas.
+
+## Preferências do Windows na página Barra de Tarefas
+
+- A página mostra as sete preferências em uma grade responsiva com rótulos e valores separados. O acesso às Configurações do Windows fica no cabeçalho.
+- TypeScript, Vite e o build Windows passaram. A interface nativa apresentou os sete campos e o atalho.

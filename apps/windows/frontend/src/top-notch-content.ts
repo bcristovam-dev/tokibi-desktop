@@ -2,6 +2,14 @@ import dockPreview from "../../../../previews/tokibi-notch/tokibi-top-notch-prev
 import calendarStyles from "../../../../previews/tokibi-notch/tokibi-notch-calendar.css?raw";
 import weatherIcons from "../../../../previews/tokibi-notch/tokibi-weather-icons.js?raw";
 
+import taskbarPanelStyles from "./styles/taskbar-notch-panel.css?raw";
+
+/** Largura em pixels CSS que acomoda o Calendário e os demais módulos do Notch inferior. */
+const TASKBAR_NOTCH_CONTENT_WIDTH = 880;
+
+/** Largura da janela inferior, incluindo os 16 px de margem de cada lado do painel. */
+export const TASKBAR_NOTCH_FRAME_WIDTH = TASKBAR_NOTCH_CONTENT_WIDTH + 32;
+
 /** Estados da apresentação inicial, com transições de ponteiro no modo automático. */
 export type TopNotchPresentation = "auto" | "compact" | "hover" | "open";
 
@@ -60,13 +68,13 @@ function readTopNotchLayout(event: MessageEvent, frame: HTMLIFrameElement, revis
  * Mantém um único documento para aplicar estados em tempo real e retém a seleção até o recorte estar pronto.
  * @param frame Iframe isolado pertencente à bancada ou à janela nativa.
  * @param onLayout Callback que recebe apenas medidas da configuração mais recente.
- * @param liveMedia Configuração exclusiva da janela nativa. Suprime ícones de demonstração e reenvia o snapshot quando o documento fica pronto.
+ * @param liveMedia Configuração das janelas nativas. Reenvia a mídia e permite adaptar o documento à borda inferior.
  * @returns Função para aplicar uma seleção completa ou enviar apenas os campos alterados.
  */
 export function mountTopNotchFrame(
   frame: HTMLIFrameElement,
   onLayout: (layout: TopNotchLayout) => void,
-  liveMedia?: { onReady: () => void },
+  liveMedia?: { onReady: () => void; taskbar?: boolean },
 ) {
   let ready = false;
   let loaded = false;
@@ -103,9 +111,37 @@ export function mountTopNotchFrame(
     const layout = readTopNotchLayout(event, frame, revision);
     if (layout && configuration?.enabled) onLayout(layout);
   });
-  frame.srcdoc = liveMedia
-    ? TOP_NOTCH_DOCUMENT.replace("data-top-overlay>", "data-top-overlay data-live-media>")
+  const document = liveMedia
+    ? TOP_NOTCH_DOCUMENT.replace("data-top-overlay>", liveMedia.taskbar
+      ? "data-top-overlay data-live-media data-taskbar-panel>"
+      : "data-top-overlay data-live-media>")
     : TOP_NOTCH_DOCUMENT;
+  frame.srcdoc = liveMedia?.taskbar ? document.replace("</head>", `<style>
+    :root { --taskbar-notch-content-width: ${TASKBAR_NOTCH_CONTENT_WIDTH}px; }
+    ${taskbarPanelStyles}
+  </style></head>`).replace("</body>", `
+    <button id="taskbar-notch-dismiss" type="button" aria-label="Recolher Notch">×</button>
+    <script>
+      // A janela da barra controla seu recorte. O documento pede somente o recolhimento.
+      function dismissTaskbarNotch() {
+        window.parent.postMessage({ type: "tokibi-taskbar-notch-close" }, "*");
+      }
+      // Deixa a navegação na base e instala o botão de recolher no cabeçalho.
+      const header = document.querySelector(".notch-topline");
+      const dismiss = document.querySelector("#taskbar-notch-dismiss");
+      header.append(dismiss);
+      dismiss.addEventListener("click", dismissTaskbarNotch);
+      document.querySelector("#panel-dev-button .nav-label").textContent = "Dev";
+      const pane = document.querySelector("#open-content");
+      // Reinicia somente a rolagem do conteúdo na troca efetiva de módulo.
+      new MutationObserver(() => { pane.scrollTop = 0; }).observe(pane.closest(".dynamic-notch"), {
+        attributes: true, attributeFilter: ["data-panel"]
+      });
+      // event representa a tecla pressionada dentro do painel inferior.
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) dismissTaskbarNotch();
+      });
+    </script></body>`) : document;
 
   /**
    * Guarda a seleção completa para a inicialização e envia só a alteração se o recorte já responde.

@@ -1,6 +1,13 @@
 //! Janela flutuante do Top Notch, reaproveitando o painel aprovado e isolando o redimensionamento.
 
-use std::{cell::RefCell, ptr::null_mut, sync::Mutex};
+use std::{
+    cell::RefCell,
+    ptr::null_mut,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, EventTarget, Manager, State, WebviewWindow};
@@ -154,6 +161,36 @@ pub fn top_notch_browser_pair(
     bridge.pairing_code(rotate)
 }
 
+/// Abre a janela de sincronização de 1 clique por 90 segundos para a próxima extensão solicitante.
+///
+/// # Parâmetros
+/// - `window`: janela de origem, restrita à janela principal do Tokibi.
+/// - `bridge`: canal local que autoriza o pareamento rápido.
+#[tauri::command]
+pub fn top_notch_browser_pair_window(
+    window: WebviewWindow,
+    bridge: State<'_, crate::media_browser::BrowserBridge>,
+) -> Result<(), String> {
+    require_main(&window)?;
+    bridge.open_pairing_window()
+}
+
+/// Aprova ou recusa um pedido de pareamento em espera na tela Notch.
+///
+/// # Parâmetros
+/// - `window`: janela de origem, restrita à janela principal do Tokibi.
+/// - `bridge`: canal local que mantém o pedido aguardando decisão.
+/// - `approve`: indica se o usuário autorizou o envio do código à extensão.
+#[tauri::command]
+pub fn top_notch_browser_pair_decision(
+    window: WebviewWindow,
+    bridge: State<'_, crate::media_browser::BrowserBridge>,
+    approve: bool,
+) -> Result<(), String> {
+    require_main(&window)?;
+    bridge.decide_pairing(approve)
+}
+
 /// Devolve à janela principal somente a etapa atual de conexão com a extensão.
 ///
 /// # Parâmetros
@@ -195,6 +232,56 @@ fn require_surface(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// Indica se a aba Notch da janela principal está aberta exibindo a prévia ao vivo.
+#[derive(Default)]
+pub(crate) struct NotchPreviewActive(AtomicBool);
+
+/// Informa ao runtime se a janela principal está exibindo a prévia do Notch.
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação usada para consultar o estado gerenciado.
+///
+/// # Retorno
+/// Retorna `true` somente enquanto a aba Notch de `main` estiver visível.
+pub(crate) fn preview_is_active(app: &tauri::AppHandle) -> bool {
+    app.try_state::<NotchPreviewActive>()
+        .is_some_and(|state| state.0.load(Ordering::Relaxed))
+}
+
+/// Autoriza ou encerra o envio em tempo real de mídia e ondas para a prévia em `main`.
+///
+/// # Parâmetros
+/// - `window`: janela solicitante, restrita à janela principal `main`.
+/// - `preview`: sinalizador compartilhado de visibilidade da aba Notch.
+/// - `active`: indica se a aba Notch está aberta neste momento.
+///
+/// # Retorno
+/// `Ok(())` quando atualizado pela janela `main`.
+#[tauri::command]
+pub fn top_notch_preview_active(
+    window: WebviewWindow,
+    preview: State<'_, NotchPreviewActive>,
+    active: bool,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Operação indisponível nesta janela.".into());
+    }
+    preview.0.store(active, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Autoriza apenas as superfícies que exibem mídia e clima do Notch.
+/// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado e `main` só acessa enquanto a prévia está aberta.
+fn require_data_surface(window: &WebviewWindow) -> Result<(), String> {
+    if (crate::taskbar::is_surface_label(window.label()) && crate::taskbar::notch_is_enabled(window.app_handle()))
+        || (window.label() == "main" && preview_is_active(window.app_handle()))
+    {
+        Ok(())
+    } else {
+        require_surface(window)
+    }
+}
+
 /// Consulta clima ou cidades na thread de trabalho, sem bloquear a janela flutuante.
 ///
 /// # Parâmetros
@@ -205,7 +292,7 @@ pub async fn top_notch_weather(
     window: WebviewWindow,
     query: crate::notch_weather::Query,
 ) -> Result<crate::notch_weather::Reply, String> {
-    require_surface(&window)?;
+    require_data_surface(&window)?;
     tauri::async_runtime::spawn_blocking(move || crate::notch_weather::query(query))
         .await
         .map_err(|_| "weather_unavailable".to_owned())?
@@ -238,10 +325,6 @@ pub fn top_notch_set(
         initial_module,
     };
     *state.0.lock().map_err(|error| error.to_string())? = settings.clone();
-    if let Some(bridge) = window.try_state::<crate::media_browser::BrowserBridge>() {
-        bridge.set_enabled(enabled);
-    }
-
     let surface = window
         .app_handle()
         .get_webview_window(LABEL)
@@ -271,9 +354,7 @@ pub fn top_notch_media_control(
     media: State<'_, crate::media_smtc::MediaHandle>,
     action: String,
 ) -> Result<(), String> {
-    if window.label() != LABEL {
-        return Err("Operação indisponível nesta janela.".into());
-    }
+    require_data_surface(&window)?;
     media.control(&action).map_err(str::to_owned)
 }
 
@@ -290,7 +371,7 @@ pub fn top_notch_media_snapshot(
     window: WebviewWindow,
     media: State<'_, crate::media_smtc::MediaHandle>,
 ) -> Result<crate::media_smtc::MediaSnapshot, String> {
-    require_surface(&window)?;
+    require_data_surface(&window)?;
     Ok(media.snapshot())
 }
 

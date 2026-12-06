@@ -5,25 +5,367 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tokibi Desktop · Mídia</title>
   <style>
-    body { width: 280px; padding: 14px; margin: 0; color: #f3eee5; background: #181719; font: 14px system-ui; }
-    h1 { font-size: 16px; margin-top: 0; }
-    p { line-height: 1.4; }
-    input { box-sizing: border-box; width: 100%; margin: 6px 0 12px; padding: 7px; }
-    button { cursor: pointer; padding: 6px 10px; }
-    #status { display: block; margin-top: 12px; }
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      --bg: #0b0c10;
+      --card: rgba(255, 255, 255, .04);
+      --card-strong: rgba(255, 255, 255, .065);
+      --line: rgba(255, 255, 255, .09);
+      --gold: #d8b374;
+      --gold-bright: #f2d39d;
+      --text: #f3f1ed;
+      --muted: #9b99a3;
+      --ok: #65d59e;
+      --warn: #f2d39d;
+      --err: #f28b82;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      width: 348px;
+      margin: 0;
+      padding: 16px;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 88% -8%, rgba(216, 179, 116, .18), transparent 52%),
+        radial-gradient(circle at 12% 110%, rgba(72, 92, 130, .12), transparent 48%),
+        var(--bg);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    button, input { font: inherit; color: inherit; }
+
+    .shell {
+      display: grid;
+      gap: 12px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: none;
+      place-items: center;
+      border: 1px solid rgba(216, 179, 116, .42);
+      border-radius: 10px;
+      background: linear-gradient(145deg, #2b2319, #121114 82%);
+      color: var(--gold-bright);
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -.04em;
+      box-shadow: inset 0 1px rgba(255, 255, 255, .08);
+    }
+
+    .brand-copy strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -.02em;
+    }
+
+    .brand-copy span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .pill i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .pill[data-tone="ok"] {
+      border-color: rgba(101, 213, 158, .32);
+      background: rgba(101, 213, 158, .10);
+      color: var(--ok);
+    }
+
+    .pill[data-tone="warn"] {
+      border-color: rgba(242, 211, 157, .34);
+      background: rgba(242, 211, 157, .10);
+      color: var(--warn);
+    }
+
+    .pill[data-tone="err"] {
+      border-color: rgba(242, 139, 130, .34);
+      background: rgba(242, 139, 130, .10);
+      color: var(--err);
+    }
+
+    .card {
+      display: grid;
+      gap: 11px;
+      padding: 13px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+      box-shadow: inset 0 1px rgba(255, 255, 255, .04);
+    }
+
+    .status-head strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .status-head p {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 38px;
+      padding: 8px 14px;
+      border: 1px solid rgba(242, 211, 157, .55);
+      border-radius: 10px;
+      background: linear-gradient(180deg, #f0cf93, #c99d57);
+      color: #19130b;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter .15s ease, transform .12s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.06); }
+    .btn-primary:active:not(:disabled) { transform: scale(.99); }
+    .btn-primary:disabled { opacity: .65; cursor: wait; }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 30px;
+      padding: 5px 10px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 8px;
+      background: var(--card-strong);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, .11);
+      border-color: rgba(216, 179, 116, .4);
+    }
+
+    .sync-actions {
+      display: grid;
+      gap: 8px;
+    }
+
+    .sync-actions[data-paired="true"] .btn-primary {
+      background: rgba(255, 255, 255, .07);
+      border-color: rgba(255, 255, 255, .14);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 2px;
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-row input {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--gold);
+      cursor: pointer;
+    }
+
+    .perm-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .perm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .perm-copy strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .perm-copy span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .perm-badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(101, 213, 158, .12);
+      color: var(--ok);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .manual-box {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, .02);
+      padding: 9px 12px;
+    }
+
+    .manual-box summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .manual-box summary::-webkit-details-marker { display: none; }
+    .manual-box summary::after { content: "▾"; opacity: .7; }
+    .manual-box[open] summary::after { content: "▴"; }
+
+    .manual-form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .manual-form input {
+      min-width: 0;
+      padding: 7px 10px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 8px;
+      background: #14151b;
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .manual-form input:focus {
+      border-color: var(--gold);
+    }
+
+    .feedback {
+      display: block;
+      min-height: 16px;
+      color: var(--gold-bright);
+      font-size: 11px;
+      text-align: center;
+    }
+
+    .feedback:empty { display: none; }
   </style>
 </head>
 <body>
-  <h1>Tokibi Desktop · Mídia</h1>
-  <form id="pair">
-    <label for="token">Código do Tokibi Desktop</label>
-    <input type="password" id="token" autocomplete="off" placeholder="Cole o código da tela Notch">
-    <button type="submit" value="covers">Conectar com capas</button>
-    <button type="submit" value="favicon">Só favicon</button>
-  </form>
-  <output id="status" aria-live="polite"></output>
-  <button id="media-covers" type="button" hidden>Mostrar capas no Top Notch</button>
-  <button id="site-icons" type="button" hidden>Permitir leitura dos ícones dos sites</button>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">T</span>
+        <div class="brand-copy">
+          <strong>Tokibi · Mídia</strong>
+          <span>Top Notch &amp; Barra de Tarefas</span>
+        </div>
+      </div>
+      <span class="pill" id="status-pill" data-tone="neutral"><i></i><span id="status-pill-text">Pronto</span></span>
+    </header>
+
+    <section class="card">
+      <div class="status-head">
+        <strong id="status-title">Sincronize com o Tokibi Desktop</strong>
+        <p id="status-detail">Conecte com um clique para enviar ícone e capa das abas com áudio.</p>
+      </div>
+      <div class="sync-actions" id="sync-actions" data-paired="false">
+        <button id="sync-now" class="btn-primary" type="button">Conectar com 1 clique</button>
+        <label class="toggle-row">
+          <span>Incluir capas da mídia (recomendado)</span>
+          <input id="include-covers" type="checkbox" checked>
+        </label>
+      </div>
+    </section>
+
+    <section class="card perm-list" aria-label="Permissões da extensão">
+      <div class="perm-row">
+        <div class="perm-copy">
+          <strong>Ícones dos sites</strong>
+          <span>Mostra a origem no lugar do T</span>
+        </div>
+        <span class="perm-badge" id="icons-badge" hidden>Ativo</span>
+        <button id="site-icons" class="btn-secondary" type="button" hidden>Ativar</button>
+      </div>
+      <div class="perm-row">
+        <div class="perm-copy">
+          <strong>Capas da mídia</strong>
+          <span>Lê pôster ou capa publicada na aba</span>
+        </div>
+        <span class="perm-badge" id="covers-badge" hidden>Ativo</span>
+        <button id="media-covers" class="btn-secondary" type="button" hidden>Ativar</button>
+      </div>
+    </section>
+
+    <details class="manual-box">
+      <summary>Usar código manual</summary>
+      <form id="pair" class="manual-form">
+        <input type="password" id="token" autocomplete="off" aria-label="Código do Tokibi Desktop" placeholder="Cole o código de 43 caracteres">
+        <button class="btn-secondary" type="submit">Aplicar</button>
+      </form>
+    </details>
+
+    <output id="status" class="feedback" aria-live="polite"></output>
+  </main>
   <script src="popup.js"></script>
 </body>
 </html>

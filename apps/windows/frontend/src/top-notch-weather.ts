@@ -20,7 +20,7 @@ type WeatherReply = { kind: "cities"; data: City[] } | { kind: "location"; data:
 const LOCATION_KEY = "tokibi-top-notch-weather-city";
 const REFRESH_INTERVAL = 15 * 60 * 1_000;
 
-/** Recupera somente uma cidade válida escolhida antes na janela do Top Notch. */
+/** Recupera somente uma cidade válida escolhida em um dos painéis do Notch. */
 function loadCity(): City | null {
   try {
     const value = JSON.parse(localStorage.getItem(LOCATION_KEY) ?? "null") as Partial<City> | null;
@@ -175,4 +175,15 @@ export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => bo
   }
 
   window.addEventListener("message", receive);
+  // event identifica a chave compartilhada e invalida consultas em curso quando a outra janela troca de cidade.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== LOCATION_KEY) return;
+    city = loadCity();
+    forecast = null;
+    updatedAt = 0;
+    lastAttemptAt = 0;
+    loading = false;
+    revision++;
+    if (enabled()) void update();
+  });
 }

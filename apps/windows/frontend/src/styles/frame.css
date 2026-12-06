@@ -39,7 +39,7 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
 }
 
 [data-maximized] .main-frame { border-width: 0; border-radius: 0; }
-.frame-titlebar { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--frame-inset); user-select: none; }
+.frame-titlebar { position: relative; display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--frame-inset); user-select: none; }
 .brand-lockup { display: flex; height: 100%; min-width: 0; align-items: center; gap: 10px; white-space: nowrap; }
 .brand-mark {
   display: grid;
@@ -69,6 +69,19 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
 }
 .brand-name small { color: #c5ae8c; font-size: 9px; font-weight: 620; letter-spacing: .17em; text-transform: uppercase; }
 .build-state { margin-inline-start: 4px; padding-inline-start: 12px; border-inline-start: 1px solid #44382c; color: var(--muted); font-size: 11px; }
+.window-dimensions {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.window-dimensions:empty { display: none; }
 .window-controls { display: flex; align-items: center; gap: 2px; }
 .window-control { position: relative; display: grid; width: 32px; height: 30px; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
 .window-control:disabled { cursor: default; }
@@ -96,7 +109,7 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
   min-width: 0;
   height: 46px;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 6px;
   padding: 5px 6px;
   overflow-x: auto;
@@ -242,6 +255,10 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
 }
 @media (min-height: 1000px) {
   .main-frame { grid-template-rows: 46px 50px clamp(220px, 26vw, 320px) minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .build-state { display: none; }
+  .window-dimensions { position: static; transform: none; padding-inline: 4px; }
 }
 @media (max-width: 420px) {
   .build-state, .module-tab-icon { display: none; }

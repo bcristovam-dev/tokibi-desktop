@@ -7,7 +7,7 @@
     "targets": ["nsis"],
     "resources": {
       "../platform/windows/TokibiWallpaperHost/publish/win-x64/": "TokibiWallpaperHost/",
-      "../platform/windows/TokibiTaskbarTap/bin/Tokibi.TaskbarTap.V4.dll": "TokibiTaskbarTap/Tokibi.TaskbarTap.V4.dll",
+      "../platform/windows/TokibiTaskbarTap/bin/Tokibi.TaskbarTap.V8.dll": "TokibiTaskbarTap/Tokibi.TaskbarTap.V8.dll",
       "../browser-extension/": "TokibiBrowserExtension/"
     },
     "windows": {

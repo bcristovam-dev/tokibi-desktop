@@ -1,19 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { mountTaskbarNotch } from "./taskbar-notch";
+import type { NotchPreferences } from "./notch-settings";
 import "./styles.css";
 import "./styles/taskbar-window.css";
 
+/** Aparência e preferências enviadas pelo Core para a janela da barra. */
 interface Settings {
   taskbarStyle: "dark" | "glass" | "natal";
   taskbarFormat: "enseada" | "obsidiana" | "prisma";
   taskbarHeight: "comfortable" | "compact";
   widgets: { music: boolean; focus: boolean; clock: boolean };
+  notch?: Pick<NotchPreferences, "bottomEnabled" | "bottomMode" | "bottomPosition" | "initialModule">;
 }
 
 /** Faixa e intervalos horizontais dos controles reais, já convertidos para pixels CSS. */
 interface Geometry {
   width: number;
   height: number;
+  edge: "top" | "bottom";
   intervals: Array<[left: number, right: number]>;
 }
 
@@ -23,14 +29,18 @@ export async function startTaskbar(): Promise<void> {
   const host = document.createElement("nav");
   host.className = "taskbar-live";
   host.setAttribute("aria-label", "Widgets da barra do Tokibi");
+  host.dataset.edge = "bottom";
   const preview = document.createElement("div");
   preview.className = "taskbar-preview";
   const frames = document.createElement("div");
   frames.setAttribute("aria-hidden", "true");
+  const splitHost = document.createElement("div");
+  splitHost.className = "taskbar-live-split-host";
+  splitHost.hidden = true;
   const tools = document.createElement("div");
   tools.className = "taskbar-live-tools";
   tools.append(template.content.querySelector(".taskbar-preview-widgets")!.cloneNode(true));
-  preview.append(frames, tools);
+  preview.append(frames, splitHost, tools);
   host.append(preview);
   document.querySelector("#app")!.replaceChildren(host);
 
@@ -118,6 +128,7 @@ export async function startTaskbar(): Promise<void> {
   window.setInterval(updateTime, 500);
 
   let frame = 0;
+  let revealing = false;
   let applying = false;
   let polling = false;
   let geometryPending = false;
@@ -126,31 +137,57 @@ export async function startTaskbar(): Promise<void> {
   let geometry: Geometry | undefined;
   let settings: Settings | undefined;
   let attachedDock: HTMLElement | undefined;
+  const notch = mountTaskbarNotch(host, tools, splitHost, queueLayout);
 
   /** Desenha o formato escolhido e encaixa os widgets nos vãos livres do Explorer. */
   function render(): void {
     if (!settings || !geometry) return;
     const { height, intervals, width } = geometry;
+    host.dataset.edge = geometry.edge;
     host.dataset.style = settings.taskbarStyle;
     host.dataset.format = settings.taskbarFormat;
     host.dataset.height = settings.taskbarHeight;
     host.style.setProperty("--native-height", `${height}px`);
-    const mainGroup = intervals.slice(0, -1).reduce<[number, number] | undefined>((largest, interval) =>
+    const notchEnabled = settings.notch?.bottomEnabled !== false;
+    const splitRequested = (settings.taskbarFormat === "enseada" || settings.taskbarFormat === "obsidiana")
+      && notchEnabled && (settings.notch?.bottomPosition ?? "side") !== "side";
+    const appGroups = intervals.slice(0, -1);
+    const trayGroup = intervals.at(-1);
+    let splitRange: [number, number] | undefined;
+    if (splitRequested && appGroups.length >= 2) {
+      // Seleciona o primeiro vão interno aberto entre os dois blocos de ícones da barra.
+      for (let index = 0; index < appGroups.length - 1; index += 1) {
+        const leftEdge = appGroups[index][1];
+        const rightEdge = appGroups[index + 1][0];
+        if (rightEdge - leftEdge >= 176) {
+          splitRange = [leftEdge, rightEdge];
+          break;
+        }
+      }
+    }
+    const unifiedDock = splitRange && appGroups.length >= 2
+      ? [appGroups[0][0], appGroups[appGroups.length - 1][1]] as [number, number]
+      : undefined;
+    const effectiveIntervals = settings.taskbarFormat === "enseada" && unifiedDock && trayGroup
+      ? [unifiedDock, trayGroup]
+      : intervals;
+    const mainGroup = effectiveIntervals.slice(0, -1).reduce<[number, number] | undefined>((largest, interval) =>
       !largest || interval[1] - interval[0] > largest[1] - largest[0] ? interval : largest, undefined);
     let previousRight = 0;
     let gap = [0, 0];
     let followingGap: number[] | undefined;
+    const preferredGapWidth = splitRange ? 72 : notchEnabled ? 176 : 242;
     // Prefere o vão à direita dos aplicativos quando os widgets cabem; os intervalos nativos ficam livres.
-    for (const [left, right] of [...intervals, [width, width]]) {
+    for (const [left, right] of [...effectiveIntervals, [width, width]]) {
       if (left - previousRight >= gap[1] - gap[0]) gap = [previousRight, left];
-      if (previousRight === mainGroup?.[1] && left - previousRight >= 242) followingGap = [previousRight, left];
+      if (previousRight === mainGroup?.[1] && left - previousRight >= preferredGapWidth) followingGap = [previousRight, left];
       previousRight = right;
     }
     gap = followingGap ?? gap;
 
-    const lastGroupEnd = intervals.at(-1)?.[1];
-    // A barra contínua ocupa toda a faixa; os outros formatos emolduram cada grupo nativo.
-    const groups = settings.taskbarFormat === "obsidiana" ? [[0, width]] : intervals;
+    const lastGroupEnd = effectiveIntervals.at(-1)?.[1];
+    // A barra contínua ocupa toda a faixa; Enseada une ícones e widget numa única moldura.
+    const groups = settings.taskbarFormat === "obsidiana" ? [[0, width]] : effectiveIntervals;
     const { taskbarStyle, taskbarFormat } = settings;
     attachedDock = undefined;
     // Reutiliza cada moldura para preservar sua pintura quando o Explorer ajusta a posição dos ícones.
@@ -183,7 +220,7 @@ export async function startTaskbar(): Promise<void> {
     const dockSide = Boolean(attachedDock) || (Boolean(followingGap) && gap[0] === mainGroup?.[1]);
     const gapWidth = Math.max(0, gap[1] - gap[0] - (dockSide && !attachedDock ? 20 : 16));
     tools.hidden = gapWidth < 28;
-    tools.dataset.narrow = String(gapWidth < 226);
+    tools.dataset.narrow = String(Boolean(splitRange) || gapWidth < (notchEnabled ? 500 : 226));
     tools.toggleAttribute("data-joined", Boolean(attachedDock));
     tools.style.maxWidth = `${gapWidth}px`;
     tools.style.left = attachedDock ? `${gap[0] + 4}px` : dockSide ? `${gap[0] + 10}px` : "";
@@ -194,20 +231,27 @@ export async function startTaskbar(): Promise<void> {
       const key = sample.dataset.previewWidget;
       if (key === "music" || key === "focus" || key === "clock") sample.hidden = !preferences[key];
     }
+    notch.sync(settings.notch, gapWidth, width, splitRange);
     queueLayout();
   }
 
   /** Envia ao Core o contorno visível do Tokibi para manter a interação fora dos vãos vazios. */
   function queueLayout(): void {
     if (frame || applying || !geometry || !settings) return;
-    frame = window.requestAnimationFrame(() => {
+    /** Mede a região e só pede outra aplicação se o conteúdo tiver mudado. */
+    function applyLayout(): void {
       frame = 0;
+      if (!geometry) return;
       if (attachedDock) {
         // A moldura única acompanha a largura real dos widgets e inclui os enfeites no recorte.
         const width = tools.getBoundingClientRect().width;
         attachedDock.style.setProperty("--dock-extension", `${width}px`);
       }
-      const rects = [...frames.children, ...(tools.hidden ? [] : [tools])].map((node) => {
+      const visible = [...frames.children];
+      if (!splitHost.hidden) visible.push(splitHost);
+      if (!tools.hidden) visible.push(tools);
+      if (!notch.frame.hidden) visible.push(notch.frame);
+      const rects = visible.map((node) => {
         const { left, top, right, bottom } = node.getBoundingClientRect();
         const trim = getComputedStyle(node, "::after");
         return { left, right, bottom, top: top - (trim.content === "none" ? 0 : parseFloat(trim.height) || 0) };
@@ -222,7 +266,14 @@ export async function startTaskbar(): Promise<void> {
         applying = false;
         queueLayout();
       });
-    });
+    }
+    if (revealing) {
+      // Uma WebView recolhida pode suspender requestAnimationFrame até ficar visível.
+      revealing = false;
+      applyLayout();
+    } else {
+      frame = window.requestAnimationFrame(applyLayout);
+    }
   }
 
   /** Abandona o visual se `error` impedir a preservação dos controles do Explorer. */
@@ -240,8 +291,16 @@ export async function startTaskbar(): Promise<void> {
       // Reconsulta apenas se uma nova atualização chegou enquanto a leitura estava em andamento.
       while (geometryPending) {
         geometryPending = false;
-        const measured = await invoke<Geometry>("taskbar_geometry");
+        const measured = await invoke<Geometry | null>("taskbar_geometry");
+        if (measured === null) {
+          window.cancelAnimationFrame(frame);
+          frame = 0;
+          geometry = undefined;
+          previousLayout = "";
+          continue;
+        }
         if (JSON.stringify(measured) !== JSON.stringify(geometry)) {
+          revealing = !geometry;
           geometry = measured;
           render();
         }
@@ -256,14 +315,16 @@ export async function startTaskbar(): Promise<void> {
   const resize = new ResizeObserver(queueLayout);
   resize.observe(host);
   resize.observe(tools);
+  const target = { kind: "WebviewWindow", label: getCurrentWindow().label } as const;
+  // Cada superfície escuta apenas suas preferências e avisos de geometria.
   await listen<Settings>("taskbar-settings", ({ payload }) => {
     if (JSON.stringify(payload) === JSON.stringify(settings)) return;
     settings = payload;
     render();
-  });
+  }, { target });
   const initialSettings = await invoke<Settings>("taskbar_settings");
   settings ??= initialSettings;
-  await listen("taskbar-geometry-changed", () => { void refreshGeometry().catch(fail); });
+  await listen("taskbar-geometry-changed", () => { void refreshGeometry().catch(fail); }, { target });
   await refreshGeometry();
   window.setInterval(() => { void refreshGeometry().catch(fail); }, 400);
 }
