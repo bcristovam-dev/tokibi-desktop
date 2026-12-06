@@ -1,6 +1,7 @@
 //! Leitor do conteúdo de mídia que aplicativos publicam na sessão global do Windows.
 
 use std::{
+    collections::HashMap,
     sync::{
         mpsc::{self, Sender},
         Arc, RwLock,
@@ -25,7 +26,12 @@ use windows::{
     Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
 };
 
-use crate::{media_browser::BrowserBridge, top_notch::TopNotchState};
+use crate::{
+    media_browser::BrowserBridge,
+    media_icon,
+    media_local::{self, LocalMediaAction, LocalMediaSession, LocalMediaTarget},
+    top_notch::TopNotchState,
+};
 
 const EVENT: &str = "top-notch-media";
 const MAX_SOURCE_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -33,6 +39,7 @@ const MAX_INLINE_ARTWORK_BYTES: u64 = 16 * 1024;
 const ARTWORK_EDGE: u32 = 112;
 const WINRT_TICKS_PER_SECOND: i64 = 10_000_000;
 const FILETIME_TO_UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
+const DAW_SOUND_HOLD: Duration = Duration::from_millis(2_500);
 
 /// Mídia atual para o iframe, publicada pelo Windows ou confirmada pela extensão pareada.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -80,6 +87,12 @@ enum MediaAction {
     Next,
 }
 
+/// Destino ativo para encaminhar comandos de mídia (sessão SMTC ou player local Win32).
+enum ActiveTarget {
+    None,
+    Smtc(GlobalSystemMediaTransportControlsSession),
+    Local(LocalMediaTarget),
+}
 /// Pedido fechado e canal de resposta para o comando IPC da superfície.
 struct MediaRequest {
     action: MediaAction,
@@ -144,6 +157,8 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
             let mut artwork_key = String::new();
             let mut artwork = None;
             let mut artwork_checked_at: Option<Instant> = None;
+            let mut icon_cache: HashMap<String, Option<String>> = HashMap::new();
+            let wave_handle = crate::media_wave::start(app.clone());
             let manager = loop {
                 match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                     .and_then(|operation| operation.join())
@@ -161,14 +176,27 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     },
                 }
             };
-            let mut current_session = select_session(&manager);
+            let mut current_target = match select_session(&manager) {
+                Some(session) => ActiveTarget::Smtc(session),
+                None => ActiveTarget::None,
+            };
+            let mut last_playing_was_local = false;
+            let mut daw_sound_hold: Option<(isize, Instant)> = None;
+            let mut fast_poll = false;
 
             // Consulta novamente a sessão, aplica comandos pendentes e encerra quando o canal principal fecha.
             loop {
-                match receiver.recv_timeout(Duration::from_millis(900)) {
+                let wait = if fast_poll {
+                    Duration::from_millis(140)
+                } else {
+                    Duration::from_millis(900)
+                };
+                fast_poll = false;
+                match receiver.recv_timeout(wait) {
                     Ok(request) => {
-                        let result = apply_action(current_session.as_ref(), request.action);
+                        let result = apply_action(&current_target, request.action);
                         let _ = request.reply.send(result);
+                        fast_poll = result.is_ok();
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -189,12 +217,63 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                 let notch_enabled = app.try_state::<TopNotchState>()
                     .and_then(|state| state.0.lock().ok().map(|settings| settings.enabled))
                     .unwrap_or(false);
-                let mut snapshot = session.as_ref().map(read_session).unwrap_or_default();
-                current_session = session;
-                snapshot.artwork_data_url = artwork.clone();
-                if notch_enabled {
-                    apply_browser_media(&app, &mut snapshot);
+                let taskbar_enabled = crate::taskbar::notch_is_enabled(&app);
+                let preview_enabled = crate::top_notch::preview_is_active(&app);
+                let any_surface = notch_enabled || taskbar_enabled || preview_enabled;
+                if let Some(bridge) = app.try_state::<BrowserBridge>() {
+                    bridge.set_enabled(any_surface);
                 }
+                let mut snapshot = session.as_ref().map(read_session).unwrap_or_default();
+                let smtc_source = session
+                    .as_ref()
+                    .and_then(|value| value.SourceAppUserModelId().ok())
+                    .map(|value| value.to_string_lossy())
+                    .unwrap_or_default();
+                snapshot.artwork_data_url = artwork.clone();
+                let mut browser_override = false;
+                if any_surface {
+                    browser_override = apply_browser_media(&app, &mut snapshot);
+                }
+                if snapshot.available
+                    && snapshot.favicon_data_url.is_none()
+                    && !browser_override
+                    && !smtc_source.is_empty()
+                    && !is_browser_source(&smtc_source)
+                {
+                    snapshot.favicon_data_url = cached_app_icon(&mut icon_cache, &smtc_source, false);
+                }
+
+                let (selected_snapshot, next_target, playing_local) = choose_media_source(
+                    snapshot,
+                    session,
+                    browser_override,
+                    any_surface,
+                    last_playing_was_local,
+                    &mut daw_sound_hold,
+                    &mut icon_cache,
+                );
+                snapshot = selected_snapshot;
+                current_target = next_target;
+                last_playing_was_local = playing_local;
+
+                let wave_pid = match &current_target {
+                    ActiveTarget::Local(local) => Some(local.pid),
+                    ActiveTarget::Smtc(_) | ActiveTarget::None => None,
+                };
+                let wave_hint = if wave_pid.is_none() {
+                    crate::media_wave::derive_process_hint(&smtc_source, Some(snapshot.provider.as_str()))
+                } else {
+                    None
+                };
+                wave_handle.update(crate::media_wave::WaveTarget {
+                    active: snapshot.available && snapshot.playing,
+                    pid: wave_pid,
+                    process_hint: wave_hint,
+                    notch_enabled,
+                    taskbar_enabled,
+                    preview_enabled,
+                });
+
                 snapshot.revision = revision;
                 if previous.as_ref() != Some(&snapshot) {
                     revision += 1;
@@ -203,6 +282,15 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                         *current = snapshot.clone();
                     }
                     let _ = app.emit_to(EventTarget::webview_window("tokibi-top-notch"), EVENT, &snapshot);
+                    if taskbar_enabled {
+                        // Entrega a sessão de mídia a cada superfície da barra.
+                        for label in crate::taskbar::surface_labels(&app) {
+                            let _ = app.emit_to(EventTarget::webview_window(label), EVENT, &snapshot);
+                        }
+                    }
+                    if preview_enabled {
+                        let _ = app.emit_to(EventTarget::webview_window("main"), EVENT, &snapshot);
+                    }
                     previous = Some(snapshot);
                 }
             }
@@ -270,14 +358,21 @@ fn read_session(session: &GlobalSystemMediaTransportControlsSession) -> MediaSna
     let provider = provider_label(&source);
     let playing = playback.and_then(|value| value.PlaybackStatus().ok())
         == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-    let duration_seconds = timeline.as_ref().and_then(|value| value.EndTime().ok())
-        .zip(timeline.as_ref().and_then(|value| value.StartTime().ok()))
-        .map(|(end, start)| ticks_to_seconds(end.Duration.saturating_sub(start.Duration)));
+    let start_ticks = timeline
+        .as_ref()
+        .and_then(|value| value.StartTime().ok())
+        .map_or(0, |value| value.Duration);
+    let duration_seconds = timeline
+        .as_ref()
+        .and_then(|value| value.EndTime().ok())
+        .map(|end| ticks_to_seconds(end.Duration.saturating_sub(start_ticks)));
     let position_seconds = timeline.as_ref().and_then(|value| {
         let position = value.Position().ok()?.Duration;
-        let start = value.StartTime().ok()?.Duration;
-        let updated = value.LastUpdatedTime().ok()?.UniversalTime;
-        Some(effective_position_seconds(position, start, updated, duration_seconds, playing))
+        let updated = value
+            .LastUpdatedTime()
+            .ok()
+            .map_or(0, |time| time.UniversalTime);
+        Some(effective_position_seconds(position, start_ticks, updated, duration_seconds, playing))
     });
     MediaSnapshot {
         revision: 0,
@@ -305,10 +400,13 @@ fn read_session(session: &GlobalSystemMediaTransportControlsSession) -> MediaSna
 /// # Parâmetros
 /// - `app`: acesso ao estado efêmero da extensão pareada.
 /// - `snapshot`: sessão publicada no SMTC. Preserva progresso e controles quando o título corresponde.
-fn apply_browser_media(app: &AppHandle, snapshot: &mut MediaSnapshot) {
+///
+/// # Retorno
+/// `true` quando uma aba audível substituiu uma sessão SMTC inativa sem correspondência.
+fn apply_browser_media(app: &AppHandle, snapshot: &mut MediaSnapshot) -> bool {
     let system_title = if snapshot.playing { snapshot.title.as_str() } else { "" };
     let Some((tab, matched)) = app.try_state::<BrowserBridge>().and_then(|bridge| bridge.audible_tab(system_title)) else {
-        return;
+        return false;
     };
     if !matched {
         *snapshot = MediaSnapshot {
@@ -322,6 +420,152 @@ fn apply_browser_media(app: &AppHandle, snapshot: &mut MediaSnapshot) {
     snapshot.favicon_data_url = tab.icon;
     // A miniatura SMTC do navegador pode ser o logo do app. A capa de uma aba vem da própria página.
     snapshot.artwork_data_url = tab.artwork;
+    if snapshot.position_seconds.is_none() {
+        snapshot.position_seconds = tab.position_seconds;
+    }
+    if snapshot.duration_seconds.is_none() {
+        snapshot.duration_seconds = tab.duration_seconds;
+    }
+    !matched
+}
+
+/// Identifica se o `AppUserModelId` pertence a um navegador cujo favicon vem da extensão.
+///
+/// # Parâmetros
+/// - `source`: identificador publicado pela sessão SMTC.
+fn is_browser_source(source: &str) -> bool {
+    let lower = source.to_ascii_lowercase();
+    ["brave", "msedge", "microsoftedge", "firefox", "308046b0af4a39cb", "opera", "chrome", "vivaldi"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+/// Consulta ou extrai uma única vez o ícone do aplicativo Windows para o cache em memória da thread de mídia.
+///
+/// # Parâmetros
+/// - `cache`: mapa limitado a 32 origens mantendo `data:image/png;base64,...` já extraído.
+/// - `key`: caminho do executável local ou `AppUserModelId` do aplicativo SMTC.
+/// - `is_exe`: indica se `key` é um caminho `.exe` (`true`) ou um `AUMID` (`false`).
+fn cached_app_icon(
+    cache: &mut HashMap<String, Option<String>>,
+    key: &str,
+    is_exe: bool,
+) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    if let Some(cached) = cache.get(key) {
+        return cached.clone();
+    }
+    let extracted = if is_exe {
+        media_icon::extract_exe_icon_data_url(key)
+    } else {
+        media_icon::extract_aumid_icon_data_url(key)
+    };
+    if cache.len() >= 32 {
+        cache.clear();
+    }
+    cache.insert(key.to_owned(), extracted.clone());
+    extracted
+}
+
+/// Arbitra entre SMTC/navegador, players locais e DAWs em primeiro plano ou com saída de áudio.
+///
+/// # Parâmetros
+/// - `smtc_snapshot`: leitura atual da sessão SMTC já enriquecida pela extensão do navegador.
+/// - `session`: sessão WinRT selecionada no ciclo atual, se houver.
+/// - `browser_override`: indica se uma aba audível independente assumiu o snapshot.
+/// - `surface_active`: informa se Top Notch ou widget da barra está habilitado antes de varrer janelas locais.
+/// - `last_playing_was_local`: preserva um player local pausado quando ele era a mídia ativa mais recente.
+/// - `daw_sound_hold`: mantém a indicação de reprodução de uma DAW por breves pausas entre notas ou batidas.
+/// - `icon_cache`: cache em memória dos ícones PNG extraídos dos executáveis locais.
+///
+/// # Retorno
+/// Tupla `(snapshot_final, alvo_de_controle, local_em_foco)`.
+fn choose_media_source(
+    smtc_snapshot: MediaSnapshot,
+    session: Option<GlobalSystemMediaTransportControlsSession>,
+    browser_override: bool,
+    surface_active: bool,
+    last_playing_was_local: bool,
+    daw_sound_hold: &mut Option<(isize, Instant)>,
+    icon_cache: &mut HashMap<String, Option<String>>,
+) -> (MediaSnapshot, ActiveTarget, bool) {
+    if smtc_snapshot.playing {
+        *daw_sound_hold = None;
+        let target = if browser_override {
+            ActiveTarget::None
+        } else {
+            session.map(ActiveTarget::Smtc).unwrap_or(ActiveTarget::None)
+        };
+        return (smtc_snapshot, target, false);
+    }
+
+    let local = if surface_active {
+        media_local::find_active_player()
+    } else {
+        None
+    };
+
+    if let Some(mut local_session) = local {
+        if local_session.is_daw {
+            if local_session.playing {
+                *daw_sound_hold = Some((local_session.target.hwnd, Instant::now()));
+            } else if daw_sound_hold.is_some_and(|(hwnd, at)| {
+                hwnd == local_session.target.hwnd && at.elapsed() < DAW_SOUND_HOLD
+            }) {
+                local_session.playing = true;
+            }
+        }
+        if local_session.playing
+            || !smtc_snapshot.available
+            || local_session.is_foreground
+            || last_playing_was_local
+        {
+            let target = ActiveTarget::Local(local_session.target);
+            let is_playing = local_session.playing;
+            let app_icon = local_session
+                .exe_path
+                .as_deref()
+                .and_then(|path| cached_app_icon(icon_cache, path, true));
+            return (
+                snapshot_from_local(local_session, app_icon),
+                target,
+                is_playing || last_playing_was_local,
+            );
+        }
+    } else {
+        *daw_sound_hold = None;
+    }
+
+    let target = session.map(ActiveTarget::Smtc).unwrap_or(ActiveTarget::None);
+    (smtc_snapshot, target, false)
+}
+
+/// Converte uma sessão local detectada no contrato `MediaSnapshot` enviado às WebViews.
+///
+/// # Parâmetros
+/// - `session`: mídia encontrada por `media_local` com título sanitizado e referência de janela.
+/// - `favicon_data_url`: ícone PNG do aplicativo instalado no Windows, quando disponível.
+fn snapshot_from_local(
+    session: LocalMediaSession,
+    favicon_data_url: Option<String>,
+) -> MediaSnapshot {
+    MediaSnapshot {
+        revision: 0,
+        available: true,
+        playing: session.playing,
+        provider: session.provider.to_owned(),
+        title: clean_text(&session.title, 96),
+        artist: String::new(),
+        artwork_data_url: None,
+        favicon_data_url,
+        position_seconds: session.position_seconds,
+        duration_seconds: session.duration_seconds,
+        can_play_pause: session.supports_transport,
+        can_previous: session.supports_transport,
+        can_next: session.supports_transport,
+    }
 }
 
 /// Lê a capa da sessão e reduz o bitmap a JPEG para limitar o payload entre Rust e WebView.
@@ -379,16 +623,24 @@ fn media_key(session: &GlobalSystemMediaTransportControlsSession) -> String {
     format!("{source}|{title}|{artist}")
 }
 
-/// Aplica um controle de transporte permitido à sessão selecionada no ciclo atual.
+/// Aplica um controle de transporte permitido ao alvo ativo (SMTC ou player local Win32).
 ///
 /// # Parâmetros
-/// - `session`: sessão em foco escolhida pelo gerenciador.
+/// - `target`: sessão SMTC ou janela local em foco escolhida no ciclo atual.
 /// - `action`: enum fechado que não contém identificador ou texto fornecido pelo aplicativo.
-fn apply_action(
-    session: Option<&GlobalSystemMediaTransportControlsSession>,
-    action: MediaAction,
-) -> Result<(), &'static str> {
-    let session = session.ok_or("media_session_unavailable")?;
+fn apply_action(target: &ActiveTarget, action: MediaAction) -> Result<(), &'static str> {
+    let session = match target {
+        ActiveTarget::None => return Err("media_session_unavailable"),
+        ActiveTarget::Local(local_target) => {
+            let local_action = match action {
+                MediaAction::PlayPause => LocalMediaAction::PlayPause,
+                MediaAction::Previous => LocalMediaAction::Previous,
+                MediaAction::Next => LocalMediaAction::Next,
+            };
+            return media_local::send_control(local_target, local_action);
+        }
+        ActiveTarget::Smtc(session) => session,
+    };
     let playback = session.GetPlaybackInfo().ok();
     let controls = playback
         .as_ref()
@@ -464,6 +716,11 @@ fn provider_label(source: &str) -> String {
         else if source.contains("chrome") { "Google Chrome" }
         else if source.contains("steam") { "Steam" }
         else if source.contains("duckstation") { "DuckStation" }
+        else if source.contains("mpc-hc") || source.contains("mplayerc") { "MPC-HC" }
+        else if source.contains("mpc-be") { "MPC-BE" }
+        else if source.contains("potplayer") { "PotPlayer" }
+        else if source.contains("mpv") { "mpv" }
+        else if source.contains("microsoft.media.player") || source.contains("zunevideo") || source.contains("zunemusic") { "Media Player" }
         else if source.contains("vlc") { "VLC" }
         else { "" };
     if !known.is_empty() { return known.to_owned(); }
@@ -516,4 +773,93 @@ fn effective_position_seconds(
     }
     let position = (relative_ticks / WINRT_TICKS_PER_SECOND).clamp(0, 86_400) as u32;
     duration_seconds.map_or(position, |duration| position.min(duration))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_local_media_provider_labels() {
+        assert_eq!(provider_label("MPC-HC.exe"), "MPC-HC");
+        assert_eq!(provider_label("mpc-be64.exe"), "MPC-BE");
+        assert_eq!(provider_label("Microsoft.Media.Player_8wekyb3d8bbwe!App"), "Media Player");
+        assert_eq!(provider_label("vlc.exe"), "VLC");
+    }
+
+    #[test]
+    fn builds_snapshot_from_local_player_session() {
+        let session = LocalMediaSession {
+            target: LocalMediaTarget {
+                hwnd: 42,
+                pid: 1234,
+                kind: media_local::PlayerKind::MpcHc,
+            },
+            provider: "MPC-HC",
+            exe_path: None,
+            title: "Filme Baixado".to_owned(),
+            playing: true,
+            is_daw: false,
+            is_foreground: true,
+            supports_transport: true,
+            position_seconds: Some(120),
+            duration_seconds: Some(3600),
+        };
+        let snapshot = snapshot_from_local(session, Some("data:image/png;base64,AA==".to_owned()));
+        assert!(snapshot.available);
+        assert!(snapshot.playing);
+        assert_eq!(snapshot.provider, "MPC-HC");
+        assert_eq!(snapshot.title, "Filme Baixado");
+        assert_eq!(snapshot.favicon_data_url.as_deref(), Some("data:image/png;base64,AA=="));
+        assert_eq!(snapshot.position_seconds, Some(120));
+        assert_eq!(snapshot.duration_seconds, Some(3600));
+        assert!(snapshot.can_play_pause);
+        assert!(snapshot.can_previous);
+        assert!(snapshot.can_next);
+    }
+
+    #[test]
+    fn builds_read_only_snapshot_for_daw_session() {
+        let session = LocalMediaSession {
+            target: LocalMediaTarget {
+                hwnd: 99,
+                pid: 5678,
+                kind: media_local::PlayerKind::FlStudio,
+            },
+            provider: "FL Studio",
+            exe_path: None,
+            title: "Canto Hook Vocal".to_owned(),
+            playing: true,
+            is_daw: true,
+            is_foreground: true,
+            supports_transport: false,
+            position_seconds: None,
+            duration_seconds: None,
+        };
+        let snapshot = snapshot_from_local(session, None);
+        assert!(snapshot.available);
+        assert!(snapshot.playing);
+        assert_eq!(snapshot.provider, "FL Studio");
+        assert!(!snapshot.can_play_pause);
+        assert!(!snapshot.can_previous);
+        assert!(!snapshot.can_next);
+    }
+
+    #[test]
+    fn keeps_playing_smtc_ahead_of_local_players() {
+        let smtc = MediaSnapshot {
+            available: true,
+            playing: true,
+            provider: "Spotify".to_owned(),
+            title: "Faixa".to_owned(),
+            ..MediaSnapshot::default()
+        };
+        let mut cache = HashMap::new();
+        let mut hold = None;
+        let (chosen, target, local_focus) =
+            choose_media_source(smtc.clone(), None, true, true, true, &mut hold, &mut cache);
+        assert_eq!(chosen, smtc);
+        assert!(matches!(target, ActiveTarget::None));
+        assert!(!local_focus);
+    }
 }

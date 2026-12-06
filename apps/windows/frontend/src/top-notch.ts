@@ -1,3 +1,4 @@
+import { parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "./notch-media";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mountTopNotchFrame, parseTopNotchPresentation, type TopNotchPresentation } from "./top-notch-content";
@@ -11,22 +12,6 @@ interface TopNotchSettings {
   initialModule: NotchModuleId;
 }
 
-/** Estado efêmero publicado pela sessão de mídia do Windows para a janela do Top Notch. */
-interface TopNotchMediaSnapshot {
-  revision: number;
-  available: boolean;
-  playing: boolean;
-  provider: string;
-  title: string;
-  artist: string;
-  artworkDataUrl: string | null;
-  faviconDataUrl: string | null;
-  positionSeconds: number | null;
-  durationSeconds: number | null;
-  canPlayPause: boolean;
-  canPrevious: boolean;
-  canNext: boolean;
-}
 
 const frame = document.querySelector<HTMLIFrameElement>("#top-notch-content")!;
 const moduleIds = new Set<unknown>(["music", "calendar", "developer", "skills", "ritual", "focus", "routines"]);
@@ -40,46 +25,6 @@ setupTopNotchWeather(frame, () => currentSettings?.enabled === true);
 
 const mediaActions = new Set(["play_pause", "previous", "next"]);
 
-/**
- * Valida metadados e capa antes de encaminhar o evento à página isolada do recorte.
- * @param raw Payload recebido do evento Tauri.
- * @returns Snapshot limitado ao contrato da interface ou undefined para dados inválidos.
- */
-function parseMediaSnapshot(raw: unknown): TopNotchMediaSnapshot | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-  const value = raw as Record<string, unknown>;
-  if (!Number.isSafeInteger(value.revision) || (value.revision as number) < 0 ||
-      typeof value.available !== "boolean" || typeof value.playing !== "boolean" ||
-      typeof value.canPlayPause !== "boolean" || typeof value.canPrevious !== "boolean" ||
-      typeof value.canNext !== "boolean") return;
-  const text = (entry: unknown, limit: number) => typeof entry === "string" ? entry.slice(0, limit) : "";
-  const time = (entry: unknown) => Number.isInteger(entry) && (entry as number) >= 0 && (entry as number) <= 86_400
-    ? entry as number
-    : null;
-  const artwork = value.artworkDataUrl;
-  const artworkDataUrl = typeof artwork === "string" && artwork.length <= 22_000 &&
-      /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(artwork)
-    ? artwork
-    : null;
-  const favicon = value.faviconDataUrl;
-  const faviconDataUrl = typeof favicon === "string" && favicon.length <= 8_192 &&
-    /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(favicon) ? favicon : null;
-  return {
-    revision: value.revision as number,
-    available: value.available,
-    playing: value.playing,
-    provider: text(value.provider, 64),
-    title: text(value.title, 96),
-    artist: text(value.artist, 72),
-    artworkDataUrl,
-    faviconDataUrl,
-    positionSeconds: time(value.positionSeconds),
-    durationSeconds: time(value.durationSeconds),
-    canPlayPause: value.canPlayPause,
-    canPrevious: value.canPrevious,
-    canNext: value.canNext,
-  };
-}
 
 /** Encaminha somente o último snapshot validado à origem opaca do iframe. */
 function sendCurrentMedia(): void {
@@ -177,6 +122,10 @@ async function initializeTopNotch(): Promise<void> {
       if (!snapshot || snapshot.revision <= (currentMedia?.revision ?? -1)) return;
       currentMedia = snapshot;
       sendCurrentMedia();
+    }, { target: { kind: "WebviewWindow", label: "tokibi-top-notch" } });
+    await listen<unknown>("top-notch-audio-wave", ({ payload }) => {
+      const bars = parseMediaWave(payload);
+      if (bars) frame.contentWindow?.postMessage({ type: "tokibi-top-notch-wave", bars }, "*");
     }, { target: { kind: "WebviewWindow", label: "tokibi-top-notch" } });
     const settings = parseSettings(await invoke<unknown>("top_notch_settings"));
     if (!currentSettings && settings) {

@@ -13,45 +13,11 @@ const QUIT_MENU_ID: &str = "tray-quit";
 #[derive(Default)]
 struct QuitState(AtomicBool);
 
+/// Registra a regra de ocultar a janela principal ao fechar.
+/// O parâmetro builder é o construtor compartilhado do aplicativo.
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
         .manage(QuitState::default())
-        .setup(|app| {
-            let open_item =
-                MenuItem::with_id(app, OPEN_MENU_ID, "Abrir Tokibi Desktop", true, None::<&str>)?;
-            let separator = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, QUIT_MENU_ID, "Sair", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &separator, &quit_item])?;
-
-            let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-                .menu(&menu)
-                .tooltip("Tokibi Desktop")
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    OPEN_MENU_ID => show_main_window(app),
-                    QUIT_MENU_ID => quit_app(app),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| match event {
-                    TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    }
-                    | TrayIconEvent::DoubleClick {
-                        button: MouseButton::Left,
-                        ..
-                    } => show_main_window(tray.app_handle()),
-                    _ => {}
-                });
-
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray = tray.icon(icon);
-            }
-
-            tray.build(app)?;
-            Ok(())
-        })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -62,6 +28,45 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                 }
             }
         })
+}
+
+/// Cria o ícone e os menus de bandeja uma vez, no início da aplicação.
+/// O parâmetro app é a instância que mantém o ícone registrado.
+pub fn setup(app: &tauri::App<Wry>) -> tauri::Result<()> {
+    let open_item =
+        MenuItem::with_id(app, OPEN_MENU_ID, "Abrir Tokibi Desktop", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, QUIT_MENU_ID, "Sair", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open_item, &separator, &quit_item])?;
+
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+        .menu(&menu)
+        .tooltip("Tokibi Desktop")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            OPEN_MENU_ID => show_main_window(app),
+            QUIT_MENU_ID => quit_app(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => show_main_window(tray.app_handle()),
+            _ => {}
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        tray = tray.icon(icon);
+    }
+
+    tray.build(app)?;
+    Ok(())
 }
 
 fn show_main_window(app: &AppHandle<Wry>) {

@@ -15,9 +15,9 @@
         "label": "main",
         "title": "Tokibi Desktop",
         "width": 1180,
-        "height": 840,
-        "minWidth": 980,
-        "minHeight": 700,
+        "height": 1045,
+        "minWidth": 1180,
+        "minHeight": 1020,
         "resizable": true,
         "decorations": false,
         "transparent": true,
@@ -45,11 +45,17 @@
       }
     ],
     "security": {
-      "capabilities": ["main-window", "taskbar-window", "top-notch-window"]
+      "capabilities": [
+        "main-window",
+        "taskbar-window",
+        "top-notch-window"
+      ]
     }
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.ico"]
+    "icon": [
+      "icons/icon.ico"
+    ]
   }
 }

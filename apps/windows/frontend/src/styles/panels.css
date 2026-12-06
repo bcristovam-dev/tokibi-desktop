@@ -1,4 +1,5 @@
 .module-viewport {
+  container: module-content / inline-size;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -7,11 +8,11 @@
   scrollbar-color: #4e4746 var(--frame);
 }
 
-.module-view { display: grid; align-content: start; gap: 12px; }
+.module-view { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
 .module-view[hidden] { display: none; }
 .viewport-heading h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.035em; }
-.app-module-view { width: min(100%, 1920px); margin-inline: auto; gap: 16px; }
-#view-taskbar { width: 100%; max-width: none; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.app-module-view { width: 100%; max-width: none; gap: 16px; }
+#view-taskbar { grid-template-columns: minmax(0, 1fr); align-content: start; }
 #view-taskbar > .module-page-heading, #view-taskbar > .module-scope-note { grid-column: 1 / -1; }
 .module-page-heading { display: flex; min-width: 0; align-items: end; justify-content: space-between; gap: 14px; }
 .module-page-heading > div { display: grid; min-width: 0; gap: 4px; }
@@ -30,6 +31,50 @@
 .taskbar-config-copy p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
 .taskbar-route-link { min-height: 34px; flex: none; padding: 0 11px; border: 1px solid #685338; border-radius: 8px; background: #241d15; color: #e7c58e; cursor: pointer; font-size: 11px; white-space: nowrap; }
 .taskbar-route-link:hover, .taskbar-route-link:focus-visible { border-color: var(--accent); background: #302416; }
+.taskbar-windows-panel { container-type: inline-size; gap: 16px; }
+.taskbar-windows-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; }
+.taskbar-windows-header h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 650; }
+.taskbar-windows-header .material-icon { width: 19px; height: 19px; flex: none; color: var(--muted); }
+.taskbar-windows-header .taskbar-route-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-inline-start: 0;
+  padding-block: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: normal;
+}
+.taskbar-windows-grid:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.taskbar-windows-grid > div {
+  display: grid;
+  grid-column: span 3;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--frame);
+}
+.taskbar-windows-grid > div:nth-child(n + 5) { grid-column: span 4; }
+.taskbar-windows-grid dt, .taskbar-windows-status { color: var(--muted); font-size: 12px; }
+.taskbar-windows-status { margin: 0; }
+.taskbar-windows-grid dd { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.taskbar-windows-grid dd[data-enabled="true"] { color: var(--accent); }
+@container (max-width: 620px) {
+  .taskbar-windows-grid > div:nth-child(n) { grid-column: span 6; }
+  .taskbar-windows-grid > div:last-child { grid-column: 1 / -1; }
+}
+@container (max-width: 320px) {
+  .taskbar-windows-grid > div:nth-child(n) { grid-column: 1 / -1; }
+}
 .taskbar-style-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
 .taskbar-style-heading > div { display: grid; min-width: 0; gap: 4px; }
 .taskbar-style-heading h3 { margin: 0; font-size: 16px; font-weight: 650; }
@@ -50,7 +95,7 @@
 .segment-option { min-height: 31px; flex: 1 1 auto; padding: 0 11px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; white-space: nowrap; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
 .segment-option:hover { color: var(--text); }
 .segment-option[aria-pressed="true"] { border-color: #4b4030; background: linear-gradient(180deg, #24201a, #191714); color: #f4dfbd; box-shadow: inset 0 1px rgb(255 255 255 / 5%); }
-.module-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.module-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 .module-option-list { display: grid; gap: 7px; }
 .toggle-row.module-option-row { min-height: 57px; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--frame); transition: border-color 150ms ease, background-color 150ms ease; }
 .toggle-row.module-option-row:hover { border-color: #554c42; background: var(--surface-raised); }
@@ -317,7 +362,12 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   .range-ends { display: none; }
 }
 
-@media (max-width: 700px) {
+/* As colunas respondem à área de conteúdo, já descontadas moldura e rolagem. */
+@container module-content (max-width: 900px) {
+  .taskbar-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .module-page-heading, .settings-heading { flex-wrap: wrap; align-items: start; }
+}
+@container module-content (max-width: 660px) {
   .world-layout, .status-grid, .settings-layout, .settings-core-layout, .module-config-grid { grid-template-columns: minmax(0, 1fr); }
   .taskbar-style-grid { grid-template-columns: minmax(0, 1fr); }
   .taskbar-layout-controls { grid-template-columns: minmax(0, 1fr); }
@@ -331,7 +381,8 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   .settings-about { grid-column: auto; }
 }
 
-@media (max-width: 420px) {
+@container module-content (max-width: 400px) {
   .world-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-action-row { flex-wrap: wrap; }
 }
 

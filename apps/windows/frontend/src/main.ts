@@ -496,6 +496,51 @@ function syncAppModuleControls(): void {
 
 /** Liga o controle de substituição aos eventos da barra e do Explorer na janela nativa. */
 async function setupTaskbarWindow(): Promise<void> {
+  const windowsPreferences = requireElement<HTMLElement>("#taskbar-windows-preferences");
+  const windowsStatus = requireElement<HTMLElement>("#taskbar-windows-status");
+  const positionPreference = requireElement<HTMLElement>("#taskbar-windows-position");
+  const alignmentPreference = requireElement<HTMLElement>("#taskbar-windows-alignment");
+  const sizePreference = requireElement<HTMLElement>("#taskbar-windows-size");
+  const autoHidePreference = requireElement<HTMLElement>("#taskbar-windows-auto-hide");
+  const monitorsPreference = requireElement<HTMLElement>("#taskbar-windows-monitors");
+  const primaryPreference = requireElement<HTMLElement>("#taskbar-windows-primary");
+  const secondaryPreference = requireElement<HTMLElement>("#taskbar-windows-secondary");
+  windowsStatus.textContent = "Lendo as preferências do Windows…";
+  /** Atualiza o resumo para refletir valores que o Windows pode alterar enquanto o app está aberto. */
+  async function syncWindowsTaskbarPreferences(): Promise<void> {
+    try {
+      const preference = await invoke<{
+        position: string;
+        alignment: string;
+        iconSize: string;
+        autoHide: boolean;
+        appsOnMonitors: string;
+        combineLabels: string;
+        combineLabelsSecondary: string;
+      }>("taskbar_windows_preferences_command");
+      positionPreference.textContent = preference.position;
+      alignmentPreference.textContent = preference.alignment;
+      sizePreference.textContent = preference.iconSize;
+      autoHidePreference.textContent = preference.autoHide ? "Ativada" : "Desativada";
+      autoHidePreference.dataset.enabled = String(preference.autoHide);
+      monitorsPreference.textContent = preference.appsOnMonitors;
+      primaryPreference.textContent = preference.combineLabels;
+      secondaryPreference.textContent = preference.combineLabelsSecondary;
+      windowsPreferences.hidden = false;
+      windowsStatus.hidden = true;
+      const unsupportedPosition = preference.position === "Esquerda" || preference.position === "Direita";
+      taskbarToggle.disabled = !taskbarEnabled && unsupportedPosition;
+      taskbarNote.textContent = unsupportedPosition
+        ? "A posição vertical da barra usa o visual nativo do Windows."
+        : preference.autoHide
+          ? "O Tokibi se recolhe e reaparece junto com a barra do Windows."
+          : "O Tokibi acompanha a posição horizontal, os ícones e as barras de monitores do Windows.";
+    } catch {
+      windowsPreferences.hidden = true;
+      windowsStatus.textContent = "Não foi possível ler as preferências da barra do Windows.";
+      windowsStatus.hidden = false;
+    }
+  }
   /** Atualiza o texto do botão a partir do estado confirmado pelo Core. */
   function updateToggle(): void {
     taskbarToggle.textContent = taskbarEnabled ? "Restaurar visual do Windows" : "Aplicar visual do Tokibi";
@@ -505,11 +550,14 @@ async function setupTaskbarWindow(): Promise<void> {
     updateToggle();
   });
   await listen("taskbar-ready", () => {
+    const wasEnabled = taskbarEnabled;
     taskbarEnabled = true;
     updateToggle();
-    announce("Barra do Tokibi ativa na borda do monitor.");
+    if (!wasEnabled) announce("Visual da barra do Tokibi ativo.");
   });
   await listen<string>("taskbar-failed", ({ payload }) => {
+    taskbarEnabled = false;
+    updateToggle();
     announce(payload || "Não foi possível aplicar o visual preservando os controles do Windows.");
   });
   await listen<string>("taskbar-open-module", ({ payload }) => {
@@ -520,7 +568,9 @@ async function setupTaskbarWindow(): Promise<void> {
   taskbarEnabled = await invoke<boolean>("taskbar_status");
   updateToggle();
   taskbarToggle.hidden = false;
-  taskbarNote.textContent = "O visual do Tokibi é aplicado à barra do monitor principal, com os ícones, a ordem e os controles originais do Windows.";
+  taskbarNote.textContent = "O visual do Tokibi acompanha as barras do Windows. Nos monitores complementares, o formato é Obsidiana.";
+  void syncWindowsTaskbarPreferences();
+  window.setInterval(() => { void syncWindowsTaskbarPreferences(); }, 1500);
 
   // Enquanto o Core abre ou fecha a janela, bloqueia uma segunda solicitação no botão.
   taskbarToggle.addEventListener("click", async () => {
@@ -670,7 +720,9 @@ pauseButton.addEventListener("click", () => {
 });
 
 syncAppModuleControls();
+// Repassa as preferências da aba Notch à barra ativa antes de persistir a edição.
 setupNotchSettings(appModulePreferences.notch, (message) => {
+  syncAppModuleControls();
   if (saveAppModulePreferences()) announce(message);
 });
 tabs.forEach((tab, index) => {
@@ -732,7 +784,21 @@ gadgetOptions.forEach((button) => button.addEventListener("click", () => {
 }));
 settingsButton.addEventListener("click", () => showView("settings", null));
 
+const windowDimensions = requireElement<HTMLOutputElement>("#window-dimensions");
+
+/** Mostra as dimensões da área da moldura em pixels CSS, sem depender da escala física do monitor. */
+function updateWindowDimensions(): void {
+  windowDimensions.value = `${window.innerWidth} × ${window.innerHeight} px`;
+}
+
+window.addEventListener("resize", updateWindowDimensions);
+updateWindowDimensions();
+
 if (isTauri()) {
+  void listen("browser-pair-requested", () => {
+    const notchTab = tabs.find(({ dataset }) => dataset.view === "notch");
+    if (notchTab) showView("notch", notchTab);
+  });
   void setupTaskbarWindow().catch(() => {
     taskbarNote.textContent = "A barra do Tokibi está indisponível nesta sessão.";
   });

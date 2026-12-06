@@ -1,7 +1,8 @@
 //! Janela do visual Tokibi que ocupa a faixa do Explorer sem substituir seus controles.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::HashMap,
     ptr::{null, null_mut},
     sync::{mpsc, Mutex},
     time::{Duration, Instant},
@@ -15,30 +16,189 @@ use tauri::{
 };
 use windows_sys::Win32::{
     Foundation::{HWND, RECT as WinRect},
-    Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR},
+    Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow,
+        SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, RGN_OR,
+    },
+    System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
-        Shell::ShellExecuteW,
+        Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, ShellExecuteW},
         WindowsAndMessaging::{
-            GetWindow, GetWindowLongPtrW, IsWindow, KillTimer, SetTimer, SetWindowLongPtrW,
-            SetWindowPos, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
+            FindWindowW, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, KillTimer,
+            SetTimer, SetWindowLongPtrW,
+            SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
             SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-            SWP_NOZORDER, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT,
+            SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT,
             WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
             WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP,
         },
     },
 };
 
+const TASKBAR_ADVANCED_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+
+/// Preferências efetivas do Explorer que influenciam a disposição da barra Tokibi.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsTaskbarPreferences {
+    position: String,
+    alignment: String,
+    icon_size: String,
+    auto_hide: bool,
+    apps_on_monitors: String,
+    combine_labels: String,
+    combine_labels_secondary: String,
+}
+
+/// Detecta a borda que contém a barra principal do Explorer no monitor principal.
+///
+/// # Retorno
+/// Nome da borda observada ou `Desconhecida` se o Explorer ou a geometria não estiverem disponíveis.
+fn windows_taskbar_position() -> String {
+    let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain([0]).collect();
+    let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+    if hwnd.is_null() {
+        return "Desconhecida".into();
+    }
+    let mut bar = WinRect::default();
+    if unsafe { GetWindowRect(hwnd, &mut bar) } == 0 {
+        return "Desconhecida".into();
+    }
+    let monitor_handle = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) };
+    let mut monitor = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(monitor_handle, &mut monitor) } == 0 {
+        return "Desconhecida".into();
+    }
+    let screen = monitor.rcMonitor;
+    let is_vertical = bar.bottom - bar.top > bar.right - bar.left;
+    let position = if is_vertical && (bar.left - screen.left).abs() <= 2 { "Esquerda" }
+    else if is_vertical && (bar.right - screen.right).abs() <= 2 { "Direita" }
+    else if !is_vertical && (bar.bottom - screen.bottom).abs() <= 2 { "Inferior" }
+    else if !is_vertical && (bar.top - screen.top).abs() <= 2 { "Superior" }
+    else { "Desconhecida" };
+    position.into()
+}
+
+/// Lê um valor DWORD opcional das preferências do Explorer sem criar nem alterar chaves.
+///
+/// # Parâmetros
+/// - `name`: nome fixo do valor solicitado na chave de configurações da barra.
+///
+/// # Retorno
+/// O número salvo pelo Windows ou `None` quando a configuração ainda não existe ou não pode ser lida.
+fn windows_taskbar_dword(name: &str) -> Option<u32> {
+    let key: Vec<u16> = TASKBAR_ADVANCED_KEY.encode_utf16().chain([0]).collect();
+    let value: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let mut result = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut result as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    (status == 0 && size == std::mem::size_of::<u32>() as u32).then_some(result)
+}
+
+/// Converte as opções atuais do Explorer em rótulos simples para a configuração da barra.
+///
+/// # Retorno
+/// Preferências conhecidas da barra. Valores ausentes usam o padrão atual do Windows.
+pub fn taskbar_windows_preferences() -> WindowsTaskbarPreferences {
+    let alignment = match windows_taskbar_dword("TaskbarAl").unwrap_or(1) {
+        0 => "Esquerda",
+        _ => "Centro",
+    };
+    let icon_size = match windows_taskbar_dword("TaskbarSi").unwrap_or(1) {
+        0 => "Pequenos",
+        2 => "Grandes",
+        _ => "Padrão",
+    };
+    let combine_labels = match windows_taskbar_dword("TaskbarGlomLevel").unwrap_or(0) {
+        1 => "Quando a barra estiver cheia",
+        2 => "Nunca",
+        _ => "Sempre",
+    };
+    let combine_labels_secondary = match windows_taskbar_dword("MMTaskbarGlomLevel")
+        .or_else(|| windows_taskbar_dword("TaskbarGlomLevel"))
+        .unwrap_or(0)
+    {
+        1 => "Quando a barra estiver cheia",
+        2 => "Nunca",
+        _ => "Sempre",
+    };
+    let apps_on_monitors = match windows_taskbar_dword("MMTaskbarMode").unwrap_or(0) {
+        1 => "Barra principal e barra da janela",
+        2 => "Barra da janela",
+        _ => "Todas as barras",
+    };
+    let mut appbar = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        ..Default::default()
+    };
+    let auto_hide = unsafe {
+        SHAppBarMessage(ABM_GETSTATE, &mut appbar) & ABS_AUTOHIDE as usize != 0
+    };
+    WindowsTaskbarPreferences {
+        position: windows_taskbar_position(),
+        alignment: alignment.into(),
+        icon_size: icon_size.into(),
+        auto_hide,
+        apps_on_monitors: if windows_taskbar_dword("MMTaskbarEnabled").unwrap_or(1) == 0 {
+            "Somente monitor principal".into()
+        } else {
+            apps_on_monitors.into()
+        },
+        combine_labels: combine_labels.into(),
+        combine_labels_secondary: combine_labels_secondary.into(),
+    }
+}
+
+/// Devolve as opções efetivas de alinhamento, tamanho, rótulos e múltiplos monitores do Explorer.
+#[tauri::command]
+pub fn taskbar_windows_preferences_command(
+    window: WebviewWindow,
+) -> Result<WindowsTaskbarPreferences, String> {
+    require_label(&window, "main")?;
+    Ok(taskbar_windows_preferences())
+}
+
 const LABEL: &str = "tokibi-taskbar";
-const WINDOW_HEIGHT: f64 = 116.0;
+const SECONDARY_PREFIX: &str = "tokibi-taskbar-secondary-";
+
+/// Aceita o rótulo principal ou um rótulo gerado a partir de um HWND complementar.
+/// `label` vem do registro nativo de janelas do Tauri.
+pub(crate) fn is_surface_label(label: &str) -> bool {
+    label == LABEL || label.strip_prefix(SECONDARY_PREFIX)
+        .is_some_and(|id| id.parse::<usize>().is_ok_and(|hwnd| hwnd != 0))
+}
+
+/// Lista os rótulos nativos que podem receber atualizações do Notch.
+/// `app` fornece as WebViews ainda registradas.
+pub(crate) fn surface_labels(app: &AppHandle) -> Vec<String> {
+    app.webview_windows().into_keys().filter(|label| is_surface_label(label)).collect()
+}
+
+/// Gera um rótulo estável enquanto `hwnd` identificar a mesma barra complementar.
+fn secondary_label(hwnd: isize) -> String {
+    format!("{SECONDARY_PREFIX}{}", hwnd as usize)
+}
+// Reserva altura para abrir o Notch acima da barra. A região Win32 recorta a área ociosa.
+const WINDOW_HEIGHT: f64 = 800.0;
 const FOREGROUND_SETTLE: Duration = Duration::from_millis(650);
 
 /// Acompanha mudanças da janela ativa na mesma thread que controla a barra.
 #[derive(Clone, Copy)]
 struct StackWatch {
-    hwnd: HWND,
-    shell: HWND,
     hook: HWINEVENTHOOK,
     timer: usize,
     settle_until: Instant,
@@ -46,6 +206,7 @@ struct StackWatch {
 
 thread_local! {
     static STACK_WATCH: Cell<Option<StackWatch>> = const { Cell::new(None) };
+    static STACK_SURFACES: RefCell<HashMap<HWND, HWND>> = RefCell::new(HashMap::new());
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -78,6 +239,42 @@ struct Widgets {
     clock: bool,
 }
 
+/// Abertura do painel inferior solicitada pela janela principal.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum NotchOpenMode {
+    Click,
+    Hover,
+}
+
+/// Posicionamento do widget do Notch entre os ícones da barra nos formatos Enseada e Obsidiana.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum BottomPosition {
+    #[default]
+    Side,
+    Balanced,
+    #[serde(rename = "after-1")]
+    After1,
+    #[serde(rename = "after-2")]
+    After2,
+    #[serde(rename = "after-3")]
+    After3,
+    #[serde(rename = "after-4")]
+    After4,
+}
+
+/// Preferências da aba Notch que afetam o atalho e o painel da barra.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NotchSettings {
+    bottom_enabled: bool,
+    bottom_mode: NotchOpenMode,
+    #[serde(default)]
+    bottom_position: BottomPosition,
+    initial_module: crate::top_notch::Module,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -85,10 +282,53 @@ pub struct Settings {
     taskbar_format: Format,
     taskbar_height: Height,
     widgets: Widgets,
+    notch: Option<NotchSettings>,
+}
+
+impl Settings {
+    /// Calcula modo e largura em DIPs para dividir os ícones somente nos formatos suportados.
+    ///
+    /// # Retorno
+    /// Tupla `(split_mode, gap_dip)`, onde `0` desativa a divisão, `-1` divide ao meio e `1..=4` divide após N ícones.
+    fn split_params(&self) -> (i32, i32) {
+        if !matches!(self.taskbar_format, Format::Enseada | Format::Obsidiana) {
+            return (0, 0);
+        }
+        let Some(notch) = self.notch.as_ref() else {
+            return (0, 0);
+        };
+        if !notch.bottom_enabled {
+            return (0, 0);
+        }
+        let mode = match notch.bottom_position {
+            BottomPosition::Side => 0,
+            BottomPosition::Balanced => -1,
+            BottomPosition::After1 => 1,
+            BottomPosition::After2 => 2,
+            BottomPosition::After3 => 3,
+            BottomPosition::After4 => 4,
+        };
+        if mode == 0 {
+            (0, 0)
+        } else {
+            (mode, 248)
+        }
+    }
 }
 
 #[derive(Default)]
 struct TaskbarSettings(Mutex<Option<Settings>>);
+
+/// Confere se a janela da barra está aberta e se pode receber dados do Notch.
+/// `app` fornece o estado aprovado pela janela principal e a janela vinculada a ele.
+pub(crate) fn notch_is_enabled(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL).is_some()
+        && app.state::<TaskbarSettings>().0.lock().is_ok_and(|settings| {
+            settings.as_ref().is_some_and(|settings| {
+                settings.notch.as_ref().is_none_or(|notch| notch.bottom_enabled)
+            })
+        })
+}
 
 /// Estado da sessão de substituição mantido para evitar corrida entre ativação e fechamento.
 #[derive(Default)]
@@ -145,6 +385,13 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         .manage(TaskbarSettings::default())
         .manage(TaskbarReplacement::default())
         .on_window_event(|window, event| {
+            if is_surface_label(window.label())
+                && matches!(event, WindowEvent::CloseRequested { .. })
+            {
+                if let Ok(hwnd) = window.hwnd() {
+                    STACK_SURFACES.with_borrow_mut(|surfaces| { surfaces.remove(&hwnd.0); });
+                }
+            }
             // A sessão solta o auxiliar assim que a barra começa a fechar.
             if window.label() == LABEL
                 && matches!(
@@ -162,11 +409,11 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             match window.label() {
                 "main" => {
                     release_replacement(app, true);
-                    if let Some(bar) = app.get_webview_window(LABEL) {
-                        let _ = bar.close();
-                    }
+                    close_secondary_surfaces(app);
+                    if let Some(bar) = app.get_webview_window(LABEL) { let _ = bar.close(); }
                 }
                 LABEL => {
+                    close_secondary_surfaces(app);
                     let _ = app.emit_to("main", "taskbar-closed", ());
                 }
                 _ => {}
@@ -174,8 +421,9 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         })
 }
 
+/// Autoriza `window` pelo rótulo previsto em `allowed`. O grupo da barra tem origem nativa.
 fn require_label(window: &WebviewWindow, allowed: &str) -> Result<(), String> {
-    if window.label() == allowed {
+    if window.label() == allowed || (allowed == LABEL && is_surface_label(window.label())) {
         Ok(())
     } else {
         Err("Operação indisponível nesta janela.".into())
@@ -215,12 +463,25 @@ pub async fn taskbar_set(
         .lock()
         .map_err(|error| error.to_string())? = Some(settings.clone());
     if let Some(bar) = existing {
+        if let Ok(mut replacement) = app.state::<TaskbarReplacement>().0.lock() {
+            if let Some(session) = replacement.session.as_mut() {
+                session.set_split(settings.split_params());
+            }
+        }
+        // Os monitores complementares acompanham o tema, mas sempre usam Obsidiana.
+        for label in surface_labels(app).into_iter().filter(|label| label != LABEL) {
+            let _ = app.emit_to(label, "taskbar-settings", secondary_settings(settings.clone()));
+        }
         return bar
-            .emit("taskbar-settings", settings)
+            .emit_to(LABEL, "taskbar-settings", settings)
             .map_err(|error| error.to_string());
     }
     if !activate {
         return Ok(());
+    }
+    let windows_preferences = taskbar_windows_preferences();
+    if matches!(windows_preferences.position.as_str(), "Esquerda" | "Direita") {
+        return Err("O visual Tokibi é compatível com a barra horizontal do Windows, posicionada em cima ou embaixo.".into());
     }
     release_replacement(app, false);
 
@@ -235,18 +496,32 @@ pub async fn taskbar_set(
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
     let height = ((WINDOW_HEIGHT * scale).round() as u32).min(work.size.height);
-    let position = PhysicalPosition::new(
-        work.position.x,
-        work.position.y + (work.size.height - height) as i32,
-    );
+    let y = if windows_preferences.position == "Superior" {
+        monitor.position().y
+    } else {
+        work.position.y + (work.size.height - height) as i32
+    };
+    let position = PhysicalPosition::new(work.position.x, y);
 
-    // A janela só aparece depois que o renderer mede os blocos e define a região clicável.
-    let bar = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+    create_surface(app, LABEL, position, PhysicalSize::new(work.size.width, height), scale)
+}
+
+/// Abre uma superfície oculta até o renderer aplicar seu recorte.
+/// `app` registra a janela. `label` identifica a barra do Explorer. `position` e `size`
+/// estão em pixels físicos. `scale` converte essas medidas para a configuração inicial do Tauri.
+fn create_surface(
+    app: &AppHandle,
+    label: &str,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) -> Result<(), String> {
+    let bar = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Barra do Tokibi")
         .position(f64::from(position.x) / scale, f64::from(position.y) / scale)
         .inner_size(
-            f64::from(work.size.width) / scale,
-            f64::from(height) / scale,
+            f64::from(size.width) / scale,
+            f64::from(size.height) / scale,
         )
         .visible(false)
         .focused(false)
@@ -264,12 +539,29 @@ pub async fn taskbar_set(
         .map_err(|error| error.to_string())?;
     if let Err(error) = bar
         .set_position(position)
-        .and_then(|_| bar.set_size(PhysicalSize::new(work.size.width, height)))
+        .and_then(|_| bar.set_size(size))
     {
         let _ = bar.close();
         return Err(error.to_string());
     }
     Ok(())
+}
+
+/// Encerra as WebViews complementares do registro de `app`.
+fn close_secondary_surfaces(app: &AppHandle) {
+    // Cada rótulo complementar corresponde a uma janela criada pelo reconciliador.
+    for label in surface_labels(app).into_iter().filter(|label| label != LABEL) {
+        if let Some(bar) = app.get_webview_window(&label) { let _ = bar.close(); }
+    }
+}
+
+/// Aplica às preferências principais `settings` o formato das barras complementares.
+fn secondary_settings(mut settings: Settings) -> Settings {
+    settings.taskbar_format = Format::Obsidiana;
+    if let Some(notch) = settings.notch.as_mut() {
+        notch.bottom_position = BottomPosition::Side;
+    }
+    settings
 }
 
 #[tauri::command]
@@ -281,6 +573,7 @@ pub fn taskbar_settings(window: WebviewWindow) -> Result<Settings, String> {
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
+        .map(|settings| if window.label() == LABEL { settings } else { secondary_settings(settings) })
         .ok_or_else(|| "Preferências da barra indisponíveis.".into())
 }
 
@@ -355,7 +648,7 @@ unsafe extern "system" fn foreground_changed(
             watch.timer = SetTimer(null_mut(), 0, 16, Some(settle_stack));
         }
         STACK_WATCH.set(Some(watch));
-        sync_stack(watch.hwnd, watch.shell);
+        sync_all_stacks();
     }
 }
 
@@ -371,7 +664,7 @@ unsafe extern "system" fn settle_stack(_hwnd: HWND, _message: u32, id: usize, _t
             watch.timer = 0;
             STACK_WATCH.set(Some(watch));
         }
-        sync_stack(watch.hwnd, watch.shell);
+        sync_all_stacks();
     }
 }
 
@@ -381,14 +674,8 @@ unsafe extern "system" fn settle_stack(_hwnd: HWND, _message: u32, id: usize, _t
 /// - `hwnd`: janela do Tokibi que receberá o ajuste de ordem.
 /// - `shell`: barra do Explorer usada como referência, atualizada se o Explorer recriar a janela.
 unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
-    if let Some(watch) = STACK_WATCH.get() {
-        STACK_WATCH.set(Some(StackWatch {
-            hwnd,
-            shell,
-            ..watch
-        }));
-        return;
-    }
+    STACK_SURFACES.with_borrow_mut(|surfaces| { surfaces.insert(hwnd, shell); });
+    if STACK_WATCH.get().is_some() { return; }
     let hook = SetWinEventHook(
         EVENT_SYSTEM_FOREGROUND,
         EVENT_SYSTEM_FOREGROUND,
@@ -400,8 +687,6 @@ unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
     );
     if !hook.is_null() {
         STACK_WATCH.set(Some(StackWatch {
-            hwnd,
-            shell,
             hook,
             timer: 0,
             settle_until: Instant::now(),
@@ -409,8 +694,21 @@ unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
     }
 }
 
+/// Sincroniza cada par de janelas em transições de foco do Explorer.
+unsafe fn sync_all_stacks() {
+    let surfaces: Vec<_> = STACK_SURFACES.with_borrow_mut(|surfaces| {
+        surfaces.retain(|&hwnd, shell| IsWindow(hwnd) != 0 && IsWindow(*shell) != 0);
+        surfaces.iter().map(|(&hwnd, &shell)| (hwnd, shell)).collect()
+    });
+    // Usa uma cópia local para não manter a coleção emprestada durante chamadas Win32.
+    for (hwnd, shell) in surfaces {
+        sync_stack(hwnd, shell);
+    }
+}
+
 /// Libera o observador e o temporizador na thread que controla a janela da barra.
 fn stop_stack_watch() {
+    STACK_SURFACES.with_borrow_mut(HashMap::clear);
     if let Some(watch) = STACK_WATCH.take() {
         unsafe {
             if watch.timer != 0 {
@@ -482,7 +780,9 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
     let size = window.inner_size().map_err(|error| error.to_string())?;
     let hwnd_raw = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
-    let geometry = active_geometry(&window)?;
+    let Some(geometry) = active_geometry(&window)? else {
+        return Ok(());
+    };
     let shell_hwnd_raw = geometry.shell_hwnd;
     let max_w = f64::from(size.width);
     let max_h = f64::from(size.height);
@@ -506,19 +806,17 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
     }
 
     let was_visible = window.is_visible().map_err(|error| error.to_string())?;
-    if !was_visible {
-        // Posiciona abaixo de `Shell_TrayWnd` ainda oculta para evitar flash sobre os ícones.
-        let _ = window.run_on_main_thread(move || unsafe {
-            sync_bar_chrome_and_zorder(hwnd_raw as HWND, shell_hwnd_raw as HWND);
-        });
-        window.show().map_err(|error| error.to_string())?;
-    }
-
-    // Executa na thread principal do tao após `window.show()`, evitando que `apply_diff`
-    // restaure `WS_CAPTION` ou traga a janela para cima de `Shell_TrayWnd`.
-    let (tx, rx) = mpsc::sync_channel::<Result<(), String>>(1);
+    // A região precisa estar pronta antes de mostrar a janela sem ativá-la.
+    let surface = window.clone();
+    let (tx, rx) = mpsc::sync_channel::<Result<bool, String>>(1);
     window
         .run_on_main_thread(move || {
+            if !active_geometry(&surface).is_ok_and(|current| {
+                current.is_some_and(|bar| bar.shell_hwnd == shell_hwnd_raw)
+            }) {
+                let _ = tx.send(Ok(false));
+                return;
+            }
             let hwnd = hwnd_raw as HWND;
             let shell_hwnd = shell_hwnd_raw as HWND;
             let outcome = unsafe {
@@ -557,14 +855,22 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
                     }
                 }
             };
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome.map(|()| {
+                if !was_visible {
+                    unsafe {
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                        sync_bar_chrome_and_zorder(hwnd, shell_hwnd);
+                    }
+                }
+                true
+            }));
         })
         .map_err(|error| error.to_string())?;
 
-    rx.recv_timeout(Duration::from_secs(2))
+    let applied = rx.recv_timeout(Duration::from_secs(2))
         .map_err(|_| String::from("Tempo esgotado ao aplicar a região da barra."))??;
 
-    if !was_visible {
+    if applied && !was_visible && window.label() == LABEL {
         window
             .emit_to("main", "taskbar-ready", ())
             .map_err(|error| error.to_string())?;
@@ -572,19 +878,59 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
     Ok(())
 }
 
-/// Lê a última geometria nativa de `window` e recusa uma sessão encerrada.
-fn active_geometry(window: &WebviewWindow) -> Result<NativeGeometry, String> {
+/// Lê a geometria de `window`. Uma sessão ativa pode ter a barra recolhida.
+fn active_geometry(window: &WebviewWindow) -> Result<Option<NativeGeometry>, String> {
     let state = window.state::<TaskbarReplacement>();
     let active = state.0.lock().map_err(|error| error.to_string())?;
     if active.closing {
         return Err("A barra do Tokibi está sendo encerrada.".into());
     }
-    active
+    let session = active
         .session
         .as_ref()
         .filter(|session| session.is_running())
-        .and_then(Replacement::geometry)
-        .ok_or_else(|| "A barra do Windows está indisponível para aplicar o visual.".into())
+        .ok_or("A barra do Windows está indisponível para aplicar o visual.")?;
+    Ok(if window.label() == LABEL {
+        session.geometry()
+    } else {
+        session.secondary_geometries().into_iter()
+            .find(|bar| secondary_label(bar.shell_hwnd) == window.label())
+    })
+}
+
+/// Concilia as WebViews com as barras complementares medidas no Explorer.
+/// `window` é a barra principal. `geometries` contém as barras expostas e `windows` inclui as recolhidas.
+fn reconcile_secondary_surfaces(window: &WebviewWindow, geometries: &[NativeGeometry], windows: &[isize]) {
+    let app = window.app_handle();
+    // A remoção de um monitor fecha apenas a sua própria WebView.
+    for label in surface_labels(app).into_iter().filter(|label| label != LABEL) {
+        if !windows.iter().any(|&hwnd| secondary_label(hwnd) == label) {
+            if let Some(bar) = app.get_webview_window(&label) { let _ = bar.close(); }
+        }
+    }
+    // O próximo ciclo recupera erros transitórios de criação ou de consulta ao monitor.
+    for geometry in geometries {
+        if app.state::<TaskbarReplacement>().0.lock().map_or(true, |state| state.closing) {
+            break;
+        }
+        let label = secondary_label(geometry.shell_hwnd);
+        if app.get_webview_window(&label).is_some() { continue; }
+        let Ok(Some(monitor)) = window.monitor_from_point(f64::from(geometry.left), f64::from(geometry.bottom - 1)) else { continue; };
+        let scale = monitor.scale_factor();
+        let height = ((WINDOW_HEIGHT * scale).round() as u32).min(monitor.size().height);
+        let y = if geometry.top_edge {
+            geometry.top
+        } else {
+            geometry.bottom - height as i32
+        };
+        let position = PhysicalPosition::new(geometry.left, y);
+        if create_surface(app, &label, position, PhysicalSize::new(geometry.width as u32, height), scale).is_ok()
+            && app.state::<TaskbarReplacement>().0.lock().map_or(true, |state| state.closing)
+        {
+            if let Some(bar) = app.get_webview_window(&label) { let _ = bar.close(); }
+            break;
+        }
+    }
 }
 
 /// Mede e alinha a camada Tokibi aos controles nativos; a geometria retornada usa pixels CSS.
@@ -597,12 +943,22 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         if guard.closing {
             return Err("A barra do Tokibi foi fechada durante a ativação.".into());
         }
-        guard.session.is_none()
+        window.label() == LABEL && guard.session.is_none()
     };
     if start {
-        let surface = window.clone();
-        let replacement = Replacement::start(move || {
-            let _ = surface.emit_to(LABEL, "taskbar-geometry-changed", ());
+        let initial_split = window
+            .state::<TaskbarSettings>()
+            .0
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(Settings::split_params))
+            .unwrap_or((0, 0));
+        let app = window.app_handle().clone();
+        let replacement = Replacement::start(initial_split, move || {
+            // A visibilidade muda por monitor. Avisa cada superfície existente.
+            for label in surface_labels(&app) {
+                let _ = app.emit_to(label, "taskbar-geometry-changed", ());
+            }
         })?;
         let mut guard = state.0.lock().map_err(|error| error.to_string())?;
         if guard.closing || window.app_handle().get_webview_window(LABEL).is_none() {
@@ -613,8 +969,27 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         guard.session = Some(replacement);
     }
     let geometry = active_geometry(&window)?;
+    if window.label() == LABEL {
+        let (complementary, windows) = state.0.lock().ok().and_then(|guard| {
+            guard.session.as_ref().map(|session| (session.secondary_geometries(), session.secondary_windows()))
+        }).unwrap_or_default();
+        reconcile_secondary_surfaces(&window, &complementary, &windows);
+    }
+    let Some(geometry) = geometry else {
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+        let surface = window.clone();
+        window.run_on_main_thread(move || {
+            // Usa a mesma API da reexibição, pois o Tao mantém cache da visibilidade.
+            if active_geometry(&surface).is_ok_and(|current| current.is_none()) {
+                unsafe { ShowWindow(hwnd as HWND, SW_HIDE); }
+            }
+        }).map_err(|error| error.to_string())?;
+        return Ok(serde_json::Value::Null);
+    };
     let size = window.inner_size().map_err(|error| error.to_string())?;
-    let target = PhysicalPosition::new(geometry.left, geometry.bottom - size.height as i32);
+    let is_top = geometry.top_edge;
+    let target_y = if is_top { geometry.top } else { geometry.bottom - size.height as i32 };
+    let target = PhysicalPosition::new(geometry.left, target_y);
     if window.outer_position().map_err(|error| error.to_string())? != target {
         window
             .set_position(target)
@@ -637,6 +1012,7 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
     Ok(serde_json::json!({
         "width": f64::from(geometry.width) / scale,
         "height": f64::from(geometry.height) / scale,
+        "edge": if is_top { "top" } else { "bottom" },
         "intervals": geometry.intervals.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
     }))
 }
@@ -692,7 +1068,8 @@ pub fn taskbar_action(
             )
             .map_err(error)
         }
-        Action::Close => window.close().map_err(error),
+        Action::Close => app.get_webview_window(LABEL)
+            .map_or(Ok(()), |primary| primary.close().map_err(error)),
         Action::Failed => {
             let detail: String = detail
                 .unwrap_or_default()
@@ -700,8 +1077,58 @@ pub fn taskbar_action(
                 .filter(|ch| !ch.is_control())
                 .take(220)
                 .collect();
-            let _ = app.emit_to("main", "taskbar-failed", detail);
+            // Uma WebView pode consultar a geometria no mesmo instante em que o monitor sai.
+            if window.label() == LABEL || active_geometry(&window).is_ok_and(|geometry| geometry.is_some()) {
+                let _ = app.emit_to("main", "taskbar-failed", detail);
+            }
             window.close().map_err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_params_apply_only_to_enseada_and_obsidiana() {
+        let base = |format, pos, enabled| Settings {
+            taskbar_style: Style::Dark,
+            taskbar_format: format,
+            taskbar_height: Height::Comfortable,
+            widgets: Widgets {
+                music: true,
+                focus: false,
+                clock: false,
+            },
+            notch: Some(NotchSettings {
+                bottom_enabled: enabled,
+                bottom_mode: NotchOpenMode::Click,
+                bottom_position: pos,
+                initial_module: crate::top_notch::Module::Music,
+            }),
+        };
+
+        assert_eq!(base(Format::Enseada, BottomPosition::Balanced, true).split_params(), (-1, 248));
+        assert_eq!(base(Format::Obsidiana, BottomPosition::After2, true).split_params(), (2, 248));
+        assert_eq!(base(Format::Prisma, BottomPosition::Balanced, true).split_params(), (0, 0));
+        assert_eq!(base(Format::Enseada, BottomPosition::Side, true).split_params(), (0, 0));
+        assert_eq!(base(Format::Obsidiana, BottomPosition::After1, false).split_params(), (0, 0));
+
+        let primary = base(Format::Enseada, BottomPosition::Balanced, true);
+        let secondary = secondary_settings(primary.clone());
+        assert!(matches!(primary.taskbar_format, Format::Enseada));
+        assert!(matches!(secondary.taskbar_format, Format::Obsidiana));
+        assert_eq!(secondary.split_params(), (0, 0));
+    }
+
+    /// Verifica que os rótulos de duas barras complementares permanecem distintos e autorizáveis.
+    #[test]
+    fn secondary_surfaces_have_distinct_labels() {
+        let second = secondary_label(540);
+        let third = secondary_label(912);
+        assert_ne!(second, third);
+        assert!(is_surface_label(&second) && is_surface_label(&third));
+        assert!(!is_surface_label("tokibi-taskbar-secondary-main"));
     }
 }

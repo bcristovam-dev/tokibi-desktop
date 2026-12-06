@@ -10,7 +10,7 @@ commands.allow = [
 [[permission]]
 identifier = "allow-taskbar-controls"
 description = "A janela principal ativa, configura e restaura a barra do Windows."
-commands.allow = ["taskbar_set", "taskbar_status"]
+commands.allow = ["taskbar_set", "taskbar_status", "taskbar_windows_preferences_command"]
 
 [[permission]]
 identifier = "allow-taskbar-surface"
@@ -20,7 +20,23 @@ commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_action", "taskb
 [[permission]]
 identifier = "allow-top-notch-controls"
 description = "A janela principal configura o Top Notch e abre a página de extensões do navegador padrão."
-commands.allow = ["top_notch_set", "top_notch_browser_pair", "top_notch_browser_status", "top_notch_browser_setup"]
+commands.allow = [
+  "top_notch_set",
+  "top_notch_preview_active",
+  "top_notch_weather",
+  "top_notch_media_control",
+  "top_notch_media_snapshot",
+  "top_notch_browser_pair",
+  "top_notch_browser_pair_window",
+  "top_notch_browser_pair_decision",
+  "top_notch_browser_status",
+  "top_notch_browser_setup",
+]
+
+[[permission]]
+identifier = "allow-taskbar-notch-data"
+description = "O Notch da barra consulta mídia e clima e opera os controles da sessão atual."
+commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot"]
 
 [[permission]]
 identifier = "allow-top-notch-surface"

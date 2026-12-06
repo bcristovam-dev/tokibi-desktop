@@ -881,11 +881,7 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     crate::taskbar::install(builder)
         .manage(WallpaperHosts::default())
         .manage(crate::top_notch::TopNotchState::default())
-        .setup(|app| {
-            app.manage(crate::media_browser::BrowserBridge::start());
-            app.manage(crate::media_smtc::start(app.handle().clone()));
-            Ok(())
-        })
+        .manage(crate::top_notch::NotchPreviewActive::default())
         .invoke_handler(tauri::generate_handler![
             wallpaper_monitors,
             wallpaper_status,
@@ -899,12 +895,16 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             wallpaper_set_group_titles,
             crate::taskbar::taskbar_set,
             crate::taskbar::taskbar_status,
+            crate::taskbar::taskbar_windows_preferences_command,
             crate::taskbar::taskbar_settings,
             crate::taskbar::taskbar_layout,
             crate::taskbar::taskbar_action,
             crate::taskbar::taskbar_geometry,
             crate::top_notch::top_notch_set,
+            crate::top_notch::top_notch_preview_active,
             crate::top_notch::top_notch_browser_pair,
+            crate::top_notch::top_notch_browser_pair_window,
+            crate::top_notch::top_notch_browser_pair_decision,
             crate::top_notch::top_notch_browser_status,
             crate::top_notch::top_notch_browser_setup,
             crate::top_notch::top_notch_settings,

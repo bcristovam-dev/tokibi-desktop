@@ -1,3 +1,5 @@
+@import url("./taskbar-capsule.css");
+
 .main-frame:has(.desktop-scene[data-active-view="notch"]) {
   grid-template-rows: 52px 52px minmax(0, 1fr);
 }
@@ -5,43 +7,49 @@
   display: none;
 }
 .main-frame:has(.desktop-scene[data-active-view="notch"]) .module-viewport {
-  padding: clamp(12px, 1.3vw, 26px) clamp(16px, 2.1vw, 48px);
-  background: radial-gradient(ellipse at 46% 0, #211b153b, transparent 55%);
+  padding: 12px var(--frame-inset) 20px;
 }
 #view-notch {
-  width: min(100%, 1480px);
+  width: 100%;
+  max-width: none;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: clamp(12px, 1.3vw, 20px);
+  gap: 12px;
 }
 /* Os estados da prévia precisam prevalecer sobre o display explícito de grid e flex. */
 #view-notch [hidden] {
   display: none;
 }
 .notch-page-heading {
-  display: flex;
-  align-items: center;
-  padding: 5px 2px 8px;
+  display: grid;
+  gap: 3px;
+  padding: 0;
 }
 .notch-page-heading h2 {
-  font-size: clamp(28px, 2.6vw, 42px);
-  letter-spacing: -.045em;
-  line-height: 1.1;
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -.035em;
+  line-height: 1.15;
 }
 .notch-page-heading p,
 .notch-preview-head p {
-  margin: 5px 0 0;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 .notch-layout {
   display: grid;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
   gap: clamp(12px, 1.2vw, 20px);
   align-items: start;
+}
+.notch-rail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
 }
 .notch-preview-card {
   container-type: inline-size;
@@ -50,10 +58,10 @@
   margin: 0;
   grid-template-rows: auto auto auto;
   overflow: hidden;
-  border: 1px solid #3e3530;
+  border: 1px solid var(--line);
   border-radius: 18px;
-  background: #121214;
-  box-shadow: 0 16px 48px #0005;
+  background: #0a0b0e;
+  box-shadow: 0 16px 48px #0006;
 }
 .notch-preview-head {
   display: flex;
@@ -62,7 +70,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: clamp(12px, 1.05vw, 21px);
-  background: linear-gradient(110deg, #201b17, #141416 65%);
+  background: #0d0e12;
 }
 .notch-preview-head h3 {
   margin: 0;
@@ -93,125 +101,261 @@
 }
 .notch-preview-stage {
   position: relative;
-  min-height: max(clamp(340px, 44vh, 528px), var(--notch-top-height, 34px));
+  overflow: hidden;
+  height: clamp(240px, 42dvh, 420px);
+  border-top: 1px solid #ffffff0f;
+  border-bottom: 1px solid #ffffff0f;
   background: #171827;
 }
 
-.notch-preview-stage[data-scene="both"] {
-  min-height: max(clamp(440px, 52vh, 620px), calc(var(--notch-top-height, 34px) + 312px));
+.notch-preview-stage:is([data-scene="bottom"], [data-scene="both"]) {
+  height: clamp(280px, 49dvh, 480px);
+}
+
+.notch-preview-wallpaper {
+  position: absolute;
+  inset: 0;
+  background-color: #171827;
+  background-image:
+    radial-gradient(circle at 22% 24%, #4f46e52b, transparent 48%),
+    radial-gradient(circle at 78% 76%, #0ea5e926, transparent 52%),
+    linear-gradient(155deg, #1b1c2a, #101119);
+  background-position: center;
+  background-size: cover;
 }
 
 .notch-top-preview {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   top: 0;
   left: 50%;
   width: 262px;
-  max-width: 100%;
   height: 34px;
   border: 0;
   background: transparent;
   color-scheme: dark;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--notch-top-scale, 1));
+  transform-origin: top center;
 }
 
-.notch-approved-preview {
+.notch-bottom-preview {
   position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
+  z-index: 3;
+  bottom: 50px;
+  left: 50%;
+  width: 480px;
+  height: 320px;
   border: 0;
-  background: #101014;
+  background: transparent;
+  color-scheme: dark;
+  transform: translateX(-50%) scale(var(--notch-bottom-scale, 1));
+  transform-origin: bottom center;
+}
+
+.notch-preview-taskbar {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  display: grid;
+  height: 48px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-top: 1px solid #ffffff16;
+  background: rgba(12, 13, 17, .88);
+  backdrop-filter: blur(18px);
+}
+
+.notch-preview-taskbar-start {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.notch-preview-win {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  opacity: .86;
+}
+
+.notch-preview-win span {
+  border-radius: 1px;
+  background: linear-gradient(155deg, #74b7ff, #3e7bd4);
+}
+
+.notch-preview-app {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid #ffffff14;
+  border-radius: 7px;
+  background: #ffffff0a;
+  color: #e4e1db;
+  font-size: 12px;
+}
+
+.notch-preview-app[data-tone="amber"] {
+  color: #f2d59b;
+}
+
+.notch-preview-app[data-tone="blue"] {
+  color: #8bc6ff;
+}
+
+.notch-preview-taskbar-center {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  --notch-slot-width: min(220px, 34cqi);
+  --native-height: 44px;
+}
+
+.notch-preview-taskbar[data-format="enseada"] .notch-preview-taskbar-center {
+  padding: 2px 7px;
+  border: 1px solid #ffffff1a;
+  border-radius: 12px;
+  background: rgba(18, 19, 25, .72);
+}
+
+.notch-preview-dock-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notch-preview-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.notch-preview-dock-actions span {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid #ffffff14;
+  border-radius: 6px;
+  background: #ffffff08;
+  color: #d6d3cb;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.notch-preview-taskbar-clock {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+  color: #d6d4cf;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.notch-preview-taskbar-clock strong {
+  font-weight: 650;
+}
+
+.notch-preview-taskbar-clock span {
+  color: #9e9ea6;
+  font-size: 10px;
 }
 .notch-preview-foot {
   padding: 11px clamp(12px, 1.05vw, 21px);
   color: #aaa6af;
   font-size: 12px;
 }
-.notch-form {
-  display: flex;
+/* A coluna usa o mesmo preto do Notch, com contraste reservado para seleção e estado. */
+.notch-form,
+.notch-browser-panel {
   min-width: 0;
-  flex-direction: column;
-  margin: 0;
-  border: 1px solid #3e3530;
+  padding: 12px;
+  border: 1px solid #ffffff16;
   border-radius: 18px;
-  background: linear-gradient(155deg, #1c1917, #121214 36%);
-  --notch-rail-inset: clamp(14px, 1.3vw, 24px);
+  background: #050506;
 }
-.notch-form-heading,
-.notch-card,
-.notch-form-foot {
-  padding: 14px var(--notch-rail-inset);
+.notch-form {
+  display: grid;
+  gap: 7px;
+  margin: 0;
 }
+.notch-form-heading { padding: 4px 5px 6px; }
 .notch-form-heading h3 {
   margin: 0;
-  font-size: 17px;
-}
-.notch-card,
-.notch-form-foot {
-  border-top: 1px solid #ded0bb20;
+  color: #f5f3ef;
+  font-size: 14px;
+  font-weight: 680;
 }
 .notch-card {
   display: grid;
-  align-content: start;
+  min-width: 0;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid #ffffff12;
+  border-radius: 12px;
+  background: #101012;
 }
 .notch-card-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
 }
 .notch-card-head h3 {
   margin: 0;
-  font-size: clamp(14px, 1vw, 17px);
+  color: #f5f3ef;
+  font-size: 13px;
+  line-height: 1.25;
 }
 .notch-card-head small {
   display: block;
-  color: #aaa6af;
-  font-size: 12px;
+  margin-top: 2px;
+  color: #a4a2aa;
+  font-size: 11px;
+  line-height: 1.35;
 }
 .notch-surface-icon {
-  display: inline-grid;
-  flex: none;
-  width: 39px;
-  height: 39px;
+  display: grid;
+  width: 24px;
+  height: 24px;
   place-items: center;
-  border: 1px solid #5b4832;
-  border-radius: 8px;
-  background: #292117;
-  color: #e2bd83;
-  font-size: 17px;
+  color: #c5c3cb;
+  font-size: 16px;
 }
-.notch-surface-icon[data-position] {
-  position: relative;
-}
+.notch-surface-icon[data-position] { position: relative; }
 .notch-surface-icon[data-position]::before,
-.notch-surface-icon[data-position]::after {
-  position: absolute;
-  content: "";
-}
+.notch-surface-icon[data-position]::after { position: absolute; content: ""; }
 .notch-surface-icon[data-position]::before {
-  inset: 11px 9px;
+  inset: 5px 3px;
   border: 1px solid currentColor;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .notch-surface-icon[data-position]::after {
-  width: 9px;
-  height: 3px;
-  border-radius: 3px;
+  width: 8px;
+  height: 2px;
+  border-radius: 2px;
   background: currentColor;
 }
-.notch-surface-icon[data-position="top"]::after { top: 12px; }
-.notch-surface-icon[data-position="bottom"]::after { bottom: 12px; }
+.notch-surface-icon[data-position="top"]::after { top: 6px; }
+.notch-surface-icon[data-position="bottom"]::after { bottom: 6px; }
 .notch-switch {
   position: relative;
-  flex: none;
-  width: 37px;
-  height: 21px;
-  margin: 0 0 0 auto;
-  border: 1px solid #626068;
-  border-radius: 20px;
-  background: #2d2c31;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid #ffffff30;
+  border-radius: 999px;
+  background: #1a1a1e;
   appearance: none;
   cursor: pointer;
 }
@@ -219,132 +363,40 @@
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #d5d0d7;
+  background: #929098;
   content: "";
 }
-.notch-switch:checked {
-  border-color: #b08d58;
-  background: #614b30;
-}
-.notch-switch:checked::before {
-  left: 19px;
-  background: #f6d8a5;
-}
+.notch-switch:checked { border-color: #ffffff45; background: #38383e; }
+.notch-switch:checked::before { left: 17px; background: #f5f3ef; }
 .notch-field {
   display: grid;
-  gap: 6px;
-  margin-top: 13px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.notch-browser-panel {
   min-width: 0;
-  padding: 14px clamp(14px, 1.35vw, 22px);
-  border: 1px solid #4c3b2b;
-  border-radius: 15px;
-  background: linear-gradient(110deg, #211a15, #151416 58%);
+  gap: 5px;
+  color: #b8b5bd;
+  font-size: 11px;
 }
-
-.notch-browser-head,
-.notch-browser-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.notch-browser-head {
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.notch-action {
-  min-height: 35px;
-  padding: 6px 13px;
-  border: 1px solid #cba16a;
-  border-radius: 8px;
-  background: #e2bd83;
-  color: #241a11;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.notch-action:hover { background: #f3d5a7; }
-.notch-action:disabled { opacity: .6; cursor: wait; }
-
-.notch-install-guide,
-.notch-pairing {
-  display: grid;
-  gap: 8px;
-  margin-top: 13px;
-  padding-top: 12px;
-  border-top: 1px solid #ded0bb20;
-}
-
-.notch-install-guide h4,
-.notch-install-guide p,
-.notch-pairing p {
-  margin: 0;
-}
-
-.notch-install-guide h4 { font-size: 13px; }
-.notch-install-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.notch-install-guide p,
-.notch-pairing p,
-.notch-browser-status {
-  color: #bcb7c0;
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.notch-install-path {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  width: min(100%, 780px);
-}
-
-.notch-browser-status:not(:empty) {
-  display: block;
-  margin-top: 10px;
-  color: #f1c991;
-}
-
-.notch-browser-actions .notch-reset,
-.notch-install-path .notch-reset {
-  margin-left: 0;
-}
-
 .notch-field select,
 .notch-field input[readonly],
 .notch-install-path input {
   min-width: 0;
   width: 100%;
-  min-height: 39px;
-  padding: 8px 11px;
-  border: 1px solid #444047;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid #ffffff20;
   border-radius: 8px;
-  background: #1e1d21;
-  color: var(--text);
-  cursor: pointer;
+  background: #19191d;
+  color: #f5f3ef;
+  font-size: 12px;
 }
-.notch-field select:disabled {
-  cursor: default;
-  opacity: .45;
-}
-.notch-field small,
-.notch-form-foot {
-  color: #aaa6af;
+.notch-field select { cursor: pointer; }
+.notch-field select:disabled { opacity: .5; cursor: default; }
+.notch-field small, .notch-form-foot {
+  color: #a4a2aa;
   font-size: 11px;
+  line-height: 1.4;
 }
 .notch-form-foot {
   display: flex;
@@ -352,30 +404,107 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 4px 3px 0 5px;
 }
-.notch-reset {
-  min-height: 34px;
-  margin-left: auto;
-  padding: 5px 10px;
-  border: 1px solid #59482f;
+.notch-form-foot .notch-reset { margin-inline-start: auto; }
+.notch-browser-head { display: grid; gap: 10px; }
+.notch-browser-title-copy { min-width: 0; }
+.notch-browser-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid #ffffff19;
+  border-radius: 999px;
+  background: #141417;
+  color: #cbc8d0;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.notch-browser-pill::before {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.notch-browser-panel[data-browser-state="ready"] .notch-browser-pill {
+  border-color: #39705a;
+  background: #10251d;
+  color: #91e1bc;
+}
+.notch-browser-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.notch-browser-head .notch-browser-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.notch-action, .notch-reset {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid #ffffff24;
   border-radius: 8px;
-  background: #221b14;
-  color: #e2bd83;
+  background: #1e1e22;
+  color: #f5f3ef;
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
 }
-.notch-reset:hover {
-  border-color: #755f45;
+.notch-reset { background: transparent; color: #cfccd4; }
+.notch-action:hover, .notch-reset:hover, .notch-reset[aria-expanded="true"] {
+  border-color: #ffffff40;
+  background: #28282e;
   color: #fff;
 }
-@media (max-width: 950px) {
+.notch-action:disabled { opacity: .6; cursor: wait; }
+.notch-rail :is(select, input, button):focus-visible { outline: 2px solid #e4e1e9; outline-offset: 2px; }
+.notch-install-guide, .notch-pairing, .notch-pair-request:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-top: 11px;
+  padding: 10px;
+  border: 1px solid #ffffff16;
+  border-radius: 10px;
+  background: #101012;
+}
+.notch-pair-request strong, .notch-install-guide h4 { font-size: 12px; }
+.notch-install-guide h4, .notch-install-guide p, .notch-pairing p, .notch-pair-request p { margin: 0; }
+.notch-pair-request p { margin-top: 3px; }
+.notch-install-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.notch-install-guide p, .notch-pairing p, .notch-pair-request p, .notch-browser-status {
+  color: #b8b5bd;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.notch-install-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.notch-browser-status:empty { display: none; }
+.notch-browser-status:not(:empty) { display: block; margin-top: 8px; }
+@container module-content (max-width: 1020px) {
   .notch-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(250px, 290px);
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 800px) {
-  .notch-layout {
-    grid-template-columns: 1fr;
+
+@media (max-height: 760px) {
+  .main-frame:has(.desktop-scene[data-active-view="notch"]) {
+    grid-template-rows: 42px 46px minmax(0, 1fr);
   }
+}
+
+@container (max-width: 430px) {
+  .notch-segments { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .notch-preview-taskbar { gap: 4px; padding-inline: 6px; }
+  .notch-preview-taskbar-center { gap: 3px; }
+  .notch-preview-app { width: 20px; height: 22px; }
+  .notch-preview-dock-actions span { width: 18px; }
+  .notch-preview-taskbar-clock span { display: none; }
 }
 
 @media (max-width: 460px) {

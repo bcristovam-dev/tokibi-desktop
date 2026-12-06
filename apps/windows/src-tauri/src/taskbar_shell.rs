@@ -1,10 +1,11 @@
 //! Recorta as superfícies do Explorer para manter os botões reais sobre o visual do Tokibi.
 
 use std::{
+    collections::HashMap,
     env,
     ffi::c_void,
     fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     mem::{size_of, transmute},
     os::windows::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -40,9 +41,8 @@ use windows_sys::Win32::{
     },
     System::Threading::{CreateMutexW, CREATE_NO_WINDOW},
     UI::{
-        Shell::{
-            SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA,
-        },
+            Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA},
+        HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
         WindowsAndMessaging::{
             FindWindowExW, FindWindowW, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
             IsWindowVisible, SetProcessDPIAware,
@@ -57,7 +57,7 @@ const DEFAULT_TRAY_ACCENT_FLAGS: u32 = 0x13;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0100;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0800;
-const TAP_DLL_NAME: &str = "Tokibi.TaskbarTap.V4.dll";
+const TAP_DLL_NAME: &str = "Tokibi.TaskbarTap.V8.dll";
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -97,7 +97,8 @@ extern "system" {
 }
 
 type WindowCompAttrFn = unsafe extern "system" fn(HWND, *mut WindowCompositionAttrData) -> i32;
-type TapActivateFn = unsafe extern "system" fn(u32, i32, i32, *mut HANDLE) -> i32;
+type TapActivateFn = unsafe extern "system" fn(u32, i32, i32, i32, i32, *mut HANDLE) -> i32;
+type TapUpdateSplitFn = unsafe extern "system" fn(HANDLE, i32, i32) -> i32;
 type TapDeactivateFn = unsafe extern "system" fn(HANDLE);
 
 /// Verifica que o caminho da DLL e sua pasta pai são reais e não usam link simbólico ou junction.
@@ -153,27 +154,30 @@ fn tap_dll_path() -> Option<PathBuf> {
         .find(|candidate| is_safe_tap_file(candidate))
 }
 
-/// Mantém a sessão ativa com o TAP XAML dentro do Explorer para ocultar o `BackgroundFill` nativo.
+/// Mantém a sessão ativa com o TAP XAML dentro do Explorer para ocultar o `BackgroundFill` e dividir ícones.
 struct TapSession {
     /// Módulo local carregado no processo auxiliar para chamar `TokibiDeactivateTaskbarTap`.
     module: *mut c_void,
     /// Pipe da sessão; fechá-lo dispara restauração imediata da árvore XAML no Explorer.
     session: HANDLE,
+    /// Função exportada que atualiza a divisão dos ícones na sessão ativa.
+    update_split: TapUpdateSplitFn,
     /// Função exportada que solicita e aguarda a restauração XAML antes de fechar o pipe.
     deactivate: TapDeactivateFn,
 }
 
 impl TapSession {
-    /// Conecta ao Explorer validado e oculta `BackgroundFill` e `BackgroundStroke` na barra principal.
+    /// Conecta ao Explorer validado, oculta `BackgroundFill` e aplica a divisão inicial de ícones.
     ///
     /// # Parâmetros
     /// - `explorer_pid`: PID proprietário da `Shell_TrayWnd`.
     /// - `width`: largura física da barra principal.
     /// - `height`: altura física da barra principal.
+    /// - `split`: par `(split_mode, gap_dip)` para separar os ícones quando habilitado.
     ///
     /// # Retorno
     /// Sessão ativa com o TAP XAML ou `None` se a conexão ou a ocultação falhar.
-    fn activate(explorer_pid: u32, width: i32, height: i32) -> Option<Self> {
+    fn activate(explorer_pid: u32, width: i32, height: i32, split: (i32, i32)) -> Option<Self> {
         let dll_path = tap_dll_path()?;
         let wide_path: Vec<u16> = dll_path.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
@@ -186,15 +190,17 @@ impl TapSession {
                 return None;
             }
             let activate_ptr = GetProcAddress(module, b"TokibiActivateTaskbarTap\0".as_ptr());
+            let update_ptr = GetProcAddress(module, b"TokibiUpdateTaskbarSplit\0".as_ptr());
             let deactivate_ptr = GetProcAddress(module, b"TokibiDeactivateTaskbarTap\0".as_ptr());
-            if activate_ptr.is_null() || deactivate_ptr.is_null() {
+            if activate_ptr.is_null() || update_ptr.is_null() || deactivate_ptr.is_null() {
                 FreeLibrary(module);
                 return None;
             }
             let activate = transmute::<*const c_void, TapActivateFn>(activate_ptr);
+            let update_split = transmute::<*const c_void, TapUpdateSplitFn>(update_ptr);
             let deactivate = transmute::<*const c_void, TapDeactivateFn>(deactivate_ptr);
             let mut session: HANDLE = null_mut();
-            let hr = activate(explorer_pid, width, height, &mut session);
+            let hr = activate(explorer_pid, width, height, split.0, split.1, &mut session);
             if hr < 0 || session.is_null() {
                 FreeLibrary(module);
                 return None;
@@ -202,9 +208,25 @@ impl TapSession {
             Some(Self {
                 module,
                 session,
+                update_split,
                 deactivate,
             })
         }
+    }
+
+    /// Atualiza o modo e a folga da divisão de ícones na sessão TAP já conectada.
+    ///
+    /// # Parâmetros
+    /// - `split_mode`: `0` desativa, `-1` divide ao meio, `1..=4` divide após N ícones.
+    /// - `gap_dip`: largura do vão em DIPs.
+    ///
+    /// # Retorno
+    /// `true` quando o Explorer confirmou a atualização sem erro de canal.
+    fn set_split(&self, split_mode: i32, gap_dip: i32) -> bool {
+        if self.session.is_null() {
+            return false;
+        }
+        unsafe { (self.update_split)(self.session, split_mode, gap_dip) >= 0 }
     }
 }
 
@@ -293,10 +315,12 @@ unsafe fn apply_accent_policy(hwnd: HWND, expected_pid: u32, policy: AccentPolic
 /// Faixa em pixels físicos e intervalos horizontais ocupados pelos botões originais.
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub struct NativeGeometry {
-    /// Identificador nativo da barra principal (`Shell_TrayWnd`) usado para alinhar a ordem Z.
+    /// Identificador nativo da barra do Explorer usado para alinhar a ordem Z.
     pub shell_hwnd: isize,
     pub left: i32,
+    pub top: i32,
     pub bottom: i32,
+    pub top_edge: bool,
     pub width: i32,
     pub height: i32,
     /// Controles originais mensurados no host de aplicativos e na bandeja.
@@ -311,10 +335,51 @@ pub struct NativeGeometry {
     pub intervals: Vec<[i32; 2]>,
 }
 
+/// Geometria validada do monitor principal e das barras complementares do mesmo Explorer.
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
+struct TaskbarTopology {
+    // Ausente enquanto o Explorer mantém a barra principal recolhida.
+    primary: Option<NativeGeometry>,
+    secondary: Vec<NativeGeometry>,
+    // HWNDs ainda presentes no Explorer, inclusive os de barras recolhidas.
+    secondary_windows: Vec<isize>,
+}
+
 /// Intervalo mínimo entre consultas locais de geometria ao Explorer.
 const GEOMETRY_SAMPLE_INTERVAL: Duration = Duration::from_millis(125);
 /// Tempo mínimo para aceitar uma medição que possa conter a animação da setinha.
 const OVERFLOW_LAYOUT_SETTLE: Duration = Duration::from_millis(400);
+
+/// Consulta se o Explorer está configurado para recolher automaticamente suas barras.
+fn explorer_auto_hide_enabled() -> bool {
+    let mut appbar = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        ..Default::default()
+    };
+    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut appbar) & ABS_AUTOHIDE as usize != 0 }
+}
+
+/// Detecta barras laterais que exigem um layout vertical ainda não disponível na camada Tokibi.
+///
+/// # Parâmetros
+/// - `bar`: janela do Explorer já validada, com seu retângulo físico atual.
+///
+/// # Retorno
+/// `true` quando a barra ocupa a borda esquerda ou direita do monitor.
+fn explorer_taskbar_is_vertical(bar: &ShellBar) -> bool {
+    let monitor_handle = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTOPRIMARY) };
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(monitor_handle, &mut monitor) } == 0 {
+        return false;
+    }
+    let is_vertical = bar.bounds.bottom - bar.bounds.top > bar.bounds.right - bar.bounds.left;
+    is_vertical
+        && ((bar.bounds.left - monitor.rcMonitor.left).abs() <= 2
+            || (bar.bounds.right - monitor.rcMonitor.right).abs() <= 2)
+}
 
 /// Confirma somente as medições em que um controle da bandeja parece cruzar sua borda.
 ///
@@ -335,7 +400,9 @@ fn confirm_control_layout(
         current == next
             || current.shell_hwnd != next.shell_hwnd
             || current.left != next.left
+            || current.top != next.top
             || current.bottom != next.bottom
+            || current.top_edge != next.top_edge
             || current.width != next.width
             || current.height != next.height
             || current.tray_height != next.tray_height
@@ -374,7 +441,9 @@ mod layout_tests {
         let applied = NativeGeometry {
             shell_hwnd: 1,
             left: 0,
+            top: 1392,
             bottom: 1440,
+            top_edge: false,
             width: 2560,
             height: 48,
             controls: groups.clone(),
@@ -433,6 +502,16 @@ mod layout_tests {
         assert!(confirm_control_layout(Some(&applied), &mut pending, &resized, now));
         assert!(pending.is_none());
     }
+
+    #[test]
+    fn parse_split_command_validates_bounds() {
+        assert_eq!(parse_split_command("R -1 248", 'R'), Some((-1, 248)));
+        assert_eq!(parse_split_command("S 4 248\n", 'S'), Some((4, 248)));
+        assert_eq!(parse_split_command("S 5 248", 'S'), None);
+        assert_eq!(parse_split_command("S -2 248", 'S'), None);
+        assert_eq!(parse_split_command("S 2 900", 'S'), None);
+        assert_eq!(parse_split_command("X 2 248", 'S'), None);
+    }
 }
 
 /// Compara o recorte atual de `hwnd` com o recorte proposto em `expected`.
@@ -456,14 +535,17 @@ pub struct Replacement {
     /// Sinaliza quando o auxiliar encerrou e liberou seu mutex após restaurar o Explorer.
     finished: mpsc::Receiver<()>,
     running: Arc<AtomicBool>,
-    geometry: Arc<Mutex<Option<NativeGeometry>>>,
+    geometry: Arc<Mutex<Option<TaskbarTopology>>>,
 }
 
 impl Replacement {
     /// Inicia o auxiliar e só devolve a sessão após o Explorer aceitar o recorte.
     ///
     /// `on_geometry_changed` avisa o renderer após uma atualização posterior à ativação.
-    pub fn start(on_geometry_changed: impl Fn() + Send + 'static) -> Result<Self, String> {
+    pub fn start(
+        initial_split: (i32, i32),
+        on_geometry_changed: impl Fn() + Send + 'static,
+    ) -> Result<Self, String> {
         let executable = env::current_exe().map_err(|error| error.to_string())?;
         let mut child = Command::new(executable)
             .arg(HELPER_ARG)
@@ -477,7 +559,11 @@ impl Replacement {
             .stdin
             .take()
             .ok_or("Canal do auxiliar indisponível.")?;
-        input.write_all(b"R").map_err(|error| error.to_string())?;
+        let handshake = format!("R {} {}\n", initial_split.0, initial_split.1);
+        input
+            .write_all(handshake.as_bytes())
+            .and_then(|_| input.flush())
+            .map_err(|error| error.to_string())?;
         let stdout = child
             .stdout
             .take()
@@ -493,7 +579,7 @@ impl Replacement {
             let mut first = Some(sender);
             // Lê cada linha JSON publicada pelo auxiliar enquanto a sessão permanecer ativa.
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let Ok(frame) = serde_json::from_str::<NativeGeometry>(&line) else {
+                let Ok(frame) = serde_json::from_str::<TaskbarTopology>(&line) else {
                     break;
                 };
                 if let Ok(mut current) = child_geometry.lock() {
@@ -510,7 +596,8 @@ impl Replacement {
             child_running.store(false, Ordering::Release);
             let _ = done_tx.send(());
         });
-        match receiver.recv_timeout(Duration::from_secs(5)) {
+        // A primeira carga pode conectar mais de uma ilha XAML antes de publicar a topologia.
+        match receiver.recv_timeout(Duration::from_secs(10)) {
             Ok(()) => Ok(Self {
                 restore_on_drop: Some(input),
                 finished,
@@ -528,7 +615,32 @@ impl Replacement {
 
     /// Devolve uma cópia da última geometria válida recebida pelo canal de `self`.
     pub fn geometry(&self) -> Option<NativeGeometry> {
-        self.geometry.lock().ok()?.clone()
+        self.geometry.lock().ok()?.as_ref()?.primary.clone()
+    }
+
+    /// Retorna as barras complementares com recorte ativo no auxiliar.
+    pub fn secondary_geometries(&self) -> Vec<NativeGeometry> {
+        self.geometry.lock().ok()
+            .and_then(|topology| topology.as_ref().map(|item| item.secondary.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Devolve os identificadores complementares para manter as WebViews enquanto recolhidas.
+    pub fn secondary_windows(&self) -> Vec<isize> {
+        self.geometry.lock().ok()
+            .and_then(|topology| topology.as_ref().map(|item| item.secondary_windows.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Atualiza em tempo real o modo e a folga de divisão enviados ao processo auxiliar.
+    ///
+    /// # Parâmetros
+    /// - `split`: tupla `(split_mode, gap_dip)` calculada pelas preferências atuais.
+    pub fn set_split(&mut self, split: (i32, i32)) {
+        if let Some(input) = self.restore_on_drop.as_mut() {
+            let line = format!("S {} {}\n", split.0, split.1);
+            let _ = input.write_all(line.as_bytes()).and_then(|_| input.flush());
+        }
     }
 }
 
@@ -540,8 +652,10 @@ impl Drop for Replacement {
     }
 }
 
-/// Descreve a barra principal, identificada pelo HWND e pelo PID do Explorer, e seu retângulo.
+/// Descreve uma barra do Explorer, suas janelas filhas e seus limites físicos.
 struct ShellBar {
+    /// A barra principal possui bandeja própria e controla a sessão XAML compartilhada.
+    primary: bool,
     /// Janela externa do Explorer que mantém a faixa inferior reservada.
     hwnd: HWND,
     /// Ilha XAML que desenha os botões modernos e a bandeja sobre o fundo do shell.
@@ -550,7 +664,7 @@ struct ShellBar {
     pid: u32,
     /// Retângulo físico da barra principal neste monitor.
     bounds: RECT,
-    /// Janela nativa que delimita a área de notificações e o relógio.
+    /// Janela nativa que delimita a bandeja principal. É nula nas barras complementares.
     tray: HWND,
     /// Retângulo físico da bandeja nativa, dentro de `bounds`.
     tray_bounds: RECT,
@@ -568,6 +682,8 @@ struct SavedWindowRegion {
 
 /// Guarda as regiões originais do Explorer e acompanha as três superfícies recortadas.
 struct OriginalRegion {
+    /// A barra principal usa a política de restauração específica da bandeja.
+    primary: bool,
     /// Processo do Explorer capturado no início da sessão.
     pid: u32,
     /// Regiões externas e XAML que serão restauradas ao encerrar a sessão.
@@ -578,6 +694,10 @@ struct OriginalRegion {
     original_accent: AccentPolicy,
     /// Indica se a sessão alterou a política de acento da `Shell_TrayWnd`.
     accent_changed: bool,
+    /// Guarda se houve alterações de região mesmo quando a medição em cache é invalidada.
+    regions_changed: bool,
+    /// Última divisão de ícones aplicada pela sessão TAP.
+    split: (i32, i32),
     /// Última geometria aplicada; evita atualizar regiões sem mudança.
     applied: Option<NativeGeometry>,
 }
@@ -625,6 +745,12 @@ fn restore_window_region(saved: &SavedWindowRegion) {
 }
 
 impl OriginalRegion {
+    /// Reabre a região externa para que o Explorer possa receber o mouse em toda a borda.
+    fn restore_reveal_edge(&mut self) {
+        if self.applied.take().is_some() {
+            restore_window_region(&self.windows[0]);
+        }
+    }
     /// Copia as regiões das três superfícies do Explorer antes da primeira modificação.
     ///
     /// # Parâmetros
@@ -632,7 +758,7 @@ impl OriginalRegion {
     fn capture(bar: &ShellBar) -> Option<Self> {
         let mut windows = Vec::<SavedWindowRegion>::with_capacity(2);
         // A janela externa, a ilha XAML e a bandeja desenham superfícies independentes.
-        for hwnd in [bar.hwnd, bar.content, bar.tray] {
+        for hwnd in [bar.hwnd, bar.content, bar.tray].into_iter().filter(|hwnd| !hwnd.is_null()) {
             let mut region = unsafe { CreateRectRgn(0, 0, 0, 0) };
             if region.is_null() {
                 // Libera cópias já capturadas quando a região do próximo HWND falha.
@@ -681,11 +807,14 @@ impl OriginalRegion {
         }
         let original_accent = unsafe { read_accent_policy(bar.hwnd) };
         Some(Self {
+            primary: bar.primary,
             pid: bar.pid,
             windows,
             tap_session: None,
             original_accent,
             accent_changed: false,
+            regions_changed: false,
+            split: (0, 0),
             applied: None,
         })
     }
@@ -694,15 +823,24 @@ impl OriginalRegion {
     ///
     /// # Parâmetros
     /// - `next`: intervalos físicos do host de aplicativos e da bandeja nesta tela.
-    fn retain_controls(&mut self, next: &NativeGeometry) -> bool {
-        if self.applied.as_ref() == Some(next) && self.tap_session.is_some() {
+    /// - `split`: configuração `(split_mode, gap_dip)` desejada pela barra do Tokibi.
+    /// - `primary`: indica se a barra é dona da sessão compartilhada que trata o fundo XAML.
+    fn retain_controls(&mut self, next: &NativeGeometry, split: (i32, i32), primary: bool) -> bool {
+        if self.applied.as_ref() == Some(next) && (!primary || self.tap_session.is_some()) && self.split == split {
             return true;
         }
-        if self.tap_session.is_none() {
-            let Some(tap) = TapSession::activate(self.pid, next.width, next.height) else {
+        if primary && self.tap_session.is_none() {
+            let Some(tap) = TapSession::activate(self.pid, next.width, next.height, split) else {
                 return false;
             };
             self.tap_session = Some(tap);
+            self.split = split;
+        } else if self.split != split {
+            if let Some(tap) = self.tap_session.as_ref() {
+                let _ = tap.set_split(split.0, split.1);
+            }
+            self.split = split;
+            self.applied = None;
         }
         // No Windows 11, `DesktopWindowContentBridge` renderiza e recebe entrada tanto dos apps
         // quanto da bandeja; restringi-lo a `app_controls` apagava toda a bandeja da tela.
@@ -779,6 +917,7 @@ impl OriginalRegion {
                 return false;
             }
             regions[index] = null_mut();
+            self.regions_changed = true;
         }
         if !self.accent_changed {
             unsafe {
@@ -807,7 +946,7 @@ impl Drop for OriginalRegion {
         if self.accent_changed {
             if let Some(shell) = self.windows.first() {
                 unsafe {
-                    let restore_policy = if self.original_accent.accent_state == 0 {
+                    let restore_policy = if self.primary && self.original_accent.accent_state == 0 {
                         AccentPolicy {
                             accent_state: ACCENT_ENABLE_TRANSPARENTGRADIENT,
                             accent_flags: DEFAULT_TRAY_ACCENT_FLAGS,
@@ -821,7 +960,7 @@ impl Drop for OriginalRegion {
                 }
             }
         }
-        if self.applied.is_some() {
+        if self.regions_changed {
             // Restaura somente quando a sessão realmente alterou as janelas.
             for saved in &self.windows {
                 restore_window_region(saved);
@@ -885,7 +1024,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
     let bounds = bar.bounds;
     let width = bounds.right - bounds.left;
     let height = bounds.bottom - bounds.top;
-    let tray_left = bar.tray_bounds.left;
+    let tray_left = if bar.tray.is_null() { bounds.right } else { bar.tray_bounds.left };
     let tray_offset = tray_left - bounds.left;
     let tray_height = bar.tray_bounds.bottom - bar.tray_bounds.top;
     let mut app_controls = Vec::<[i32; 2]>::new();
@@ -903,7 +1042,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         }
         // Examina os controles acessíveis sem ler nome, aplicativo, estado de mídia ou texto.
         for index in 0..count {
-            let element = elements.GetElement(index).ok()?;
+            let Ok(element) = elements.GetElement(index) else { continue; };
             if element
                 .CurrentIsOffscreen()
                 .ok()
@@ -911,7 +1050,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
             {
                 continue;
             }
-            let kind = element.CurrentControlType().ok()?;
+            let Ok(kind) = element.CurrentControlType() else { continue; };
             if ![
                 UIA_ButtonControlTypeId,
                 UIA_ComboBoxControlTypeId,
@@ -924,7 +1063,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
             {
                 continue;
             }
-            let rect = element.CurrentBoundingRectangle().ok()?;
+            let Ok(rect) = element.CurrentBoundingRectangle() else { continue; };
             if rect.top < bounds.top - 1
                 || rect.bottom > bounds.bottom + 1
                 || rect.bottom - rect.top < height / 2
@@ -960,7 +1099,7 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
     let group_gap = (height / 2).max(16);
     let app_controls = merge_intervals(app_controls, group_gap);
     let tray_controls_in_bar = merge_intervals(tray_controls_in_bar, group_gap);
-    if app_controls.is_empty() || tray_controls_in_bar.is_empty() || tray_height <= 0 {
+    if app_controls.is_empty() || (bar.primary && (tray_controls_in_bar.is_empty() || tray_height <= 0)) {
         return None;
     }
     let mut intervals = Vec::with_capacity(app_controls.len() + tray_controls_in_bar.len());
@@ -979,10 +1118,19 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         .into_iter()
         .map(|[left, right]| [left - tray_offset, right - tray_offset])
         .collect();
+    let monitor_handle = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTOPRIMARY) };
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let top_edge = unsafe { GetMonitorInfoW(monitor_handle, &mut monitor) } != 0
+        && (bounds.top - monitor.rcMonitor.top).abs() <= 2;
     Some(NativeGeometry {
         shell_hwnd: bar.hwnd as isize,
         left: bounds.left,
+        top: bounds.top,
         bottom: bounds.bottom,
+        top_edge,
         width,
         height,
         controls,
@@ -993,16 +1141,19 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
     })
 }
 
-/// Aguarda a barra voltar para dentro da tela antes de aplicar ou medir o recorte.
-fn visible_shell_bar() -> Option<ShellBar> {
-    let bar = shell_bar()?;
+/// Confere se a barra validada `bar` está na borda superior ou inferior do monitor.
+fn visible_bar(bar: ShellBar) -> Option<ShellBar> {
     let mut monitor = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     let handle = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTOPRIMARY) };
     if unsafe { GetMonitorInfoW(handle, &mut monitor) } == 0
-        || (bar.bounds.bottom - monitor.rcMonitor.bottom).abs() > 2
+        || bar.bounds.bottom - bar.bounds.top > bar.bounds.right - bar.bounds.left
+        || (bar.bounds.left - monitor.rcMonitor.left).abs() > 2
+        || (bar.bounds.right - monitor.rcMonitor.right).abs() > 2
+        || ((bar.bounds.bottom - monitor.rcMonitor.bottom).abs() > 2
+            && (bar.bounds.top - monitor.rcMonitor.top).abs() > 2)
     {
         return None;
     }
@@ -1012,14 +1163,36 @@ fn visible_shell_bar() -> Option<ShellBar> {
 /// Localiza a barra, a ilha XAML e a bandeja no mesmo processo Explorer.
 fn shell_bar() -> Option<ShellBar> {
     let bar_class: Vec<_> = "Shell_TrayWnd".encode_utf16().chain([0]).collect();
+    read_shell_bar(unsafe { FindWindowW(bar_class.as_ptr(), null()) }, true)
+}
+
+/// Enumera os HWNDs complementares, inclusive quando a barra está recolhida.
+fn secondary_bar_windows() -> Vec<HWND> {
+    let class: Vec<_> = "Shell_SecondaryTrayWnd".encode_utf16().chain([0]).collect();
+    let mut bars = Vec::new();
+    let mut previous = null_mut();
+    // Enumera somente janelas de classe conhecida, limitando o trabalho por amostra.
+    for _ in 0..32 {
+        let hwnd = unsafe { FindWindowExW(null_mut(), previous, class.as_ptr(), null()) };
+        if hwnd.is_null() { break; }
+        previous = hwnd;
+        bars.push(hwnd);
+    }
+    bars
+}
+
+/// Lê a composição do HWND encontrado pelo seletor de classes do Explorer.
+/// `bar` é a janela externa. `primary` exige a bandeja completa quando verdadeiro.
+fn read_shell_bar(bar: HWND, primary: bool) -> Option<ShellBar> {
     let tray_class: Vec<_> = "TrayNotifyWnd".encode_utf16().chain([0]).collect();
-    let bar = unsafe { FindWindowW(bar_class.as_ptr(), null()) };
     if bar.is_null() {
         return None;
     }
     let content = child_window(bar, "Windows.UI.Composition.DesktopWindowContentBridge")?;
-    let tray = unsafe { FindWindowExW(bar, null_mut(), tray_class.as_ptr(), null()) };
-    if tray.is_null() {
+    let tray = if primary {
+        unsafe { FindWindowExW(bar, null_mut(), tray_class.as_ptr(), null()) }
+    } else { null_mut() };
+    if primary && tray.is_null() {
         return None;
     }
     let shell = unsafe { GetShellWindow() };
@@ -1031,34 +1204,35 @@ fn shell_bar() -> Option<ShellBar> {
         GetWindowThreadProcessId(bar, &mut pid);
         GetWindowThreadProcessId(shell, &mut shell_pid);
         GetWindowThreadProcessId(content, &mut content_pid);
-        GetWindowThreadProcessId(tray, &mut tray_pid);
+        if primary { GetWindowThreadProcessId(tray, &mut tray_pid); }
     }
-    if pid == 0 || pid != shell_pid || content_pid != pid || tray_pid != pid {
+    if pid == 0 || pid != shell_pid || content_pid != pid || (primary && tray_pid != pid) {
         return None;
     }
     let bounds = window_rect(bar)?;
     let content_bounds = window_rect(content)?;
-    let tray_bounds = window_rect(tray)?;
+    let tray_bounds = if primary { window_rect(tray)? } else { RECT::default() };
     let bar_width = bounds.right - bounds.left;
-    if unsafe { IsWindowVisible(tray) } == 0
-        || unsafe { IsWindowVisible(content) } == 0
+    if unsafe { IsWindowVisible(content) } == 0
         || content_bounds.left != bounds.left
         || content_bounds.top != bounds.top
         || content_bounds.right != bounds.right
         || content_bounds.bottom != bounds.bottom
         || bar_width < 640
         || !(24..=256).contains(&(bounds.bottom - bounds.top))
+        || (primary && (unsafe { IsWindowVisible(tray) } == 0
         || tray_bounds.left - bounds.left < bar_width / 3
         || tray_bounds.right > bounds.right
         || bounds.right - tray_bounds.left < 48
         || tray_bounds.bottom <= bounds.top
         || tray_bounds.top >= bounds.bottom
         || (tray_bounds.top - bounds.top).abs() > 2
-        || (tray_bounds.bottom - bounds.bottom).abs() > 2
+        || (tray_bounds.bottom - bounds.bottom).abs() > 2))
     {
         return None;
     }
     Some(ShellBar {
+        primary,
         hwnd: bar,
         content,
         pid,
@@ -1088,17 +1262,55 @@ fn window_rect(hwnd: HWND) -> Option<RECT> {
     (unsafe { GetWindowRect(hwnd, &mut bounds) } != 0).then_some(bounds)
 }
 
+/// Mensagens de controle recebidas pelo processo auxiliar na entrada padrão.
+enum HelperMessage {
+    Split(i32, i32),
+    Exit,
+}
+
+/// Faz o parse seguro de uma linha de comando (`R <mode> <gap>` ou `S <mode> <gap>`).
+///
+/// # Parâmetros
+/// - `line`: texto recebido do processo principal pelo canal `stdin`.
+/// - `expected_prefix`: letra inicial esperada (`'R'` ou `'S'`).
+///
+/// # Retorno
+/// Tupla `(split_mode, gap_dip)` limitada aos valores permitidos ou `None` para formato inválido.
+fn parse_split_command(line: &str, expected_prefix: char) -> Option<(i32, i32)> {
+    let mut parts = line.split_whitespace();
+    if parts.next()?.chars().next() != Some(expected_prefix) {
+        return None;
+    }
+    let mode = parts.next()?.parse::<i32>().ok()?;
+    let gap = parts.next()?.parse::<i32>().ok()?;
+    if parts.next().is_some() || !(-1..=4).contains(&mode) || !(0..=400).contains(&gap) {
+        return None;
+    }
+    Some((mode, gap))
+}
+
 /// Executa o modo auxiliar somente quando o pai envia o sinal de ativação pelo canal local.
 pub fn run_helper_if_requested() -> bool {
     if !env::args_os().nth(1).is_some_and(|arg| arg == HELPER_ARG) {
         return false;
     }
-    let mut signal = [0];
-    if io::stdin().read_exact(&mut signal).is_err() || signal != [b'R'] {
-        return true;
+    let mut first_line = String::new();
+    let initial_split = {
+        let stdin = io::stdin();
+        if stdin.read_line(&mut first_line).is_err() {
+            return true;
+        }
+        match parse_split_command(&first_line, 'R') {
+            Some(split) => split,
+            None => return true,
+        }
+    };
+    // A amostragem e os recortes usam pixels físicos mesmo entre monitores com escalas diferentes.
+    unsafe {
+        if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).is_null() {
+            SetProcessDPIAware();
+        }
     }
-    // As regiões do Explorer usam pixels físicos no monitor principal.
-    unsafe { SetProcessDPIAware() };
     let name: Vec<_> = "Local\\TokibiDesktop.TaskbarReplacement"
         .encode_utf16()
         .chain([0])
@@ -1112,7 +1324,7 @@ pub fn run_helper_if_requested() -> bool {
                     if let Ok(automation) =
                         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
                     {
-                        replace_until_parent_exits(&automation);
+                        replace_until_parent_exits(&automation, initial_split);
                     }
                     CoUninitialize();
                 }
@@ -1127,29 +1339,61 @@ pub fn run_helper_if_requested() -> bool {
 ///
 /// # Parâmetros
 /// - `automation`: sessão COM local usada para consultar somente tipo e limites dos controles.
-fn replace_until_parent_exits(automation: &IUIAutomation) {
-    let original_auto_hide = auto_hide();
-    if original_auto_hide && !set_auto_hide(false) {
-        set_auto_hide(true);
-        return;
-    }
-    let (exit, parent) = mpsc::sync_channel(1);
+/// - `initial_split`: configuração inicial `(split_mode, gap_dip)` da divisão de ícones.
+fn replace_until_parent_exits(automation: &IUIAutomation, initial_split: (i32, i32)) {
+    let (tx, parent) = mpsc::sync_channel(8);
     thread::spawn(move || {
-        let mut signal = [0];
-        let _ = io::stdin().read(&mut signal);
-        let _ = exit.send(());
+        let reader = BufReader::new(io::stdin());
+        // Processa atualizações contínuas de divisão e sinaliza saída quando o pai fecha o canal.
+        for line in reader.lines().map_while(Result::ok) {
+            if let Some((mode, gap)) = parse_split_command(&line, 'S') {
+                let _ = tx.send(HelperMessage::Split(mode, gap));
+            }
+        }
+        let _ = tx.send(HelperMessage::Exit);
     });
     let mut native = None::<OriginalRegion>;
+    let mut secondary_regions = HashMap::<isize, OriginalRegion>::new();
+    let mut desired_split = initial_split;
     let mut published = None;
     let mut pending_layout = None;
     let mut failures = 0;
-    // Mede a bandeja até o pai fechar, ou desiste se o Explorer não voltar após uma interrupção.
-    while matches!(
-        parent.recv_timeout(GEOMETRY_SAMPLE_INTERVAL),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ) {
-        let frame = visible_shell_bar().and_then(|bar| {
-            let frame = native_geometry(automation, &bar)?;
+    // Publica as barras expostas ou recolhidas até o pai encerrar a sessão.
+    loop {
+        let mut wake_now = false;
+        match parent.recv_timeout(GEOMETRY_SAMPLE_INTERVAL) {
+            Ok(HelperMessage::Exit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Ok(HelperMessage::Split(mode, gap)) => {
+                desired_split = (mode, gap);
+                wake_now = true;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if wake_now {
+            // Drena mensagens acumuladas para aplicar sempre a preferência mais recente.
+            while let Ok(msg) = parent.try_recv() {
+                match msg {
+                    HelperMessage::Split(mode, gap) => desired_split = (mode, gap),
+                    HelperMessage::Exit => {
+                        drop(secondary_regions);
+                        drop(native);
+                        return;
+                    }
+                }
+            }
+        }
+        let auto_hide = explorer_auto_hide_enabled();
+        let shell = shell_bar();
+        if shell.as_ref().is_some_and(explorer_taskbar_is_vertical) {
+            break;
+        }
+        let visible = shell.and_then(visible_bar);
+        if auto_hide && visible.is_none() {
+            if let Some(region) = native.as_mut() {
+                region.restore_reveal_edge();
+            }
+        }
+        let primary = visible.and_then(|bar| {
             if native.as_ref().is_some_and(|old| {
                 old.pid != bar.pid
                     || old
@@ -1171,6 +1415,14 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
                 native = OriginalRegion::capture(&bar);
             }
             let native = native.as_mut()?;
+            if native.tap_session.is_some() && native.split != desired_split {
+                if let Some(tap) = native.tap_session.as_ref() {
+                    let _ = tap.set_split(desired_split.0, desired_split.1);
+                }
+                native.split = desired_split;
+                native.applied = None;
+            }
+            let frame = native_geometry(automation, &bar)?;
             // Na abertura e no fechamento do painel oculto, a UIA pode medir a setinha fora da posição final.
             if !confirm_control_layout(
                 native.applied.as_ref(),
@@ -1180,10 +1432,56 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
             ) {
                 return native.applied.clone();
             }
-            native.retain_controls(&frame).then_some(frame)
+            native.retain_controls(&frame, desired_split, true).then_some(frame)
         });
-        if let Some(frame) = frame {
-            failures = 0;
+        if primary.is_some() || auto_hide {
+            if primary.is_some() {
+                failures = 0;
+            } else {
+                pending_layout = None;
+            }
+            let handles = secondary_bar_windows();
+            // Restaura as regiões dos monitores desconectados antes de publicar a topologia nova.
+            secondary_regions.retain(|&hwnd, region| {
+                let hwnd = hwnd as HWND;
+                let mut pid = 0;
+                handles.contains(&hwnd)
+                    && unsafe { GetWindowThreadProcessId(hwnd, &mut pid) } != 0
+                    && pid == region.pid
+                    && child_window(hwnd, "Windows.UI.Composition.DesktopWindowContentBridge")
+                        == Some(region.windows[1].hwnd)
+            });
+            let mut secondary = Vec::new();
+            let mut monitors = std::collections::HashSet::new();
+            // Mede cada monitor novamente ao revelar a barra e mantém sua região salva até desconectar.
+            for hwnd in handles {
+                let Some(bar) = read_shell_bar(hwnd, false).and_then(visible_bar) else {
+                    if let Some(region) = secondary_regions.get_mut(&(hwnd as isize)) {
+                        region.restore_reveal_edge();
+                    }
+                    continue;
+                };
+                if !monitors.insert(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) }) {
+                    continue;
+                }
+                let entry = secondary_regions.entry(bar.hwnd as isize);
+                let region = match entry {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let Some(region) = OriginalRegion::capture(&bar) else { continue; };
+                        entry.insert(region)
+                    }
+                };
+                if let Some(frame) = native_geometry(automation, &bar) {
+                    if region.retain_controls(&frame, (0, 0), false) { secondary.push(frame); }
+                } else if let Some(frame) = region.applied.clone().filter(|_| !auto_hide) {
+                    secondary.push(frame);
+                }
+            }
+            secondary.sort_unstable_by_key(|bar| bar.shell_hwnd);
+            let mut secondary_windows: Vec<_> = secondary_regions.keys().copied().collect();
+            secondary_windows.sort_unstable();
+            let frame = TaskbarTopology { primary, secondary, secondary_windows };
             if published.as_ref() != Some(&frame) {
                 let mut output = io::stdout().lock();
                 if serde_json::to_writer(&mut output, &frame).is_err()
@@ -1202,41 +1500,6 @@ fn replace_until_parent_exits(automation: &IUIAutomation) {
             }
         }
     }
+    drop(secondary_regions);
     drop(native);
-    if original_auto_hide && !auto_hide() {
-        set_auto_hide(true);
-    }
-}
-
-/// Lê a preferência do Explorer para preservar a configuração anterior à sessão.
-fn auto_hide() -> bool {
-    let mut data = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        ..Default::default()
-    };
-    unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) & ABS_AUTOHIDE as usize != 0 }
-}
-
-/// Altera a preferência somente para manter a bandeja visível ou restaurar o estado anterior.
-///
-/// `enabled` é o estado de ocultação automática a confirmar no Explorer.
-fn set_auto_hide(enabled: bool) -> bool {
-    let Some(bar) = shell_bar() else {
-        return false;
-    };
-    let mut data = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        hWnd: bar.hwnd,
-        lParam: (ABS_ALWAYSONTOP | if enabled { ABS_AUTOHIDE } else { 0 }) as isize,
-        ..Default::default()
-    };
-    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data) };
-    // Aguarda a confirmação assíncrona do Explorer por no máximo 300 ms.
-    (0..10).any(|_| {
-        if auto_hide() == enabled {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(30));
-        false
-    })
 }

@@ -1,0 +1,158 @@
+/* Painel inferior com escala de popover proporcional a cada módulo e base curta acima da cápsula. */
+html[data-top-overlay] { overflow: hidden; }
+html[data-top-overlay] .dynamic-notch {
+  top: 0;
+  border: 1px solid #ffffff22;
+  border-radius: 18px;
+  background: var(--ink);
+  transition: none;
+}
+/* Cada módulo usa a largura e altura naturais para evitar espaços vazios ou cortes. */
+html[data-top-overlay] .dynamic-notch[data-state="open"][data-panel] {
+  --surface-width: 680px;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--surface-width), calc(100% - 16px));
+  height: auto;
+  min-height: 0;
+}
+html[data-top-overlay] .dynamic-notch[data-state="open"][data-panel="music"] {
+  --surface-width: 480px;
+}
+html[data-top-overlay] .dynamic-notch[data-state="open"][data-panel="dev"] {
+  --surface-width: 700px;
+}
+html[data-top-overlay] .dynamic-notch[data-state="open"][data-panel="calendar"] {
+  --surface-width: 860px;
+}
+.dynamic-notch::before { display: none; }
+.dynamic-notch::after {
+  top: auto;
+  bottom: -7px;
+  right: auto;
+  left: 50%;
+  width: 48px;
+  height: 7px;
+  border-radius: 0 0 8px 8px;
+  background: var(--ink);
+  transform: translateX(-50%);
+}
+.dynamic-notch[data-state="open"] .notch-topline {
+  flex: none;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #ffffff12;
+}
+.dynamic-notch[data-state="open"] .notch-topline .brand-copy { flex: 1; min-width: 0; }
+.dynamic-notch[data-state="open"] .notch-topline .provider-mark { display: none; }
+.dynamic-notch[data-state="open"] .open-content {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 440px;
+  overflow: auto;
+  padding: 12px 14px 10px;
+  opacity: 1;
+  transform: none;
+  animation: none;
+  scrollbar-width: thin;
+}
+.dynamic-notch[data-state="open"] .module-nav {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  flex: none;
+  width: min(428px, calc(100% - 20px));
+  max-width: 100%;
+  margin: 2px auto 10px;
+  padding: 4px;
+  gap: 3px;
+  overflow: visible;
+  border: 1px solid #ffffff10;
+  border-radius: 12px;
+  background: #ffffff08;
+  transform: none;
+  animation: none;
+}
+.module-nav .nav-tab {
+  min-width: 0;
+  height: 34px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+}
+.module-nav .nav-tab .nav-label {
+  max-width: 100%;
+  font-size: 8px;
+  line-height: 1.2;
+  opacity: 1;
+  text-overflow: ellipsis;
+  transition: none;
+}
+.module-nav .nav-tab[aria-pressed="true"] {
+  border-color: #f2d59b30;
+  background: #f2d59b16;
+  color: #f2d59b;
+}
+.module-nav #restore-main, #notch-trigger { display: none; }
+#taskbar-notch-dismiss {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 1px solid #ffffff1a;
+  border-radius: 8px;
+  background: #ffffff08;
+  color: #eee;
+  cursor: pointer;
+}
+#taskbar-notch-dismiss:hover { background: #ffffff19; }
+
+/* O player ocupa a vista Música inteira de forma compacta. Agenda e Foco continuam na navegação. */
+.music-panel {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  padding: 0;
+}
+.dynamic-notch[data-state="open"][data-panel="music"] .open-content {
+  display: block;
+}
+.music-panel :is(.music-agenda, .focus-glance) { display: none; }
+.music-panel .music-feature {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 10px 12px;
+  padding: 12px;
+  border: 1px solid #ffffff16;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffffff0a, #ffffff04);
+}
+.music-feature .album-art { width: 56px; height: 56px; border-radius: 10px; }
+.music-panel-copy { gap: 3px; }
+.music-panel-copy .track-kicker { display: none; }
+.music-panel-copy strong { font-size: 14px; }
+.music-panel-copy span:last-child { font-size: 11px; }
+.music-feature .panel-controls { grid-column: 3; grid-row: 1; gap: 4px; }
+.music-feature .panel-controls .play-control { width: 36px; height: 36px; }
+.music-feature .music-feature-progress { grid-column: 1 / -1; grid-row: 2; }
+.developer-panel,
+.ritual-panel,
+.notch-focus-panel,
+.skills-panel,
+.routines-panel {
+  min-height: 0;
+  padding: 2px 2px 0;
+}
+.calendar-panel {
+  min-height: 0;
+  padding: 2px 2px 0;
+}
+@media (max-width: 450px) {
+  .music-panel .music-feature { grid-template-columns: 42px minmax(0, 1fr); }
+  .music-feature .album-art { width: 42px; height: 42px; }
+  .music-feature .panel-controls { grid-column: 1 / -1; grid-row: 3; }
+}
+@media (max-width: 360px) {
+  .module-nav .nav-tab .nav-label { display: none; }
+  .module-nav .nav-tab { height: 28px; }
+}

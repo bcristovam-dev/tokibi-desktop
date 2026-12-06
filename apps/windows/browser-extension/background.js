@@ -144,7 +144,7 @@ async function faviconData(favicon, page, canUseCache) {
  * @returns {{images: string[], canonical: string}} Candidatos de imagem e endereço canônico publicado pela aba.
  */
 function pageArtworkCandidates(expectedUrl) {
-  if (location.href !== expectedUrl) return { images: [], canonical: "" };
+  if (location.href !== expectedUrl) return { images: [], canonical: "", positionSeconds: null, durationSeconds: null };
   const result = [];
   const session = navigator.mediaSession?.metadata;
   const artwork = session?.artwork;
@@ -154,8 +154,15 @@ function pageArtworkCandidates(expectedUrl) {
       if (typeof src === "string" && src.length <= 262_144) result.push(src);
     }
   }
-  const video = Array.from(document.querySelectorAll("video")).slice(0, 24)
-    .find((element) => !element.paused && !element.ended && element.poster);
+  const players = Array.from(document.querySelectorAll("video, audio")).slice(0, 24);
+  const activePlayer = players.find((element) => !element.paused && !element.ended) || players[0];
+  const rawPos = activePlayer && Number.isFinite(activePlayer.currentTime) && activePlayer.currentTime >= 0
+    ? Math.floor(activePlayer.currentTime)
+    : null;
+  const rawDur = activePlayer && Number.isFinite(activePlayer.duration) && activePlayer.duration > 0
+    ? Math.floor(activePlayer.duration)
+    : null;
+  const video = players.find((element) => !element.paused && !element.ended && element.poster);
   if (video) result.push(video.poster);
   const type = document.querySelector('meta[property="og:type"]')?.content || "";
   const pageTitle = document.querySelector('meta[property="og:title"]')?.content?.trim().toLowerCase() || "";
@@ -168,6 +175,8 @@ function pageArtworkCandidates(expectedUrl) {
     images: result,
     canonical: document.querySelector('link[rel="canonical"]')?.href
       || document.querySelector('meta[property="og:url"]')?.content || "",
+    positionSeconds: rawPos !== null && rawPos <= 86_400 ? rawPos : null,
+    durationSeconds: rawDur !== null && rawDur <= 86_400 ? rawDur : null,
   };
 }
 
@@ -367,6 +376,8 @@ async function primeCatalogCover(tab, page, canonical) {
  */
 async function mediaArtwork(tab, page) {
   let canonical = "";
+  let positionSeconds = null;
+  let durationSeconds = null;
   try {
     const [response] = await within(api.scripting.executeScript({
       target: { tabId: tab.id },
@@ -375,29 +386,35 @@ async function mediaArtwork(tab, page) {
       args: [page.href],
     }), 1_300, []);
     const current = await within(api.tabs.get(tab.id), 700, null);
-    if (!current) return primeCatalogCover(tab, page, canonical);
-    if (!current.audible || current.url !== page.href) return null;
+    if (!current) {
+      return { artwork: await primeCatalogCover(tab, page, canonical), positionSeconds, durationSeconds };
+    }
+    if (!current.audible || current.url !== page.href) {
+      return { artwork: null, positionSeconds: null, durationSeconds: null };
+    }
     const result = response?.result;
     canonical = typeof result?.canonical === "string" && result.canonical.length <= 4096 ? result.canonical : "";
+    positionSeconds = Number.isInteger(result?.positionSeconds) ? result.positionSeconds : null;
+    durationSeconds = Number.isInteger(result?.durationSeconds) ? result.durationSeconds : null;
     const favicon = safeImageUrl(tab.favIconUrl, page);
     const candidates = new Set((Array.isArray(result?.images) ? result.images.slice(0, 6) : [])
       .map((value) => safeImageUrl(value, page)).filter((url) => url && url !== favicon));
     const deadline = AbortSignal.timeout(2500);
     // Tenta os candidatos em ordem de relevância e encerra assim que uma capa válida for encontrada.
     for (const source of candidates) {
-      if (covers.has(source)) return covers.get(source);
+      if (covers.has(source)) return { artwork: covers.get(source), positionSeconds, durationSeconds };
       if (deadline.aborted) break;
       const cover = await readImage(source, "cover", deadline);
       if (cover) {
         if (covers.size >= 16) covers.delete(covers.keys().next().value);
         covers.set(source, cover);
-        return cover;
+        return { artwork: cover, positionSeconds, durationSeconds };
       }
     }
   } catch {
     // A aba pode ter navegado, sido fechada ou ainda não ter a permissão de capas.
   }
-  return primeCatalogCover(tab, page, canonical);
+  return { artwork: await primeCatalogCover(tab, page, canonical), positionSeconds, durationSeconds };
 }
 
 /**
@@ -415,10 +432,11 @@ async function audibleTab(tab, canUseCache, canReadArtwork) {
   const domain = page.hostname;
   if (!/^[a-z0-9.-]+$/i.test(domain)) return null;
   const title = Array.from((tab.title || domain).trim()).slice(0, 240).join("");
-  const [icon, artwork] = await Promise.all([
+  const [icon, mediaDetails] = await Promise.all([
     faviconData(tab.favIconUrl, page, canUseCache),
     canReadArtwork ? mediaArtwork(tab, page) : null,
   ]);
+  const artwork = mediaDetails?.artwork ?? null;
   const current = await api.tabs.get(tab.id).catch(() => null);
   if (!current?.audible || current.mutedInfo?.muted || current.url !== tab.url) return null;
   if (current.title !== tab.title) {
@@ -426,7 +444,10 @@ async function audibleTab(tab, canUseCache, canReadArtwork) {
     if (!primeDetailUrl(page, "") && (!stableTitle || primeTitle(current.title) !== stableTitle
         || !["primevideo.com", "www.primevideo.com"].includes(domain))) return null;
   }
-  return { title, domain, icon, artwork };
+  const entry = { title, domain, icon, artwork };
+  if (Number.isInteger(mediaDetails?.positionSeconds)) entry.positionSeconds = mediaDetails.positionSeconds;
+  if (Number.isInteger(mediaDetails?.durationSeconds)) entry.durationSeconds = mediaDetails.durationSeconds;
+  return entry;
 }
 
 /** Publica as abas audíveis no app local e confirma o estado para o popup. */
