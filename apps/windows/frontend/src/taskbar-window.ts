@@ -15,11 +15,11 @@ interface Settings {
   notch?: Pick<NotchPreferences, "bottomEnabled" | "bottomMode" | "bottomPosition" | "initialModule">;
 }
 
-/** Faixa e intervalos horizontais dos controles reais, já convertidos para pixels CSS. */
+/** Faixa e intervalos no eixo dos ícones, já convertidos para pixels CSS. */
 interface Geometry {
   width: number;
   height: number;
-  edge: "top" | "bottom";
+  edge: "top" | "bottom" | "left" | "right";
   intervals: Array<[left: number, right: number]>;
 }
 
@@ -39,7 +39,9 @@ export async function startTaskbar(): Promise<void> {
   splitHost.hidden = true;
   const tools = document.createElement("div");
   tools.className = "taskbar-live-tools";
-  tools.append(template.content.querySelector(".taskbar-preview-widgets")!.cloneNode(true));
+  const actions = document.createElement("div");
+  actions.className = "taskbar-live-actions";
+  tools.append(template.content.querySelector(".taskbar-preview-widgets")!.cloneNode(true), actions);
   preview.append(frames, splitHost, tools);
   host.append(preview);
   document.querySelector("#app")!.replaceChildren(host);
@@ -88,11 +90,12 @@ export async function startTaskbar(): Promise<void> {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "taskbar-live-system-action";
+    button.dataset.taskbarShortcut = action;
     button.textContent = symbol;
     button.setAttribute("aria-label", label);
     button.title = label;
     button.addEventListener("click", () => runShortcut(action));
-    tools.append(button);
+    actions.append(button);
   }
 
   const duration = 25 * 60 * 1000;
@@ -143,13 +146,14 @@ export async function startTaskbar(): Promise<void> {
   function render(): void {
     if (!settings || !geometry) return;
     const { height, intervals, width } = geometry;
+    const vertical = geometry.edge === "left" || geometry.edge === "right";
     host.dataset.edge = geometry.edge;
     host.dataset.style = settings.taskbarStyle;
     host.dataset.format = settings.taskbarFormat;
     host.dataset.height = settings.taskbarHeight;
     host.style.setProperty("--native-height", `${height}px`);
     const notchEnabled = settings.notch?.bottomEnabled !== false;
-    const splitRequested = (settings.taskbarFormat === "enseada" || settings.taskbarFormat === "obsidiana")
+    const splitRequested = !vertical && (settings.taskbarFormat === "enseada" || settings.taskbarFormat === "obsidiana")
       && notchEnabled && (settings.notch?.bottomPosition ?? "side") !== "side";
     const appGroups = intervals.slice(0, -1);
     const trayGroup = intervals.at(-1);
@@ -176,7 +180,7 @@ export async function startTaskbar(): Promise<void> {
     let previousRight = 0;
     let gap = [0, 0];
     let followingGap: number[] | undefined;
-    const preferredGapWidth = splitRange ? 72 : notchEnabled ? 176 : 242;
+    const preferredGapWidth = vertical ? 128 : splitRange ? 72 : notchEnabled ? 176 : 242;
     // Prefere o vão à direita dos aplicativos quando os widgets cabem; os intervalos nativos ficam livres.
     for (const [left, right] of [...effectiveIntervals, [width, width]]) {
       if (left - previousRight >= gap[1] - gap[0]) gap = [previousRight, left];
@@ -198,17 +202,18 @@ export async function startTaskbar(): Promise<void> {
         block.className = "taskbar-native-chrome";
         frames.append(block);
       }
-      if (taskbarStyle === "natal" && (taskbarFormat === "obsidiana" || start === mainGroup?.[0])) {
+      if (!vertical && taskbarStyle === "natal" && (taskbarFormat === "obsidiana" || start === mainGroup?.[0])) {
         block.dataset.garland = "dock";
-      } else if (taskbarStyle === "natal" && end === lastGroupEnd) {
+      } else if (!vertical && taskbarStyle === "natal" && end === lastGroupEnd) {
         block.dataset.garland = "tray";
       } else {
         delete block.dataset.garland;
       }
       const left = Math.max(0, start - 4);
-      block.style.left = `${left}px`;
+      block.style.left = vertical ? "" : `${left}px`;
+      block.style.top = vertical ? `${left}px` : "";
       block.style.setProperty("--chrome-width", `${Math.min(width, end + 4) - left}px`);
-      if (taskbarFormat === "enseada" && followingGap && start === mainGroup?.[0]) {
+      if (!vertical && taskbarFormat === "enseada" && followingGap && start === mainGroup?.[0]) {
         attachedDock = block;
       } else {
         block.style.removeProperty("--dock-extension");
@@ -219,12 +224,15 @@ export async function startTaskbar(): Promise<void> {
 
     const dockSide = Boolean(attachedDock) || (Boolean(followingGap) && gap[0] === mainGroup?.[1]);
     const gapWidth = Math.max(0, gap[1] - gap[0] - (dockSide && !attachedDock ? 20 : 16));
-    tools.hidden = gapWidth < 28;
-    tools.dataset.narrow = String(Boolean(splitRange) || gapWidth < (notchEnabled ? 500 : 226));
+    tools.hidden = gapWidth < (vertical ? 42 : 28);
+    tools.dataset.narrow = String(Boolean(splitRange) || gapWidth < (vertical ? 200 : notchEnabled ? 500 : 226));
+    tools.toggleAttribute("data-actions-compact", vertical && gapWidth < 74);
     tools.toggleAttribute("data-joined", Boolean(attachedDock));
-    tools.style.maxWidth = `${gapWidth}px`;
-    tools.style.left = attachedDock ? `${gap[0] + 4}px` : dockSide ? `${gap[0] + 10}px` : "";
-    tools.style.right = dockSide ? "" : `${width - gap[1] + 8}px`;
+    tools.style.maxWidth = vertical ? "" : `${gapWidth}px`;
+    tools.style.maxHeight = vertical ? `${gapWidth}px` : "";
+    tools.style.left = vertical ? "" : attachedDock ? `${gap[0] + 4}px` : dockSide ? `${gap[0] + 10}px` : "";
+    tools.style.right = vertical || dockSide ? "" : `${width - gap[1] + 8}px`;
+    tools.style.top = vertical ? `${gap[0] + 8}px` : "";
     const preferences = settings.widgets;
     // Os elementos permanecem montados para preservar o estado do temporizador.
     for (const sample of tools.querySelectorAll<HTMLElement>("[data-preview-widget]")) {
@@ -257,12 +265,14 @@ export async function startTaskbar(): Promise<void> {
         return { left, right, bottom, top: top - (trim.content === "none" ? 0 : parseFloat(trim.height) || 0) };
       }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
       const scale = window.devicePixelRatio;
-      const layout = JSON.stringify([scale, rects]);
+      const layout = JSON.stringify([scale, geometry.edge, rects]);
       if (!rects.length || layout === previousLayout) return;
       previousLayout = layout;
       previousScale = scale;
       applying = true;
-      void invoke("taskbar_layout", { rects }).catch(fail).finally(() => {
+      void invoke<boolean>("taskbar_layout", { rects, edge: geometry.edge }).then((accepted) => {
+        if (!accepted && previousLayout === layout) previousLayout = "";
+      }).catch(fail).finally(() => {
         applying = false;
         queueLayout();
       });

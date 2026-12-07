@@ -219,7 +219,8 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     .unwrap_or(false);
                 let taskbar_enabled = crate::taskbar::notch_is_enabled(&app);
                 let preview_enabled = crate::top_notch::preview_is_active(&app);
-                let any_surface = notch_enabled || taskbar_enabled || preview_enabled;
+                let gadgets_enabled = crate::gadgets_hub_engine::media_bridge_is_needed(&app);
+                let any_surface = notch_enabled || taskbar_enabled || preview_enabled || gadgets_enabled;
                 if let Some(bridge) = app.try_state::<BrowserBridge>() {
                     bridge.set_enabled(any_surface);
                 }
@@ -290,6 +291,9 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     }
                     if preview_enabled {
                         let _ = app.emit_to(EventTarget::webview_window("main"), EVENT, &snapshot);
+                    }
+                    if gadgets_enabled {
+                        crate::gadgets_hub_engine::notify_desktop_media_changed(&app);
                     }
                     previous = Some(snapshot);
                 }

@@ -6,6 +6,7 @@
   "permissions": [
     "core:event:allow-listen",
     "allow-taskbar-surface",
-    "allow-taskbar-notch-data"
+    "allow-taskbar-notch-data",
+    "allow-agent-surface"
   ]
 }

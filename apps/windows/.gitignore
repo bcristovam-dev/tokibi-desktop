@@ -5,3 +5,4 @@ src-tauri/gen/
 platform/windows/**/bin/
 platform/windows/**/obj/
 platform/windows/**/publish/
+platform/windows/TokibiAgentHost/.venv/

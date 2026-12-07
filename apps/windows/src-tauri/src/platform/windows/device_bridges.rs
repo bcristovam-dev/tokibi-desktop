@@ -1,0 +1,1184 @@
+//! Bridges físicas da **Onda 2 Frente 3** para pareamento USB **ADB (`Android 12×6`)** e
+//! transmissão **Serial COM / Wi-Fi TCP `RGB565` (`ESP32-S3 480×320`)** no Windows.
+//!
+//! Executa binários explicitamente restritos (`adb.exe`, sem shell `cmd.exe`), lê portas seriais via
+//! `HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\SERIALCOMM`, usa Win32 `CreateFileW` + `SetCommState` +
+//! `WriteFile` protegido por guarda RAII e transmite pacotes `TKB1` com checksum CRC-32 IEEE.
+
+use crate::gadgets_compat::current_unix_epoch_seconds;
+use crate::operational_logging::{LogEvent, LogSeverity, OperationalLogger};
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokibi_contracts::gadgets_hub::{
+    GadgetsAdbDeviceV1, GadgetsConnectionConfigV1, GadgetsDeviceBridgesStatusV1,
+    GadgetsLiveSignalsV1, GadgetsPageV1, GadgetsPersistedConfigV1, GadgetsSerialPortInfoV1,
+    GadgetsSystemTelemetryV1,
+};
+use tokibi_core::esp32_rgb565::build_esp32_wire_packet;
+use tokibi_core::gadgets_hub::{
+    sanitize_adb_executable_path, sanitize_adb_serial, sanitize_esp32_baud_rate,
+    sanitize_ping_host, sanitize_plain_text, sanitize_serial_port_name,
+};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// Flag Win32 `CREATE_NO_WINDOW` impedindo abertura de janelas de console ao consultar `adb.exe`.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Limite de espera para comandos `adb.exe` (folgado para subida inicial do daemon e handshake USB).
+const ADB_CMD_TIMEOUT: Duration = Duration::from_secs(12);
+/// Limite de espera para instalação USB do APK oficial via `adb install -r`.
+const ADB_INSTALL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Identificador oficial do aplicativo companheiro Android `Tokibi`.
+const TOKIBI_ANDROID_PACKAGE: &str = "com.tokibi.companion";
+/// Teto de bytes aceito da saída padrão ou erro do `adb.exe`.
+const MAX_ADB_OUTPUT_BYTES: usize = 16 * 1024;
+/// Limite máximo para conexão e escrita TCP no firmware `ESP32-S3` em rede local.
+const ESP32_TCP_TIMEOUT: Duration = Duration::from_millis(2_000);
+
+/// Gerenciador thread-safe de sondagem e envio para `Android (ADB)` e `ESP32-S3 (Serial / Wi-Fi RGB565)`.
+#[derive(Clone)]
+pub(crate) struct GadgetsDeviceBridgeHandle {
+    status: Arc<Mutex<GadgetsDeviceBridgesStatusV1>>,
+    diagnostics: OperationalLogger,
+}
+
+impl GadgetsDeviceBridgeHandle {
+    /// Cria instância inicial vazia com logging operacional local e status neutro.
+    pub(crate) fn new(diagnostics: OperationalLogger) -> Self {
+        Self {
+            status: Arc::new(Mutex::new(GadgetsDeviceBridgesStatusV1 {
+                adb_last_sync_status: "idle".to_owned(),
+                esp32_last_transport: "none".to_owned(),
+                esp32_last_sync_status: "idle".to_owned(),
+                apk_bundled: resolve_tokibi_companion_apk().is_some(),
+                apk_install_status: "idle".to_owned(),
+                ..Default::default()
+            })),
+            diagnostics,
+        }
+    }
+
+    /// Retorna cópia atual sanitizada do estado das bridges sem bloquear hardware externo.
+    pub(crate) fn current_status(&self) -> GadgetsDeviceBridgesStatusV1 {
+        let guard = match self.status.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clone()
+    }
+
+    /// Sonda `adb.exe` / aparelhos USB autorizados e portas seriais Win32 ativas sem modificar estado externo.
+    ///
+    /// # Parâmetros
+    /// - `conn`: preferências configuradas pelo usuário (`adbPath`, etc., entrada).
+    ///
+    /// # Retorno
+    /// Snapshot atualizado das portas COM e aparelhos ADB encontrados.
+    pub(crate) fn probe_bridges(
+        &self,
+        conn: &GadgetsConnectionConfigV1,
+    ) -> GadgetsDeviceBridgesStatusV1 {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+
+        let adb_exe = resolve_adb_executable(&conn.adb_path);
+        let apk_bundled = resolve_tokibi_companion_apk().is_some();
+        let serial_ports = list_windows_serial_ports();
+        let (adb_available, detected_adb_path, mut adb_devices, adb_status, adb_err) = match adb_exe {
+            Some(ref exe_path) => {
+                ensure_adb_server_started(exe_path);
+                match run_adb_devices_probe(exe_path) {
+                    Ok(devices) => {
+                        let st = if devices.iter().any(|d| d.state == "device") {
+                            "ready".to_owned()
+                        } else {
+                            "no_device".to_owned()
+                        };
+                        (
+                            true,
+                            sanitize_plain_text(&exe_path.to_string_lossy(), 200),
+                            devices,
+                            st,
+                            None,
+                        )
+                    }
+                    Err(code) => (
+                        true,
+                        sanitize_plain_text(&exe_path.to_string_lossy(), 200),
+                        Vec::new(),
+                        "error".to_owned(),
+                        Some(code),
+                    ),
+                }
+            }
+            None => (
+                false,
+                String::new(),
+                Vec::new(),
+                "adb_missing".to_owned(),
+                Some("adb_executable_not_found"),
+            ),
+        };
+
+        if let Some(ref exe_path) = adb_exe {
+            // Verifica túneis adb reverse já ativos nos aparelhos autorizados para refletir estado real na UI.
+            for dev in &mut adb_devices {
+                if dev.state == "device" {
+                    dev.reverse_bound = is_device_reverse_bound(exe_path, &dev.serial);
+                }
+            }
+        }
+
+        let apk_installed_on_target = match (adb_exe.as_ref(), adb_devices.iter().find(|d| d.state == "device")) {
+            (Some(exe), Some(dev)) => {
+                let wanted = sanitize_adb_serial(&conn.selected_adb_serial)
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| dev.serial.clone());
+                is_tokibi_apk_installed_on_device(exe, &wanted)
+            }
+            _ => false,
+        };
+
+        let _ = self.diagnostics.record(LogEvent {
+            component: "gadgets_device_bridge",
+            event: "gadgets_hub.bridge.probe",
+            severity: if adb_err.is_none() {
+                LogSeverity::Info
+            } else {
+                LogSeverity::Warn
+            },
+            operation_id: &op_id,
+            stage: "probe",
+            outcome: if adb_err.is_none() {
+                "completed"
+            } else {
+                "degraded"
+            },
+            error_code: adb_err,
+            provider_id: Some("adb_serial"),
+            platform_code: Some((serial_ports.len() as i64) * 100 + adb_devices.len() as i64),
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        });
+
+        let mut guard = match self.status.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.detected_adb_path = detected_adb_path;
+        guard.adb_available = adb_available;
+        guard.adb_devices = adb_devices;
+        guard.adb_last_sync_status = adb_status;
+        guard.adb_last_error_code = adb_err.map(str::to_owned);
+        guard.serial_ports = serial_ports;
+        guard.apk_bundled = apk_bundled;
+        guard.apk_installed_on_target = apk_installed_on_target;
+        guard.clone()
+    }
+
+    /// Pareia o aparelho Android via USB `adb reverse tcp:<remote> tcp:<local>` e opcionalmente abre a página no WebView.
+    ///
+    /// # Parâmetros
+    /// - `conn`: preferências ADB configuradas (`adbPath`, `selectedAdbSerial`, `adbReversePort`, entrada).
+    /// - `loopback_port`: porta real onde o listener HTTP `127.0.0.1` do Tokibi está ativo (entrada).
+    /// - `active_page_id`: página atual sanitizada selecionada para exibição imediata no Android (entrada).
+    /// - `open_on_device`: força lançamento seguro da URL loopback local `am start ...VIEW` (entrada).
+    ///
+    /// # Retorno
+    /// Estado atualizado das bridges em `Ok(...)` ou código de erro estável na falha.
+    pub(crate) fn sync_adb_device(
+        &self,
+        conn: &GadgetsConnectionConfigV1,
+        loopback_port: u16,
+        active_page_id: &str,
+        open_on_device: bool,
+    ) -> Result<GadgetsDeviceBridgesStatusV1, String> {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+
+        let Some(adb_exe) = resolve_adb_executable(&conn.adb_path) else {
+            self.record_adb_failure(&op_id, "adb_missing", "adb_executable_not_found", started);
+            return Err("adb_executable_not_found".to_owned());
+        };
+        ensure_adb_server_started(&adb_exe);
+        let mut devices = run_adb_devices_probe(&adb_exe).map_err(|e| {
+            self.record_adb_failure(&op_id, "error", e, started);
+            e.to_owned()
+        })?;
+
+        let selected = sanitize_adb_serial(&conn.selected_adb_serial).unwrap_or_default();
+        let target_serial = if !selected.is_empty() {
+            devices
+                .iter()
+                .find(|d| d.serial == selected && d.state == "device")
+                .map(|d| d.serial.clone())
+        } else {
+            devices
+                .iter()
+                .find(|d| d.state == "device")
+                .map(|d| d.serial.clone())
+        };
+
+        let Some(serial) = target_serial else {
+            let err_code = if devices.iter().any(|d| d.state == "unauthorized") {
+                "adb_device_unauthorized"
+            } else {
+                "adb_no_online_device"
+            };
+            {
+                let mut guard = match self.status.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.adb_available = true;
+                guard.detected_adb_path = sanitize_plain_text(&adb_exe.to_string_lossy(), 200);
+                guard.adb_devices = devices;
+                guard.adb_last_sync_status = "no_device".to_owned();
+                guard.adb_last_error_code = Some(err_code.to_owned());
+            }
+            self.record_adb_failure(&op_id, "no_device", err_code, started);
+            return Err(err_code.to_owned());
+        };
+
+        let local_port = loopback_port.max(1024);
+        let remote_port = if conn.adb_reverse_port >= 1024 {
+            conn.adb_reverse_port
+        } else {
+            local_port
+        };
+        let remote_spec = format!("tcp:{remote_port}");
+        let local_spec = format!("tcp:{local_port}");
+        if let Err(code) = run_adb_bounded(
+            &adb_exe,
+            &["-s", &serial, "reverse", &remote_spec, &local_spec],
+        ) {
+            self.record_adb_failure(&op_id, "error", code, started);
+            return Err(code.to_owned());
+        }
+
+        let mut apk_installed = is_tokibi_apk_installed_on_device(&adb_exe, &serial);
+        if open_on_device || conn.adb_auto_open_url {
+            let clean_page: String = active_page_id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                .take(48)
+                .collect();
+            let page_suffix = if clean_page.is_empty() {
+                "home".to_owned()
+            } else {
+                clean_page
+            };
+            let deep_link = format!("tokibi://companion?page={page_suffix}");
+            let host_extra = format!("http://127.0.0.1:{remote_port}");
+            let launched_apk = if apk_installed {
+                run_adb_bounded(
+                    &adb_exe,
+                    &[
+                        "-s",
+                        &serial,
+                        "shell",
+                        "am",
+                        "start",
+                        "-a",
+                        "android.intent.action.VIEW",
+                        "-n",
+                        "com.tokibi.companion/.MainActivity",
+                        "-d",
+                        &deep_link,
+                        "--es",
+                        "tokibi_host",
+                        &host_extra,
+                    ],
+                )
+                .is_ok()
+            } else {
+                false
+            };
+            if !launched_apk {
+                apk_installed = false;
+                let browser_url = format!("http://127.0.0.1:{remote_port}/?page={page_suffix}");
+                let _ = run_adb_bounded(
+                    &adb_exe,
+                    &[
+                        "-s",
+                        &serial,
+                        "shell",
+                        "am",
+                        "start",
+                        "-a",
+                        "android.intent.action.VIEW",
+                        "-d",
+                        &browser_url,
+                    ],
+                );
+            }
+        }
+
+        for d in &mut devices {
+            if d.serial == serial {
+                d.reverse_bound = true;
+            }
+        }
+
+        let _ = self.diagnostics.record(LogEvent {
+            component: "gadgets_device_bridge",
+            event: "gadgets_hub.bridge.adb_sync",
+            severity: LogSeverity::Info,
+            operation_id: &op_id,
+            stage: "reverse",
+            outcome: "succeeded",
+            error_code: None,
+            provider_id: Some("adb"),
+            platform_code: Some(i64::from(remote_port)),
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        });
+
+        let mut guard = match self.status.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.adb_available = true;
+        guard.detected_adb_path = sanitize_plain_text(&adb_exe.to_string_lossy(), 200);
+        guard.adb_devices = devices;
+        guard.adb_last_sync_epoch = Some(current_unix_epoch_seconds());
+        guard.adb_last_sync_status = "synced".to_owned();
+        guard.adb_last_error_code = None;
+        guard.apk_bundled = resolve_tokibi_companion_apk().is_some();
+        guard.apk_installed_on_target = apk_installed;
+        Ok(guard.clone())
+    }
+
+    /// Instala o pacote oficial `.apk` companheiro (`com.tokibi.companion`) no Android conectado via `adb install -r`
+    /// e já vincula o túnel `adb reverse` para a porta loopback ativa do Desktop.
+    ///
+    /// # Parâmetros
+    /// - `conn`: configuração atual das bridges (`adbPath`, `selectedAdbSerial`, `adbReversePort`, entrada).
+    /// - `loopback_port`: porta loopback HTTP ativa no Desktop (`1024..=65534`, entrada).
+    ///
+    /// # Retorno
+    /// Snapshot atualizado com `apkInstalledOnTarget = true` ou código de falha estável.
+    pub(crate) fn install_android_apk(
+        &self,
+        conn: &GadgetsConnectionConfigV1,
+        loopback_port: u16,
+    ) -> Result<GadgetsDeviceBridgesStatusV1, String> {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+
+        let Some(apk_path) = resolve_tokibi_companion_apk() else {
+            let mut guard = match self.status.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.apk_bundled = false;
+            guard.apk_install_status = "error".to_owned();
+            guard.apk_last_error_code = Some("android_apk_not_built".to_owned());
+            return Err("android_apk_not_built".to_owned());
+        };
+        let Some(adb_exe) = resolve_adb_executable(&conn.adb_path) else {
+            self.record_adb_failure(&op_id, "adb_missing", "adb_executable_not_found", started);
+            return Err("adb_executable_not_found".to_owned());
+        };
+        ensure_adb_server_started(&adb_exe);
+        let mut devices = run_adb_devices_probe(&adb_exe).map_err(|e| {
+            self.record_adb_failure(&op_id, "error", e, started);
+            e.to_owned()
+        })?;
+        let selected = sanitize_adb_serial(&conn.selected_adb_serial).unwrap_or_default();
+        let target_serial = if !selected.is_empty() {
+            devices
+                .iter()
+                .find(|d| d.serial == selected && d.state == "device")
+                .map(|d| d.serial.clone())
+        } else {
+            devices
+                .iter()
+                .find(|d| d.state == "device")
+                .map(|d| d.serial.clone())
+        };
+        let Some(serial) = target_serial else {
+            let err_code = if devices.iter().any(|d| d.state == "unauthorized") {
+                "adb_device_unauthorized"
+            } else {
+                "adb_no_online_device"
+            };
+            let mut guard = match self.status.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.adb_available = true;
+            guard.adb_devices = devices;
+            guard.apk_bundled = true;
+            guard.apk_install_status = "error".to_owned();
+            guard.apk_last_error_code = Some(err_code.to_owned());
+            return Err(err_code.to_owned());
+        };
+
+        let apk_arg = apk_path.to_string_lossy().into_owned();
+        if let Err(code) = run_adb_with_timeout(
+            &adb_exe,
+            &["-s", &serial, "install", "-r", &apk_arg],
+            ADB_INSTALL_TIMEOUT,
+        ) {
+            let mut guard = match self.status.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.apk_bundled = true;
+            guard.apk_install_status = "error".to_owned();
+            guard.apk_last_error_code = Some(code.to_owned());
+            self.record_adb_failure(&op_id, "error", code, started);
+            return Err(code.to_owned());
+        }
+
+        let local_port = loopback_port.max(1024);
+        let remote_port = if conn.adb_reverse_port >= 1024 {
+            conn.adb_reverse_port
+        } else {
+            local_port
+        };
+        let remote_spec = format!("tcp:{remote_port}");
+        let local_spec = format!("tcp:{local_port}");
+        let reverse_ok = run_adb_bounded(
+            &adb_exe,
+            &["-s", &serial, "reverse", &remote_spec, &local_spec],
+        )
+        .is_ok();
+        if reverse_ok {
+            for dev in &mut devices {
+                if dev.serial == serial {
+                    dev.reverse_bound = true;
+                }
+            }
+        }
+
+        let _ = self.diagnostics.record(LogEvent {
+            component: "gadgets_device_bridge",
+            event: "gadgets_hub.bridge.adb_install_apk",
+            severity: LogSeverity::Info,
+            operation_id: &op_id,
+            stage: "install",
+            outcome: "succeeded",
+            error_code: None,
+            provider_id: Some("adb"),
+            platform_code: None,
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        });
+
+        let mut guard = match self.status.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.adb_available = true;
+        guard.detected_adb_path = sanitize_plain_text(&adb_exe.to_string_lossy(), 200);
+        guard.adb_devices = devices;
+        if reverse_ok {
+            guard.adb_last_sync_status = "synced".to_owned();
+            guard.adb_last_sync_epoch = Some(current_unix_epoch_seconds());
+        }
+        guard.apk_bundled = true;
+        guard.apk_installed_on_target = true;
+        guard.apk_install_status = "installed".to_owned();
+        guard.apk_last_error_code = None;
+        Ok(guard.clone())
+    }
+
+    /// Renderiza a página em quadro `480×320 RGB565` (ou JSON compacto `TKB1`) e envia ao `ESP32-S3` via Serial COM ou Wi-Fi TCP.
+    ///
+    /// # Parâmetros
+    /// - `page`: página selecionada no configurador do Hub (entrada).
+    /// - `config`: configuração persistida completa incluindo tema e bridge `connection` (entrada).
+    /// - `signals`: sinais ao vivo de clima, mídia, foco e Companion `1:1` (entrada).
+    /// - `system`: telemetria nativa Windows atual (entrada).
+    /// - `hhmm`: relógio local `"HH:MM"` formatado (entrada).
+    /// - `frame_format_override`: formato opcional (`"rgb565_full"` ou `"state_json"`, entrada).
+    ///
+    /// # Retorno
+    /// Estado atualizado com transporte utilizado, porta/host e bytes enviados.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn push_esp32_frame(
+        &self,
+        page: &GadgetsPageV1,
+        config: &GadgetsPersistedConfigV1,
+        signals: &GadgetsLiveSignalsV1,
+        system: &GadgetsSystemTelemetryV1,
+        hhmm: &str,
+        frame_format_override: Option<&str>,
+    ) -> Result<GadgetsDeviceBridgesStatusV1, String> {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+        let conn = &config.general.connection;
+        let fmt = frame_format_override
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&conn.esp32_frame_format);
+        let packet = build_esp32_wire_packet(fmt, page, config, signals, system, hhmm)
+            .map_err(str::to_owned)?;
+        let packet_bytes = u32::try_from(packet.len()).unwrap_or(u32::MAX);
+
+        let serial_ports = list_windows_serial_ports();
+        let resolved_port = if !conn.esp32_serial_port.trim().is_empty() {
+            sanitize_serial_port_name(&conn.esp32_serial_port).ok()
+        } else {
+            serial_ports.first().map(|p| p.port_name.clone())
+        };
+        let resolved_wifi_host = sanitize_ping_host(&conn.esp32_wifi_host).unwrap_or_default();
+        let wifi_port = if conn.esp32_wifi_port >= 1024 {
+            conn.esp32_wifi_port
+        } else {
+            8_765
+        };
+
+        let mode = conn.esp32_transport.as_str();
+        let use_serial = match mode {
+            "serial" => true,
+            "wifi" => false,
+            _ => resolved_port.is_some(),
+        };
+
+        let (transport_name, target_label, send_res) = if use_serial {
+            if let Some(port) = resolved_port {
+                let baud = sanitize_esp32_baud_rate(conn.esp32_baud_rate);
+                let res = write_serial_frame_win32(&port, baud, &packet);
+                ("serial".to_owned(), port, res)
+            } else {
+                (
+                    "none".to_owned(),
+                    String::new(),
+                    Err("esp32_serial_port_not_found"),
+                )
+            }
+        } else if !resolved_wifi_host.is_empty() {
+            let label = format!("{resolved_wifi_host}:{wifi_port}");
+            let res = write_wifi_tcp_frame(&resolved_wifi_host, wifi_port, &packet);
+            ("wifi".to_owned(), label, res)
+        } else {
+            (
+                "none".to_owned(),
+                String::new(),
+                Err("esp32_no_transport_target"),
+            )
+        };
+
+        match send_res {
+            Ok(()) => {
+                let _ = self.diagnostics.record(LogEvent {
+                    component: "gadgets_device_bridge",
+                    event: "gadgets_hub.bridge.esp32_push",
+                    severity: LogSeverity::Info,
+                    operation_id: &op_id,
+                    stage: if transport_name == "serial" {
+                        "serial_write"
+                    } else {
+                        "wifi_tcp_write"
+                    },
+                    outcome: "succeeded",
+                    error_code: None,
+                    provider_id: Some("esp32_s3"),
+                    platform_code: Some(i64::from(packet_bytes)),
+                    duration_ms: Some(started.elapsed().as_millis() as u64),
+                });
+                let mut guard = match self.status.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.serial_ports = serial_ports;
+                guard.esp32_last_sync_epoch = Some(current_unix_epoch_seconds());
+                guard.esp32_last_transport = transport_name;
+                guard.esp32_last_target = target_label;
+                guard.esp32_last_bytes = packet_bytes;
+                guard.esp32_last_sync_status = "sent".to_owned();
+                guard.esp32_last_error_code = None;
+                Ok(guard.clone())
+            }
+            Err(code) => {
+                let _ = self.diagnostics.record(LogEvent {
+                    component: "gadgets_device_bridge",
+                    event: "gadgets_hub.bridge.esp32_push",
+                    severity: LogSeverity::Warn,
+                    operation_id: &op_id,
+                    stage: "write",
+                    outcome: "failed",
+                    error_code: Some(code),
+                    provider_id: Some("esp32_s3"),
+                    platform_code: Some(i64::from(packet_bytes)),
+                    duration_ms: Some(started.elapsed().as_millis() as u64),
+                });
+                let mut guard = match self.status.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard.serial_ports = serial_ports;
+                guard.esp32_last_transport = transport_name;
+                guard.esp32_last_target = target_label;
+                guard.esp32_last_sync_status = if code.contains("not_found") || code.contains("no_transport") {
+                    "no_target".to_owned()
+                } else {
+                    "error".to_owned()
+                };
+                guard.esp32_last_error_code = Some(code.to_owned());
+                Err(code.to_owned())
+            }
+        }
+    }
+
+    /// Registra falha ou ausência de dispositivo ADB no logger operacional local sem dados pessoais.
+    ///
+    /// # Parâmetros
+    /// - `op_id`: identificador correlacionado da operação (entrada).
+    /// - `status`: desfecho resumido (`"adb_missing"`, `"no_device"` ou `"error"`, entrada).
+    /// - `err_code`: código estável fechado da falha (entrada).
+    /// - `started`: instante inicial para calcular duração total em ms (entrada).
+    fn record_adb_failure(
+        &self,
+        op_id: &str,
+        status: &'static str,
+        err_code: &'static str,
+        started: Instant,
+    ) {
+        let _ = self.diagnostics.record(LogEvent {
+            component: "gadgets_device_bridge",
+            event: "gadgets_hub.bridge.adb_sync",
+            severity: LogSeverity::Warn,
+            operation_id: op_id,
+            stage: "reverse",
+            outcome: status,
+            error_code: Some(err_code),
+            provider_id: Some("adb"),
+            platform_code: None,
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        });
+    }
+}
+
+/// Resolve caminho seguro e existente do binário `adb.exe` sem abrir shell nem aceitar caminhos UNC.
+fn resolve_adb_executable(configured_path: &str) -> Option<PathBuf> {
+    if let Ok(clean) = sanitize_adb_executable_path(configured_path) {
+        if !clean.is_empty() {
+            let p = PathBuf::from(clean);
+            if p.is_file() {
+                return Some(p);
+            }
+            return None;
+        }
+    } else if !configured_path.trim().is_empty() {
+        return None;
+    }
+
+    let mut candidates = Vec::new();
+    for env_key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+        if let Some(sdk_dir) = std::env::var_os(env_key) {
+            candidates.push(PathBuf::from(sdk_dir).join("platform-tools").join("adb.exe"));
+        }
+    }
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+        let local_root = PathBuf::from(local_app);
+        candidates.push(local_root.join("Android").join("Sdk").join("platform-tools").join("adb.exe"));
+        candidates.push(local_root.join("Microsoft").join("WinGet").join("Links").join("adb.exe"));
+    }
+    if let Some(user_home) = std::env::var_os("USERPROFILE") {
+        let home_root = PathBuf::from(user_home);
+        candidates.push(home_root.join("scoop").join("shims").join("adb.exe"));
+        candidates.push(home_root.join("scoop").join("apps").join("adb").join("current").join("adb.exe"));
+    }
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("resources").join("platform-tools").join("adb.exe"));
+            candidates.push(exe_dir.join("resources").join("adb.exe"));
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest_dir.join("resources").join("platform-tools").join("adb.exe"));
+    candidates.push(manifest_dir.join("resources").join("adb.exe"));
+    candidates.push(PathBuf::from(r"C:\Program Files\Android\Android Studio\platform-tools\adb.exe"));
+    candidates.push(PathBuf::from(r"C:\Android\platform-tools\adb.exe"));
+    candidates.push(PathBuf::from(r"C:\platform-tools\adb.exe"));
+    if let Some(path_var) = std::env::var_os("PATH") {
+        // Inspeciona somente entradas locais do PATH que contenham `adb.exe` regular (ignora UNC).
+        for entry in std::env::split_paths(&path_var) {
+            let s = entry.to_string_lossy();
+            if s.starts_with(r"\\") {
+                continue;
+            }
+            candidates.push(entry.join("adb.exe"));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Executa `adb.exe devices -l` e converte a lista textual retornada pelo servidor ADB.
+fn run_adb_devices_probe(adb_exe: &Path) -> Result<Vec<GadgetsAdbDeviceV1>, &'static str> {
+    let stdout = run_adb_bounded(adb_exe, &["devices", "-l"])?;
+    Ok(parse_adb_devices_output(&stdout))
+}
+
+/// Analisa puramente a saída de `adb devices -l` extraindo serial, estado (`device`/`unauthorized`/`offline`) e modelo.
+///
+/// # Parâmetros
+/// - `stdout`: saída textual emitida pelo binário `adb.exe` (entrada).
+///
+/// # Retorno
+/// Lista limitada a `8` entradas higienizadas sem flags ou caminhos perigosos.
+pub(crate) fn parse_adb_devices_output(stdout: &str) -> Vec<GadgetsAdbDeviceV1> {
+    let mut devices = Vec::new();
+    // Percorre linhas válidas ignorando cabeçalho "List of devices attached" e avisos de inicialização do daemon.
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if line.is_empty()
+            || line.starts_with("List of devices")
+            || line.starts_with('*')
+        {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(raw_serial) = parts.next() else {
+            continue;
+        };
+        let Ok(serial) = sanitize_adb_serial(raw_serial) else {
+            continue;
+        };
+        if serial.is_empty() {
+            continue;
+        }
+        let raw_state = parts.next().unwrap_or("offline");
+        let state = match raw_state {
+            "device" | "unauthorized" | "offline" | "recovery" => raw_state.to_owned(),
+            _ => sanitize_plain_text(raw_state, 24),
+        };
+        let mut model = String::new();
+        let mut transport_id = String::new();
+        for tok in parts {
+            if let Some(v) = tok.strip_prefix("model:") {
+                model = sanitize_plain_text(&v.replace('_', " "), 40);
+            } else if let Some(v) = tok.strip_prefix("transport_id:") {
+                transport_id = sanitize_plain_text(v, 16);
+            }
+        }
+        devices.push(GadgetsAdbDeviceV1 {
+            serial,
+            state,
+            model,
+            transport_id,
+            reverse_bound: false,
+        });
+        if devices.len() >= 8 {
+            break;
+        }
+    }
+    devices
+}
+
+/// Resolve caminho fixo seguro do `.apk` companheiro oficial sem aceitar caminhos vindos da UI.
+fn resolve_tokibi_companion_apk() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("tokibi-companion.apk"));
+            candidates.push(dir.join("tokibi-companion.apk"));
+        }
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest_dir.join("resources").join("tokibi-companion.apk"));
+    candidates.push(manifest_dir.join("../../android/app/build/outputs/apk/release/app-release-unsigned.apk"));
+    candidates.push(manifest_dir.join("../../android/app/build/outputs/apk/debug/app-debug.apk"));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Verifica se o pacote oficial `com.tokibi.companion` já está instalado no aparelho Android alvo.
+fn is_tokibi_apk_installed_on_device(adb_exe: &Path, serial: &str) -> bool {
+    if sanitize_adb_serial(serial).is_err() || serial.is_empty() {
+        return false;
+    }
+    match run_adb_bounded(adb_exe, &["-s", serial, "shell", "pm", "path", TOKIBI_ANDROID_PACKAGE]) {
+        Ok(out) => out.contains("package:"),
+        Err(_) => false,
+    }
+}
+
+/// Verifica se existe ao menos um redirecionamento `tcp:` ativo via `adb reverse --list`.
+fn is_device_reverse_bound(adb_exe: &Path, serial: &str) -> bool {
+    if sanitize_adb_serial(serial).is_err() || serial.is_empty() {
+        return false;
+    }
+    match run_adb_bounded(adb_exe, &["-s", serial, "reverse", "--list"]) {
+        Ok(out) => out.contains("tcp:"),
+        Err(_) => false,
+    }
+}
+
+/// Invoca `adb.exe` diretamente sem shell intermediário, usando o timeout padrão curto.
+fn run_adb_bounded(adb_exe: &Path, args: &[&str]) -> Result<String, &'static str> {
+    run_adb_with_timeout(adb_exe, args, ADB_CMD_TIMEOUT)
+}
+
+/// Inicia previamente `adb.exe start-server` com `Stdio::null()` evitando herança de pipes no daemon background.
+fn ensure_adb_server_started(adb_exe: &Path) {
+    let mut cmd = Command::new(adb_exe);
+    cmd.arg("start-server")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let Ok(mut child) = cmd.spawn() else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // Aguarda encerramento do lançador `start-server` sem matar o daemon em caso de inicialização lenta.
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Invoca `adb.exe` diretamente sem shell intermediário com limite configurável de tempo e saída.
+fn run_adb_with_timeout(
+    adb_exe: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, &'static str> {
+    let mut cmd = Command::new(adb_exe);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let mut child = cmd.spawn().map_err(|_| "adb_spawn_failed")?;
+    let deadline = Instant::now() + timeout;
+    // Aguarda encerramento do comando até o timeout sem bloquear indefinidamente caso o daemon ADB trave.
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let output = child.wait_with_output().map_err(|_| "adb_read_output_failed")?;
+                let mut text = output.stdout;
+                text.truncate(MAX_ADB_OUTPUT_BYTES);
+                if !status.success() {
+                    let err_txt = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+                    if err_txt.contains("unauthorized") {
+                        return Err("adb_device_unauthorized");
+                    }
+                    if err_txt.contains("not found") || err_txt.contains("no devices") {
+                        return Err("adb_no_online_device");
+                    }
+                    if err_txt.contains("daemon") || err_txt.contains("5037") {
+                        return Err("adb_daemon_error");
+                    }
+                    return Err("adb_command_failed");
+                }
+                return Ok(String::from_utf8_lossy(&text).into_owned());
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("adb_command_timeout");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                return Err("adb_wait_failed");
+            }
+        }
+    }
+}
+
+/// Guarda RAII garantindo fechamento de chave aberta no Registro Windows.
+#[cfg(windows)]
+struct RegKeyGuard(windows::Win32::System::Registry::HKEY);
+
+#[cfg(windows)]
+impl Drop for RegKeyGuard {
+    fn drop(&mut self) {
+        // SAFETY: chave aberta com `KEY_READ` exclusivamente neste escopo.
+        unsafe {
+            let _ = windows::Win32::System::Registry::RegCloseKey(self.0);
+        }
+    }
+}
+
+/// Enumera portas seriais ativas (`COMn`) diretamente do Registro Windows sem executar PowerShell/WMIC.
+#[cfg(windows)]
+pub(crate) fn list_windows_serial_ports() -> Vec<GadgetsSerialPortInfoV1> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::WIN32_ERROR;
+    use windows::Win32::System::Registry::{
+        RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+    };
+
+    let subkey: Vec<u16> = r"HARDWARE\DEVICEMAP\SERIALCOMM"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut hkey = HKEY::default();
+    // SAFETY: consulta somente leitura à árvore pública de mapeamento serial do kernel Windows.
+    let err = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey.as_ptr()),
+            Some(0),
+            KEY_READ,
+            &mut hkey,
+        )
+    };
+    if err != WIN32_ERROR(0) {
+        return Vec::new();
+    }
+    let _guard = RegKeyGuard(hkey);
+
+    let mut ports = Vec::new();
+    // Percorre até 64 entradas de registro serial enumerando nome de driver e porta COM alocada.
+    for idx in 0..64u32 {
+        let mut name_buf = [0u16; 128];
+        let mut name_len = name_buf.len() as u32;
+        let mut data_buf = [0u8; 64];
+        let mut data_len = data_buf.len() as u32;
+        let mut val_type = 0u32;
+        // SAFETY: passa buffers dimensionados com comprimentos atualizados a cada iteração.
+        let r = unsafe {
+            RegEnumValueW(
+                hkey,
+                idx,
+                Some(windows::core::PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                Some(&mut val_type),
+                Some(data_buf.as_mut_ptr()),
+                Some(&mut data_len),
+            )
+        };
+        if r != WIN32_ERROR(0) {
+            break;
+        }
+        if val_type != REG_SZ.0 || data_len < 2 {
+            continue;
+        }
+        let u16_len = (data_len as usize) / 2;
+        let port_u16: Vec<u16> = data_buf[..u16_len * 2]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&w| w != 0)
+            .collect();
+        let raw_port = String::from_utf16_lossy(&port_u16);
+        let Ok(clean_port) = sanitize_serial_port_name(&raw_port) else {
+            continue;
+        };
+        let raw_dev = String::from_utf16_lossy(&name_buf[..(name_len as usize).min(name_buf.len())]);
+        let dev_short = sanitize_plain_text(raw_dev.rsplit('\\').next().unwrap_or("Serial Win32"), 40);
+        if !ports.iter().any(|p: &GadgetsSerialPortInfoV1| p.port_name == clean_port) {
+            ports.push(GadgetsSerialPortInfoV1 {
+                port_name: clean_port,
+                device_label: if dev_short.is_empty() {
+                    "USB Serial Win32".to_owned()
+                } else {
+                    dev_short
+                },
+            });
+        }
+    }
+    ports.sort_by_key(|p| {
+        p.port_name
+            .strip_prefix("COM")
+            .and_then(|n| n.parse::<u16>().ok())
+            .unwrap_or(999)
+    });
+    ports
+}
+
+#[cfg(not(windows))]
+pub(crate) fn list_windows_serial_ports() -> Vec<GadgetsSerialPortInfoV1> {
+    Vec::new()
+}
+
+/// Guarda RAII para fechar handle de porta serial COM aberta por `CreateFileW`.
+#[cfg(windows)]
+struct SerialHandleGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for SerialHandleGuard {
+    fn drop(&mut self) {
+        // SAFETY: handle exclusivo retornado por `CreateFileW` fechado uma única vez.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// Abre porta `COMn` via Win32 (`CreateFileW` + `SetCommState` + `WriteFile`) enviando pacote binário `TKB1`.
+#[cfg(windows)]
+fn write_serial_frame_win32(port_name: &str, baud_rate: u32, payload: &[u8]) -> Result<(), &'static str> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Devices::Communication::{
+        GetCommState, PurgeComm, SetCommState, SetCommTimeouts, COMMTIMEOUTS, DCB, DCB_PARITY,
+        DCB_STOP_BITS, PURGE_RXCLEAR, PURGE_TXCLEAR,
+    };
+    use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, OPEN_EXISTING,
+    };
+
+    let clean_port = sanitize_serial_port_name(port_name)?;
+    let device_path: Vec<u16> = format!(r"\\.\{clean_port}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: abre exatamente o dispositivo serial `\\.\COMn` validado em modo exclusivo.
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(device_path.as_ptr()),
+            GENERIC_READ.0 | GENERIC_WRITE.0,
+            FILE_SHARE_MODE(0),
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(|_| "esp32_serial_open_failed")?;
+    let _guard = SerialHandleGuard(handle);
+
+    let mut dcb = DCB {
+        DCBlength: std::mem::size_of::<DCB>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: lê e aplica configuração 8N1 limpa com `_bitfield = 1` (`fBinary = 1`).
+    unsafe {
+        GetCommState(handle, &mut dcb).map_err(|_| "esp32_serial_dcb_get_failed")?;
+        dcb.BaudRate = baud_rate;
+        dcb.ByteSize = 8;
+        dcb.Parity = DCB_PARITY(0);
+        dcb.StopBits = DCB_STOP_BITS(0);
+        dcb._bitfield = 1;
+        SetCommState(handle, &dcb).map_err(|_| "esp32_serial_dcb_set_failed")?;
+        let timeouts = COMMTIMEOUTS {
+            ReadIntervalTimeout: 50,
+            ReadTotalTimeoutMultiplier: 0,
+            ReadTotalTimeoutConstant: 300,
+            WriteTotalTimeoutMultiplier: 0,
+            WriteTotalTimeoutConstant: 2_500,
+        };
+        SetCommTimeouts(handle, &timeouts).map_err(|_| "esp32_serial_timeouts_failed")?;
+        let _ = PurgeComm(handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
+    }
+
+    // Grava o quadro inteiro em fatias de até 16 KiB para não saturar filas de driver USB-CDC/UART.
+    for chunk in payload.chunks(16 * 1024) {
+        let mut written = 0u32;
+        // SAFETY: slice válida na stack/heap acompanhada de `written` inicializado na stack.
+        unsafe {
+            WriteFile(handle, Some(chunk), Some(&mut written), None)
+                .map_err(|_| "esp32_serial_write_failed")?;
+        }
+        if (written as usize) != chunk.len() {
+            return Err("esp32_serial_short_write");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn write_serial_frame_win32(_port_name: &str, _baud_rate: u32, _payload: &[u8]) -> Result<(), &'static str> {
+    Err("esp32_serial_windows_only")
+}
+
+/// Envia quadro binário `TKB1` pela rede local TCP com conexão e I/O limitados para o firmware `ESP32-S3`.
+fn write_wifi_tcp_frame(host: &str, port: u16, payload: &[u8]) -> Result<(), &'static str> {
+    let clean_host = sanitize_ping_host(host)?;
+    if clean_host.is_empty() || port < 1024 {
+        return Err("esp32_wifi_target_invalid");
+    }
+    let addrs: Vec<SocketAddr> = (clean_host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|_| "esp32_wifi_resolve_failed")?
+        .collect();
+    let Some(target) = addrs.first() else {
+        return Err("esp32_wifi_resolve_failed");
+    };
+    let mut stream =
+        TcpStream::connect_timeout(target, ESP32_TCP_TIMEOUT).map_err(|_| "esp32_wifi_connect_failed")?;
+    let _ = stream.set_write_timeout(Some(ESP32_TCP_TIMEOUT));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    stream
+        .write_all(payload)
+        .map_err(|_| "esp32_wifi_write_failed")?;
+    stream.flush().map_err(|_| "esp32_wifi_flush_failed")?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::net::TcpListener;
+    use tokibi_core::esp32_rgb565::{crc32_ieee, ESP32_FRAMEBUFFER_BYTES};
+    use tokibi_core::gadgets_hub::default_gadgets_config;
+
+    #[test]
+    fn parser_adb_devices_extrai_aparelhos_e_rejeita_linhas_ruido() {
+        let sample = "\
+* daemon not running; starting now at tcp:5037\n\
+* daemon started successfully\n\
+List of devices attached\n\
+RZ8M90XXXXX\tdevice product:beyond1 model:SM_G973F device:beyond1 transport_id:2\n\
+192.168.15.88:5555\tunauthorized transport_id:4\n\
+-flag-invalida\tdevice\n\
+";
+        let list = parse_adb_devices_output(sample);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].serial, "RZ8M90XXXXX");
+        assert_eq!(list[0].state, "device");
+        assert_eq!(list[0].model, "SM G973F");
+        assert_eq!(list[0].transport_id, "2");
+        assert_eq!(list[1].serial, "192.168.15.88:5555");
+        assert_eq!(list[1].state, "unauthorized");
+    }
+
+    #[test]
+    fn bridge_esp32_envia_quadro_rgb565_480x320_completo_via_tcp_loopback_com_crc32() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener loopback efêmero");
+        let port = listener.local_addr().expect("addr local").port();
+
+        let server_join = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().expect("aceitar conexao esp32 teste");
+            let mut buf = Vec::with_capacity(19 + ESP32_FRAMEBUFFER_BYTES);
+            conn.read_to_end(&mut buf).expect("ler quadro completo");
+            buf
+        });
+
+        let mut cfg = default_gadgets_config();
+        cfg.general.connection.esp32_transport = "wifi".to_owned();
+        cfg.general.connection.esp32_wifi_host = "127.0.0.1".to_owned();
+        cfg.general.connection.esp32_wifi_port = port;
+        cfg.general.connection.esp32_frame_format = "rgb565_full".to_owned();
+
+        let bridge = GadgetsDeviceBridgeHandle::new(OperationalLogger::unavailable());
+        let st = bridge
+            .push_esp32_frame(
+                &cfg.pages[0],
+                &cfg,
+                &GadgetsLiveSignalsV1::default(),
+                &GadgetsSystemTelemetryV1::default(),
+                "21:00",
+                None,
+            )
+            .expect("envio Wi-Fi RGB565 loopback deve concluir");
+
+        let received = server_join.join().expect("thread servidora");
+        assert_eq!(st.esp32_last_transport, "wifi");
+        assert_eq!(st.esp32_last_bytes as usize, 19 + ESP32_FRAMEBUFFER_BYTES);
+        assert_eq!(received.len(), 19 + ESP32_FRAMEBUFFER_BYTES);
+        assert_eq!(&received[0..4], b"TKB1");
+        let crc = u32::from_le_bytes([received[15], received[16], received[17], received[18]]);
+        assert_eq!(crc32_ieee(&received[19..]), crc);
+    }
+}

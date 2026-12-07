@@ -41,4 +41,86 @@ commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_med
 [[permission]]
 identifier = "allow-top-notch-surface"
 description = "A janela do Top Notch consulta preferências, informa dimensões limitadas e controla a sessão de mídia atual."
-commands.allow = ["top_notch_settings", "top_notch_layout", "top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot"]
+commands.allow = ["top_notch_settings", "top_notch_layout", "top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_agent_focus"]
+
+[[permission]]
+identifier = "allow-agent-controls"
+description = "A janela principal configura provedor, chaves no cofre e gerencia a memória de rotina."
+commands.allow = [
+  "agent_memory_list",
+  "agent_memory_upsert",
+  "agent_memory_delete",
+  "agent_learning_config_set",
+  "agent_set_api_key",
+  "agent_provider_status",
+  "agent_hooks_status",
+  "agent_hook_login",
+  "agent_hook_install_and_login",
+  "agent_host_status",
+  "agent_pinned_list",
+  "agent_pinned_upsert",
+  "agent_pinned_delete",
+]
+
+[[permission]]
+identifier = "allow-agent-surface"
+description = "O Top Notch e o Notch da barra consultam sugestões em cache e acionam ou cancelam tarefas."
+commands.allow = [
+  "agent_host_status",
+  "agent_suggestions",
+  "agent_suggestion_feedback",
+  "agent_pinned_list",
+  "agent_pinned_upsert",
+  "agent_pinned_delete",
+  "agent_run",
+  "agent_cancel",
+  "agent_confirm_step",
+  "top_notch_agent_focus",
+]
+
+[[permission]]
+identifier = "allow-weather-controls"
+description = "A janela principal consulta e configura a previsão do tempo do módulo Gadgets."
+commands.allow = [
+  "get_weather_state",
+  "refresh_weather",
+  "search_weather_cities",
+  "set_weather_location",
+  "set_weather_preferences",
+]
+
+[[permission]]
+identifier = "allow-gadgets-hub-controls"
+description = "A janela principal configura páginas 12x6, atalhos, regras, webhooks LAN TLS, bridges ADB/ESP32-S3 e telemetria do Hub Gadgets."
+commands.allow = [
+  "get_gadgets_hub_state",
+  "get_gadgets_media_playback_state",
+  "save_gadgets_hub_config",
+  "reset_gadgets_hub_config",
+  "apply_gadgets_hub_json",
+  "test_gadgets_shortcut",
+  "test_gadgets_rule",
+  "toggle_gadgets_rules_pause",
+  "rotate_gadgets_webhook_token",
+  "issue_gadgets_qr_pairing_ticket",
+  "push_gadgets_webhook_test",
+  "copy_gadgets_webhook_token",
+  "delete_gadgets_webhook_value",
+  "set_gadgets_webhook_lan",
+  "set_gadgets_active_page",
+  "set_gadgets_telemetry_streaming",
+  "set_gadgets_audio_control",
+  "control_gadgets_media",
+  "trigger_gadgets_companion_interact",
+  "set_gadgets_display_brightness",
+  "set_gadgets_power_plan",
+  "execute_gadgets_deck_command",
+  "probe_gadgets_device_bridges",
+  "sync_gadgets_adb_device",
+  "install_gadgets_android_apk",
+  "push_gadgets_esp32_frame",
+  "refresh_gadgets_ai_telemetry",
+  "preview_gadgets_ai_hook_install",
+  "install_gadgets_ai_hooks",
+  "uninstall_gadgets_ai_hooks",
+]

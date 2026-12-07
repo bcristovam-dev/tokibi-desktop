@@ -1,0 +1,658 @@
+/* Estilos compartilhados de Calendário, Agenda e Previsão do Tempo para Preview Desktop (780x360) e Mobile (12x6) */
+
+.tk-cal-root {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 2.2cqh, 8px);
+  height: 100%;
+  min-height: 0;
+  color: #eef2f6;
+}
+
+.tk-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tk-cal-month {
+  font-size: clamp(13px, 6.2cqh, 17px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #f3f6fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-cal-today-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(125, 143, 168, 0.16);
+  border: 1px solid rgba(125, 143, 168, 0.28);
+  color: #b8c7da;
+  font-size: clamp(9.5px, 3.8cqh, 11px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tk-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: clamp(9px, 3.5cqh, 10.5px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #8291a4;
+}
+
+.tk-cal-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 2px;
+  align-items: center;
+  justify-items: center;
+}
+
+.tk-cal-day {
+  width: min(26px, 90%);
+  height: min(26px, 90%);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: clamp(10px, 4.4cqh, 12.5px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #e6ecf4;
+}
+
+.tk-cal-root.is-compact .tk-cal-day {
+  width: min(21px, 88%);
+  height: min(21px, 88%);
+  font-size: clamp(9px, 4cqh, 11px);
+}
+
+.tk-cal-day.is-outside {
+  color: #6f7c8e;
+  opacity: 0.36;
+}
+
+.tk-cal-day.is-today {
+  background: linear-gradient(135deg, #f5d06e 0%, #ecc672 58%, #dfaa44 100%);
+  color: #10151d;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(236, 198, 114, 0.36);
+}
+
+.tk-agenda-root {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+}
+
+.tk-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tk-soon-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ecc672;
+  background: rgba(236, 198, 114, 0.12);
+  border: 1px solid rgba(236, 198, 114, 0.28);
+}
+
+.tk-agenda-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+}
+
+.tk-agenda-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(125, 143, 168, 0.14);
+  color: #9eb3cc;
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+}
+
+.tk-agenda-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.tk-agenda-copy strong {
+  font-size: clamp(10.5px, 4.4cqh, 12px);
+  font-weight: 600;
+  color: #eef2f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-agenda-copy span {
+  font-size: clamp(9.5px, 3.8cqh, 11px);
+  color: #8a94a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-wx-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(4px, 1.8cqh, 7px);
+  height: 100%;
+  min-height: 0;
+  color: #eef2f6;
+}
+
+.tk-wx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tk-wx-title-grp {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.tk-wx-lbl {
+  font-size: clamp(9px, 3.4cqh, 10.5px);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-wx-place {
+  font-size: clamp(10px, 3.8cqh, 11.5px);
+  color: #9fb0c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-wx-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.tk-wx-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef2f6;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 150px;
+}
+
+.tk-wx-pill-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-wx-pill-btn small {
+  color: #7dd3fc;
+  font-size: 9px;
+  opacity: 0.9;
+}
+
+.tk-wx-icon-btn {
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef2f6;
+  font: inherit;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  padding: 0;
+}
+
+.tk-wx-pill-btn:hover,
+.tk-wx-icon-btn:hover {
+  border-color: rgba(125, 211, 252, 0.45);
+  background: rgba(125, 211, 252, 0.12);
+}
+
+.tk-wx-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tk-wx-hero.is-compact {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.tk-wx-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.tk-wx-root.is-medium .tk-wx-hero-left .weather-icon--hero-sm {
+  width: 40px;
+  height: 40px;
+}
+
+.tk-wx-root.is-full .tk-wx-hero-left .weather-icon--hero {
+  width: clamp(44px, 16cqh, 58px);
+  height: clamp(44px, 16cqh, 58px);
+}
+
+.tk-wx-temp-wrap {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.tk-wx-temp {
+  font-size: clamp(24px, 11.5cqh, 38px);
+  font-weight: 250;
+  letter-spacing: -0.04em;
+  color: #f8fafc;
+}
+
+.tk-wx-hero.is-compact .tk-wx-temp {
+  font-size: clamp(20px, 24cqh, 28px);
+}
+
+.tk-wx-feels {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.tk-wx-hero-nums {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tk-wx-cond {
+  font-size: 10.5px;
+  color: #9fb0c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tk-wx-hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tk-wx-cond-title {
+  font-size: clamp(11px, 4.2cqh, 13.5px);
+  font-weight: 600;
+  color: #eef2f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tk-wx-meta-line {
+  font-size: clamp(9.5px, 3.4cqh, 10.8px);
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tk-wx-meta-line.is-sun {
+  color: #ecc672;
+}
+
+.tk-wx-hourly {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.tk-wx-hourly.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tk-wx-hourly.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.tk-wx-hr-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tk-wx-hr-item .weather-icon--hour {
+  width: 22px;
+  height: 22px;
+}
+
+.tk-wx-hr-time {
+  font-size: 9.5px;
+  color: #8a94a3;
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-wx-hr-temp {
+  font-size: 11px;
+  font-weight: 600;
+  color: #eef2f6;
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-wx-prob {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #60a5fa;
+  line-height: 1;
+}
+
+.tk-wx-prob.is-muted {
+  opacity: 0;
+}
+
+.tk-wx-daily {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.tk-wx-daily.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tk-wx-daily.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tk-wx-day-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  min-width: 0;
+}
+
+.tk-wx-day-item.is-today {
+  background: rgba(236, 198, 114, 0.08);
+  border-color: rgba(236, 198, 114, 0.34);
+}
+
+.tk-wx-day-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.tk-wx-day-item.is-today .tk-wx-day-name {
+  color: #ecc672;
+}
+
+.tk-wx-day-item .weather-icon--day {
+  width: 22px;
+  height: 22px;
+}
+
+.tk-wx-day-temps {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-wx-day-temps strong {
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.tk-wx-day-temps span {
+  color: #7c899b;
+}
+
+.tk-wx-mini-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tk-wx-mini-day-chip {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  font-size: 9.5px;
+  color: #b7c4d6;
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-wx-err-banner {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(232, 74, 88, 0.14);
+  border: 1px solid rgba(232, 74, 88, 0.34);
+  color: #fca5a5;
+  font-size: 10px;
+}
+
+.tk-wx-popover {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: 12px;
+  background: rgba(9, 13, 20, 0.96);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+}
+
+.tk-wx-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #eef2f6;
+}
+
+.tk-wx-pop-form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tk-wx-pop-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef2f6;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.tk-wx-pop-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #eef2f6;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tk-wx-pop-btn.is-primary {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.tk-wx-pop-status.is-err {
+  font-size: 10px;
+  color: #fda4af;
+}
+
+.tk-wx-pop-hint {
+  font-size: 10px;
+  color: #8a94a3;
+}
+
+.tk-wx-pop-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tk-wx-cand-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: #eef2f6;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tk-wx-cand-btn:hover {
+  border-color: rgba(46, 224, 182, 0.45);
+  background: rgba(46, 224, 182, 0.1);
+}
+
+.tk-wx-cand-btn small {
+  color: #8a94a3;
+  font-size: 10px;
+}
+
+.tk-sun-root {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+}
+
+.tk-sun-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tk-sun-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tk-sun-stat.is-right {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.tk-sun-stat span {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #8a94a3;
+}
+
+.tk-sun-stat strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: #eef2f6;
+}

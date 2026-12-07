@@ -56,12 +56,55 @@
   object-fit: cover;
 }
 .taskbar-live-notch-copy { display: grid; min-width: 0; flex: 1; gap: 1px; }
-.taskbar-live-notch-copy strong {
-  overflow: hidden;
+.taskbar-live-notch-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   line-height: 1.15;
+}
+.taskbar-live-notch-source {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.taskbar-live-notch-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #65d59e;
+}
+.taskbar-live-notch-slot[data-agent-phase="acting"],
+.taskbar-live-notch-slot[data-agent-phase="thinking"] {
+  border-color: #d8b37466;
+}
+.taskbar-live-notch-slot[data-agent-phase="awaiting_approval"] {
+  border-color: #e9b46799;
+}
+.taskbar-live-notch-slot[data-agent-phase="acting"] .taskbar-live-notch-dot,
+.taskbar-live-notch-slot[data-agent-phase="thinking"] .taskbar-live-notch-dot {
+  display: inline-block;
+  animation: taskbar-agent-pulse 1.5s ease-in-out infinite;
+}
+.taskbar-live-notch-slot[data-agent-phase="awaiting_approval"] .taskbar-live-notch-dot {
+  display: inline-block;
+  background: #e9b467;
+}
+.taskbar-live-notch-slot[data-agent-phase="done"] .taskbar-live-notch-dot {
+  display: inline-block;
+  background: #65d59e;
+}
+.taskbar-live-notch-slot[data-agent-phase="error"] .taskbar-live-notch-dot,
+.taskbar-live-notch-slot[data-agent-phase="cancelled"] .taskbar-live-notch-dot {
+  display: inline-block;
+  background: #ef7b6c;
+}
+@keyframes taskbar-agent-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.82); }
 }
 .taskbar-live-notch-ticker {
   display: block;

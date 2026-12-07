@@ -1,0 +1,8 @@
+[package]
+name = "tokibi-core"
+version = "0.1.6"
+edition = "2024"
+
+[dependencies]
+tokibi-contracts = { path = "../tokibi-contracts" }
+

@@ -51,7 +51,9 @@ fn sync_cursor_area() -> Result<(), String> {
         (area.ignores_cursor != Some(ignores_cursor)).then(|| (area.window.clone(), ignores_cursor))
     });
     if let Some((window, ignores_cursor)) = update {
-        window.set_ignore_cursor_events(ignores_cursor).map_err(|error| error.to_string())?;
+        window
+            .set_ignore_cursor_events(ignores_cursor)
+            .map_err(|error| error.to_string())?;
         CURSOR_AREA.with_borrow_mut(|area| {
             if let Some(area) = area {
                 area.ignores_cursor = Some(ignores_cursor);
@@ -212,7 +214,9 @@ pub fn top_notch_browser_status(
 /// # Parâmetros
 /// - `window`: origem do comando, restrita à janela de ajustes do Tokibi.
 #[tauri::command]
-pub fn top_notch_browser_setup(window: WebviewWindow) -> Result<crate::browser_setup::BrowserSetup, String> {
+pub fn top_notch_browser_setup(
+    window: WebviewWindow,
+) -> Result<crate::browser_setup::BrowserSetup, String> {
     require_main(&window)?;
     crate::browser_setup::open_extensions(window.app_handle())
 }
@@ -273,7 +277,8 @@ pub fn top_notch_preview_active(
 /// Autoriza apenas as superfícies que exibem mídia e clima do Notch.
 /// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado e `main` só acessa enquanto a prévia está aberta.
 fn require_data_surface(window: &WebviewWindow) -> Result<(), String> {
-    if (crate::taskbar::is_surface_label(window.label()) && crate::taskbar::notch_is_enabled(window.app_handle()))
+    if (crate::taskbar::is_surface_label(window.label())
+        && crate::taskbar::notch_is_enabled(window.app_handle()))
         || (window.label() == "main" && preview_is_active(window.app_handle()))
     {
         Ok(())
@@ -330,7 +335,11 @@ pub fn top_notch_set(
         .get_webview_window(LABEL)
         .ok_or("A janela do Top Notch não está disponível.")?;
     surface
-        .emit_to(EventTarget::webview_window(LABEL), "top-notch-settings", settings)
+        .emit_to(
+            EventTarget::webview_window(LABEL),
+            "top-notch-settings",
+            settings,
+        )
         .map_err(|error| error.to_string())?;
     if !enabled {
         surface.hide().map_err(|error| error.to_string())?;
@@ -418,24 +427,22 @@ pub fn top_notch_layout(
     if !(250..=SURFACE_WIDTH).contains(&width) || !(34..=SURFACE_HEIGHT).contains(&height) {
         return Err("Dimensões do Top Notch fora do intervalo permitido.".into());
     }
-    if !state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .enabled
-    {
+    if !state.0.lock().map_err(|error| error.to_string())?.enabled {
         return Ok(());
     }
 
     let monitor = window
         .primary_monitor()
         .map_err(|error| error.to_string())?
-        .or(window.current_monitor().map_err(|error| error.to_string())?)
+        .or(window
+            .current_monitor()
+            .map_err(|error| error.to_string())?)
         .ok_or("Nenhum monitor disponível para o Top Notch.")?;
     let scale = monitor.scale_factor();
     let monitor_size = monitor.size();
     let surface_width = ((f64::from(SURFACE_WIDTH) * scale).round() as u32).min(monitor_size.width);
-    let surface_height = ((f64::from(SURFACE_HEIGHT) * scale).round() as u32).min(monitor_size.height);
+    let surface_height =
+        ((f64::from(SURFACE_HEIGHT) * scale).round() as u32).min(monitor_size.height);
     let requested_width = ((f64::from(width) * scale).round() as u32).min(surface_width);
     let requested_height = ((f64::from(height) * scale).round() as u32).min(surface_height);
     let x = monitor.position().x + ((monitor_size.width - surface_width) / 2) as i32;
@@ -503,6 +510,99 @@ pub fn top_notch_layout(
             stop_cursor_tracking(&window);
             return Err(error.to_string());
         }
+    }
+    Ok(())
+}
+
+/// Abre o Top Notch diretamente no módulo `routines` com foco de teclado para entrada imediata.
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação Tauri usada para atualizar o estado compartilhado e focar a janela.
+pub(crate) fn open_agent_surface(app: &tauri::AppHandle) -> Result<(), String> {
+    let settings = Settings {
+        enabled: true,
+        presentation: Presentation::Open,
+        initial_module: Module::Routines,
+    };
+    if let Some(state) = app.try_state::<TopNotchState>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = settings.clone();
+        }
+    }
+    let surface = app
+        .get_webview_window(LABEL)
+        .ok_or("A janela do Top Notch não está disponível.")?;
+    surface
+        .emit_to(
+            EventTarget::webview_window(LABEL),
+            "top-notch-settings",
+            settings,
+        )
+        .map_err(|error| error.to_string())?;
+    surface
+        .emit_to(EventTarget::webview_window(LABEL), "agent-hotkey-open", ())
+        .map_err(|error| error.to_string())?;
+    let _ = surface.set_ignore_cursor_events(false);
+    let _ = surface.show();
+    let _ = surface.set_focus();
+    Ok(())
+}
+
+/// Expande o Top Notch para exibir um pedido de aprovação somente quando ele já está habilitado.
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação Tauri usada para atualizar apresentação sem roubar foco para o input.
+pub(crate) fn open_approval_surface(app: &tauri::AppHandle) -> Result<(), String> {
+    let maybe_settings = if let Some(state) = app.try_state::<TopNotchState>() {
+        if let Ok(mut guard) = state.0.lock() {
+            if !guard.enabled {
+                return Ok(());
+            }
+            guard.presentation = Presentation::Open;
+            guard.initial_module = Module::Routines;
+            Some(guard.clone())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let Some(settings) = maybe_settings else {
+        return Ok(());
+    };
+    let surface = app
+        .get_webview_window(LABEL)
+        .ok_or("A janela do Top Notch não está disponível.")?;
+    surface
+        .emit_to(
+            EventTarget::webview_window(LABEL),
+            "top-notch-settings",
+            settings,
+        )
+        .map_err(|error| error.to_string())?;
+    let _ = surface.set_ignore_cursor_events(false);
+    let _ = surface.show();
+    let _ = surface.set_focus();
+    Ok(())
+}
+
+/// Concede ou libera foco de teclado para o campo de entrada do agente no Top Notch ou na barra.
+///
+/// # Parâmetros
+/// - `window`: superfície autorizada que solicitou foco para digitação.
+/// - `focused`: `true` ao focar o campo de entrada; `false` ao recolher o painel.
+#[tauri::command]
+pub fn top_notch_agent_focus(window: WebviewWindow, focused: bool) -> Result<(), String> {
+    if window.label() != LABEL && !crate::taskbar::is_surface_label(window.label()) {
+        return Err("Operação indisponível nesta janela.".into());
+    }
+    if crate::taskbar::is_surface_label(window.label()) {
+        let _ = window.set_focusable(focused);
+    }
+    if focused {
+        let _ = window.set_ignore_cursor_events(false);
+        let _ = window.set_focus();
     }
     Ok(())
 }

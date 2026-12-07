@@ -1,0 +1,481 @@
+import { buildWeatherIllustrationSvg, isWeatherConditionKind } from "../components/weather-icon.js";
+import {
+  formatWeatherTempValue,
+  type WeatherCityCandidate,
+  type WeatherConditionKind,
+  type WeatherDailyPoint,
+  type WeatherHourlyPoint,
+} from "./weather.js";
+
+/** Célula individual da grade mensal do calendário compartilhado. */
+export interface CalendarGridCell {
+  day: number;
+  isOutside: boolean;
+  isToday: boolean;
+}
+
+/** Modelo puro e imutável de um mês para exibição uniforme no Dock, Preview Desktop e Mobile. */
+export interface CalendarMonthModel {
+  monthYearLabel: string;
+  todayBadgeLabel: string;
+  weekdayHeaders: readonly string[];
+  cells: CalendarGridCell[];
+  rows: 5 | 6;
+}
+
+/** Dados consolidados de previsão do tempo normalizados a partir de `liveSignals` + preferências. */
+export interface WeatherWidgetRenderInput {
+  mode: "auto" | "manual";
+  city: string;
+  region: string;
+  countryCode: string;
+  temperatureUnit: string;
+  forecastModel: string;
+  tempC: number | null;
+  apparentTempC: number | null;
+  highTempC: number | null;
+  lowTempC: number | null;
+  windKmh: number;
+  rainProbPercent: number;
+  humidityPercent: number;
+  condition: string;
+  label: string;
+  errorCode: string | null;
+  sunriseLabel: string;
+  sunsetLabel: string;
+  daylightLabel: string;
+  hourly: WeatherHourlyPoint[];
+  daily: WeatherDailyPoint[];
+}
+
+/** Estado efêmero do seletor de cidade embutido no widget de clima no Preview Desktop e Mobile. */
+export interface WeatherPickerUiState {
+  open: boolean;
+  query: string;
+  busy: boolean;
+  error: string;
+  candidates: WeatherCityCandidate[];
+}
+
+/** Opções de layout e prefixo de eventos para reutilização idêntica entre Preview Desktop e Mobile. */
+export interface CalendarWeatherRenderOptions {
+  prefix: "gh-lp" | "tm";
+  widgetW: number;
+  widgetH: number;
+  isForecast: boolean;
+  picker: WeatherPickerUiState;
+}
+
+const PT_MONTH_NAMES = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+] as const;
+
+const PT_WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+const PT_WEEKDAY_INITIALS = ["D", "S", "T", "Q", "Q", "S", "S"] as const;
+
+/** Escapa caracteres especiais HTML para inserção segura em strings de template sem script.
+ * @param raw Valor bruto exibido ao usuário (entrada).
+ * @returns Texto escapado para conteúdo ou atributo HTML.
+ */
+function escapeSafeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/** Cria estado inicial limpo do seletor rápido de cidade em widgets de clima.
+ * @returns Estado fechado sem candidatos ou mensagens pendentes.
+ */
+export function makeInitialWeatherPickerState(): WeatherPickerUiState {
+  return {
+    open: false,
+    query: "",
+    busy: false,
+    error: "",
+    candidates: [],
+  };
+}
+
+/** Normaliza uma string arbitrária para um dos `10` tipos visuais 3D fechados de clima.
+ * @param raw Código textual de condição (`clear_day`, `storm`, etc., entrada opcional).
+ * @returns Condição fechada segura (padrão `"partly_cloudy"`).
+ */
+export function normalizeWeatherKind(raw: string | undefined): WeatherConditionKind {
+  return isWeatherConditionKind(raw) ? raw : "partly_cloudy";
+}
+
+/** Renderiza um ícone meteorológico 3D animado reutilizando diretamente o construtor SVG canônico do Top Notch.
+ * @param condition Código da condição meteorológica atual ou prevista (entrada).
+ * @param sizeClass Classe CSS de escala (`.weather-icon--hero`, `--hero-sm`, `--hour` ou `--day`, entrada).
+ * @returns Container `span.tokibi-weather-icon` com o SVG 3D animado montado.
+ */
+export function renderWeather3dIconHtml(
+  condition: string | undefined,
+  sizeClass: "weather-icon--hero" | "weather-icon--hero-sm" | "weather-icon--hour" | "weather-icon--day",
+): string {
+  const kind = normalizeWeatherKind(condition);
+  let svgMarkup = "";
+  if (typeof document !== "undefined") {
+    svgMarkup = buildWeatherIllustrationSvg(kind).outerHTML;
+  } else {
+    svgMarkup = `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="14" fill="#fbbf24"/></svg>`;
+  }
+  return `<span class="tokibi-weather-icon ${sizeClass}" data-weather-kind="${escapeSafeHtml(kind)}" aria-hidden="true">${svgMarkup}</span>`;
+}
+
+/** Converte identificador técnico do modelo Open-Meteo em selo curto legível.
+ * @param model Código configurado (`auto`, `ecmwf_ifs025`, `gfs_seamless`, etc., entrada).
+ * @returns Rótulo curto exibido no cabeçalho do painel de previsão.
+ */
+export function formatForecastModelBadge(model: string): string {
+  const clean = String(model || "auto").toLowerCase();
+  if (clean === "ecmwf_ifs025") return "ECMWF";
+  if (clean === "gfs_seamless") return "GFS";
+  if (clean === "icon_seamless") return "ICON";
+  if (clean === "ukmo_seamless") return "UKMO";
+  return "Open-Meteo";
+}
+
+/** Gera matriz mensal completa (35 ou 42 células) espelhando fielmente o Calendário do Top Notch.
+ * @param now Instante de referência local (padrão `new Date()`, entrada).
+ * @returns Modelo com rótulo `Mês Ano`, selo `DiaSem, Dia` e células marcadas (`isOutside`, `isToday`).
+ */
+export function buildCalendarMonthModel(now: Date = new Date()): CalendarMonthModel {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const today = now.getDate();
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevLastDay = new Date(year, month, 0).getDate();
+  const rows: 5 | 6 = firstWeekday + daysInMonth > 35 ? 6 : 5;
+  const totalCells = rows * 7;
+
+  const cells: CalendarGridCell[] = [];
+  // Preenche 35 ou 42 células sequenciais mantendo continuidade com o mês anterior e o próximo.
+  for (let i = 0; i < totalCells; i += 1) {
+    if (i < firstWeekday) {
+      cells.push({
+        day: prevLastDay - firstWeekday + i + 1,
+        isOutside: true,
+        isToday: false,
+      });
+    } else if (i < firstWeekday + daysInMonth) {
+      const day = i - firstWeekday + 1;
+      cells.push({
+        day,
+        isOutside: false,
+        isToday: day === today,
+      });
+    } else {
+      cells.push({
+        day: i - firstWeekday - daysInMonth + 1,
+        isOutside: true,
+        isToday: false,
+      });
+    }
+  }
+
+  return {
+    monthYearLabel: `${PT_MONTH_NAMES[month]} ${year}`,
+    todayBadgeLabel: `${PT_WEEKDAY_SHORT[now.getDay()]}, ${today}`,
+    weekdayHeaders: PT_WEEKDAY_INITIALS,
+    cells,
+    rows,
+  };
+}
+
+/** Renderiza o conteúdo interno do card mensal **Calendário** com círculo dourado em `Hoje`.
+ * @param now Instante local atual para destacar mês e dia corrente (entrada opcional).
+ * @param compact Quando `true`, aperta espaçamentos verticais para células `<= 3` linhas (entrada opcional).
+ * @returns Marcação HTML completa do widget `calendar`.
+ */
+export function renderCalendarMonthWidgetInnerHtml(now: Date = new Date(), compact = false): string {
+  const model = buildCalendarMonthModel(now);
+  return `
+    <div class="tk-cal-root${compact ? " is-compact" : ""}">
+      <div class="tk-cal-head">
+        <strong class="tk-cal-month">${escapeSafeHtml(model.monthYearLabel)}</strong>
+        <span class="tk-cal-today-pill">${escapeSafeHtml(model.todayBadgeLabel)}</span>
+      </div>
+      <div class="tk-cal-weekdays" aria-hidden="true">
+        ${model.weekdayHeaders.map((w) => `<span>${w}</span>`).join("")}
+      </div>
+      <div class="tk-cal-grid rows-${model.rows}">
+        ${model.cells
+          .map(
+            (c) =>
+              `<span class="tk-cal-day${c.isOutside ? " is-outside" : ""}${c.isToday ? " is-today" : ""}">${c.day}</span>`,
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+}
+
+/** Renderiza o conteúdo interno do card **Agenda** no padrão visual `Em breve` do Top Notch e `notch-widget`.
+ * @param compact Quando `true`, reduz enchimentos mantendo leitura legível em blocos baixos `h <= 2` (entrada).
+ * @returns Marcação HTML completa do widget `agenda`.
+ */
+export function renderAgendaSoonWidgetInnerHtml(compact = false): string {
+  return `
+    <div class="tk-agenda-root${compact ? " is-compact" : ""}">
+      <div class="tk-agenda-head">
+        <span class="tk-wx-lbl">AGENDA</span>
+        <span class="tk-soon-pill">EM BREVE</span>
+      </div>
+      <div class="tk-agenda-body">
+        <span class="tk-agenda-ico" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="17" rx="3"/>
+            <path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4"/>
+          </svg>
+        </span>
+        <div class="tk-agenda-copy">
+          <strong>Nenhum calendário conectado</strong>
+          <span>Teams, Outlook e Google Agenda em breve.</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/** Renderiza painel meteorológico completo (Top Notch / `notch-widget`) ou versão compacta conforme tamanho do widget.
+ * @param data Snapshot atual e previsões horárias/diárias do clima (entrada).
+ * @param opts Dimensões `w×h` na grade `12×6`, prefixo de data-attributes e estado do picker de cidade (entrada).
+ * @returns Marcação HTML completa com ícone 3D animado, horas, 5 dias e seletor de cidade inline.
+ */
+export function renderWeatherForecastWidgetInnerHtml(
+  data: WeatherWidgetRenderInput,
+  opts: CalendarWeatherRenderOptions,
+): string {
+  const unit = data.temperatureUnit === "fahrenheit" ? "fahrenheit" : "celsius";
+  const prefix = opts.prefix;
+  const isCompactTile = opts.widgetW <= 4 && opts.widgetH <= 2;
+  const isMediumCard = !isCompactTile && (opts.widgetW <= 4 || opts.widgetH <= 4);
+  const isFullNotch = opts.widgetW >= 5 && opts.widgetH >= 5;
+
+  const cityLabel = [data.city || "São Paulo", data.region || ""].filter(Boolean).join(" · ");
+  const hasTemp = data.tempC !== null && Number.isFinite(data.tempC);
+  const curTemp = hasTemp ? formatWeatherTempValue(data.tempC!, unit, !isFullNotch) : "--°";
+  const hiTxt = data.highTempC !== null ? formatWeatherTempValue(data.highTempC, unit) : "--°";
+  const loTxt = data.lowTempC !== null ? formatWeatherTempValue(data.lowTempC, unit) : "--°";
+  const appTxt = data.apparentTempC !== null ? formatWeatherTempValue(data.apparentTempC, unit) : "";
+  const modelBadge = formatForecastModelBadge(data.forecastModel);
+  const modeTag = data.mode === "manual" ? "Manual" : "Auto";
+
+  const pickerHtml = opts.picker.open
+    ? `
+      <div class="tk-wx-popover" role="dialog" aria-label="Escolher cidade da previsão">
+        <div class="tk-wx-pop-head">
+          <strong>Localidade da previsão</strong>
+          <button type="button" class="tk-wx-icon-btn" data-${prefix}-wx-close="1" title="Fechar" aria-label="Fechar busca de cidade">✕</button>
+        </div>
+        <form class="tk-wx-pop-form" data-${prefix}-wx-form="1">
+          <input
+            type="search"
+            id="${prefix}-wx-city-input"
+            class="tk-wx-pop-input"
+            value="${escapeSafeHtml(opts.picker.query)}"
+            placeholder="Cidade (ex: Curitiba)"
+            autocomplete="off"
+          />
+          <button type="submit" class="tk-wx-pop-btn is-primary"${opts.picker.busy ? " disabled" : ""}>${opts.picker.busy ? "..." : "Buscar"}</button>
+          <button type="button" class="tk-wx-pop-btn" data-${prefix}-wx-auto="1" title="Detecção automática por IP"${opts.picker.busy ? " disabled" : ""}>Auto</button>
+        </form>
+        ${opts.picker.error ? `<div class="tk-wx-pop-status is-err">${escapeSafeHtml(opts.picker.error)}</div>` : ""}
+        <div class="tk-wx-pop-list">
+          ${opts.picker.candidates.length > 0
+            ? opts.picker.candidates
+                .slice(0, 5)
+                .map(
+                  (c, idx) => `
+                  <button type="button" class="tk-wx-cand-btn" data-${prefix}-wx-pick="${idx}">
+                    <span>${escapeSafeHtml(c.name)}</span>
+                    <small>${escapeSafeHtml([c.region, c.countryCode].filter(Boolean).join(", "))}</small>
+                  </button>
+                `,
+                )
+                .join("")
+            : !opts.picker.error
+              ? `<div class="tk-wx-pop-hint">Busque qualquer cidade ou use detecção automática (${escapeSafeHtml(modeTag)}).</div>`
+              : ""}
+        </div>
+      </div>
+    `
+    : "";
+
+  const headerControls = `
+    <div class="tk-wx-actions">
+      <button type="button" class="tk-wx-pill-btn" data-${prefix}-wx-picker="1" title="Trocar cidade da previsão">
+        <span>📍 ${escapeSafeHtml(data.city || "Cidade")}</span>
+        <small>${escapeSafeHtml(modeTag)}</small>
+      </button>
+      <button type="button" class="tk-wx-icon-btn" data-${prefix}-wx-refresh="1" title="Atualizar previsão agora" aria-label="Atualizar previsão">↻</button>
+    </div>
+  `;
+
+  if (isCompactTile) {
+    return `
+      <div class="tk-wx-root is-compact">
+        <div class="tk-wx-head">
+          <span class="tk-wx-lbl">${escapeSafeHtml(data.city || "CLIMA")} · ${escapeSafeHtml(modelBadge)}</span>
+          <div class="tk-wx-actions">
+            <button type="button" class="tk-wx-icon-btn" data-${prefix}-wx-picker="1" title="Cidade" aria-label="Trocar cidade">📍</button>
+            <button type="button" class="tk-wx-icon-btn" data-${prefix}-wx-refresh="1" title="Atualizar" aria-label="Atualizar previsão">↻</button>
+          </div>
+        </div>
+        <div class="tk-wx-hero is-compact">
+          ${renderWeather3dIconHtml(data.condition, "weather-icon--hero-sm")}
+          <div class="tk-wx-hero-nums">
+            <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
+            <span class="tk-wx-cond">${escapeSafeHtml(data.label)} · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}</span>
+          </div>
+        </div>
+        ${pickerHtml}
+      </div>
+    `;
+  }
+
+  const sunMeta = data.sunriseLabel && data.sunsetLabel
+    ? `☀ ${escapeSafeHtml(data.sunriseLabel)} — ${escapeSafeHtml(data.sunsetLabel)}${data.daylightLabel ? ` (${escapeSafeHtml(data.daylightLabel)})` : ""}`
+    : "";
+
+  const hourlyLimit = isMediumCard ? 4 : 6;
+  const hourlyItems = data.hourly.slice(0, hourlyLimit);
+  const dailyLimit = isMediumCard ? 3 : 5;
+  const dailyItems = data.daily.slice(0, dailyLimit);
+
+  const hourlyHtml = hourlyItems.length > 0
+    ? `
+      <div class="tk-wx-hourly cols-${hourlyItems.length}">
+        ${hourlyItems
+          .map(
+            (h) => `
+            <div class="tk-wx-hr-item">
+              <span class="tk-wx-hr-time">${escapeSafeHtml(h.timeLabel)}</span>
+              ${renderWeather3dIconHtml(h.condition, "weather-icon--hour")}
+              <strong class="tk-wx-hr-temp">${escapeSafeHtml(formatWeatherTempValue(h.temperatureC, unit))}</strong>
+              ${h.precipitationProb >= 15 ? `<span class="tk-wx-prob">${h.precipitationProb}%</span>` : `<span class="tk-wx-prob is-muted">&nbsp;</span>`}
+            </div>
+          `,
+          )
+          .join("")}
+      </div>
+    `
+    : "";
+
+  const dailyHtml = dailyItems.length > 0
+    ? `
+      <div class="tk-wx-daily cols-${dailyItems.length}">
+        ${dailyItems
+          .map(
+            (d, idx) => `
+            <div class="tk-wx-day-item${idx === 0 || d.dayLabel === "Hoje" ? " is-today" : ""}">
+              <span class="tk-wx-day-name">${escapeSafeHtml(d.dayLabel)}</span>
+              ${renderWeather3dIconHtml(d.condition, "weather-icon--day")}
+              <div class="tk-wx-day-temps">
+                <strong>${escapeSafeHtml(formatWeatherTempValue(d.tempMaxC, unit))}</strong>
+                <span>${escapeSafeHtml(formatWeatherTempValue(d.tempMinC, unit))}</span>
+              </div>
+              ${d.precipitationProb >= 15 ? `<span class="tk-wx-prob">💧${d.precipitationProb}%</span>` : ""}
+            </div>
+          `,
+          )
+          .join("")}
+      </div>
+    `
+    : "";
+
+  return `
+    <div class="tk-wx-root${isFullNotch ? " is-full" : " is-medium"}">
+      <div class="tk-wx-head">
+        <div class="tk-wx-title-grp">
+          <span class="tk-wx-lbl">${opts.isForecast ? "PREVISÃO" : "CLIMA"} · ${escapeSafeHtml(modelBadge)}</span>
+          <span class="tk-wx-place">${escapeSafeHtml(cityLabel)}</span>
+        </div>
+        ${headerControls}
+      </div>
+
+      <div class="tk-wx-hero">
+        <div class="tk-wx-hero-left">
+          ${renderWeather3dIconHtml(data.condition, isFullNotch ? "weather-icon--hero" : "weather-icon--hero-sm")}
+          <div class="tk-wx-temp-wrap">
+            <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
+            ${appTxt ? `<span class="tk-wx-feels">Sensação ${escapeSafeHtml(appTxt)}</span>` : ""}
+          </div>
+        </div>
+        <div class="tk-wx-hero-meta">
+          <strong class="tk-wx-cond-title">${escapeSafeHtml(data.label)}</strong>
+          <span class="tk-wx-meta-line">Máx ${escapeSafeHtml(hiTxt)} · Mín ${escapeSafeHtml(loTxt)} · 💨 ${data.windKmh} km/h</span>
+          <span class="tk-wx-meta-line">💧 Chuva ${data.rainProbPercent}% · Umid. ${data.humidityPercent}%</span>
+          ${isFullNotch && sunMeta ? `<span class="tk-wx-meta-line is-sun">${sunMeta}</span>` : ""}
+        </div>
+      </div>
+
+      ${!hasTemp && data.errorCode ? `<div class="tk-wx-err-banner">Sem conexão climática (${escapeSafeHtml(data.errorCode)}). Toque em ↻ para tentar novamente.</div>` : ""}
+      ${hourlyHtml}
+      ${!isMediumCard || hourlyItems.length === 0 ? dailyHtml : `<div class="tk-wx-mini-days">${dailyItems.map((d) => `<span class="tk-wx-mini-day-chip">${escapeSafeHtml(d.dayLabel)} ${escapeSafeHtml(formatWeatherTempValue(d.tempMaxC, unit))}/${escapeSafeHtml(formatWeatherTempValue(d.tempMinC, unit))}</span>`).join("")}</div>`}
+      ${pickerHtml}
+    </div>
+  `;
+}
+
+/** Renderiza cartão de ciclo solar (`sun`) com nascer, pôr do sol e duração de luz do dia.
+ * @param data Sinais meteorológicos ativos já sanitizados (entrada).
+ * @returns Marcação HTML completa do widget `sun`.
+ */
+export function renderSunCycleWidgetInnerHtml(data: WeatherWidgetRenderInput): string {
+  const sunrise = data.sunriseLabel || "--:--";
+  const sunset = data.sunsetLabel || "--:--";
+  const daylight = data.daylightLabel || "Calculando";
+  return `
+    <div class="tk-sun-root">
+      <div class="tk-wx-head">
+        <span class="tk-wx-lbl" style="color:#ecc672;">CICLO SOLAR</span>
+        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
+      </div>
+      <div class="tk-sun-row">
+        <div class="tk-sun-stat"><span>🌅 NASCER</span><strong>${escapeSafeHtml(sunrise)}</strong></div>
+        ${renderWeather3dIconHtml(data.condition || "clear_day", "weather-icon--hero-sm")}
+        <div class="tk-sun-stat is-right"><span>🌇 PÔR</span><strong>${escapeSafeHtml(sunset)}</strong></div>
+      </div>
+      <span class="tk-wx-meta-line" style="text-align:center;">Luz solar: ${escapeSafeHtml(daylight)} · Vento ${data.windKmh} km/h</span>
+    </div>
+  `;
+}
+
+/** Renderiza cartão de condições do ar e conforto térmico (`air`) usando umidade, vento e precipitação reais.
+ * @param data Sinais meteorológicos ativos já sanitizados (entrada).
+ * @returns Marcação HTML completa do widget `air`.
+ */
+export function renderAirConditionsWidgetInnerHtml(data: WeatherWidgetRenderInput): string {
+  const unit = data.temperatureUnit === "fahrenheit" ? "fahrenheit" : "celsius";
+  const feels = data.apparentTempC !== null ? formatWeatherTempValue(data.apparentTempC, unit, true) : "--°";
+  return `
+    <div class="tk-sun-root">
+      <div class="tk-wx-head">
+        <span class="tk-wx-lbl" style="color:#38bdf8;">CONFORTO &amp; AR</span>
+        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; align-items:center;">
+        <div class="tk-sun-stat"><span>UMIDADE</span><strong>${data.humidityPercent}%</strong></div>
+        <div class="tk-sun-stat"><span>VENTO</span><strong>${data.windKmh}<small style="font-size:10px;"> km/h</small></strong></div>
+        <div class="tk-sun-stat"><span>SENSAÇÃO</span><strong>${escapeSafeHtml(feels)}</strong></div>
+      </div>
+      <span class="tk-wx-meta-line">Chuva prevista: ${data.rainProbPercent}% · ${escapeSafeHtml(data.label)}</span>
+    </div>
+  `;
+}

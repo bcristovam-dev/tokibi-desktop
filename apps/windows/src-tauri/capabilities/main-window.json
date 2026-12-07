@@ -11,6 +11,9 @@
     "core:window:allow-toggle-maximize",
     "allow-wallpaper-controls",
     "allow-taskbar-controls",
-    "allow-top-notch-controls"
+    "allow-top-notch-controls",
+    "allow-agent-controls",
+    "allow-weather-controls",
+    "allow-gadgets-hub-controls"
   ]
 }

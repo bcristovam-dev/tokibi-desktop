@@ -5,6 +5,7 @@ import { DEFAULT_NOTCH_PREFERENCES, type NotchPreferences } from "./notch-settin
 import { mountTopNotchFrame, TASKBAR_NOTCH_FRAME_WIDTH } from "./top-notch-content";
 import { createTaskbarCapsule, parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "./notch-media";
 import { setupTopNotchWeather } from "./top-notch-weather";
+import { setupTopNotchAgent } from "./top-notch-agent";
 
 /** Ajustes do Notch que a janela principal aplica à barra. */
 type Preferences = Pick<NotchPreferences, "bottomEnabled" | "bottomMode" | "bottomPosition" | "initialModule">;
@@ -45,10 +46,20 @@ export function mountTaskbarNotch(
   let panelHeight = 360;
   /** Ancora o painel à cápsula com a largura e altura naturais do módulo ativo. */
   function positionPanel(): void {
+    const lateral = host.dataset.edge === "left" || host.dataset.edge === "right";
+    const anchor = slot.getBoundingClientRect();
+    if (lateral) {
+      const height = Math.min(panelHeight, window.innerHeight - 12);
+      frame.style.width = `${Math.max(0, Math.min(panelWidth, window.innerWidth - host.offsetWidth - 12))}px`;
+      frame.style.setProperty("--taskbar-panel-height", `${Math.max(0, height)}px`);
+      frame.style.left = "";
+      frame.style.top = `${Math.max(6, Math.min(anchor.top + (anchor.height - height) / 2, window.innerHeight - height - 6))}px`;
+      return;
+    }
     const width = Math.max(0, Math.min(panelWidth, viewportWidth - 12));
     frame.style.width = `${width}px`;
     frame.style.setProperty("--taskbar-panel-height", `${panelHeight}px`);
-    const anchor = slot.getBoundingClientRect();
+    frame.style.top = "";
     const center = anchor.left + anchor.width / 2;
     frame.style.left = `${Math.max(6, Math.min(center - width / 2, viewportWidth - width - 6))}px`;
   }
@@ -64,6 +75,18 @@ export function mountTaskbarNotch(
     queueLayout();
   }, { onReady: sendMedia, taskbar: true });
   setupTopNotchWeather(frame, () => !frame.hidden);
+  setupTopNotchAgent(frame, {
+    enabled: () => preferences.bottomEnabled,
+    canAcceptCommands: () => !frame.hidden,
+    onAgentActivity: (activity) => {
+      capsule.setAgentActivity(activity);
+      // Quando um passo sensível exige aprovação humana com o painel recolhido, abre o painel da barra.
+      if (activity?.phase === "awaiting_approval" && preferences.bottomEnabled && frame.hidden) {
+        pinned = true;
+        setOpen(true);
+      }
+    },
+  });
 
   /** Reenvia a última leitura validada ao iframe após configuração ou atualização. */
   function sendMedia(): void {
@@ -183,9 +206,10 @@ export function mountTaskbarNotch(
       const previous = preferences;
       preferences = next ?? DEFAULT_NOTCH_PREFERENCES;
       viewportWidth = width;
+      const lateral = host.dataset.edge === "left" || host.dataset.edge === "right";
       const splitAvailable = Boolean(splitRange && splitRange[1] - splitRange[0] >= 172);
       const splitWidth = splitRange ? Math.max(0, splitRange[1] - splitRange[0] - 8) : 0;
-      const canShow = preferences.bottomEnabled && (splitAvailable || gapWidth >= 150);
+      const canShow = preferences.bottomEnabled && (splitAvailable || gapWidth >= (lateral ? 116 : 150));
       slot.hidden = !canShow;
       if (canShow && splitAvailable && splitRange) {
         if (slot.parentElement !== splitHost) splitHost.prepend(slot);
@@ -196,7 +220,7 @@ export function mountTaskbarNotch(
       } else {
         if (slot.parentElement !== tools) tools.prepend(slot);
         splitHost.hidden = true;
-        if (canShow) {
+        if (canShow && !lateral) {
           slot.style.setProperty("--notch-slot-width", `${Math.min(238, gapWidth - 74)}px`);
         }
       }

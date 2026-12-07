@@ -5,6 +5,7 @@
   "windows": ["tokibi-top-notch"],
   "permissions": [
     "core:event:allow-listen",
-    "allow-top-notch-surface"
+    "allow-top-notch-surface",
+    "allow-agent-surface"
   ]
 }

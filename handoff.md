@@ -825,3 +825,311 @@ Registre ao final do arquivo uma entrada por entrega, com a data, as mudanças f
 
 - A página mostra as sete preferências em uma grade responsiva com rótulos e valores separados. O acesso às Configurações do Windows fica no cabeçalho.
 - TypeScript, Vite e o build Windows passaram. A interface nativa apresentou os sete campos e o atalho.
+
+## 2026-12-06 — Barra lateral e resposta à ocultação automática
+
+- A janela visual e os recortes nativos passaram a usar o eixo da barra, nas quatro bordas. Nas laterais, o widget usa uma cápsula compacta e abre o painel para dentro da tela. A divisão horizontal dos ícones fica restrita às barras horizontais.
+- O Core descarta recortes preparados para uma borda anterior durante a troca de posição. A thread principal acompanha a ocultação da ilha do Explorer diretamente, com notificação Win32 e consulta local de apoio. A superfície pode reaparecer antes da nova medição quando o Explorer volta à mesma faixa física.
+- TypeScript, Vite e o build Windows passaram. No Explorer, confirmei a mesma janela ao trocar para esquerda e direita e abri o Notch para dentro da tela nas duas posições. Nos dois ciclos finais com dois monitores, a janela principal recolheu 2 ms após a ilha do Explorer ficar oculta e voltou em 221 a 255 ms após a ilha voltar a ficar visível, incluindo a animação nativa. A posição e a preferência originais do Windows foram restauradas.
+
+## 2026-12-06 — Planejamento e prévia do Launcher Adaptativo (Windows-Use)
+
+### O que mudou
+
+- Documentei em `docs/protocolo-host-windows-use.md` a proposta de arquitetura com sidecar Python (`TokibiAgentHost` / `Windows-Use`), o schema de memória local (`routine_memory.json`) e cache de sugestões (`suggestions_cache.json`), o ranqueamento local em `< 20 ms` (cobrindo `cold_start`, `learning` e `mature`) e os contratos IPC WebView ↔ Core Rust ↔ Sidecar Python.
+- Documentei em `docs/seguranca/windows-use.md` o modelo de ameaças (incluindo prompt injection indireto via tela/web), cofre de credenciais Windows, portão de aprovação humana para `Shell`/`File`, *kill switch* global (`Esc`) e controles de privacidade da rotina.
+- Criei a prévia HTML navegável em `previews/tokibi-launcher/tokibi-launcher-preview.html` (registrada em `previews/README.md` e `docs/README.md`) com alternância `Chat` / `Tarefas`, simulação dos estágios `Dia 0`, `Dia 3` e `Dia 14`, seleção de turno e app em foco (opt-in), painel transparente para revisar/editar/apagar fatos da rotina e simulação de execução no Top Notch com aprovação humana e `Esc`.
+- Observação de repositório: `skills/html-component-preview/SKILL.md` está ausente no repositório; o preview seguiu a estrutura e o índice já adotados em `previews/`.
+
+### O que foi conferido
+
+- Validação de sintaxe JavaScript (`node --check`) no script extraído de `previews/tokibi-launcher/tokibi-launcher-preview.html` e `git diff --check` passaram sem erros. A inspeção visual em navegador e a implementação no runtime Rust/Python seguem como próximos passos.
+
+## 2026-12-06 — Prévia do Windows-Use integrada ao Top Notch e Taskbar Notch
+
+### O que mudou
+
+- Criei `previews/tokibi-notch/tokibi-notch-agent-preview.html` (e registrei em `previews/README.md`) aplicando o painel compartilhado **Rotinas · IA** (`Chat | Tarefas`, input em pílula, 3 sugestões da rotina em cache e atalhos fixados) diretamente dentro do **Top Notch** (estados `Compacto`, `Hover` e `Aberto` com orelhas côncavas e barra `#module-nav`) e do **Taskbar Notch** ancorado na cápsula da barra de tarefas.
+- Preservei `previews/tokibi-notch/tokibi-top-notch-preview.html` intacto porque ele continua sendo importado diretamente pelo frontend Tauri em `apps/windows/frontend/src/top-notch-content.ts`.
+- Na simulação de execução em `Tarefas`, o painel recolhe automaticamente para `Compacto` liberando a área de trabalho e reabre apenas se houver pedido de aprovação humana (`Shell`/`File`), mantendo `Esc` como *kill switch*.
+
+### O que foi conferido
+
+- `node --check` no script extraído de `previews/tokibi-notch/tokibi-notch-agent-preview.html` e `git diff --check` passaram sem erros. A inspeção visual no navegador segue pendente para avaliação do usuário.
+
+## 2026-12-06 — Refino visual do Notch com Windows-Use e simulação UIA3
+
+### O que mudou
+
+- Refinei `previews/tokibi-notch/tokibi-notch-agent-preview.html`: apliquei a arte local da Enseada (`previews/tokibi-notch/assets/enseada-config.jpg`) como fundo, removi rótulos redundantes/técnicos do cabeçalho (`Hydrogen` duplicado, `CACHE · 1 MS`, `5 FATOS`) e coloquei as sugestões em largura total com ícones semânticos e `×` somente no hover para eliminar o truncamento de texto.
+- Passei os atalhos fixados para uma faixa horizontal de pílulas com suporte a `+ Fixar comando atual`, adicionei menu rápido no `+` (pasta/Foco/pausa de wallpaper), ditado simulado no microfone e promoção direta de respostas do modo `Chat` para execução em `Tarefas`.
+- Acrescentei três janelas simuladas (`Code.exe`, `explorer.exe`, `Figma.exe`) com destaque UIA3 e cursor sintético animado durante o recolhimento para `Compacto`, além de contador de etapas e barras animadas no Top Notch.
+
+### O que foi conferido
+
+- `node --check` no script extraído de `previews/tokibi-notch/tokibi-notch-agent-preview.html` e `git diff --check` passaram sem erros após os ajustes.
+
+## 2026-12-06 — Implementação base do Windows-Use no Tokibi (Core Rust, Sidecar Python e UI do Notch)
+
+### O que mudou
+
+- **Sidecar Python (`apps/windows/platform/windows/TokibiAgentHost/`):** criei `pyproject.toml`, `README.md` e `agent_host.py` implementando o contrato JSON Lines v1 (`init`, `runTask`, `approvalResponse`, `cancelTask`, `refreshSuggestions`, `summarizeRoutine`, `shutdown`) com portão de aprovação humana bloqueante para ferramentas `Shell`/`File`, redaction de segredos e exclusão das janelas do próprio Tokibi.
+- **Core Rust (`apps/windows/src-tauri/`):** criei `src/agent.rs` (registrado em `src/lib.rs` e `src/wallpaper.rs`) com persistência local de `routine_memory.json` e `suggestions_cache.json` em `app_local_data_dir`, ranqueamento local em memória (`cold_start`, `learning`, `mature`), armazenamento de chaves de API por provedor no Cofre do Windows (`CredWriteW`/`CredReadW`/`CredDeleteW`), thread de atalhos globais Win32 (`Alt + Space` / `Ctrl + Shift + Space` e `Esc` armado apenas durante execução de `tasks`) e gerenciamento do sidecar Python.
+- **Foco e permissões:** atualizei `src/top_notch.rs` (`open_agent_surface` e `top_notch_agent_focus`), `permissions/desktop.toml` (`allow-agent-controls` e `allow-agent-surface`) e as capabilities de `main-window.json`, `top-notch-window.json` e `taskbar-window.json`.
+- **Frontend e Notch compartilhado:** criei `apps/windows/frontend/src/top-notch-agent.ts` (conectado em `top-notch.ts` e `taskbar-notch.ts`), atualizei o módulo `#panel-routines` em `previews/tokibi-notch/tokibi-top-notch-preview.html` com input `Chat | Tarefas`, 3 sugestões em cache, atalhos fixados e card de aprovação humana, e criei `apps/windows/frontend/src/agent-settings.ts` integrado à aba **Ajustes** (`index.html`, `main.ts`, `styles/panels.css`) para configurar provedor/modelo, chaves no cofre, leitura opt-in do app em foco e revisão/exclusão da memória de rotina.
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`) e `npm run build` (`vite build`, 335 módulos) passaram sem erros.
+- `rustfmt --edition 2021 src/agent.rs`, `cargo check --offline --locked` (sem warnings) e `cargo test --offline --locked --lib --no-run` compilaram sem erros.
+- A execução do binário `cargo test --offline --locked --lib agent::tests` falhou ao iniciar no Windows com `0xc0000139` (`STATUS_ENTRYPOINT_NOT_FOUND`), comportamento já registrado anteriormente para o executável de testes do Tauri neste ambiente.
+- `python` e `uv` não estão instalados neste ambiente de execução, então o `uv sync` em `TokibiAgentHost/` e a execução real de `Windows-Use` ao vivo ficam pendentes.
+
+### Próximo passo
+
+- Instalar Python 3.10+ / `uv` na máquina de desenvolvimento e rodar `uv sync` em `apps/windows/platform/windows/TokibiAgentHost/`.
+- Abrir o app com `npm run tauri:dev`, salvar a chave do provedor em **Ajustes → Agente Windows-Use** e validar ao vivo o atalho `Alt + Space`, `Chat`, `Tarefas` e aprovação humana.
+
+## 2026-12-06 — Correção do disparo no Notch e integração real com `windows-use` 0.8.1
+
+### O que mudou
+
+- **Sidecar Python (`apps/windows/platform/windows/TokibiAgentHost/agent_host.py` e `pyproject.toml`):** substituí as importações hipotéticas de LangChain pelos provedores nativos do pacote `windows-use` 0.8.1 instalado no `.venv` (`windows_use.providers.{google,anthropic,openai,ollama}`, `windows_use.messages` e `Agent(log_to_console=False, log_to_file=False, event_subscriber=...)` com `agent.invoke(task=...)`).
+- **Disparo e feedback no Notch (`previews/tokibi-notch/tokibi-top-notch-preview.html`):** troquei `<form>` por `<div id="routines-agent-form">` com clique explícito no botão `→` e `Enter` no input (evitando bloqueio sob `form-action 'none'` da CSP do iframe), adiei o recolhimento para `compact` até o Core confirmar `phase: "acting"` e fiz erros/respostas reabrirem o painel com a mensagem visível.
+- **Verificação de chave (`apps/windows/src-tauri/src/agent.rs` e `apps/windows/frontend/src/top-notch-agent.ts`):** incluí `apiKeyConfigured` em `AgentHostStatus` e notificação imediata ao salvar/remover chaves ou provedor em Ajustes, exibindo no Notch quando ainda falta configurar a chave no Cofre do Windows.
+
+### O que foi conferido
+
+- `py_compile` e execução real de `agent_host.py` no `.venv` (`windows-use` `0.8.1`, Python `3.15.2`) retornaram `hostReady`, `ack` de `init` e `ack` de `shutdown`.
+- `npm run check` (`tsc --noEmit`), `node --check` no script do Notch, `rustfmt --edition 2021 src/agent.rs` e `cargo check --offline --locked` (0 warnings) passaram sem erros.
+- Pendente: fechar o `npm run tauri:dev` anterior caso ainda esteja rodando para recompilar o binário, salvar a chave do provedor em **Ajustes → Agente Windows-Use** (ou selecionar Ollama Local) e testar `Chat` e `Tarefas` ao vivo.
+
+## 2026-12-06 — Hooks por assinatura (Gemini CLI, Codex CLI) e Ollama Local
+
+### O que mudou
+
+- **Core Rust (`apps/windows/src-tauri/src/agent.rs`, `src/wallpaper.rs`, `permissions/desktop.toml`):** adicionei `authMode` (`"subscription"` ou `"api_key"`), descoberta segura dos binários oficiais (`gemini`, `codex`, `ollama`) e consulta local a `127.0.0.1:11434/api/tags`, além dos comandos restritos à janela `main`: `agent_hooks_status` e `agent_hook_login` (abre apenas o fluxo oficial de login do Gemini CLI ou Codex CLI, sem ler tokens internos).
+- **Sidecar Python (`apps/windows/platform/windows/TokibiAgentHost/agent_host.py`):** implementei `CliSubscriptionLLM` compatível com `BaseChatLLM` do `windows-use` (suportando `Chat` e chamadas de ferramentas em `Tasks` via `gemini -p ... --output-format json` e `codex exec --json -`), além de suporte direto ao `ChatOllama` local sem chave de API.
+- **UI de Ajustes e Notch (`apps/windows/frontend/index.html`, `src/agent-settings.ts`, `src/styles/panels.css`, `src/top-notch-agent.ts`, `previews/tokibi-notch/tokibi-top-notch-preview.html`):** acrescentei seletor `Modo de acesso` (`Assinatura / Local` vs `Chave de API`), painel de status dos 3 hooks com botões de login/seleção e corrigi `.routines-inline-actions[hidden] { display: none; }` para ocultar os botões de aprovação fora de pedidos `approvalRequest`.
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`), `node --check` no script do Notch, `git diff --check`, `py_compile` + teste `init`/`shutdown` em modo `subscription` no `.venv`, `rustfmt --edition 2021 src/agent.rs` e `cargo check --offline --locked` (0 warnings) passaram sem erros.
+- Pendente: reiniciar `npm run tauri:dev`, escolher em **Ajustes → Agente Windows-Use** entre Gemini CLI (Google), Codex CLI (ChatGPT) ou Ollama Local e testar ao vivo no Notch.
+
+## 2026-12-06 — Botão "Instalar e autorizar" e suporte a `.cmd` nos hooks CLI
+
+### O que mudou
+
+- **Core Rust (`apps/windows/src-tauri/src/agent.rs`, `src/wallpaper.rs`, `permissions/desktop.toml`):** adicionei `agent_hook_install_and_login` (restrito à janela `main` e aos pacotes fixos `@google/gemini-cli` e `@openai/codex`), ampliei `find_cli_binary` para também localizar shims em `pnpm`, `.bun/bin`, `.volta/bin`, `scoop/shims`, `NVM_SYMLINK` e `C:\Program Files\nodejs`, e extraí `launch_official_cli_login`.
+- **Sidecar Python (`apps/windows/platform/windows/TokibiAgentHost/agent_host.py`):** passei a encapsular scripts `.cmd`/`.bat` do `npm`/`pnpm` via `cmd.exe /d /s /c` com `CREATE_NO_WINDOW` e adicionei `--sandbox read-only` no `codex exec` para execução headless sem bloqueios.
+- **Ajustes (`apps/windows/frontend/src/agent-settings.ts`):** quando um CLI oficial não está instalado, o cartão exibe **Instalar e autorizar**, que instala o pacote permitido e abre o fluxo oficial de login no navegador.
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`), `git diff --check`, `py_compile` + teste `init`/`shutdown` em `agent_host.py` no `.venv`, `rustfmt --edition 2021 src/agent.rs` e `cargo check --offline --locked` (0 warnings) passaram sem erros.
+- Pendente: reiniciar `npm run tauri:dev` e testar o fluxo **Instalar e autorizar** ao vivo em **Ajustes → Agente Windows-Use**.
+
+## 2026-12-06 — Resolução robusta do `.venv` no `resolve_sidecar_launch`
+
+### O que mudou
+
+- Atualizei `resolve_sidecar_launch` em `apps/windows/src-tauri/src/agent.rs` para também resolver `TokibiAgentHost` por `env!("CARGO_MANIFEST_DIR")` em `debug_assertions` (mesmo padrão de `wallpaper.rs`) e percorrendo até quatro níveis acima de `std::env::current_exe()`, evitando falso negativo de `sidecar_not_installed` quando o diretório de trabalho atual difere de `apps/windows`.
+
+### O que foi conferido
+
+- `rustfmt --edition 2021 src/agent.rs` e `cargo check --offline --locked` (0 warnings) passaram sem erros.
+- Pendente: reiniciar `npm run tauri:dev` e confirmar que o Notch reconhece o sidecar pronto sem pedir `uv sync`.
+
+## 2026-12-06 — Migração do hook Google do `gemini-cli` para Antigravity CLI (`agy`)
+
+### O que mudou
+
+- O `@google/gemini-cli` deixou de aceitar login pessoal ("Gemini Code Assist for individuals") e direciona para a suíte Antigravity (`https://antigravity.google`).
+- Atualizei `apps/windows/src-tauri/src/agent.rs`, `apps/windows/platform/windows/TokibiAgentHost/agent_host.py` e `apps/windows/frontend/index.html` para usar o **Antigravity CLI (`agy`)** no hook Google (instalado via `https://antigravity.google/cli/install.ps1`, login pelo `agy` e execução headless com `agy -p ... --output-format json`), mantendo suporte ao **OpenAI Codex CLI** (`codex`) e **Ollama Local**.
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`), `git diff --check`, `py_compile` + teste `init`/`shutdown` de `agent_host.py` no `.venv`, `rustfmt --edition 2021 src/agent.rs` e `cargo check --offline --locked` (0 warnings) passaram sem erros.
+
+## 2026-12-07 — Integração do motor avançado de mídia (extensão navegador + DAWs/players locais) ao Gadgets Hub, Mobile PWA e Android
+
+### O que mudou
+
+- **`apps/windows/src-tauri/src/media_smtc.rs`**:
+  - Integrado `crate::gadgets_hub_engine::media_bridge_is_needed(&app)` no cálculo de `any_surface` para manter `BrowserBridge` e `media_local` (FL Studio, Ableton Live, MPC, Media Player, VLC, etc.) ativos quando a janela principal do Gadgets ou um cliente Android/LAN/USB estiver conectado.
+  - Em `start`, após mudanças detectadas no `MediaSnapshot`, invocado `crate::gadgets_hub_engine::notify_desktop_media_changed(&app)` para publicar atualizações imediatas no Desktop, SSE `/api/stream` e long-polling `/api/state?sinceRev=...`.
+- **`apps/windows/src-tauri/src/gadgets_hub_engine.rs`**:
+  - Atualizado `collect_live_signals` para combinar `crate::media_smtc::MediaHandle` (extensão de navegador + DAWs/players locais + SMTC) com metadados SMTC complementares (`seek`, `shuffle`, `repeat`, `media_sessions`), usando fallback de `favicon_data_url` sanitizado quando não houver capa JPEG e sintetizando sessão ativa em `media_sessions` para players/DAWs locais.
+  - Extraído o helper compartilhado `control_desktop_or_smtc_media` (usado por `apply_media_control`, atalhos `tokibi:media-*` e `control_gadgets_media`) para rotear `playpause`/`next`/`prev`/`pause` ao `MediaHandle` quando aplicável.
+- **Limites e UI (`Desktop` + `Mobile/APK`)**:
+  - Elevado o limite de `artwork_data_url` em `gadgets_compat.rs` (`MAX_ARTWORK_DATA_URL_BYTES`) e `apps/windows/frontend/src/state/gadgets-hub.ts` de `16_384` para `24_576` bytes para preservar capas JPEG da extensão (`<= 22_000`) e ícones PNG.
+  - Atualizados `gadgets-hub-live-preview.ts` e `apps/mobile/src/main.ts` com paletas para FL Studio, Ableton Live, MPC/VLC/Media Player e YouTube, além do subtítulo `"Reproduzindo no PC"` e documentação do pré-requisito ADB no `README.md` / `apps/android/README.md`.
+
+### Verificações executadas
+
+- `cd apps\windows ; npm run mobile:check` → exit `0` (`tsc -p ../mobile/tsconfig.json`).
+- `cd apps\windows ; npm run mobile:build` → exit `0` (`TOKIBI_MOBILE_BUNDLE_BUILT`, atualizando `generated-mobile/` e `apps/android/app/src/main/assets/mobile/`).
+- `cd apps\windows ; npm run check` → exit `0` (`tsc --noEmit`).
+- `cd apps\windows ; npm run build` (`BypassSandbox: true`, no sandbox Vite falhou por `EPERM` em `realpath`) → exit `0` (`501 modules transformed` em `14.57s`).
+- `cd apps\windows\src-tauri ; cargo check --offline` (`BypassSandbox: true`, no sandbox falhou sem `OUT_DIR`) → exit `0` (**0 erros e 0 warnings** em `10.05s`).
+- `git diff --check` → exit `0`.
+
+## 2026-12-07 — Diagnóstico de ponte USB ADB (`adb_executable_not_found`) e expansão de caminhos
+
+### O que mudou
+
+- **Diagnóstico confirmado no ambiente**: o Windows reconhece a interface USB do celular (`ADB Interface: OK`), porém o executável `adb.exe` (Android SDK Platform Tools) não está instalado na máquina e `ANDROID_HOME` / `PATH` estão sem `platform-tools`.
+- **`apps/windows/frontend/src/state/native-error.ts`**:
+  - Expandida a allowlist de prefixos fechados em `stableNativeErrorCode` para incluir `adb_*`, `android_*`, `esp32_*`, `gadgets_*`, `webhook_*`, `vault_*`, `win32_*`, `weather_*`, `bridge_*`, `media_*`, `volume_*`, `unknown_*`, `no_*` e `invalid_*`, evitando que `Falha na ponte USB ADB ().` apareça vazio.
+- **`apps/windows/frontend/src/components/gadgets-hub-module.ts` e `gadgets-hub-sections.ts`**:
+  - Adicionado `formatAdbBridgeError`, aviso explícito no `runBridgeProbe` quando `!deviceBridges.adbAvailable`, rótulos PT-BR na pílula `#gh-adb-status-pill` (`adb.exe ausente`, `Autorizar no celular`, `Sem aparelho USB`) e orientação para `adb_executable_not_found`.
+- **`apps/windows/src-tauri/src/platform/windows/device_bridges.rs`**:
+  - Ampliado `resolve_adb_executable` para procurar também em `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `WinGet\Links`, `scoop`, `Android Studio` e `resources\platform-tools\adb.exe`.
+
+### Verificações executadas
+
+- `cd apps\windows ; npm run check` → exit `0` (`tsc --noEmit`).
+- `cd apps\windows ; npm run build` (`BypassSandbox: true`, no sandbox Vite falhou por `EPERM` em `realpath`) → exit `0` (`501 modules transformed`).
+- `cd apps\windows\src-tauri ; cargo check --offline` (`BypassSandbox: true`, no sandbox falhou sem `OUT_DIR`) → exit `0` (`0` erros e `0` warnings em `8.36s`).
+- `git diff --check` → exit `0`.
+
+## 2026-12-07 — Portabilidade de apps/mobile e apps/android (Tokibi Hub Companion)
+
+### O que mudou
+
+- **`apps/mobile/`**:
+  - Portado código-fonte completo de `H:\.Projetos\tokibi-dock-ai\apps\mobile\` (`src/index.html`, `src/main.ts`, `src/manifest.webmanifest`, `src/styles.css`, `src/sw.js`, `tsconfig.json`, `build-mobile.mjs`).
+  - Adicionado `apps/mobile/src/assets.d.ts` (declaração `*.png`) para compatibilidade com TypeScript estrito, preservando imports compartilhados de `apps/windows/frontend/src/state/{calendar-weather,weather,ai-quotas,gadgets-hub}` e ícones de `apps/windows/assets/agent-providers/`.
+- **`apps/android/`**:
+  - Portada estrutura limpa do aplicativo Kotlin `com.tokibi.companion` (`build.gradle.kts`, `gradle.properties`, `settings.gradle.kts`, `app/build.gradle.kts`, `AndroidManifest.xml`, `MainActivity.kt`, `res/`, `README.md`), excluindo caches locais `.gradle/`, `.kotlin/` e `build/`.
+  - `npm run mobile:build` (`node ../mobile/build-mobile.mjs`) gera de forma sincronizada os `18` artefatos (`index.html`, `mobile.js`, `mobile.css`, `manifest.webmanifest`, `sw.js`, ícones PWA e `11` sprite sheets) em `apps/windows/src-tauri/generated-mobile/` e `apps/android/app/src/main/assets/mobile/`.
+- **Configuração e Segurança**:
+  - Adicionados scripts `mobile:check` e `mobile:build` em `apps/windows/package.json` e adicionadas exclusões de artefatos gerados de `apps/mobile/dist/` e `apps/android/` no `.gitignore`.
+  - Atualizado `docs/seguranca/gadgets-hub.md` com o inventário do `MainActivity.kt`, `network_security_config.xml`, pinning SHA-256 TLS e bundle mobile.
+
+### Verificações executadas
+
+- `cd apps\windows ; npm run mobile:check` → exit `0` (`tsc -p ../mobile/tsconfig.json`).
+- `cd apps\windows ; npm run mobile:build` → exit `0` (`TOKIBI_MOBILE_BUNDLE_BUILT`, `18` arquivos em `generated-mobile/` e `18` em `apps/android/app/src/main/assets/mobile/`).
+- `git diff --check` → exit `0`.
+
+> Observação: Gradle e Android SDK não estão instalados neste ambiente de verificação, portanto o `.apk` (`apps/windows/src-tauri/resources/tokibi-companion.apk`) permanece no binário pré-compilado trazido do `tokibi-dock-ai` até ser recompilado localmente com JDK 17 + Android SDK 34.
+
+## 2026-12-07 — Separação de Widgets e Gadgets + Portabilidade completa do módulo Gadgets Hub
+
+### O que mudou
+
+- **Separação das abas `Widgets` e `Gadgets`**:
+  - Em `apps/windows/frontend/index.html` e `apps/windows/frontend/src/main.ts`, a antiga aba `Widgets e Gadgets` foi dividida em `#tab-widgets` (`#view-widgets`, widgets nativos da barra de tarefas: `Música`, `Foco`, `Relógio` + atalho para Gadgets) e `#tab-gadgets` (`#view-gadgets`, painel completo `#gadgets-module-panel` com ciclo de vida ativo sincronizado em `showView`).
+- **Crates compartilhados de domínio (`tokibi-contracts` e `tokibi-core`)**:
+  - Portados de `H:\.Projetos\tokibi-dock-ai\crates\` para `crates/tokibi-contracts` e `crates/tokibi-core`, referenciados localmente em `apps/windows/src-tauri/Cargo.toml` (preservando os caches existentes de `src-tauri/target`).
+- **Backend Rust Tauri e Bridges (`Android Wi-Fi LAN TLS`, `USB ADB` e `ESP32-S3`)**:
+  - Portados e integrados ao `src-tauri`: `gadgets_hub_engine.rs` (30 comandos IPC), `weather_engine.rs` (5 comandos Open-Meteo), `operational_logging.rs`, `gadgets_compat.rs` (adaptador compartilhado para compatibilidade de janelas/sanitização) e os módulos Windows em `src/platform/windows/` (`ai_telemetry.rs`, `credential_vault.rs`, `deck_actions.rs`, `device_bridges.rs`, `gadgets_media_smtc.rs`, `idle_detector.rs`, `system_telemetry.rs`, `webhook_server.rs`).
+  - Integrado suporte ao CLI `--agent-hook` em `src/lib.rs`, ciclo de vida e comandos em `src/wallpaper.rs`, permissões `allow-gadgets-hub-controls` / `allow-weather-controls` em `permissions/desktop.toml` e `capabilities/main-window.json`, além do PWA embarcado `generated-mobile/` (18 arquivos) e pacote `resources/tokibi-companion.apk` configurado em `tauri.bundle.conf.json`.
+- **Frontend completo do módulo Gadgets Hub**:
+  - Portados componentes (`gadgets-hub-module.ts`, `gadgets-hub-sections.ts`, `gadgets-hub-live-preview.ts`, `tokibi-motion.ts`, `companion-fantasy-assets.ts`, `weather-icon.ts`), serviços (`gadgets-hub.ts`, `weather.ts`, `companion.ts`), estados/catálogo/QR (`gadgets-hub.ts`, `gadgets-hub-catalog.ts`, `gadgets-hub-qr.ts`, `calendar-weather.ts`, `ai-quotas.ts`, `weather.ts`, `native-error.ts`), estilos (`gadgets-hub-module.css`, `calendar-weather-shared.css`, `ai-quotas-shared.css`, `weather-icons.css`, `styles.css`, `styles/panels.css`) e assets (`assets/companion-dark-fantasy/` e `assets/agent-providers/`), mantendo todas as 7 seções (`Páginas 8+`, `Atalhos`, `Regras`, `Webhooks`, `Geral`, `Avançado`, `Mapa Widgets 132`) e `DESTINOS ATIVOS` (`Android 12×6 OLED`, `ESP32-S3 480×320`).
+- **Revisão de segurança**:
+  - Criado `docs/seguranca/gadgets-hub.md` cobrindo fronteira IPC, Credential Manager, LAN TLS com `rustls`, comparação constant-time de token, ADB/serial, deck allowlist e telemetria.
+
+### Verificações executadas
+
+- `cd apps\windows ; npm run check` → exit `0` (`tsc --noEmit`).
+- `cd apps\windows ; npm run build` (`BypassSandbox: true`) → exit `0` (`501 modules transformed`).
+- `cargo test --offline --manifest-path crates\tokibi-core\Cargo.toml` (`BypassSandbox: true`) → exit `0` (`41 passed; 0 failed`).
+- `cd apps\windows\src-tauri ; cargo check --offline` (`BypassSandbox: true`) → exit `0` (`0` erros e `0` warnings).
+- `cd apps\windows\src-tauri ; cargo test --offline --lib platform::windows::credential_vault::tests` (`BypassSandbox: true`) → compilação do perfil `test` com `0` erros e `0` warnings (`Finished test profile`); a execução do binário `tokibi_desktop_lib` retornou `0xc0000139` (`STATUS_ENTRYPOINT_NOT_FOUND`) no ambiente de teste isolado.
+
+## 2026-12-07 — Detecção dinâmica de modelos liberados por conta do usuário
+
+### O que mudou
+
+- Em `apps/windows/src-tauri/src/agent.rs`, adicionados `ModelOption { id, label }`, `model_options` e `default_model` em `HookStatus`, além de `query_antigravity_models` (executa `agy models` com cache em memória `AGY_MODELS_CACHE` de 120s e `CREATE_NO_WINDOW`), `pick_preferred_agy_model`, `query_codex_models` (lê `model =` de `~/.codex/config.toml` e filtra `visibility != "hide"` e `supported_in_api != false` de `~/.codex/models_cache.json` sem tocar credenciais) e `is_safe_model_slug`. `collect_hooks_status_inner` consulta modelos na inicialização (`agent_memory_list`) e força atualização em `agent_hooks_status` ("Verificar"), mantendo `build_host_status` rápido.
+- Em `apps/windows/platform/windows/TokibiAgentHost/agent_host.py`, atualizado `CliSubscriptionLLM._run_cli` para encaminhar `--model <modelo>` ao `agy` (ignorando placeholders legados `gemini-2.*`) e `-m <modelo>` ao `codex exec` (ignorando legado `gpt-5.2-codex`).
+- Em `apps/windows/frontend/index.html`, `apps/windows/frontend/src/styles/panels.css` e `apps/windows/frontend/src/agent-settings.ts`:
+  - Criado o seletor flutuante agrupado por família e nível de variante (`groupModelOptions`, `openModelMenu`, `#agent-model-trigger`, `#agent-model-popover`, `.model-tier-submenu` montado em `document.body`) com submenu cascata (`XHigh`, `High`, `Medium`, `Low`, `Neon`, `Carbon`, `Argon` e chips inline abaixo de `680px`), rodapé da conta conectada e botão `ID manual` (`#agent-model-input`).
+  - Integrados ícones SVG oficiais (`BRAND_SVG_PATHS`: `Google Gemini`, `OpenAI`, `Ollama`, `Claude`), reorganizados os 3 cards de hooks em cabeçalho em 2 faixas alinhadas pela base (`.agent-hook-top` + `.agent-hook-titles`) e unificados os seletores de `Atalho global`, `Modo de acesso` e `Provedor de IA` via `bindComboBox` com ícones SVG, setas SVG centralizadas e popovers flutuantes coordenados.
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`), `npm run build` (`vite build`), `cargo check --offline --locked`, `npm run agent:publish` (`TokibiAgentHost.exe` + `hostReady`) e `git diff --check` passaram após as respectivas alterações.
+
+## 2026-12-06 — Redesign full-width e Bento Grid da aba Ajustes
+
+### O que mudou
+
+- Em `apps/windows/frontend/index.html`, `apps/windows/frontend/src/agent-settings.ts` e `apps/windows/frontend/src/styles/panels.css`, removido o limite de `1080px` em `#view-settings` e reorganizada a tela em Bento Grid de 2 faixas principais sem rolagem excessiva em monitores largos:
+  - Faixa superior em 4 colunas (`.settings-top-grid` -> 2x2 abaixo de `1380px`): `Configurar tema`, `Wallpaper e monitor`, `Restauração` e `Dados e privacidade`.
+  - Faixa inferior em 2 colunas assimétricas (`1.45fr` | `0.85fr`): `Agente Windows-Use` (com seletores em linha `4x1` `.agent-form-grid` e conectores `Antigravity CLI`, `Codex CLI` e `Ollama` em 3 mini-cards lado a lado `.agent-hooks-list`) ao lado de `O que o Tokibi aprendeu`.
+- Corrigido o seletor `.agent-hook-row > div` que esticava os botões dos hooks, adicionado `color-scheme: dark` e redesenhados os 3 mini-cards de conectores (`HOOK_VISUALS` + SVG vetorial seguro, badge com ponto de status `.agent-hook-dot`, detalhe sem repetição e rodapé `.agent-hook-footer` com destaque dourado no conector ativo).
+
+### O que foi conferido
+
+- `npm run check` (`tsc --noEmit`), `npm run build` (`vite build`) e `git diff --check` passaram após a última edição.
+
+## 2026-12-06 — Cache incremental em `publish-agent-host.ps1` e `publish-wallpaper-host.ps1`
+
+### O que mudou
+
+- Adicionada checagem incremental por timestamp + `-Force` em `apps/windows/scripts/publish-agent-host.ps1` (`Test-AgentPublishUpToDate`, grava `.agent-host-built.stamp` fora de `win-x64`) e `apps/windows/scripts/publish-wallpaper-host.ps1` (`Test-WallpaperPublishUpToDate`, grava `.wallpaper-host-built.stamp`).
+- Quando nenhuma fonte Python/C# nem o script mudam, `npm run agent:publish` e `npm run host:publish` pulam a recompilação imediatamente em vez de refazer PyInstaller / `dotnet publish` do zero em todo `tauri:package`.
+
+### O que foi conferido
+
+- `PS_SYNTAX_OK`, `npm run host:publish` (build + skip incremental na segunda chamada), `npm run agent:publish` (publicou `TokibiAgentHost.exe` atualizado + skip incremental imediato na segunda chamada) e `git diff --check` passaram com código 0.
+
+## 2026-12-06 — Aprovação humana por ferramenta sensível (`Permitir passo` / `Negar (Esc)`)
+
+### O que mudou
+
+- Em `apps/windows/platform/windows/TokibiAgentHost/agent_host.py`, corrigida `format_tool_step` (estava retornando `None`) e adicionada interceptação `guarded_execute` em `agent.registry.execute` com `classify_sensitive_tool` (`shell_tool`, `file_tool` em modos `write`/`copy`/`delete`/`move`, `multi_edit_tool`, `app_tool` para shells/ferramentas de sistema, atalhos destrutivos e `type_tool` sensível) e `_ApprovalAbort` para interromper imediatamente quando negado.
+- Em `apps/windows/src-tauri/src/top_notch.rs` e `apps/windows/src-tauri/src/agent.rs`, adicionado `open_approval_surface` (expande o Top Notch sem roubar foco para o input e sem reativá-lo caso desligado) e emissão de `agent-status` (`awaiting_approval`) junto com `agent-approval-request`.
+- Em `previews/tokibi-notch/tokibi-top-notch-preview.html`, focado `#routines-approval-allow` quando um pedido chega e ligado `Escape` para negar a aprovação pendente antes de recolher o painel.
+
+### O que foi conferido
+
+- Teste `test_approval.py` (`StubLLM` + `Windows-Use` `Agent` real) validou ida e volta completa de `approvalRequest` com `deny` (`approval_denied`) e `allow` (`taskCompleted`), além de `APPROVAL_CLASSIFIER_OK`.
+- `py_compile`, `npm run check`, `npm run build` (`vite build`), `cargo check --offline --locked` e `HTML_JS_OK` passaram.
+- `npm run agent:publish` falhou ao tentar apagar `publish/win-x64/_internal/PIL/_imaging.cp315-win_amd64.pyd` (acesso negado por processo em uso); fechar o app e rodar `npm run agent:publish` + `npm run tauri:package` em `apps/windows`.
+
+## 2026-12-06 — Feedback ao vivo do agente no Top Notch, Taskbar Notch e sidecar
+
+### O que mudou
+
+- Em `apps/windows/platform/windows/TokibiAgentHost/agent_host.py`, enriquecido `on_agent_event` com `TOOL_LABELS`, `format_tool_step` e emissão de eventos `step` para `EventType.THOUGHT`, `EventType.TOOL_CALL` (em português amigável) e falhas de `EventType.TOOL_RESULT`.
+- Em `apps/windows/frontend/src/notch-media.ts` e `apps/windows/frontend/src/styles/taskbar-capsule.css`, adicionado `setAgentActivity` (`TaskbarAgentActivity`) e indicador visual de fase (`acting`, `thinking`, `awaiting_approval`, `done`, `error`) na cápsula da barra de tarefas.
+- Em `apps/windows/frontend/src/top-notch-agent.ts` e `apps/windows/frontend/src/taskbar-notch.ts`, mantida a escuta de `agent-status`/`agent-step`/`agent-approval-request` mesmo com o popover da barra recolhido, atualizando a cápsula em tempo real e abrindo o popover quando um passo requer aprovação humana.
+- Em `previews/tokibi-notch/tokibi-top-notch-preview.html`, ampliada a pílula compacta do Top Notch durante execução (`data-agent-live`, `348px`), exibido `#top-status` sem sobrescrita por atualizações de mídia, corrigido hover de `routines` em `.module-glance`, adicionada linha do tempo ao vivo (`#routines-agent-steps`) e botão `Parar (Esc)` em `#routines-agent-feedback`.
+
+### O que foi conferido
+
+- `py_compile` em `agent_host.py`, `npm run check` (`tsc --noEmit`), `npm run build` (`vite build`), validação de sintaxe JS inline de `tokibi-top-notch-preview.html`, `npm run agent:publish` e `git diff --check` passaram após as últimas edições.
+- Falta gerar novamente o instalador NSIS com `npm run tauri:package` em `apps/windows` antes de reinstalar.
+
+## 2026-12-06 — Empacotamento autocontido do `TokibiAgentHost.exe` e correção do `agy -p` / `mistralai` / `litellm`
+
+### O que mudou
+
+- Em `apps/windows/platform/windows/TokibiAgentHost/pyproject.toml`, fixado `mistralai>=1.9.11,<2.0.0` (a `3.11.0` quebrava `from mistralai import Mistral` dentro do `windows-use 0.8.1`).
+- Em `apps/windows/platform/windows/TokibiAgentHost/agent_host.py`, definidos `LITELLM_LOCAL_MODEL_COST_MAP=True` e `ANONYMIZED_TELEMETRY=False` antes do import do `windows_use`, e ajustado `CliSubscriptionLLM._run_cli` para enviar ao Antigravity CLI (`agy`) `--output-format json --disable-slash-commands --sandbox -p=<prompt>` em diretório temporário isolado (`%TEMP%/tokibi-agy-ctx`), preservando início e fim se ultrapassar `24_000` caracteres (já que o `agy` ignora `stdin` quando `-p` recebe texto fixo).
+- Em `apps/windows/scripts/publish-agent-host.ps1`, corrigida a detecção de `PyInstaller` via `importlib.util.find_spec`, pré-gerados os wrappers COM de `UIAutomationCore.dll` (`comtypes.gen`), excluídos pacotes pesados/não utilizados e incluídos `--collect-all litellm`, `--collect-all Levenshtein`, `--collect-all tiktoken_ext` e os submódulos/dados do `windows_use` para gerar `apps/windows/platform/windows/TokibiAgentHost/publish/win-x64/TokibiAgentHost.exe` (`337,6 MB`).
+
+### O que foi conferido
+
+- `TokibiAgentHost.exe` republicado validado ponta a ponta com o `agy.exe` tanto no modo `Chat` (`EXE_AGY_OK`, `ExitCode=0`) quanto no modo `Tarefas` com `Windows-Use` + `done_tool` (`TAREFAS_AGY_OK`, `ExitCode=0`).
+- `npm run check` (`tsc --noEmit`), `npm run build` (`vite build`), `cargo check --offline --locked` (0 warnings) e `git diff --check` passaram.
+- Falta gerar novamente o instalador NSIS com `npm run tauri:package` em `apps/windows` antes de reinstalar no Windows.
+
+### Próximo passo
+
+- Revisar visualmente `previews/tokibi-launcher/tokibi-launcher-preview.html` no navegador e, após aprovação do fluxo, iniciar o protótipo do sidecar Python (`Windows-Use`) e do módulo `agent.rs` no Core Rust.
+
+## 2026-12-06 — Ícones nativos nas barras laterais
+
+- O Explorer manteve recortes horizontais na ilha e na bandeja de 48 px após mover a barra para a lateral. A sessão agora verifica os limites da região em relação a cada janela, recupera a área padrão antes de consultar a UIA e recusa interseções vazias.
+- O build Windows passou. As capturas com o tema ativo mostraram Iniciar, aplicativos e bandeja nas duas bordas. Depois de restaurar o Windows, as três janelas voltaram às regiões padrão.
+
+## 2026-12-06 — Widget do Notch nas laterais
+
+- A coluna lateral recebeu uma cápsula quadrada com destaque ao abrir, atalhos agrupados abaixo e versões compactas dos widgets opcionais. O painel mantém a âncora no atalho e abre para dentro da tela, com uma folga de 4 px.
+- TypeScript, Vite e o build Windows passaram. O renderer foi conferido no Edge com geometria de 48 px para as duas bordas. A conferência no Explorer esbarrou na falha de medição dos botões nativos antes de carregar o widget.
