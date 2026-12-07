@@ -79,6 +79,7 @@
   box-shadow: none;
 }
 .taskbar-live-tools .taskbar-preview-widgets { padding: 0; border: 0; }
+.taskbar-live-actions { display: contents; }
 .taskbar-live-split-host:not([hidden]) {
   position: absolute;
   bottom: 0;
@@ -141,3 +142,105 @@
 .taskbar-live[data-edge="top"] .taskbar-live-notch-panel {
   inset: var(--taskbar-surface-height) 0 auto;
 }
+
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) {
+  --lateral-notch-size: clamp(18px, calc(var(--native-height, 48px) - 12px), 38px);
+  --lateral-action-size: clamp(16px, calc(var(--native-height, 48px) - 16px), 28px);
+  inset: 0 auto 0 0;
+  width: var(--native-height, 48px);
+  container-type: normal;
+}
+.taskbar-live[data-edge="right"] { inset-inline: auto 0; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) > .taskbar-preview {
+  height: 100%;
+  min-width: 0;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-native-chrome {
+  inset-inline: 0;
+  bottom: auto;
+  width: 100%;
+  height: var(--chrome-width);
+}
+.taskbar-live[data-edge="left"][data-format="obsidiana"] .taskbar-native-chrome { border-width: 0 1px 0 0; }
+.taskbar-live[data-edge="right"][data-format="obsidiana"] .taskbar-native-chrome { border-width: 0 0 0 1px; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-tools:not([hidden]) {
+  inset-inline: 2px;
+  bottom: auto;
+  flex-direction: column;
+  align-items: center;
+  height: auto;
+  gap: 5px;
+  padding: 5px 0;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  background: #111214;
+  box-shadow: inset 0 1px 0 #ffffff0a;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-preview-widgets {
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-preview-widgets > .taskbar-preview-widget {
+  justify-content: center;
+  inline-size: var(--lateral-notch-size);
+  min-block-size: 22px;
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-preview-widgets strong { font-size: 9px; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) [data-preview-widget="music"] strong,
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) [data-preview-widget="focus"] svg { display: none; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-tools:has(.taskbar-live-notch-slot:not([hidden])) .taskbar-live-actions {
+  padding-block-start: 4px;
+  border-block-start: 1px solid #ffffff1a;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-actions .taskbar-live-system-action {
+  inline-size: var(--lateral-action-size);
+  block-size: var(--lateral-action-size);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 15px;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-system-action:hover {
+  background: #ffffff13;
+}
+.taskbar-live-tools[data-actions-compact] [data-taskbar-shortcut="widgets"] {
+  display: none;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-slot:not([hidden]) {
+  width: var(--lateral-notch-size);
+  height: var(--lateral-notch-size);
+  min-height: 0;
+  flex: none;
+  border-color: #d8b37452;
+  border-radius: 9px;
+  background: #09090a;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-slot:has([aria-expanded="true"]) {
+  border-color: #e1bb7a;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-trigger {
+  justify-content: center;
+  padding: 0;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-mark {
+  width: max(14px, calc(var(--lateral-notch-size) - 8px));
+  border: 0;
+  background: transparent;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-copy { display: none; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-notch-panel {
+  bottom: auto;
+  height: var(--taskbar-panel-height, 360px);
+}
+.taskbar-live[data-edge="left"] .taskbar-live-notch-panel { left: calc(100% + 4px); }
+.taskbar-live[data-edge="right"] .taskbar-live-notch-panel { right: calc(100% + 4px); }

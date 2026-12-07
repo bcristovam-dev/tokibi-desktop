@@ -911,7 +911,61 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::top_notch::top_notch_layout,
             crate::top_notch::top_notch_weather,
             crate::top_notch::top_notch_media_control,
-            crate::top_notch::top_notch_media_snapshot
+            crate::top_notch::top_notch_media_snapshot,
+            crate::top_notch::top_notch_agent_focus,
+            crate::agent::agent_memory_list,
+            crate::agent::agent_memory_upsert,
+            crate::agent::agent_memory_delete,
+            crate::agent::agent_learning_config_set,
+            crate::agent::agent_set_api_key,
+            crate::agent::agent_provider_status,
+            crate::agent::agent_hooks_status,
+            crate::agent::agent_hook_login,
+            crate::agent::agent_hook_install_and_login,
+            crate::agent::agent_host_status,
+            crate::agent::agent_suggestions,
+            crate::agent::agent_suggestion_feedback,
+            crate::agent::agent_pinned_list,
+            crate::agent::agent_pinned_upsert,
+            crate::agent::agent_pinned_delete,
+            crate::agent::agent_run,
+            crate::agent::agent_cancel,
+            crate::agent::agent_confirm_step,
+            crate::weather_engine::get_weather_state,
+            crate::weather_engine::refresh_weather,
+            crate::weather_engine::search_weather_cities,
+            crate::weather_engine::set_weather_location,
+            crate::weather_engine::set_weather_preferences,
+            crate::gadgets_hub_engine::get_gadgets_hub_state,
+            crate::gadgets_hub_engine::get_gadgets_media_playback_state,
+            crate::gadgets_hub_engine::save_gadgets_hub_config,
+            crate::gadgets_hub_engine::reset_gadgets_hub_config,
+            crate::gadgets_hub_engine::apply_gadgets_hub_json,
+            crate::gadgets_hub_engine::test_gadgets_shortcut,
+            crate::gadgets_hub_engine::test_gadgets_rule,
+            crate::gadgets_hub_engine::toggle_gadgets_rules_pause,
+            crate::gadgets_hub_engine::rotate_gadgets_webhook_token,
+            crate::gadgets_hub_engine::issue_gadgets_qr_pairing_ticket,
+            crate::gadgets_hub_engine::push_gadgets_webhook_test,
+            crate::gadgets_hub_engine::copy_gadgets_webhook_token,
+            crate::gadgets_hub_engine::delete_gadgets_webhook_value,
+            crate::gadgets_hub_engine::set_gadgets_webhook_lan,
+            crate::gadgets_hub_engine::set_gadgets_active_page,
+            crate::gadgets_hub_engine::set_gadgets_telemetry_streaming,
+            crate::gadgets_hub_engine::set_gadgets_audio_control,
+            crate::gadgets_hub_engine::control_gadgets_media,
+            crate::gadgets_hub_engine::trigger_gadgets_companion_interact,
+            crate::gadgets_hub_engine::set_gadgets_display_brightness,
+            crate::gadgets_hub_engine::set_gadgets_power_plan,
+            crate::gadgets_hub_engine::execute_gadgets_deck_command,
+            crate::gadgets_hub_engine::probe_gadgets_device_bridges,
+            crate::gadgets_hub_engine::sync_gadgets_adb_device,
+            crate::gadgets_hub_engine::install_gadgets_android_apk,
+            crate::gadgets_hub_engine::push_gadgets_esp32_frame,
+            crate::gadgets_hub_engine::refresh_gadgets_ai_telemetry,
+            crate::gadgets_hub_engine::preview_gadgets_ai_hook_install,
+            crate::gadgets_hub_engine::install_gadgets_ai_hooks,
+            crate::gadgets_hub_engine::uninstall_gadgets_ai_hooks
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
@@ -921,6 +975,13 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                         let _ = host.stop(window.app_handle());
                     }
                 };
+                let agent = window.state::<crate::agent::AgentState>();
+                crate::agent::shutdown(&agent);
+                if let Some(gadgets) =
+                    window.try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+                {
+                    gadgets.shutdown();
+                }
             }
         })
 }

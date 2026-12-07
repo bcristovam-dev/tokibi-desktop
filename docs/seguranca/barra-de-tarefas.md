@@ -2,9 +2,11 @@
 
 O Tokibi não altera as preferências do Explorer. A página Barra de Tarefas consulta borda, alinhamento, tamanho dos ícones, ocultação automática, agrupamento e distribuição por monitores, atualizando o resumo enquanto fica aberta. A geometria dos botões nativos é medida novamente pelo auxiliar, portanto mudanças que o Explorer aplica aos ícones e às barras complementares também atualizam o recorte Tokibi. A página oferece ainda um atalho para `ms-settings:taskbar`.
 
-O painel Tokibi acompanha as barras horizontais do Explorer. Com a ocultação automática ativa, as superfícies são recolhidas por monitor e a região externa original fica disponível para o Windows detectar o mouse na borda. O auxiliar conserva a sessão e mede novamente os ícones ao revelar a barra. Barras laterais usam a barra original do Windows.
+O painel Tokibi acompanha as quatro bordas do Explorer. Os recortes nas laterais seguem o eixo vertical dos ícones, com o Notch abrindo para dentro da tela. Com a ocultação automática ativa, cada superfície acompanha a visibilidade da ilha nativa. A região externa original fica disponível para o Windows detectar o mouse na borda e o auxiliar mede novamente os ícones ao revelar a barra.
 
 Se a leitura dos controles nativos falhar, a janela customizada é encerrada e o auxiliar restaura as regiões do Explorer. O evento informa a falha à janela principal, que volta a oferecer a ação de ativar ou restaurar a barra.
+
+Na troca de borda ou de tamanho, cada região salva precisa caber nas dimensões atuais do respectivo HWND validado. Quando o Explorer conserva um recorte incompatível, o auxiliar volta à área padrão dessa janela antes da medição dos controles. Uma interseção vazia é recusada para evitar que o fundo do Tokibi apareça sobre uma faixa sem botões.
 
 O Tokibi atualiza a faixa inferior nas barras que o Windows disponibiliza e preserva os botões de aplicativos, menus e controles nativos. No Windows 11, a ilha `DesktopWindowContentBridge` desenha esses controles sobre os retângulos `BackgroundFill` e `BackgroundStroke` em `Taskbar.TaskbarFrame`. O auxiliar combina o recorte Win32 (`SetWindowRgn`) com o módulo XAML `Tokibi.TaskbarTap.V8.dll` para ocultar esses fundos de forma reversível. Cada WebView do Tokibi permanece atrás da barra correspondente do Explorer. [Regiões de janela](https://learn.microsoft.com/en-us/windows/win32/gdi/window-regions)
 

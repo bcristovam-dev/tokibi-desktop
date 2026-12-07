@@ -103,12 +103,20 @@ export function formatMediaSourceLabel(provider: string): string {
   return clean.startsWith("www.") ? clean.slice(4) : clean;
 }
 
+/** Estado resumido do agente Windows-Use exibido na cápsula da barra de tarefas. */
+export interface TaskbarAgentActivity {
+  phase: "acting" | "thinking" | "awaiting_approval" | "done" | "error" | "cancelled";
+  heading: string;
+  summary: string;
+}
+
 /** Controlador compartilhado da cápsula de mídia usada na barra e na prévia da barra. */
 export interface TaskbarCapsuleController {
   slot: HTMLSpanElement;
   trigger: HTMLButtonElement;
   setExpanded: (open: boolean) => void;
   update: (snapshot: TopNotchMediaSnapshot) => void;
+  setAgentActivity: (activity: TaskbarAgentActivity | null) => void;
 }
 
 /**
@@ -122,7 +130,7 @@ export function createTaskbarCapsule(controlsId: string): TaskbarCapsuleControll
   slot.innerHTML = `<button type="button" class="taskbar-live-notch-trigger" aria-label="Abrir Notch"
       aria-controls="${controlsId}" aria-expanded="false">
     <span class="taskbar-live-notch-mark" aria-hidden="true"><span class="taskbar-live-notch-letter">T</span><img class="taskbar-live-notch-favicon" width="32" height="32" alt="" hidden></span>
-    <span class="taskbar-live-notch-copy"><strong class="taskbar-live-notch-source">Tokibi</strong><small class="taskbar-live-notch-ticker"><span class="taskbar-live-notch-track"><span class="taskbar-live-notch-title">Painel de widgets</span><span class="taskbar-live-notch-title taskbar-live-notch-clone" aria-hidden="true" hidden></span></span></small></span>
+    <span class="taskbar-live-notch-copy"><strong class="taskbar-live-notch-heading"><span class="taskbar-live-notch-dot" aria-hidden="true"></span><span class="taskbar-live-notch-source">Tokibi</span></strong><small class="taskbar-live-notch-ticker"><span class="taskbar-live-notch-track"><span class="taskbar-live-notch-title">Painel de widgets</span><span class="taskbar-live-notch-title taskbar-live-notch-clone" aria-hidden="true" hidden></span></span></small></span>
   </button>`;
 
   const trigger = slot.querySelector("button")!;
@@ -136,6 +144,65 @@ export function createTaskbarCapsule(controlsId: string): TaskbarCapsuleControll
 
   let currentTitleText = "Painel de widgets";
   let tickerActive = false;
+  let lastSnapshot: TopNotchMediaSnapshot | undefined;
+  let activeAgent: TaskbarAgentActivity | null = null;
+
+  /** Atualiza título principal e marquee apenas quando o texto ou modo de rolagem muda. */
+  function applyTicker(nextTitle: string, shouldScroll: boolean): void {
+    if (nextTitle === currentTitleText && shouldScroll === tickerActive) return;
+    currentTitleText = nextTitle;
+    tickerActive = shouldScroll;
+    titlePrimary.textContent = nextTitle;
+    titleClone.textContent = shouldScroll ? nextTitle : "";
+    titleClone.hidden = !shouldScroll;
+    trigger.title = nextTitle;
+    if (shouldScroll) {
+      const distance = Math.max(80, titlePrimary.scrollWidth + 28);
+      const duration = Math.max(5.5, Math.min(22, distance / 26));
+      tickerTrack.style.setProperty("--ticker-duration", `${duration.toFixed(2)}s`);
+      ticker.dataset.marquee = "true";
+    } else {
+      delete ticker.dataset.marquee;
+      tickerTrack.style.removeProperty("--ticker-duration");
+    }
+  }
+
+  /** Renderiza a aparência da mídia do Windows quando nenhuma atividade do agente tem prioridade visual. */
+  function renderMediaState(snapshot?: TopNotchMediaSnapshot): void {
+    if (!snapshot) {
+      if (sourceHeading.textContent !== "Tokibi") sourceHeading.textContent = "Tokibi";
+      applyTicker("Painel de widgets", false);
+      favicon.hidden = true;
+      favicon.removeAttribute("src");
+      delete mark.dataset.artwork;
+      delete mark.dataset.favicon;
+      return;
+    }
+
+    const nextSource = snapshot.available ? formatMediaSourceLabel(snapshot.provider) : "Tokibi";
+    if (sourceHeading.textContent !== nextSource) {
+      sourceHeading.textContent = nextSource;
+    }
+
+    const nextTitle = snapshot.available
+      ? snapshot.title || snapshot.provider || "Mídia do Windows"
+      : "Painel de widgets";
+    applyTicker(nextTitle, snapshot.available && snapshot.playing);
+
+    const artworkUrl = snapshot.available && snapshot.playing ? snapshot.artworkDataUrl : null;
+    const iconUrl = artworkUrl ?? (snapshot.available && snapshot.playing ? snapshot.faviconDataUrl : null);
+    if (iconUrl) {
+      if (favicon.getAttribute("src") !== iconUrl) favicon.src = iconUrl;
+      favicon.hidden = false;
+      mark.toggleAttribute("data-artwork", Boolean(artworkUrl));
+      mark.toggleAttribute("data-favicon", !artworkUrl);
+    } else {
+      favicon.hidden = true;
+      favicon.removeAttribute("src");
+      delete mark.dataset.artwork;
+      delete mark.dataset.favicon;
+    }
+  }
 
   return {
     slot,
@@ -144,46 +211,26 @@ export function createTaskbarCapsule(controlsId: string): TaskbarCapsuleControll
       trigger.setAttribute("aria-expanded", String(open));
     },
     update(snapshot: TopNotchMediaSnapshot): void {
-      const nextSource = snapshot.available ? formatMediaSourceLabel(snapshot.provider) : "Tokibi";
-      if (sourceHeading.textContent !== nextSource) {
-        sourceHeading.textContent = nextSource;
+      lastSnapshot = snapshot;
+      if (activeAgent) return;
+      renderMediaState(snapshot);
+    },
+    setAgentActivity(activity: TaskbarAgentActivity | null): void {
+      activeAgent = activity;
+      if (!activity) {
+        delete slot.dataset.agentPhase;
+        renderMediaState(lastSnapshot);
+        return;
       }
-
-      const nextTitle = snapshot.available
-        ? snapshot.title || snapshot.provider || "Mídia do Windows"
-        : "Painel de widgets";
-      const shouldScroll = snapshot.available && snapshot.playing;
-      if (nextTitle !== currentTitleText || shouldScroll !== tickerActive) {
-        currentTitleText = nextTitle;
-        tickerActive = shouldScroll;
-        titlePrimary.textContent = nextTitle;
-        titleClone.textContent = shouldScroll ? nextTitle : "";
-        titleClone.hidden = !shouldScroll;
-        trigger.title = nextTitle;
-        if (shouldScroll) {
-          const distance = Math.max(80, titlePrimary.scrollWidth + 28);
-          const duration = Math.max(5.5, Math.min(22, distance / 26));
-          tickerTrack.style.setProperty("--ticker-duration", `${duration.toFixed(2)}s`);
-          ticker.dataset.marquee = "true";
-        } else {
-          delete ticker.dataset.marquee;
-          tickerTrack.style.removeProperty("--ticker-duration");
-        }
+      slot.dataset.agentPhase = activity.phase;
+      if (sourceHeading.textContent !== activity.heading) {
+        sourceHeading.textContent = activity.heading;
       }
-
-      const artworkUrl = snapshot.available && snapshot.playing ? snapshot.artworkDataUrl : null;
-      const iconUrl = artworkUrl ?? (snapshot.available && snapshot.playing ? snapshot.faviconDataUrl : null);
-      if (iconUrl) {
-        if (favicon.getAttribute("src") !== iconUrl) favicon.src = iconUrl;
-        favicon.hidden = false;
-        mark.toggleAttribute("data-artwork", Boolean(artworkUrl));
-        mark.toggleAttribute("data-favicon", !artworkUrl);
-      } else {
-        favicon.hidden = true;
-        favicon.removeAttribute("src");
-        delete mark.dataset.artwork;
-        delete mark.dataset.favicon;
-      }
+      favicon.hidden = true;
+      favicon.removeAttribute("src");
+      delete mark.dataset.artwork;
+      delete mark.dataset.favicon;
+      applyTicker(activity.summary, false);
     },
   };
 }

@@ -1,14 +1,16 @@
 {
   "build": {
-    "beforeBuildCommand": "npm run host:publish && npm run build"
+    "beforeBuildCommand": "npm run host:publish && npm run agent:publish && npm run build"
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
     "resources": {
       "../platform/windows/TokibiWallpaperHost/publish/win-x64/": "TokibiWallpaperHost/",
+      "../platform/windows/TokibiAgentHost/publish/win-x64/": "TokibiAgentHost/",
       "../platform/windows/TokibiTaskbarTap/bin/Tokibi.TaskbarTap.V8.dll": "TokibiTaskbarTap/Tokibi.TaskbarTap.V8.dll",
-      "../browser-extension/": "TokibiBrowserExtension/"
+      "../browser-extension/": "TokibiBrowserExtension/",
+      "resources/tokibi-companion.apk": "resources/tokibi-companion.apk"
     },
     "windows": {
       "webviewInstallMode": {

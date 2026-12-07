@@ -10,7 +10,9 @@ Esta pasta registra a visão, o estado atual do shell e o plano para o wallpaper
 - [Referência técnica Deskland](referencia-deskland.md): o que existe no repositório público, como informa Tokibi e os limites de reutilização.
 - [Roadmap e critérios de aceite](roadmap-e-criterios.md): próximas etapas e condições para considerar o MVP pronto.
 - [Protocolo do host](protocolo-host-wallpaper.md): schema JSON Lines, comandos, eventos e limites do helper Windows.
+- [Protocolo do host Windows-Use e Memória de Rotina](protocolo-host-windows-use.md): proposta de schema da memória adaptativa, cache de sugestões e contrato IPC com o sidecar Python.
 - [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
+- [Segurança da integração Windows-Use](seguranca/windows-use.md): ameaças (incluindo prompt injection), cofre de credenciais, aprovação humana e kill switch.
 - [Glossário técnico do código](conceitos/glossario-tecnico-de-codigo.md) para os termos da integração com o Windows.
 - [Substituição da barra de tarefas](seguranca/barra-de-tarefas.md) para permissões, restauração e limites de recuperação.
 - [Preview HTML da moldura Notch](../previews/tokibi-vivo/tokibi-vivo-preview.html): estudo standalone da janela Tokibi Desktop.

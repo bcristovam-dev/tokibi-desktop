@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { mountTopNotchFrame, parseTopNotchPresentation, type TopNotchPresentation } from "./top-notch-content";
 import type { NotchModuleId } from "./notch-settings";
 import { setupTopNotchWeather } from "./top-notch-weather";
+import { setupTopNotchAgent } from "./top-notch-agent";
 
 /** Preferências de apresentação recomendadas pela aba Notch. */
 interface TopNotchSettings {
@@ -22,6 +23,11 @@ let pendingLayout: { width: number; height: number } | undefined;
 let applyingLayout = false;
 const updateTopNotch = mountTopNotchFrame(frame, receiveLayout, { onReady: sendCurrentMedia });
 setupTopNotchWeather(frame, () => currentSettings?.enabled === true);
+setupTopNotchAgent(frame, () => currentSettings?.enabled === true, () => {
+  if (!currentSettings) return;
+  currentSettings = { ...currentSettings, enabled: true, presentation: "open", initialModule: "routines" };
+  applySettings();
+});
 
 const mediaActions = new Set(["play_pause", "previous", "next"]);
 

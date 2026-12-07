@@ -25,9 +25,9 @@ use windows_sys::Win32::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, ShellExecuteW},
         WindowsAndMessaging::{
-            FindWindowW, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, KillTimer,
-            SetTimer, SetWindowLongPtrW,
-            SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
+            FindWindowW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+            IsWindow, IsWindowVisible, KillTimer, SetTimer, SetWindowLongPtrW,
+            SetWindowPos, ShowWindow, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
             SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
             SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT,
             WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -200,13 +200,37 @@ const FOREGROUND_SETTLE: Duration = Duration::from_millis(650);
 #[derive(Clone, Copy)]
 struct StackWatch {
     hook: HWINEVENTHOOK,
+    hide_hook: HWINEVENTHOOK,
     timer: usize,
+    visibility_timer: usize,
     settle_until: Instant,
+}
+
+/// Janelas nativas observadas sem consultar a UI Automation, para ocultar o Tokibi durante a animação.
+#[derive(Clone, Copy)]
+struct StackSurface {
+    shell: HWND,
+    content: HWND,
+    /// Última faixa física que recebeu um recorte do Tokibi.
+    bounds: WinRect,
+    /// Indica que a mesma superfície pode voltar assim que o Explorer terminar a animação.
+    retracted: bool,
+}
+
+impl StackSurface {
+    /// Verifica se a ilha voltou à mesma faixa física antes de reaproveitar o desenho anterior.
+    unsafe fn is_exposed(self) -> bool {
+        let mut rect = WinRect::default();
+        IsWindowVisible(self.content) != 0
+            && GetWindowRect(self.shell, &mut rect) != 0
+            && rect.left == self.bounds.left && rect.right == self.bounds.right
+            && rect.top == self.bounds.top && rect.bottom == self.bounds.bottom
+    }
 }
 
 thread_local! {
     static STACK_WATCH: Cell<Option<StackWatch>> = const { Cell::new(None) };
-    static STACK_SURFACES: RefCell<HashMap<HWND, HWND>> = RefCell::new(HashMap::new());
+    static STACK_SURFACES: RefCell<HashMap<HWND, StackSurface>> = RefCell::new(HashMap::new());
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -480,9 +504,6 @@ pub async fn taskbar_set(
         return Ok(());
     }
     let windows_preferences = taskbar_windows_preferences();
-    if matches!(windows_preferences.position.as_str(), "Esquerda" | "Direita") {
-        return Err("O visual Tokibi é compatível com a barra horizontal do Windows, posicionada em cima ou embaixo.".into());
-    }
     release_replacement(app, false);
 
     // A barra do Explorer fica sempre no monitor principal, independente de onde está a janela principal.
@@ -672,9 +693,22 @@ unsafe extern "system" fn settle_stack(_hwnd: HWND, _message: u32, id: usize, _t
 ///
 /// # Parâmetros
 /// - `hwnd`: janela do Tokibi que receberá o ajuste de ordem.
-/// - `shell`: barra do Explorer usada como referência, atualizada se o Explorer recriar a janela.
-unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
-    STACK_SURFACES.with_borrow_mut(|surfaces| { surfaces.insert(hwnd, shell); });
+/// - `geometry`: janelas do Explorer e faixa física que recebeu o recorte.
+unsafe fn watch_stack(hwnd: HWND, geometry: &NativeGeometry) {
+    let shell = geometry.shell_hwnd as HWND;
+    let bounds = if geometry.vertical {
+        WinRect { left: geometry.top, top: geometry.left, right: geometry.bottom, bottom: geometry.left + geometry.width }
+    } else {
+        WinRect { left: geometry.left, top: geometry.top, right: geometry.left + geometry.width, bottom: geometry.bottom }
+    };
+    STACK_SURFACES.with_borrow_mut(|surfaces| {
+        surfaces.insert(hwnd, StackSurface {
+            shell,
+            content: geometry.content_hwnd as HWND,
+            bounds,
+            retracted: false,
+        });
+    });
     if STACK_WATCH.get().is_some() { return; }
     let hook = SetWinEventHook(
         EVENT_SYSTEM_FOREGROUND,
@@ -686,19 +720,75 @@ unsafe fn watch_stack(hwnd: HWND, shell: HWND) {
         WINEVENT_OUTOFCONTEXT,
     );
     if !hook.is_null() {
+        let mut pid = 0;
+        GetWindowThreadProcessId(shell, &mut pid);
+        let hide_hook = if pid != 0 {
+            SetWinEventHook(EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE, null_mut(), Some(shell_surface_hidden),
+                pid, 0, WINEVENT_OUTOFCONTEXT)
+        } else {
+            null_mut()
+        };
         STACK_WATCH.set(Some(StackWatch {
             hook,
+            hide_hook,
             timer: 0,
+            visibility_timer: SetTimer(null_mut(), 0, 16, Some(retract_hidden_surfaces)),
             settle_until: Instant::now(),
         }));
+    }
+}
+
+/// Recolhe o Tokibi quando o Explorer notifica que ocultou a barra ou a ilha correspondente.
+/// `window` identifica a janela do Explorer. Os outros parâmetros descrevem o evento Win32.
+unsafe extern "system" fn shell_surface_hidden(
+    _hook: HWINEVENTHOOK, _event: u32, window: HWND, object: i32, child: i32, _thread: u32, _time: u32,
+) {
+    if object == 0 && child == 0 && !window.is_null() && IsWindowVisible(window) == 0 {
+        let surface = STACK_SURFACES.with_borrow_mut(|surfaces| surfaces.iter_mut()
+            .find(|(_, surface)| surface.shell == window || surface.content == window)
+            .map(|(&hwnd, surface)| {
+                surface.retracted = true;
+                hwnd
+            }));
+        if let Some(hwnd) = surface {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+/// Sincroniza a visibilidade sem esperar a medição dos ícones quando a faixa física segue igual.
+/// `_hwnd`, `_message`, `id` e `_time` são os dados do temporizador local do Windows.
+unsafe extern "system" fn retract_hidden_surfaces(_hwnd: HWND, _message: u32, id: usize, _time: u32) {
+    if !STACK_WATCH.get().is_some_and(|watch| watch.visibility_timer == id) {
+        return;
+    }
+    let changes: Vec<_> = STACK_SURFACES.with_borrow_mut(|surfaces| surfaces.iter_mut()
+        .filter_map(|(&hwnd, surface)| {
+            if !surface.retracted && IsWindowVisible(hwnd) != 0 && IsWindowVisible(surface.content) == 0 {
+                surface.retracted = true;
+                Some((hwnd, surface.shell, SW_HIDE))
+            } else if surface.retracted && surface.is_exposed() {
+                surface.retracted = false;
+                Some((hwnd, surface.shell, SW_SHOWNOACTIVATE))
+            } else {
+                None
+            }
+        })
+        .collect());
+    // O Windows pode despachar notificações ao trocar a visibilidade.
+    for (hwnd, shell, command) in changes {
+        ShowWindow(hwnd, command);
+        if command == SW_SHOWNOACTIVATE {
+            sync_stack(hwnd, shell);
+        }
     }
 }
 
 /// Sincroniza cada par de janelas em transições de foco do Explorer.
 unsafe fn sync_all_stacks() {
     let surfaces: Vec<_> = STACK_SURFACES.with_borrow_mut(|surfaces| {
-        surfaces.retain(|&hwnd, shell| IsWindow(hwnd) != 0 && IsWindow(*shell) != 0);
-        surfaces.iter().map(|(&hwnd, &shell)| (hwnd, shell)).collect()
+        surfaces.retain(|&hwnd, surface| IsWindow(hwnd) != 0 && IsWindow(surface.shell) != 0);
+        surfaces.iter().map(|(&hwnd, surface)| (hwnd, surface.shell)).collect()
     });
     // Usa uma cópia local para não manter a coleção emprestada durante chamadas Win32.
     for (hwnd, shell) in surfaces {
@@ -713,6 +803,12 @@ fn stop_stack_watch() {
         unsafe {
             if watch.timer != 0 {
                 KillTimer(null_mut(), watch.timer);
+            }
+            if watch.visibility_timer != 0 {
+                KillTimer(null_mut(), watch.visibility_timer);
+            }
+            if !watch.hide_hook.is_null() {
+                UnhookWinEvent(watch.hide_hook);
             }
             UnhookWinEvent(watch.hook);
         }
@@ -763,7 +859,8 @@ unsafe fn sync_bar_chrome_and_zorder(hwnd: HWND, shell_hwnd: HWND) {
 /// # Parâmetros
 /// - `window`: janela da barra do Tokibi. Qualquer outra origem é recusada.
 /// - `rects`: abas visíveis medidas em pixels CSS, limitadas ao tamanho da janela.
-pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(), String> {
+/// - `edge`: borda usada na medição, comparada à geometria atual antes de aplicar.
+pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>, edge: String) -> Result<bool, String> {
     require_label(&window, LABEL)?;
     if rects.is_empty()
         || rects.len() > 64
@@ -781,9 +878,13 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
     let size = window.inner_size().map_err(|error| error.to_string())?;
     let hwnd_raw = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
     let Some(geometry) = active_geometry(&window)? else {
-        return Ok(());
+        return Ok(false);
     };
+    if geometry.edge() != edge {
+        return Ok(false);
+    }
     let shell_hwnd_raw = geometry.shell_hwnd;
+    let content_hwnd_raw = geometry.content_hwnd;
     let max_w = f64::from(size.width);
     let max_h = f64::from(size.height);
     let pixel_rects: Vec<WinRect> = rects
@@ -802,7 +903,7 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
         })
         .collect();
     if pixel_rects.is_empty() {
-        return Err("Região da barra vazia.".into());
+        return Ok(false);
     }
 
     let was_visible = window.is_visible().map_err(|error| error.to_string())?;
@@ -812,16 +913,21 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
     window
         .run_on_main_thread(move || {
             if !active_geometry(&surface).is_ok_and(|current| {
-                current.is_some_and(|bar| bar.shell_hwnd == shell_hwnd_raw)
+                current.is_some_and(|bar| bar.shell_hwnd == shell_hwnd_raw
+                    && bar.content_hwnd == content_hwnd_raw && bar.edge() == edge)
             }) {
                 let _ = tx.send(Ok(false));
                 return;
             }
             let hwnd = hwnd_raw as HWND;
             let shell_hwnd = shell_hwnd_raw as HWND;
+            let content = content_hwnd_raw as HWND;
+            if unsafe { IsWindowVisible(content) } == 0 {
+                let _ = tx.send(Ok(false));
+                return;
+            }
             let outcome = unsafe {
                 sync_bar_chrome_and_zorder(hwnd, shell_hwnd);
-                watch_stack(hwnd, shell_hwnd);
                 let region = CreateRectRgn(0, 0, 0, 0);
                 if region.is_null() {
                     Err("Não foi possível criar a região da barra.".into())
@@ -856,6 +962,7 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
                 }
             };
             let _ = tx.send(outcome.map(|()| {
+                unsafe { watch_stack(hwnd, &geometry); }
                 if !was_visible {
                     unsafe {
                         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -875,7 +982,7 @@ pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>) -> Result<(
             .emit_to("main", "taskbar-ready", ())
             .map_err(|error| error.to_string())?;
     }
-    Ok(())
+    Ok(applied)
 }
 
 /// Lê a geometria de `window`. Uma sessão ativa pode ter a barra recolhida.
@@ -915,22 +1022,38 @@ fn reconcile_secondary_surfaces(window: &WebviewWindow, geometries: &[NativeGeom
         }
         let label = secondary_label(geometry.shell_hwnd);
         if app.get_webview_window(&label).is_some() { continue; }
-        let Ok(Some(monitor)) = window.monitor_from_point(f64::from(geometry.left), f64::from(geometry.bottom - 1)) else { continue; };
-        let scale = monitor.scale_factor();
-        let height = ((WINDOW_HEIGHT * scale).round() as u32).min(monitor.size().height);
-        let y = if geometry.top_edge {
-            geometry.top
-        } else {
-            geometry.bottom - height as i32
-        };
-        let position = PhysicalPosition::new(geometry.left, y);
-        if create_surface(app, &label, position, PhysicalSize::new(geometry.width as u32, height), scale).is_ok()
+        let Ok((position, size, scale)) = surface_bounds(window, geometry) else { continue; };
+        if create_surface(app, &label, position, size, scale).is_ok()
             && app.state::<TaskbarReplacement>().0.lock().map_or(true, |state| state.closing)
         {
             if let Some(bar) = app.get_webview_window(&label) { let _ = bar.close(); }
             break;
         }
     }
+}
+
+/// Calcula a janela física com espaço para o painel abrir em direção ao centro do monitor.
+/// `window` consulta o monitor. `geometry` traz os eixos da barra medidos pelo auxiliar.
+fn surface_bounds(
+    window: &WebviewWindow,
+    geometry: &NativeGeometry,
+) -> Result<(PhysicalPosition<i32>, PhysicalSize<u32>, f64), String> {
+    let along = geometry.left + 1;
+    let across = geometry.top + geometry.height / 2;
+    let (x, y) = if geometry.vertical { (across, along) } else { (along, across) };
+    let monitor = window.monitor_from_point(f64::from(x), f64::from(y))
+        .map_err(|error| error.to_string())?
+        .ok_or("Monitor da barra indisponível.")?;
+    let scale = monitor.scale_factor();
+    let limit = if geometry.vertical { monitor.size().width } else { monitor.size().height };
+    let depth = ((WINDOW_HEIGHT * scale).round() as u32).min(limit);
+    let anchor = if geometry.top_edge { geometry.top } else { geometry.bottom - depth as i32 };
+    let length = geometry.width as u32;
+    Ok(if geometry.vertical {
+        (PhysicalPosition::new(anchor, geometry.left), PhysicalSize::new(depth, length), scale)
+    } else {
+        (PhysicalPosition::new(geometry.left, anchor), PhysicalSize::new(length, depth), scale)
+    })
 }
 
 /// Mede e alinha a camada Tokibi aos controles nativos; a geometria retornada usa pixels CSS.
@@ -955,10 +1078,8 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
             .unwrap_or((0, 0));
         let app = window.app_handle().clone();
         let replacement = Replacement::start(initial_split, move || {
-            // A visibilidade muda por monitor. Avisa cada superfície existente.
-            for label in surface_labels(&app) {
-                let _ = app.emit_to(label, "taskbar-geometry-changed", ());
-            }
+            let ui = app.clone();
+            let _ = app.run_on_main_thread(move || update_surface_visibility(&ui));
         })?;
         let mut guard = state.0.lock().map_err(|error| error.to_string())?;
         if guard.closing || window.app_handle().get_webview_window(LABEL).is_none() {
@@ -976,28 +1097,20 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         reconcile_secondary_surfaces(&window, &complementary, &windows);
     }
     let Some(geometry) = geometry else {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
         let surface = window.clone();
-        window.run_on_main_thread(move || {
-            // Usa a mesma API da reexibição, pois o Tao mantém cache da visibilidade.
-            if active_geometry(&surface).is_ok_and(|current| current.is_none()) {
-                unsafe { ShowWindow(hwnd as HWND, SW_HIDE); }
-            }
-        }).map_err(|error| error.to_string())?;
+        window.run_on_main_thread(move || hide_retracted_surface(&surface))
+            .map_err(|error| error.to_string())?;
         return Ok(serde_json::Value::Null);
     };
-    let size = window.inner_size().map_err(|error| error.to_string())?;
-    let is_top = geometry.top_edge;
-    let target_y = if is_top { geometry.top } else { geometry.bottom - size.height as i32 };
-    let target = PhysicalPosition::new(geometry.left, target_y);
+    let (target, target_size, scale) = surface_bounds(&window, &geometry)?;
     if window.outer_position().map_err(|error| error.to_string())? != target {
         window
             .set_position(target)
             .map_err(|error| error.to_string())?;
     }
-    if size.width != geometry.width as u32 {
+    if window.inner_size().map_err(|error| error.to_string())? != target_size {
         window
-            .set_size(PhysicalSize::new(geometry.width as u32, size.height))
+            .set_size(target_size)
             .map_err(|error| error.to_string())?;
     }
     if window.is_visible().unwrap_or(false) {
@@ -1005,16 +1118,46 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         let shell_hwnd_raw = geometry.shell_hwnd;
         let _ = window.run_on_main_thread(move || unsafe {
             sync_bar_chrome_and_zorder(hwnd_raw as HWND, shell_hwnd_raw as HWND);
-            watch_stack(hwnd_raw as HWND, shell_hwnd_raw as HWND);
         });
     }
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let edge = geometry.edge();
     Ok(serde_json::json!({
         "width": f64::from(geometry.width) / scale,
         "height": f64::from(geometry.height) / scale,
-        "edge": if is_top { "top" } else { "bottom" },
+        "edge": edge,
         "intervals": geometry.intervals.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
     }))
+}
+
+/// Recolhe a superfície de `window` na thread principal se sua barra nativa ainda estiver oculta.
+fn hide_retracted_surface(window: &WebviewWindow) {
+    if active_geometry(window).is_ok_and(|current| current.is_none()) {
+        if let Ok(hwnd) = window.hwnd() {
+            if STACK_SURFACES.with_borrow_mut(|surfaces| {
+                let Some(surface) = surfaces.get_mut(&hwnd.0) else { return false; };
+                if unsafe { surface.is_exposed() } {
+                    return true;
+                }
+                surface.retracted = true;
+                false
+            }) {
+                return;
+            }
+            // Usa a mesma API da reexibição, pois o Tao mantém cache da visibilidade.
+            unsafe { ShowWindow(hwnd.0, SW_HIDE); }
+        }
+    }
+}
+
+/// Reflete a nova amostra de `app` na thread principal antes de esperar a WebView redesenhar.
+fn update_surface_visibility(app: &AppHandle) {
+    // Cada superfície reflete a visibilidade do Explorer no próprio monitor.
+    for label in surface_labels(app) {
+        if let Some(window) = app.get_webview_window(&label) {
+            hide_retracted_surface(&window);
+        }
+        let _ = app.emit_to(label, "taskbar-geometry-changed", ());
+    }
 }
 
 /// Abre o destino fixo `target` pelo shell do Windows.

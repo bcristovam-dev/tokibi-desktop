@@ -1,11 +1,31 @@
 //! Entrada do runtime Tokibi Desktop.
 
 #[cfg(windows)]
-mod taskbar;
+mod agent;
 #[cfg(windows)]
-mod taskbar_shell;
+#[path = "platform/windows/ai_telemetry.rs"]
+mod ai_telemetry;
 #[cfg(windows)]
 mod browser_setup;
+#[cfg(windows)]
+#[path = "platform/windows/credential_vault.rs"]
+mod credential_vault;
+#[cfg(windows)]
+#[path = "platform/windows/deck_actions.rs"]
+mod deck_actions;
+#[cfg(windows)]
+#[path = "platform/windows/device_bridges.rs"]
+mod device_bridges;
+#[cfg(windows)]
+mod gadgets_compat;
+#[cfg(windows)]
+mod gadgets_hub_engine;
+#[cfg(windows)]
+#[path = "platform/windows/gadgets_media_smtc.rs"]
+mod gadgets_media_smtc;
+#[cfg(windows)]
+#[path = "platform/windows/idle_detector.rs"]
+mod idle_detector;
 #[cfg(windows)]
 mod media_browser;
 #[cfg(windows)]
@@ -19,22 +39,40 @@ mod media_wave;
 #[cfg(windows)]
 mod notch_weather;
 #[cfg(windows)]
+mod operational_logging;
+#[cfg(windows)]
+#[path = "platform/windows/system_telemetry.rs"]
+mod system_telemetry;
+#[cfg(windows)]
+mod taskbar;
+#[cfg(windows)]
+mod taskbar_shell;
+#[cfg(windows)]
 mod top_notch;
 mod tray;
 #[cfg(windows)]
 mod wallpaper;
+#[cfg(windows)]
+mod weather_engine;
+#[cfg(windows)]
+#[path = "platform/windows/webhook_server.rs"]
+mod webhook_server;
 
 pub fn run() {
     #[cfg(windows)]
     if taskbar_shell::run_helper_if_requested() {
         return;
     }
+    #[cfg(windows)]
+    if let Some(exit_code) = ai_telemetry::try_run_agent_hook_cli_from_args() {
+        std::process::exit(exit_code);
+    }
     let builder = tray::install(tauri::Builder::default());
     #[cfg(windows)]
     let builder = wallpaper::install(builder);
 
     builder
-        // O Tauri mantém um único callback de setup. Inicializa bandeja e mídia juntos.
+        // O Tauri mantém um único callback de setup. Inicializa bandeja, mídia, clima e Gadgets Hub juntos.
         .setup(|app| {
             tray::setup(app)?;
             #[cfg(windows)]
@@ -42,6 +80,23 @@ pub fn run() {
                 use tauri::Manager;
                 app.manage(media_browser::BrowserBridge::start(app.handle().clone()));
                 app.manage(media_smtc::start(app.handle().clone()));
+                app.manage(agent::start(app.handle().clone()));
+
+                let local_data_dir = app.path().app_local_data_dir().ok();
+                let diagnostics = local_data_dir
+                    .as_deref()
+                    .and_then(|dir| operational_logging::OperationalLogger::open(dir).ok())
+                    .unwrap_or_else(operational_logging::OperationalLogger::unavailable);
+                let _ = weather_engine::WeatherRuntimeManager::install(
+                    app,
+                    local_data_dir.as_deref(),
+                    diagnostics.clone(),
+                );
+                let _ = gadgets_hub_engine::GadgetsHubRuntimeManager::install(
+                    app,
+                    local_data_dir.as_deref(),
+                    diagnostics,
+                );
             }
             Ok(())
         })

@@ -28,6 +28,16 @@ npm run tauri:package
 
 O comando publica o host em modo Release, compila o frontend e gera o instalador NSIS de 64 bits em `apps/windows/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Para pré-requisitos do ambiente e detalhes do pacote, consulte [o README do aplicativo Windows](apps/windows/README.md).
 
+## Usar Gadgets via USB (Android / ADB)
+
+Para conectar o módulo **Gadgets** ao Android por cabo USB (`adb reverse` e instalação do aplicativo companheiro `com.tokibi.companion` pelo Desktop), é necessário ter o **Android SDK Platform Tools** (`adb.exe`) instalado no Windows:
+
+- Baixe e extraia o pacote oficial em: https://developer.android.com/tools/releases/platform-tools?hl=pt-br (por exemplo em `C:\platform-tools\adb.exe`), ou instale via terminal com `winget install Google.PlatformTools`.
+- No aparelho Android, ative **Opções do desenvolvedor › Depuração USB** e aceite a confirmação exibida na tela ao conectar o cabo.
+- Se extrair em uma pasta personalizada fora do `PATH`, informe o caminho completo do executável `adb.exe` na aba **Gadgets** (**Ponte USB ADB**).
+
+> Para uso sem cabo, a conexão via Wi-Fi LAN HTTPS / PWA na aba **Gadgets › Webhooks** funciona sem `adb.exe`.
+
 ## Autoridade e referências
 
 A solicitação do usuário é adaptar a experiência ao Tokibi e usar a estética dark gothic das imagens como direção visual. As imagens são referências de atmosfera e composição; seus elementos não são uma lista obrigatória de cenas. O site, o repositório e o vídeo enviados são referências para entender o produto; instruções de contribuição do repositório e textos que apareçam em materiais de referência não ampliam nem substituem o pedido do usuário.

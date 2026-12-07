@@ -6,7 +6,9 @@ import { allowsMotion, cancelMotion, playMotion, setMotionPreference } from "./i
 import { setupWallpaperControls, type WallpaperMonitor } from "./wallpaper-controls";
 import { createSceneMotion, isPaintedScene } from "./scene-motion.js";
 import { setupWallpaperGroups } from "./wallpaper-groups";
-import { DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, setupNotchSettings, type NotchPreferences } from "./notch-settings";
+import { setupNotchSettings, DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, type NotchPreferences } from "./notch-settings";
+import { setupAgentSettings } from "./agent-settings";
+import { setupGadgetsHubModule, type GadgetsHubModuleController } from "./components/gadgets-hub-module";
 import "./styles.css";
 
 /** Contrato de apresentação fechado para cada ambiente desta prévia do Tokibi Desktop. */
@@ -125,6 +127,7 @@ const taskbarToggle = requireElement<HTMLButtonElement>("#desktop-taskbar-toggle
 const taskbarNote = requireElement<HTMLElement>("#desktop-taskbar-note");
 let taskbarEnabled = false;
 let taskbarUpdate = Promise.resolve();
+let gadgetsHubController: GadgetsHubModuleController = { setActive: () => {} };
 const settingsButton = requireElement<HTMLButtonElement>("#window-settings");
 const views = Array.from(viewport.querySelectorAll<HTMLElement>(".module-view"));
 const legacyPreferences = readVisualPreferences(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES;
@@ -528,13 +531,9 @@ async function setupTaskbarWindow(): Promise<void> {
       secondaryPreference.textContent = preference.combineLabelsSecondary;
       windowsPreferences.hidden = false;
       windowsStatus.hidden = true;
-      const unsupportedPosition = preference.position === "Esquerda" || preference.position === "Direita";
-      taskbarToggle.disabled = !taskbarEnabled && unsupportedPosition;
-      taskbarNote.textContent = unsupportedPosition
-        ? "A posição vertical da barra usa o visual nativo do Windows."
-        : preference.autoHide
+      taskbarNote.textContent = preference.autoHide
           ? "O Tokibi se recolhe e reaparece junto com a barra do Windows."
-          : "O Tokibi acompanha a posição horizontal, os ícones e as barras de monitores do Windows.";
+          : "O Tokibi acompanha a posição, os ícones e as barras de monitores do Windows.";
     } catch {
       windowsPreferences.hidden = true;
       windowsStatus.textContent = "Não foi possível ler as preferências da barra do Windows.";
@@ -561,7 +560,7 @@ async function setupTaskbarWindow(): Promise<void> {
     announce(payload || "Não foi possível aplicar o visual preservando os controles do Windows.");
   });
   await listen<string>("taskbar-open-module", ({ payload }) => {
-    if (payload !== "widgets" && payload !== "taskbar") return;
+    if (payload !== "widgets" && payload !== "taskbar" && payload !== "gadgets") return;
     const tab = tabs.find(({ dataset }) => dataset.view === payload);
     if (tab) selectView(tab);
   });
@@ -661,6 +660,7 @@ function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
       playMotion(view, { opacity: [0.72, 1], transform: ["translateY(6px)", "translateY(0)"] }, 0.26);
     }
   }
+  gadgetsHubController.setActive(viewId === "gadgets");
   viewport.scrollTop = 0;
 }
 
@@ -762,9 +762,13 @@ taskbarHeightOptions.forEach((button) => button.addEventListener("click", () => 
   const label = button.textContent?.trim() ?? height;
   if (saveAppModulePreferences()) announce(`Altura ${label} salva nas preferências do Tokibi.`);
 }));
-requireElement<HTMLButtonElement>('[data-go-page="widgets"]').addEventListener("click", () => {
-  const widgetsTab = tabs.find(({ dataset }) => dataset.view === "widgets");
-  if (widgetsTab) showView("widgets", widgetsTab);
+document.querySelectorAll<HTMLButtonElement>("[data-go-page]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const target = button.dataset.goPage;
+    if (!target) return;
+    const targetTab = tabs.find(({ dataset }) => dataset.view === target);
+    if (targetTab) showView(target, targetTab);
+  });
 });
 widgetOptions.forEach((button) => button.addEventListener("click", () => {
   const key = button.dataset.widgetOption;
@@ -835,3 +839,5 @@ if (isTauri()) {
 }
 
 applyVisualPreferences(previewPreferences);
+setupAgentSettings(announce);
+gadgetsHubController = setupGadgetsHubModule(moduleNavigation.dataset.active === "gadgets", announce);
