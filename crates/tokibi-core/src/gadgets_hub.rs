@@ -7,10 +7,10 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsLyricLineV1, GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPersistedConfigV1,
     GadgetsPingConfigV1, GadgetsRuleActionKindV1, GadgetsRuleV1, GadgetsShortcutActionV1,
     GadgetsShortcutV1, GadgetsSystemTelemetryV1, GadgetsWeatherConfigV1,
-    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetPlacementV1,
-    GADGETS_GRID_COLS, GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID, GADGETS_HUB_SCHEMA_VERSION,
-    GADGETS_MAX_PAGES, GADGETS_MAX_RULES, GADGETS_MAX_RUNTIME_ITEMS, GADGETS_MAX_SHORTCUTS,
-    GADGETS_MAX_WIDGETS_PER_PAGE, GADGETS_TELEMETRY_HISTORY_LEN,
+    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetDependencyStatusV1,
+    GadgetsWidgetPlacementV1, GADGETS_GRID_COLS, GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID,
+    GADGETS_HUB_SCHEMA_VERSION, GADGETS_MAX_PAGES, GADGETS_MAX_RULES, GADGETS_MAX_RUNTIME_ITEMS,
+    GADGETS_MAX_SHORTCUTS, GADGETS_MAX_WIDGETS_PER_PAGE, GADGETS_TELEMETRY_HISTORY_LEN,
 };
 use crate::weather::{
     forecast_model_to_str, parse_forecast_model, parse_temperature_unit, temperature_unit_to_str,
@@ -231,6 +231,118 @@ pub fn lookup_widget_meta(widget_type: &str) -> Option<&'static GadgetsCatalogMe
         .find(|item| item.widget_type == widget_type)
 }
 
+/// Especificação fechada e auditada de pacote externo instalável via `winget` ou link oficial para widgets do Hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GadgetsWidgetDependencySpec {
+    /// Identificador único aceito pela fronteira IPC (`github_cli`, `obs_studio`, `docker_desktop`, etc.).
+    pub id: &'static str,
+    /// Nome legível da ferramenta ou aplicativo exibido ao usuário.
+    pub name: &'static str,
+    /// Identificador exato do pacote no Windows Package Manager (`winget install --id <winget_id>`).
+    pub winget_id: &'static str,
+    /// Endereço HTTPS oficial de download e documentação da ferramenta.
+    pub download_url: &'static str,
+    /// Orientação breve exibida após instalar (ex.: login no CLI ou ativação de servidor local).
+    pub post_install_note: &'static str,
+}
+
+/// Permit-list fechada de dependências externas suportadas pelos widgets no Windows (`11` pacotes oficiais).
+pub const WIDGET_DEPENDENCY_SPECS: &[GadgetsWidgetDependencySpec] = &[
+    GadgetsWidgetDependencySpec {
+        id: "github_cli",
+        name: "GitHub CLI (gh)",
+        winget_id: "GitHub.cli",
+        download_url: "https://cli.github.com/",
+        post_install_note: "Após instalar, execute 'gh auth login' uma vez no terminal para conectar sua conta GitHub.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "claude_code",
+        name: "Claude Code CLI",
+        winget_id: "Anthropic.ClaudeCode",
+        download_url: "https://docs.anthropic.com/en/docs/claude-code",
+        post_install_note: "Após instalar, abra 'claude' uma vez para autenticar e ative os hooks em Avançado › Telemetria de IA.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "codex_cli",
+        name: "OpenAI Codex CLI",
+        winget_id: "OpenAI.Codex",
+        download_url: "https://github.com/openai/codex",
+        post_install_note: "Após instalar, faça login no Codex CLI e ative os hooks em Avançado › Telemetria de IA.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "ollama",
+        name: "Ollama",
+        winget_id: "Ollama.Ollama",
+        download_url: "https://ollama.com/download",
+        post_install_note: "Permite acompanhar modelos locais ativos no widget de Sessões e usar IA local no Tokibi.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "docker_desktop",
+        name: "Docker Desktop",
+        winget_id: "Docker.DockerDesktop",
+        download_url: "https://www.docker.com/products/docker-desktop/",
+        post_install_note: "Abra o Docker Desktop uma vez após a instalação para iniciar o daemon local.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "obs_studio",
+        name: "OBS Studio",
+        winget_id: "OBSProject.OBSStudio",
+        download_url: "https://obsproject.com/download",
+        post_install_note: "No OBS Studio, habilite Ferramentas › Configurações do Servidor WebSocket (porta padrão 4455).",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "discord",
+        name: "Discord",
+        winget_id: "Discord.Discord",
+        download_url: "https://discord.com/download",
+        post_install_note: "Mantenha o aplicativo Discord aberto no PC para status de voz, mudo e controles.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "steam",
+        name: "Steam",
+        winget_id: "Valve.Steam",
+        download_url: "https://store.steampowered.com/about/",
+        post_install_note: "Configure sua chave da Steam Web API no Cofre do Tokibi caso queira exibir amigos e atividade.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "spotify",
+        name: "Spotify",
+        winget_id: "Spotify.Spotify",
+        download_url: "https://www.spotify.com/download/windows/",
+        post_install_note: "Mantenha o Spotify aberto no computador para fila ao vivo e favoritos.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "plex",
+        name: "Plex",
+        winget_id: "Plex.Plex",
+        download_url: "https://www.plex.tv/media-server-downloads/",
+        post_install_note: "Requer um Plex Media Server ou player Plex ativo na rede com token pareado.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "android_adb",
+        name: "Android Platform Tools (ADB)",
+        winget_id: "Google.PlatformTools",
+        download_url: "https://developer.android.com/tools/releases/platform-tools",
+        post_install_note: "Usado pelo pareamento USB de baixa latência ('adb reverse') com o Tokibi Companion.",
+    },
+];
+
+/// Consulta estritamente na permit-list fechada os metadados de instalação de uma dependência externa.
+///
+/// # Parâmetros
+/// - `dependency_id`: identificador curto vindo da camada UI/IPC (entrada emprestada somente leitura).
+///
+/// # Retorno
+/// `Some(&GadgetsWidgetDependencySpec)` quando o ID pertence à permit-list auditada, ou `None`.
+pub fn lookup_widget_dependency_spec(
+    dependency_id: &str,
+) -> Option<&'static GadgetsWidgetDependencySpec> {
+    let clean = dependency_id.trim();
+    WIDGET_DEPENDENCY_SPECS
+        .iter()
+        .find(|item| item.id == clean)
+}
+
 /// Remove caracteres de controle ASCII, normaliza espaços extremos e limita quantidade de caracteres Unicode.
 ///
 /// # Parâmetros
@@ -247,6 +359,45 @@ pub fn sanitize_plain_text(raw: &str, max_chars: usize) -> String {
         .chars()
         .take(max_chars)
         .collect()
+}
+
+/// Quantidade máxima de chaves de configuração por widget persistido na grade.
+pub const GADGETS_MAX_WIDGET_OPTIONS: usize = 24;
+/// Limite máximo de caracteres por valor de opção de widget (`lines`, `textarea`, `zones`, `widgets`).
+pub const GADGETS_MAX_OPTION_VALUE_CHARS: usize = 2_048;
+
+/// Sanitiza o mapa `key -> value` de opções individuais de um widget, restringindo chaves,
+/// tamanho máximo por valor e caracteres de controle perigosos.
+///
+/// # Parâmetros
+/// - `raw`: mapa bruto recebido da UI ou de arquivo persistido (entrada).
+///
+/// # Retorno
+/// Mapa `BTreeMap` contendo apenas chaves válidas e valores normalizados.
+fn sanitize_widget_options(
+    raw: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut clean = std::collections::BTreeMap::new();
+    // Itera em ordem determinística (BTreeMap), limitando total de chaves para evitar abuso de memória/JSON.
+    for (k, v) in raw {
+        if clean.len() >= GADGETS_MAX_WIDGET_OPTIONS {
+            break;
+        }
+        let key = k.trim();
+        let valid_key = !key.is_empty()
+            && key.len() <= 32
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !valid_key {
+            continue;
+        }
+        clean.insert(
+            key.to_owned(),
+            sanitize_plain_text(v, GADGETS_MAX_OPTION_VALUE_CHARS),
+        );
+    }
+    clean
 }
 
 /// Valida e normaliza uma cor hexadecimal `#RRGGBB`, aplicando valor seguro padrão caso inválida.
@@ -547,8 +698,7 @@ pub fn validate_page(page: &GadgetsPageV1) -> Result<GadgetsPageV1, &'static str
         if wid.is_empty() || !seen_ids.insert(wid.clone()) {
             return Err("invalid_or_duplicate_widget_id");
         }
-        let mut clean_opts = w.options.clone();
-        clean_opts.retain(|k, v| !k.is_empty() && k.len() <= 32 && v.chars().count() <= 256);
+        let clean_opts = sanitize_widget_options(&w.options);
 
         let sanitized = GadgetsWidgetPlacementV1 {
             id: wid,
@@ -2327,6 +2477,7 @@ impl GadgetsHubEngine {
             system,
             webhook_server,
             device_bridges,
+            widget_dependencies: Vec::<GadgetsWidgetDependencyStatusV1>::new(),
             catalog_total_count: WIDGET_CATALOG_META.len() as u16,
             template_total_count: PAGE_TEMPLATE_IDS.len() as u16,
             sanitized_export_json,
@@ -2798,5 +2949,38 @@ mod tests {
             ..quota_rule
         };
         assert!(evaluate_rule_matches(&ci_rule, &ai_sig, &ping_sys, engine.webhooks(), 1_010, "14:00", "mon"));
+    }
+
+    #[test]
+    fn opcoes_de_widget_sanitizam_chaves_invalidas_e_preservam_textos_longos() {
+        let mut raw = std::collections::BTreeMap::new();
+        raw.insert("zones".to_owned(), "São Paulo=America/Sao_Paulo\n\u{0000}Tokyo=Asia/Tokyo".to_owned());
+        raw.insert("chave invalida!".to_owned(), "valor".to_owned());
+        raw.insert("longo".to_owned(), "x".repeat(GADGETS_MAX_OPTION_VALUE_CHARS + 50));
+        let sanitized = sanitize_widget_options(&raw);
+        assert_eq!(
+            sanitized.get("zones").map(String::as_str),
+            Some("São Paulo=America/Sao_Paulo\nTokyo=Asia/Tokyo")
+        );
+        assert!(!sanitized.contains_key("chave invalida!"));
+        assert_eq!(sanitize_widget_options(&raw).get("longo").map(|s| s.chars().count()), Some(GADGETS_MAX_OPTION_VALUE_CHARS));
+    }
+
+    #[test]
+    fn permit_list_dependencias_widgets_valida_ids_e_urls_https() {
+        let mut seen = BTreeSet::new();
+        // Valida cada pacote da permit-list garantindo ID único, pacote winget seguro e link HTTPS oficial.
+        for spec in WIDGET_DEPENDENCY_SPECS {
+            assert!(!spec.id.is_empty());
+            assert!(spec.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
+            assert!(seen.insert(spec.id), "ID duplicado na permit-list: {}", spec.id);
+            assert!(!spec.name.is_empty());
+            assert!(!spec.winget_id.is_empty());
+            assert!(spec.winget_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+            assert!(spec.download_url.starts_with("https://"), "URL não HTTPS: {}", spec.download_url);
+            assert_eq!(lookup_widget_dependency_spec(spec.id), Some(spec));
+        }
+        assert!(lookup_widget_dependency_spec("GitHub.cli").is_none());
+        assert!(lookup_widget_dependency_spec("calc.exe && whoami").is_none());
     }
 }

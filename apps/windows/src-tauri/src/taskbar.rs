@@ -11,11 +11,12 @@ use std::{
 use crate::taskbar_shell::{window_region_matches, NativeGeometry, Replacement};
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent, Wry,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::{
-    Foundation::{HWND, RECT as WinRect},
+    Foundation::{HWND, POINT as WinPoint, RECT as WinRect},
     Graphics::Gdi::{
         CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromWindow,
         SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, RGN_OR,
@@ -25,7 +26,7 @@ use windows_sys::Win32::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Shell::{SHAppBarMessage, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, ShellExecuteW},
         WindowsAndMessaging::{
-            FindWindowW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+            FindWindowW, GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
             IsWindow, IsWindowVisible, KillTimer, SetTimer, SetWindowLongPtrW,
             SetWindowPos, ShowWindow, EVENT_OBJECT_HIDE, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV,
             SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
@@ -228,9 +229,18 @@ impl StackSurface {
     }
 }
 
+/// Limites físicos em tela usados para fechar o Notch da barra ao clicar fora dele.
+struct NotchOutsideWatch {
+    window: WebviewWindow,
+    panel: WinRect,
+    trigger: WinRect,
+    prev_buttons_down: bool,
+}
+
 thread_local! {
     static STACK_WATCH: Cell<Option<StackWatch>> = const { Cell::new(None) };
     static STACK_SURFACES: RefCell<HashMap<HWND, StackSurface>> = RefCell::new(HashMap::new());
+    static NOTCH_OUTSIDE_WATCH: RefCell<Option<NotchOutsideWatch>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -374,6 +384,14 @@ pub struct Rect {
     top: f64,
     right: f64,
     bottom: f64,
+}
+
+/// Limites em pixels CSS enviados pelo Notch da barra para observar cliques externos no desktop.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotchOutsideWatchBounds {
+    panel: Rect,
+    trigger: Rect,
 }
 
 #[derive(Deserialize)]
@@ -762,6 +780,7 @@ unsafe extern "system" fn retract_hidden_surfaces(_hwnd: HWND, _message: u32, id
     if !STACK_WATCH.get().is_some_and(|watch| watch.visibility_timer == id) {
         return;
     }
+    check_notch_outside_click();
     let changes: Vec<_> = STACK_SURFACES.with_borrow_mut(|surfaces| surfaces.iter_mut()
         .filter_map(|(&hwnd, surface)| {
             if !surface.retracted && IsWindowVisible(hwnd) != 0 && IsWindowVisible(surface.content) == 0 {
@@ -796,9 +815,52 @@ unsafe fn sync_all_stacks() {
     }
 }
 
+/// Informa se botão esquerdo ou direito do mouse está pressionado no estado assíncrono do Windows.
+unsafe fn is_mouse_button_down() -> bool {
+    let left = (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000) != 0;
+    let right = (GetAsyncKeyState(i32::from(VK_RBUTTON.0)) as u16 & 0x8000) != 0;
+    left || right
+}
+
+/// Verifica se um ponto físico da tela pertence ao retângulo `rect`.
+fn point_in_win_rect(rect: &WinRect, pt: WinPoint) -> bool {
+    pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom
+}
+
+/// Detecta clique novo fora do painel e da cápsula do Notch da barra para solicitar seu recolhimento.
+unsafe fn check_notch_outside_click() {
+    let dismiss_target = NOTCH_OUTSIDE_WATCH.with_borrow_mut(|slot| {
+        let Some(watch) = slot.as_mut() else {
+            return None;
+        };
+        let now_down = is_mouse_button_down();
+        let new_press = now_down && !watch.prev_buttons_down;
+        watch.prev_buttons_down = now_down;
+        if !new_press {
+            return None;
+        }
+        let mut pt = WinPoint::default();
+        if GetCursorPos(&mut pt) == 0 {
+            return None;
+        }
+        if !point_in_win_rect(&watch.panel, pt) && !point_in_win_rect(&watch.trigger, pt) {
+            return slot.take().map(|w| w.window);
+        }
+        None
+    });
+    if let Some(target_window) = dismiss_target {
+        let _ = target_window.emit_to(
+            EventTarget::webview_window(target_window.label()),
+            "taskbar-notch-dismiss",
+            (),
+        );
+    }
+}
+
 /// Libera o observador e o temporizador na thread que controla a janela da barra.
 fn stop_stack_watch() {
     STACK_SURFACES.with_borrow_mut(HashMap::clear);
+    NOTCH_OUTSIDE_WATCH.with_borrow_mut(|w| *w = None);
     if let Some(watch) = STACK_WATCH.take() {
         unsafe {
             if watch.timer != 0 {
@@ -851,6 +913,66 @@ unsafe fn sync_bar_chrome_and_zorder(hwnd: HWND, shell_hwnd: HWND) {
         );
     }
     sync_stack(hwnd, shell_hwnd);
+}
+
+/// Registra ou limpa as coordenadas do Notch da barra para fechá-lo ao clicar fora dele no desktop.
+///
+/// # Parâmetros
+/// - `window`: janela da barra autorizada pelo rótulo nativo (entrada).
+/// - `bounds`: retângulos do painel e da cápsula em CSS px ou `None` quando o painel fecha (entrada).
+#[tauri::command]
+pub async fn taskbar_notch_bounds(
+    window: WebviewWindow,
+    bounds: Option<NotchOutsideWatchBounds>,
+) -> Result<(), String> {
+    require_label(&window, LABEL)?;
+    let Some(bounds) = bounds else {
+        let _ = window.run_on_main_thread(|| {
+            NOTCH_OUTSIDE_WATCH.with_borrow_mut(|slot| *slot = None);
+        });
+        return Ok(());
+    };
+    let valid_rect = |r: &Rect| {
+        [r.left, r.top, r.right, r.bottom]
+            .into_iter()
+            .all(f64::is_finite)
+            && r.right > r.left
+            && r.bottom > r.top
+    };
+    if !valid_rect(&bounds.panel) || !valid_rect(&bounds.trigger) {
+        return Err("Limites do Notch inválidos.".into());
+    }
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let hwnd_raw = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    let panel_css = bounds.panel;
+    let trigger_css = bounds.trigger;
+    let surface = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let mut win_rect = WinRect::default();
+            if unsafe { GetWindowRect(hwnd_raw as HWND, &mut win_rect) } == 0 {
+                return;
+            }
+            let to_screen_rect = |r: &Rect| WinRect {
+                left: win_rect.left + (r.left * scale).floor() as i32,
+                top: win_rect.top + (r.top * scale).floor() as i32,
+                right: win_rect.left + (r.right * scale).ceil() as i32,
+                bottom: win_rect.top + (r.bottom * scale).ceil() as i32,
+            };
+            let panel = to_screen_rect(&panel_css);
+            let trigger = to_screen_rect(&trigger_css);
+            let prev_buttons_down = unsafe { is_mouse_button_down() };
+            NOTCH_OUTSIDE_WATCH.with_borrow_mut(|slot| {
+                *slot = Some(NotchOutsideWatch {
+                    window: surface,
+                    panel,
+                    trigger,
+                    prev_buttons_down,
+                });
+            });
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]

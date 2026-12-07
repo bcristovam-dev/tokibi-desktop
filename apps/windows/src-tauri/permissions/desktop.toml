@@ -15,7 +15,7 @@ commands.allow = ["taskbar_set", "taskbar_status", "taskbar_windows_preferences_
 [[permission]]
 identifier = "allow-taskbar-surface"
 description = "A janela da barra aplica o layout e aciona os atalhos definidos pelo Core."
-commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_action", "taskbar_geometry"]
+commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_notch_bounds", "taskbar_action", "taskbar_geometry"]
 
 [[permission]]
 identifier = "allow-top-notch-controls"
@@ -118,6 +118,10 @@ commands.allow = [
   "probe_gadgets_device_bridges",
   "sync_gadgets_adb_device",
   "install_gadgets_android_apk",
+  "install_adb_platform_tools",
+  "probe_gadgets_widget_dependencies",
+  "install_gadgets_widget_dependency",
+  "open_gadgets_dependency_url",
   "push_gadgets_esp32_frame",
   "refresh_gadgets_ai_telemetry",
   "preview_gadgets_ai_hook_install",

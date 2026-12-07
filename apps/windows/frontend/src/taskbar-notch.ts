@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { animate } from "motion";
+import { isTokibiMotionReduced } from "./components/tokibi-motion";
 import { DEFAULT_NOTCH_PREFERENCES, type NotchPreferences } from "./notch-settings";
 import { mountTopNotchFrame, TASKBAR_NOTCH_FRAME_WIDTH } from "./top-notch-content";
 import { createTaskbarCapsule, parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "./notch-media";
@@ -40,10 +42,77 @@ export function mountTaskbarNotch(
   let media: TopNotchMediaSnapshot | undefined;
   let started = false;
   let pinned = false;
+  let panelOpen = false;
   let closeTimer = 0;
+  let layoutSettleTimer = 0;
+  let frameMotionRev = 0;
+  let activeFrameAnim: { stop: () => void } | null = null;
   let viewportWidth = 0;
   let panelWidth = TASKBAR_NOTCH_FRAME_WIDTH;
   let panelHeight = 360;
+
+  /** Retorna o deslocamento inicial/final do painel conforme a borda onde a barra de tarefas está ancorada. */
+  function edgeOffsetTransform(): string {
+    const edge = host.dataset.edge || "bottom";
+    if (edge === "top") return "translateY(-10px) scale(0.975)";
+    if (edge === "left") return "translateX(-10px) scale(0.975)";
+    if (edge === "right") return "translateX(10px) scale(0.975)";
+    return "translateY(10px) scale(0.975)";
+  }
+
+  /** Agenda uma confirmação de recorte da janela nativa após o morph suave de largura/altura entre abas. */
+  function queueSettledLayout(): void {
+    window.clearTimeout(layoutSettleTimer);
+    layoutSettleTimer = window.setTimeout(() => {
+      layoutSettleTimer = 0;
+      queueLayout();
+      syncOutsideBounds();
+    }, 410);
+  }
+
+  /** Calcula os limites físicos esperados do painel flutuante sem distorção de transformações ou transição de largura. */
+  function targetPanelRect(): { left: number; top: number; right: number; bottom: number } {
+    const edge = host.dataset.edge || "bottom";
+    const hostRect = host.getBoundingClientRect();
+    const width = Number.parseFloat(frame.style.width) || panelWidth;
+    if (edge === "left" || edge === "right") {
+      const height = Math.min(panelHeight, Math.max(0, window.innerHeight - 12));
+      const top = Number.parseFloat(frame.style.top) || 6;
+      const left = edge === "left" ? hostRect.right + 4 : hostRect.left - 4 - width;
+      return { left, top, right: left + width, bottom: top + height };
+    }
+    const maxHeight = Math.max(0, window.innerHeight - host.offsetHeight - 6);
+    const height = Math.min(panelHeight, maxHeight);
+    const left = Number.parseFloat(frame.style.left) || 0;
+    const top = edge === "top" ? hostRect.bottom : hostRect.top - height;
+    return { left, top, right: left + width, bottom: top + height };
+  }
+
+  /** Publica ao Core os retângulos do painel e da cápsula para fechar o Notch ao clicar fora dele no desktop. */
+  function syncOutsideBounds(): void {
+    if (!panelOpen || frame.hidden) {
+      void invoke("taskbar_notch_bounds", { bounds: null }).catch(() => {});
+      return;
+    }
+    const target = targetPanelRect();
+    const cur = frame.getBoundingClientRect();
+    const p = cur.right > cur.left && cur.bottom > cur.top
+      ? {
+          left: Math.min(target.left, cur.left),
+          top: Math.min(target.top, cur.top),
+          right: Math.max(target.right, cur.right),
+          bottom: Math.max(target.bottom, cur.bottom),
+        }
+      : target;
+    const t = slot.getBoundingClientRect();
+    if (p.right <= p.left || p.bottom <= p.top || t.right <= t.left || t.bottom <= t.top) return;
+    void invoke("taskbar_notch_bounds", {
+      bounds: {
+        panel: p,
+        trigger: { left: t.left, top: t.top, right: t.right, bottom: t.bottom },
+      },
+    }).catch(() => {});
+  }
   /** Ancora o painel à cápsula com a largura e altura naturais do módulo ativo. */
   function positionPanel(): void {
     const lateral = host.dataset.edge === "left" || host.dataset.edge === "right";
@@ -54,14 +123,15 @@ export function mountTaskbarNotch(
       frame.style.setProperty("--taskbar-panel-height", `${Math.max(0, height)}px`);
       frame.style.left = "";
       frame.style.top = `${Math.max(6, Math.min(anchor.top + (anchor.height - height) / 2, window.innerHeight - height - 6))}px`;
-      return;
+    } else {
+      const width = Math.max(0, Math.min(panelWidth, viewportWidth - 12));
+      frame.style.width = `${width}px`;
+      frame.style.setProperty("--taskbar-panel-height", `${panelHeight}px`);
+      frame.style.top = "";
+      const center = anchor.left + anchor.width / 2;
+      frame.style.left = `${Math.max(6, Math.min(center - width / 2, viewportWidth - width - 6))}px`;
     }
-    const width = Math.max(0, Math.min(panelWidth, viewportWidth - 12));
-    frame.style.width = `${width}px`;
-    frame.style.setProperty("--taskbar-panel-height", `${panelHeight}px`);
-    frame.style.top = "";
-    const center = anchor.left + anchor.width / 2;
-    frame.style.left = `${Math.max(6, Math.min(center - width / 2, viewportWidth - width - 6))}px`;
+    if (panelOpen) syncOutsideBounds();
   }
 
   const configurePanel = mountTopNotchFrame(frame, (layout) => {
@@ -73,15 +143,16 @@ export function mountTaskbarNotch(
     panelHeight = layout.height;
     positionPanel();
     queueLayout();
+    queueSettledLayout();
   }, { onReady: sendMedia, taskbar: true });
-  setupTopNotchWeather(frame, () => !frame.hidden);
+  setupTopNotchWeather(frame, () => panelOpen);
   setupTopNotchAgent(frame, {
     enabled: () => preferences.bottomEnabled,
-    canAcceptCommands: () => !frame.hidden,
+    canAcceptCommands: () => panelOpen,
     onAgentActivity: (activity) => {
       capsule.setAgentActivity(activity);
       // Quando um passo sensível exige aprovação humana com o painel recolhido, abre o painel da barra.
-      if (activity?.phase === "awaiting_approval" && preferences.bottomEnabled && frame.hidden) {
+      if (activity?.phase === "awaiting_approval" && preferences.bottomEnabled && !panelOpen) {
         pinned = true;
         setOpen(true);
       }
@@ -97,7 +168,7 @@ export function mountTaskbarNotch(
   function configure(): void {
     const { initialModule } = preferences;
     const selection = {
-      enabled: !frame.hidden,
+      enabled: panelOpen,
       presentation: "open" as const,
       module: initialModule === "developer" ? "dev" : initialModule,
     };
@@ -106,15 +177,76 @@ export function mountTaskbarNotch(
     if (selection.enabled) sendMedia();
   }
 
-  /** Aplica `open` à área visível, incluindo o painel no recorte apenas enquanto estiver aberto. */
+  /** Aplica `open` com transição `motion.dev` controlada e só oculta o recorte após concluir o fechamento. */
   function setOpen(open: boolean): void {
     window.clearTimeout(closeTimer);
     if (!open) pinned = false;
-    if (frame.hidden === !open) return;
-    frame.hidden = !open;
+    if (panelOpen === open) return;
+    panelOpen = open;
+    const rev = ++frameMotionRev;
+    if (activeFrameAnim) {
+      try {
+        activeFrameAnim.stop();
+      } catch {
+        // Ignora animação já finalizada.
+      }
+      activeFrameAnim = null;
+    }
     capsule.setExpanded(open);
-    configure();
-    queueLayout();
+
+    if (open) {
+      frame.hidden = false;
+      frame.style.removeProperty("opacity");
+      frame.style.removeProperty("transform");
+      configure();
+      positionPanel();
+      queueLayout();
+      window.requestAnimationFrame(syncOutsideBounds);
+      if (!isTokibiMotionReduced()) {
+        const anim = animate(
+          frame,
+          { opacity: [0, 1], transform: [edgeOffsetTransform(), "translateY(0px) scale(1)"] },
+          { duration: 0.38, ease: [0.16, 1, 0.3, 1] },
+        );
+        activeFrameAnim = anim;
+        void anim.finished?.then(() => {
+          if (frameMotionRev !== rev) return;
+          activeFrameAnim = null;
+          frame.style.removeProperty("opacity");
+          frame.style.removeProperty("transform");
+          queueLayout();
+          syncOutsideBounds();
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    syncOutsideBounds();
+
+    if (isTokibiMotionReduced() || frame.hidden) {
+      frame.hidden = true;
+      frame.style.removeProperty("opacity");
+      frame.style.removeProperty("transform");
+      configure();
+      queueLayout();
+      return;
+    }
+
+    const anim = animate(
+      frame,
+      { opacity: [1, 0], transform: ["translateY(0px) scale(1)", edgeOffsetTransform()] },
+      { duration: 0.26, ease: [0.32, 0, 0.67, 0] },
+    );
+    activeFrameAnim = anim;
+    void anim.finished?.then(() => {
+      if (frameMotionRev !== rev) return;
+      activeFrameAnim = null;
+      frame.hidden = true;
+      frame.style.removeProperty("opacity");
+      frame.style.removeProperty("transform");
+      configure();
+      queueLayout();
+    }).catch(() => {});
   }
 
   /** Cancela o fechamento temporário ao entrar no painel ou no atalho. */
@@ -169,7 +301,7 @@ export function mountTaskbarNotch(
 
   // O clique fixa um painel temporário ou alterna seu estado quando já está fixado.
   trigger.addEventListener("click", () => {
-    pinned = frame.hidden || !pinned;
+    pinned = !panelOpen || !pinned;
     setOpen(pinned);
   });
   // event identifica o ponteiro. Toque continua abrindo por clique.
@@ -180,6 +312,18 @@ export function mountTaskbarNotch(
   slot.addEventListener("pointerleave", scheduleClose);
   frame.addEventListener("pointerenter", keepOpen);
   frame.addEventListener("pointerleave", scheduleClose);
+  // Fecha o notch-widget ao clicar em outro ponto da própria barra de tarefas ou clicar fora no Windows.
+  // Não escuta `window.blur` porque interagir com o `<iframe sandbox>` interno dispara `blur` no documento pai.
+  document.addEventListener("pointerdown", (event) => {
+    if (!panelOpen) return;
+    const targetNode = event.target as Node | null;
+    if (targetNode && !frame.contains(targetNode) && !slot.contains(targetNode)) {
+      setOpen(false);
+    }
+  });
+  void listen("taskbar-notch-dismiss", () => {
+    if (panelOpen) setOpen(false);
+  }, { target: { kind: "WebviewWindow", label: getCurrentWindow().label } });
   // event deve vir do iframe opaco e visível; só ações conhecidas seguem para o Core.
   window.addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow || event.origin !== "null" || frame.hidden) return;

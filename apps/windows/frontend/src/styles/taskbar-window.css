@@ -138,6 +138,14 @@
   bottom: var(--taskbar-surface-height);
   height: min(var(--taskbar-panel-height, 360px), max(0px, calc(100dvh - var(--taskbar-surface-height) - 6px)));
   border: 0;
+  transition:
+    width 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    left 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    top 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-reduced-motion] .taskbar-live-notch-panel {
+  transition: none;
 }
 .taskbar-live[data-edge="top"] .taskbar-live-notch-panel {
   inset: var(--taskbar-surface-height) 0 auto;

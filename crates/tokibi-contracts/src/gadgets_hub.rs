@@ -1481,6 +1481,9 @@ pub struct GadgetsHubSnapshotV1 {
     /// Estado ao vivo das bridges USB ADB e Serial / Wi-Fi `RGB565` (`Onda 2 Frente 3`).
     #[serde(default)]
     pub device_bridges: GadgetsDeviceBridgesStatusV1,
+    /// Estado detectado dos pacotes e programas externos usados pelos widgets do catálogo.
+    #[serde(default)]
+    pub widget_dependencies: Vec<GadgetsWidgetDependencyStatusV1>,
     /// Quantidade oficial de widgets catalogados (`132`).
     pub catalog_total_count: u16,
     /// Quantidade oficial de modelos de página pré-prontos (`31`).
@@ -1896,4 +1899,26 @@ pub enum GadgetsDeckCommandV1 {
     MediaMode { mode: String },
     /// Seleciona pelo ID qual player SMTC aberto recebe os comandos do Deck (`media-sources`).
     MediaSelectSource { source_id: String },
+}
+
+/// Metadados seguros e estado local de uma dependência externa instalada ou recomendada para widgets do Hub.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GadgetsWidgetDependencyStatusV1 {
+    /// Identificador fechado na permit-list Rust (`github_cli`, `obs_studio`, `docker_desktop`, etc.).
+    pub id: String,
+    /// Nome amigável exibido na interface do usuário.
+    pub name: String,
+    /// Identificador exato oficial do Windows Package Manager (`winget install --id ...`).
+    pub winget_id: String,
+    /// Link oficial HTTPS para download ou documentação da dependência.
+    pub download_url: String,
+    /// Instrução curta de pós-instalação (ex.: autenticar CLI ou ativar WebSocket no OBS).
+    pub post_install_note: String,
+    /// Indica se o executável correspondente foi localizado no Windows sem depender do shell.
+    pub installed: bool,
+    /// Situação operacional atual (`installed`, `missing` ou `failed`).
+    pub status: String,
+    /// Último código de erro fechado quando uma instalação direta falhar (`None` quando ok).
+    pub last_error_code: Option<String>,
 }

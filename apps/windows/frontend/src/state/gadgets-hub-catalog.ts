@@ -1,9 +1,25 @@
+/** Alternativa selecionável para opções do tipo `"select"` ou `"multi"` no catálogo de widgets. */
+export interface GadgetsCatalogOptionChoice {
+  value: string;
+  label: string;
+}
+
 /** Definição de uma opção configurável de widget no catálogo do Tokibi Gadgets Hub. */
 export interface GadgetsCatalogOptionSpec {
   key: string;
   label: string;
   type: string;
   default: unknown;
+  /** Lista de alternativas válidas para opções `"select"` ou `"multi"`. */
+  choices?: readonly GadgetsCatalogOptionChoice[];
+  /** Limite numérico mínimo aceito para opções `"number"`. */
+  min?: number;
+  /** Limite numérico máximo aceito para opções `"number"`. */
+  max?: number;
+  /** Incremento numérico para opções `"number"`. */
+  step?: number;
+  /** Dica curta exibida abaixo do campo na tela de configuração do widget. */
+  hint?: string;
 }
 
 /** Item oficial do catálogo dos `132` widgets suportados pelo configurador 12×6 e ESP32-S3. */
@@ -69,12 +85,18 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "providers",
-        "label": "Provedores",
+        "label": "Provedores na linha de status",
         "type": "multi",
         "default": [
           "claude",
           "codex",
           "antigravity"
+        ],
+        "choices": [
+          { "value": "claude", "label": "Claude Code" },
+          { "value": "codex", "label": "Codex CLI" },
+          { "value": "antigravity", "label": "Antigravity" },
+          { "value": "gemini", "label": "Gemini CLI" }
         ]
       },
       {
@@ -119,9 +141,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "zone",
-        "label": "Fuso horário (nome IANA, vazio = este telefone)",
+        "label": "Fuso horário (nome IANA, vazio = horário local)",
         "type": "text",
-        "default": ""
+        "default": "",
+        "hint": "Ex.: America/Sao_Paulo, Europe/London, Asia/Tokyo"
       },
       {
         "key": "label",
@@ -172,7 +195,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador / API",
     "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "startMonday",
+        "label": "Iniciar semana na segunda-feira",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showTodayBadge",
+        "label": "Mostrar selo com dia de hoje",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "agenda",
@@ -227,7 +263,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showYear",
+        "label": "Exibir barra de progresso do ano",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showPercent",
+        "label": "Mostrar porcentagens numéricas",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "countdown",
@@ -247,13 +296,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "label",
         "label": "Rótulo",
         "type": "text",
-        "default": "New Year"
+        "default": "Ano Novo"
       },
       {
         "key": "target",
-        "label": "Data e hora (AAAA-MM-DD HH:MM)",
+        "label": "Data e hora alvo (AAAA-MM-DD HH:MM)",
         "type": "text",
-        "default": "2027-01-01 00:00"
+        "default": "2027-01-01 00:00",
+        "hint": "Formato: 2027-01-01 00:00"
+      },
+      {
+        "key": "showHours",
+        "label": "Mostrar horas restantes",
+        "type": "bool",
+        "default": true
       }
     ]
   },
@@ -275,49 +331,68 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "focus",
         "label": "Minutos de foco",
         "type": "number",
-        "default": 25
+        "default": 25,
+        "min": 5,
+        "max": 180,
+        "step": 5
       },
       {
         "key": "break",
         "label": "Minutos de pausa",
         "type": "number",
-        "default": 5
+        "default": 5,
+        "min": 1,
+        "max": 60,
+        "step": 1
       },
       {
         "key": "longEvery",
-        "label": "Pausa longa a cada ... sessões de foco (0 = nunca)",
+        "label": "Pausa longa a cada N sessões (0 = nunca)",
         "type": "number",
-        "default": 0
+        "default": 0,
+        "min": 0,
+        "max": 12,
+        "step": 1
       },
       {
         "key": "longBreak",
         "label": "Minutos de pausa longa",
         "type": "number",
-        "default": 15
+        "default": 15,
+        "min": 5,
+        "max": 60,
+        "step": 5
       },
       {
         "key": "sequence",
-        "label": "Sequência própria, ex.: 25 focus, 5 break, 25 focus, 15 long",
+        "label": "Sequência personalizada",
         "type": "text",
-        "default": ""
+        "default": "",
+        "hint": "Ex.: 25 focus, 5 break, 25 focus, 15 long"
       },
       {
         "key": "rounds",
-        "label": "Repetir a sequência (vezes, 0 = continuar sempre)",
+        "label": "Repetições da sequência (0 = contínuo)",
         "type": "number",
-        "default": 0
+        "default": 0,
+        "min": 0,
+        "max": 99,
+        "step": 1
       },
       {
         "key": "sound",
-        "label": "Tocar um som quando uma etapa terminar",
+        "label": "Tocar alerta ao concluir etapa",
         "type": "bool",
         "default": false
       },
       {
         "key": "soundVolume",
-        "label": "Sound volume (% of the phone's media volume)",
+        "label": "Volume do alerta (% do volume de mídia)",
         "type": "number",
-        "default": 60
+        "default": 60,
+        "min": 0,
+        "max": 100,
+        "step": 5
       }
     ]
   },
@@ -375,7 +450,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "label",
+        "label": "Rótulo",
+        "type": "text",
+        "default": "Cronômetro"
+      },
+      {
+        "key": "showTenths",
+        "label": "Exibir décimos de segundo",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "weather",
@@ -390,7 +478,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showFeelsLike",
+        "label": "Mostrar sensação térmica e umidade",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showHighLow",
+        "label": "Mostrar máxima e mínima do dia",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "forecast",
@@ -410,7 +511,11 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "mode",
         "label": "Intervalo",
         "type": "select",
-        "default": "hourly"
+        "default": "hourly",
+        "choices": [
+          { "value": "hourly", "label": "Horária (próximas horas)" },
+          { "value": "daily", "label": "Diária (próximos dias)" }
+        ]
       }
     ]
   },
@@ -427,7 +532,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showDaylight",
+        "label": "Mostrar duração da luz do dia",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showMoon",
+        "label": "Incluir fase lunar resumida",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "air",
@@ -442,7 +560,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showHumidity",
+        "label": "Mostrar umidade e vento junto ao conforto",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "stat",
@@ -1242,12 +1367,18 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "providers",
-        "label": "Provedores",
+        "label": "Provedores na linha de status",
         "type": "multi",
         "default": [
           "claude",
           "codex",
           "antigravity"
+        ],
+        "choices": [
+          { "value": "claude", "label": "Claude Code" },
+          { "value": "codex", "label": "Codex CLI" },
+          { "value": "antigravity", "label": "Antigravity" },
+          { "value": "gemini", "label": "Gemini CLI" }
         ]
       },
       {
@@ -1286,12 +1417,18 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "providers",
-        "label": "Provedores",
+        "label": "Provedores na linha de status",
         "type": "multi",
         "default": [
           "claude",
           "codex",
           "antigravity"
+        ],
+        "choices": [
+          { "value": "claude", "label": "Claude Code" },
+          { "value": "codex", "label": "Codex CLI" },
+          { "value": "antigravity", "label": "Antigravity" },
+          { "value": "gemini", "label": "Gemini CLI" }
         ]
       },
       {
@@ -2020,7 +2157,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador / API",
     "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "roundFive",
+        "label": "Arredondar para múltiplos de 5 minutos",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "key": "showPeriod",
+        "label": "Mostrar período do dia (Manhã / Tarde / Noite)",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "nextup",
@@ -2040,11 +2190,11 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "title",
         "label": "Título",
         "type": "text",
-        "default": "Next up"
+        "default": "A seguir"
       },
       {
         "key": "calendars",
-        "label": "Apenas estes calendários (nomes, separados por vírgula; vazio = todos)",
+        "label": "Filtrar calendários (separados por vírgula; vazio = todos)",
         "type": "text",
         "default": ""
       }
@@ -2063,7 +2213,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showAge",
+        "label": "Exibir idade lunar em dias",
+        "type": "bool",
+        "default": true
+      }
+    ]
   },
   {
     "type": "rules",
@@ -2139,7 +2296,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "interval",
         "label": "Intervalo de rotação em segundos (0 = só ao arrastar)",
         "type": "number",
-        "default": 10
+        "default": 10,
+        "min": 0,
+        "max": 300,
+        "step": 1
       },
       {
         "key": "showDots",
@@ -2171,7 +2331,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "Pages (none ticked = all)",
+        "label": "Páginas exibidas (nenhuma marcada = todas)",
         "type": "pages",
         "default": []
       }
@@ -5298,3 +5458,235 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
     ]
   }
 ];
+
+/** Vínculo declarativo entre um tipo de widget do catálogo e uma dependência externa auditada. */
+export interface GadgetsCatalogDependencyRef {
+  id: string;
+  required: boolean;
+  reason?: string;
+}
+
+/** Especificação estática de fallback para exibição offline antes do primeiro snapshot Rust. */
+export interface GadgetsCatalogDependencyMeta {
+  id: string;
+  name: string;
+  wingetId: string;
+  downloadUrl: string;
+  postInstallNote: string;
+}
+
+/** Dependência combinada pronta para exibição na interface (metadados + status real detectado). */
+export interface GadgetsResolvedWidgetDependency extends GadgetsCatalogDependencyMeta {
+  installed: boolean;
+  status: string;
+  lastErrorCode: string | null;
+  required: boolean;
+  reason: string;
+}
+
+/** Dicionário alinhado à permit-list fechada no backend Rust (`WIDGET_DEPENDENCY_SPECS`). */
+export const GADGETS_DEPENDENCY_CATALOG: Readonly<Record<string, GadgetsCatalogDependencyMeta>> = {
+  github_cli: {
+    id: "github_cli",
+    name: "GitHub CLI (gh)",
+    wingetId: "GitHub.cli",
+    downloadUrl: "https://cli.github.com/",
+    postInstallNote: "Após instalar, execute 'gh auth login' uma vez no terminal para conectar sua conta GitHub.",
+  },
+  claude_code: {
+    id: "claude_code",
+    name: "Claude Code CLI",
+    wingetId: "Anthropic.ClaudeCode",
+    downloadUrl: "https://docs.anthropic.com/en/docs/claude-code",
+    postInstallNote: "Após instalar, abra 'claude' uma vez para autenticar e ative os hooks em Avançado › Telemetria de IA.",
+  },
+  codex_cli: {
+    id: "codex_cli",
+    name: "OpenAI Codex CLI",
+    wingetId: "OpenAI.Codex",
+    downloadUrl: "https://github.com/openai/codex",
+    postInstallNote: "Após instalar, faça login no Codex CLI e ative os hooks em Avançado › Telemetria de IA.",
+  },
+  ollama: {
+    id: "ollama",
+    name: "Ollama",
+    wingetId: "Ollama.Ollama",
+    downloadUrl: "https://ollama.com/download",
+    postInstallNote: "Permite acompanhar modelos locais ativos no widget de Sessões e usar IA local no Tokibi.",
+  },
+  docker_desktop: {
+    id: "docker_desktop",
+    name: "Docker Desktop",
+    wingetId: "Docker.DockerDesktop",
+    downloadUrl: "https://www.docker.com/products/docker-desktop/",
+    postInstallNote: "Abra o Docker Desktop uma vez após a instalação para iniciar o daemon local.",
+  },
+  obs_studio: {
+    id: "obs_studio",
+    name: "OBS Studio",
+    wingetId: "OBSProject.OBSStudio",
+    downloadUrl: "https://obsproject.com/download",
+    postInstallNote: "No OBS Studio, habilite Ferramentas › Configurações do Servidor WebSocket (porta padrão 4455).",
+  },
+  discord: {
+    id: "discord",
+    name: "Discord",
+    wingetId: "Discord.Discord",
+    downloadUrl: "https://discord.com/download",
+    postInstallNote: "Mantenha o aplicativo Discord aberto no PC para status de voz, mudo e controles.",
+  },
+  steam: {
+    id: "steam",
+    name: "Steam",
+    wingetId: "Valve.Steam",
+    downloadUrl: "https://store.steampowered.com/about/",
+    postInstallNote: "Configure sua chave da Steam Web API no Cofre do Tokibi caso queira exibir amigos e atividade.",
+  },
+  spotify: {
+    id: "spotify",
+    name: "Spotify",
+    wingetId: "Spotify.Spotify",
+    downloadUrl: "https://www.spotify.com/download/windows/",
+    postInstallNote: "Mantenha o Spotify aberto no computador para fila ao vivo e favoritos.",
+  },
+  plex: {
+    id: "plex",
+    name: "Plex",
+    wingetId: "Plex.Plex",
+    downloadUrl: "https://www.plex.tv/media-server-downloads/",
+    postInstallNote: "Requer um Plex Media Server ou player Plex ativo na rede com token pareado.",
+  },
+  android_adb: {
+    id: "android_adb",
+    name: "Android Platform Tools (ADB)",
+    wingetId: "Google.PlatformTools",
+    downloadUrl: "https://developer.android.com/tools/releases/platform-tools",
+    postInstallNote: "Usado pelo pareamento USB de baixa latência ('adb reverse') com o Tokibi Companion.",
+  },
+};
+
+/** Mapeamento dos widgets que dependem de CLI ou aplicativo externo no Windows. */
+export const GADGETS_WIDGET_DEPENDENCIES_BY_TYPE: Readonly<Record<string, readonly GadgetsCatalogDependencyRef[]>> = {
+  github: [
+    { id: "github_cli", required: true, reason: "Consulta PRs, revisões e status do CI localmente sem guardar token no Hub." },
+  ],
+  "workflow-runner": [
+    { id: "github_cli", required: true, reason: "Dispara e acompanha workflows do GitHub Actions com segurança via 'gh'." },
+  ],
+  quotas: [
+    { id: "claude_code", required: false, reason: "Opcional para coletar cotas e limites de sessão do Claude Code." },
+    { id: "codex_cli", required: false, reason: "Opcional para coletar cotas e janelas 5h/7d do OpenAI Codex." },
+  ],
+  codexbar: [
+    { id: "claude_code", required: false, reason: "Necessário apenas se você acompanhar cotas do Claude Code nesta barra." },
+    { id: "codex_cli", required: false, reason: "Necessário apenas se você acompanhar cotas do Codex CLI nesta barra." },
+  ],
+  quotaring: [
+    { id: "claude_code", required: false, reason: "Necessário apenas para o anel de cota do Claude Code." },
+    { id: "codex_cli", required: false, reason: "Necessário apenas para o anel de cota do Codex CLI." },
+  ],
+  sessions: [
+    { id: "claude_code", required: false, reason: "Monitora sessões ativas e hooks de estado do Claude Code." },
+    { id: "codex_cli", required: false, reason: "Monitora sessões ativas e hooks do OpenAI Codex." },
+    { id: "ollama", required: false, reason: "Exibe modelos locais carregados via Ollama quando instalado." },
+  ],
+  docker: [
+    { id: "docker_desktop", required: true, reason: "Fornece o daemon e CLI 'docker' para listar e controlar containers." },
+  ],
+  obs: [
+    { id: "obs_studio", required: true, reason: "Necessário no PC com Servidor WebSocket ativado (porta 4455)." },
+  ],
+  "obs-mixer": [
+    { id: "obs_studio", required: true, reason: "Controla ganhos e mudo de fontes do OBS Studio via WebSocket." },
+  ],
+  "obs-scenes": [
+    { id: "obs_studio", required: true, reason: "Troca cenas de programa no OBS Studio instalado localmente." },
+  ],
+  "obs-sources": [
+    { id: "obs_studio", required: true, reason: "Alterna visibilidade das fontes na cena ativa do OBS Studio." },
+  ],
+  "obs-recording": [
+    { id: "obs_studio", required: true, reason: "Controla gravação, pausa e transmissão no OBS Studio." },
+  ],
+  "obs-replay": [
+    { id: "obs_studio", required: true, reason: "Aciona e salva o replay buffer configurado no OBS Studio." },
+  ],
+  "obs-transition": [
+    { id: "obs_studio", required: true, reason: "Ajusta transição e duração no OBS Studio via WebSocket." },
+  ],
+  "obs-camera": [
+    { id: "obs_studio", required: true, reason: "Inicia ou interrompe a Câmera Virtual do OBS Studio." },
+  ],
+  discord: [
+    { id: "discord", required: true, reason: "Necessita do cliente Discord no Windows para canais, membros e mudo." },
+  ],
+  "discord-controls": [
+    { id: "discord", required: true, reason: "Envia atalhos rápidos de silenciar e ensurdecer para o Discord." },
+  ],
+  steam: [
+    { id: "steam", required: true, reason: "Integra status de jogos com o cliente Steam e Steam Web API." },
+  ],
+  "steam-activity": [
+    { id: "steam", required: true, reason: "Integra alertas recentes com o cliente Steam e Steam Web API." },
+  ],
+  "steam-library": [
+    { id: "steam", required: true, reason: "Lê sua biblioteca de jogos instalada pela Steam no PC." },
+  ],
+  "media-queue": [
+    { id: "spotify", required: true, reason: "Exibe a fila e permite trocar faixas reproduzidas no Spotify." },
+  ],
+  "media-favorites": [
+    { id: "spotify", required: true, reason: "Salva a música em reprodução diretamente na biblioteca do Spotify." },
+  ],
+  "plex-queue": [
+    { id: "plex", required: true, reason: "Lê e controla a fila de reprodução de um player/servidor Plex." },
+  ],
+  "plex-playlists": [
+    { id: "plex", required: true, reason: "Inicia playlists do Plex Media Server no player selecionado." },
+  ],
+  battery: [
+    { id: "android_adb", required: false, reason: "Opcional para leitura via cabo USB com 'adb reverse' sem depender de Wi-Fi." },
+  ],
+};
+
+/** Resolve a lista de dependências externas de um tipo de widget mesclando o catálogo estático ao status vivo do Windows.
+ * @param widgetType Tipo oficial do widget no catálogo (entrada).
+ * @param liveDeps Lista `snapshot.widgetDependencies` retornada pelo backend Rust (entrada opcional).
+ * @returns Dependências ordenadas com status instalado/ausente, comando `winget` e URL oficial.
+ */
+export function resolveWidgetDependenciesForType(
+  widgetType: string,
+  liveDeps: ReadonlyArray<{
+    id: string;
+    name: string;
+    wingetId: string;
+    downloadUrl: string;
+    postInstallNote: string;
+    installed: boolean;
+    status: string;
+    lastErrorCode: string | null;
+  }> = [],
+): GadgetsResolvedWidgetDependency[] {
+  const refs = GADGETS_WIDGET_DEPENDENCIES_BY_TYPE[widgetType];
+  if (!refs || refs.length === 0) return [];
+  const out: GadgetsResolvedWidgetDependency[] = [];
+  // Mescla cada requisito declarado do widget com o resultado da sondagem mais recente no Windows.
+  for (const ref of refs) {
+    const live = liveDeps.find((d) => d.id === ref.id);
+    const meta = live ?? GADGETS_DEPENDENCY_CATALOG[ref.id];
+    if (!meta) continue;
+    out.push({
+      id: meta.id,
+      name: meta.name,
+      wingetId: meta.wingetId,
+      downloadUrl: meta.downloadUrl,
+      postInstallNote: meta.postInstallNote,
+      installed: live ? Boolean(live.installed) : false,
+      status: live?.status || "missing",
+      lastErrorCode: live?.lastErrorCode ?? null,
+      required: ref.required,
+      reason: ref.reason || "",
+    });
+  }
+  return out;
+}

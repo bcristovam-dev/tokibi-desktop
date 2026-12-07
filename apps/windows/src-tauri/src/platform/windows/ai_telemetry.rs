@@ -3141,18 +3141,44 @@ fn detect_antigravity_processes() -> (bool, bool) {
 }
 
 fn resolve_codex_executable() -> Option<PathBuf> {
-    if let Some(p) = resolve_on_path("codex.exe") {
+    if let Some(p) = resolve_on_path("codex.exe").or_else(|| resolve_on_path("codex.cmd")) {
         return Some(p);
     }
-    std::env::var_os("LOCALAPPDATA")
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let winget_link = la.join("Microsoft").join("WinGet").join("Links").join("codex.exe");
+        if winget_link.is_file() {
+            return Some(winget_link);
+        }
+        let open_ai = la.join("Programs").join("OpenAI").join("Codex").join("bin").join("codex.exe");
+        if open_ai.is_file() {
+            return Some(open_ai);
+        }
+    }
+    std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .map(|d| d.join("Programs").join("OpenAI").join("Codex").join("bin").join("codex.exe"))
+        .map(|d| d.join("npm").join("codex.cmd"))
         .filter(|p| p.is_file())
 }
 
 fn resolve_claude_executable() -> Option<PathBuf> {
     if let Some(p) = resolve_on_path("claude.exe") {
         return Some(p);
+    }
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let winget_link = la.join("Microsoft").join("WinGet").join("Links").join("claude.exe");
+        if winget_link.is_file() {
+            return Some(winget_link);
+        }
+        let local_prog = la.join("Programs").join("ClaudeCode").join("claude.exe");
+        if local_prog.is_file() {
+            return Some(local_prog);
+        }
+    }
+    if let Some(uh) = resolve_user_home_dir() {
+        let dot_local = uh.join(".local").join("bin").join("claude.exe");
+        if dot_local.is_file() {
+            return Some(dot_local);
+        }
     }
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
         let native_exe = appdata
@@ -3186,6 +3212,16 @@ fn resolve_agy_executable() -> Option<PathBuf> {
 fn resolve_gh_executable() -> Option<PathBuf> {
     if let Some(p) = resolve_on_path("gh.exe") {
         return Some(p);
+    }
+    if let Some(la) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let winget_link = la.join("Microsoft").join("WinGet").join("Links").join("gh.exe");
+        if winget_link.is_file() {
+            return Some(winget_link);
+        }
+        let local_prog = la.join("Programs").join("GitHub CLI").join("gh.exe");
+        if local_prog.is_file() {
+            return Some(local_prog);
+        }
     }
     let prog = PathBuf::from(r"C:\Program Files\GitHub CLI\gh.exe");
     if prog.is_file() {

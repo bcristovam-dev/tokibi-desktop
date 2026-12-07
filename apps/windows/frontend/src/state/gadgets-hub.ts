@@ -907,6 +907,18 @@ export function makeDefaultDeviceBridgesStatus(): GadgetsDeviceBridgesStatus {
   };
 }
 
+/** Metadados e estado detectado no Windows de uma dependência externa instalada ou necessária para widgets. */
+export interface GadgetsWidgetDependencyStatus {
+  id: string;
+  name: string;
+  wingetId: string;
+  downloadUrl: string;
+  postInstallNote: string;
+  installed: boolean;
+  status: "installed" | "missing" | "failed" | string;
+  lastErrorCode: string | null;
+}
+
 /** Snapshot autoritativo completo recebido do backend Rust. */
 export interface GadgetsHubSnapshot {
   contract: string;
@@ -922,6 +934,7 @@ export interface GadgetsHubSnapshot {
   system: GadgetsSystemTelemetry;
   webhookServer: GadgetsWebhookServerStatus;
   deviceBridges: GadgetsDeviceBridgesStatus;
+  widgetDependencies: GadgetsWidgetDependencyStatus[];
   catalogTotalCount: number;
   templateTotalCount: number;
   sanitizedExportJson: string;
@@ -1197,6 +1210,9 @@ export function validateGadgetsHubSnapshot(raw: unknown): GadgetsHubSnapshot {
       serialPorts: Array.isArray(snap.deviceBridges.serialPorts) ? snap.deviceBridges.serialPorts : [],
     }
     : baseBridges;
+  snap.widgetDependencies = Array.isArray(snap.widgetDependencies)
+    ? snap.widgetDependencies
+    : [];
   return snap;
 }
 

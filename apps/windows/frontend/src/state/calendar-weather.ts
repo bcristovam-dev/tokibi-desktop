@@ -64,6 +64,12 @@ export interface CalendarWeatherRenderOptions {
   widgetH: number;
   isForecast: boolean;
   picker: WeatherPickerUiState;
+  /** Intervalo preferido do widget `forecast` (`"hourly"` ou `"daily"`). */
+  forecastMode?: "hourly" | "daily";
+  /** Exibe sensação térmica no herói climático. */
+  showFeelsLike?: boolean;
+  /** Exibe temperatura máxima e mínima do dia. */
+  showHighLow?: boolean;
 }
 
 const PT_MONTH_NAMES = [
@@ -83,6 +89,7 @@ const PT_MONTH_NAMES = [
 
 const PT_WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
 const PT_WEEKDAY_INITIALS = ["D", "S", "T", "Q", "Q", "S", "S"] as const;
+const PT_WEEKDAY_INITIALS_MON = ["S", "T", "Q", "Q", "S", "S", "D"] as const;
 
 /** Escapa caracteres especiais HTML para inserção segura em strings de template sem script.
  * @param raw Valor bruto exibido ao usuário (entrada).
@@ -151,13 +158,18 @@ export function formatForecastModelBadge(model: string): string {
 
 /** Gera matriz mensal completa (35 ou 42 células) espelhando fielmente o Calendário do Top Notch.
  * @param now Instante de referência local (padrão `new Date()`, entrada).
+ * @param startMonday Quando `true`, inicia as colunas pela segunda-feira em vez de domingo (entrada opcional).
  * @returns Modelo com rótulo `Mês Ano`, selo `DiaSem, Dia` e células marcadas (`isOutside`, `isToday`).
  */
-export function buildCalendarMonthModel(now: Date = new Date()): CalendarMonthModel {
+export function buildCalendarMonthModel(
+  now: Date = new Date(),
+  startMonday = false,
+): CalendarMonthModel {
   const year = now.getFullYear();
   const month = now.getMonth();
   const today = now.getDate();
-  const firstWeekday = new Date(year, month, 1).getDay();
+  const rawFirst = new Date(year, month, 1).getDay();
+  const firstWeekday = startMonday ? (rawFirst + 6) % 7 : rawFirst;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const prevLastDay = new Date(year, month, 0).getDate();
   const rows: 5 | 6 = firstWeekday + daysInMonth > 35 ? 6 : 5;
@@ -191,7 +203,7 @@ export function buildCalendarMonthModel(now: Date = new Date()): CalendarMonthMo
   return {
     monthYearLabel: `${PT_MONTH_NAMES[month]} ${year}`,
     todayBadgeLabel: `${PT_WEEKDAY_SHORT[now.getDay()]}, ${today}`,
-    weekdayHeaders: PT_WEEKDAY_INITIALS,
+    weekdayHeaders: startMonday ? PT_WEEKDAY_INITIALS_MON : PT_WEEKDAY_INITIALS,
     cells,
     rows,
   };
@@ -200,15 +212,21 @@ export function buildCalendarMonthModel(now: Date = new Date()): CalendarMonthMo
 /** Renderiza o conteúdo interno do card mensal **Calendário** com círculo dourado em `Hoje`.
  * @param now Instante local atual para destacar mês e dia corrente (entrada opcional).
  * @param compact Quando `true`, aperta espaçamentos verticais para células `<= 3` linhas (entrada opcional).
+ * @param calOpts Opções de semana começando na segunda-feira e exibição do selo de hoje (entrada opcional).
  * @returns Marcação HTML completa do widget `calendar`.
  */
-export function renderCalendarMonthWidgetInnerHtml(now: Date = new Date(), compact = false): string {
-  const model = buildCalendarMonthModel(now);
+export function renderCalendarMonthWidgetInnerHtml(
+  now: Date = new Date(),
+  compact = false,
+  calOpts?: { startMonday?: boolean; showTodayBadge?: boolean },
+): string {
+  const model = buildCalendarMonthModel(now, Boolean(calOpts?.startMonday));
+  const showToday = calOpts?.showTodayBadge !== false;
   return `
     <div class="tk-cal-root${compact ? " is-compact" : ""}">
       <div class="tk-cal-head">
         <strong class="tk-cal-month">${escapeSafeHtml(model.monthYearLabel)}</strong>
-        <span class="tk-cal-today-pill">${escapeSafeHtml(model.todayBadgeLabel)}</span>
+        ${showToday ? `<span class="tk-cal-today-pill">${escapeSafeHtml(model.todayBadgeLabel)}</span>` : ""}
       </div>
       <div class="tk-cal-weekdays" aria-hidden="true">
         ${model.weekdayHeaders.map((w) => `<span>${w}</span>`).join("")}
@@ -341,7 +359,7 @@ export function renderWeatherForecastWidgetInnerHtml(
           ${renderWeather3dIconHtml(data.condition, "weather-icon--hero-sm")}
           <div class="tk-wx-hero-nums">
             <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
-            <span class="tk-wx-cond">${escapeSafeHtml(data.label)} · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}</span>
+            <span class="tk-wx-cond">${escapeSafeHtml(data.label)}${opts.showHighLow !== false ? ` · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}` : ""}</span>
           </div>
         </div>
         ${pickerHtml}
@@ -414,20 +432,22 @@ export function renderWeatherForecastWidgetInnerHtml(
           ${renderWeather3dIconHtml(data.condition, isFullNotch ? "weather-icon--hero" : "weather-icon--hero-sm")}
           <div class="tk-wx-temp-wrap">
             <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
-            ${appTxt ? `<span class="tk-wx-feels">Sensação ${escapeSafeHtml(appTxt)}</span>` : ""}
+            ${opts.showFeelsLike !== false && appTxt ? `<span class="tk-wx-feels">Sensação ${escapeSafeHtml(appTxt)}</span>` : ""}
           </div>
         </div>
         <div class="tk-wx-hero-meta">
           <strong class="tk-wx-cond-title">${escapeSafeHtml(data.label)}</strong>
-          <span class="tk-wx-meta-line">Máx ${escapeSafeHtml(hiTxt)} · Mín ${escapeSafeHtml(loTxt)} · 💨 ${data.windKmh} km/h</span>
-          <span class="tk-wx-meta-line">💧 Chuva ${data.rainProbPercent}% · Umid. ${data.humidityPercent}%</span>
+          ${opts.showHighLow !== false ? `<span class="tk-wx-meta-line">Máx ${escapeSafeHtml(hiTxt)} · Mín ${escapeSafeHtml(loTxt)} · 💨 ${data.windKmh} km/h</span>` : `<span class="tk-wx-meta-line">💨 ${data.windKmh} km/h</span>`}
+          ${opts.showFeelsLike !== false ? `<span class="tk-wx-meta-line">💧 Chuva ${data.rainProbPercent}% · Umid. ${data.humidityPercent}%</span>` : ""}
           ${isFullNotch && sunMeta ? `<span class="tk-wx-meta-line is-sun">${sunMeta}</span>` : ""}
         </div>
       </div>
 
       ${!hasTemp && data.errorCode ? `<div class="tk-wx-err-banner">Sem conexão climática (${escapeSafeHtml(data.errorCode)}). Toque em ↻ para tentar novamente.</div>` : ""}
-      ${hourlyHtml}
-      ${!isMediumCard || hourlyItems.length === 0 ? dailyHtml : `<div class="tk-wx-mini-days">${dailyItems.map((d) => `<span class="tk-wx-mini-day-chip">${escapeSafeHtml(d.dayLabel)} ${escapeSafeHtml(formatWeatherTempValue(d.tempMaxC, unit))}/${escapeSafeHtml(formatWeatherTempValue(d.tempMinC, unit))}</span>`).join("")}</div>`}
+      ${opts.forecastMode === "daily" ? dailyHtml : hourlyHtml}
+      ${opts.forecastMode === "daily"
+        ? (isFullNotch ? hourlyHtml : "")
+        : (!isMediumCard || hourlyItems.length === 0 ? dailyHtml : `<div class="tk-wx-mini-days">${dailyItems.map((d) => `<span class="tk-wx-mini-day-chip">${escapeSafeHtml(d.dayLabel)} ${escapeSafeHtml(formatWeatherTempValue(d.tempMaxC, unit))}/${escapeSafeHtml(formatWeatherTempValue(d.tempMinC, unit))}</span>`).join("")}</div>`)}
       ${pickerHtml}
     </div>
   `;
@@ -435,12 +455,17 @@ export function renderWeatherForecastWidgetInnerHtml(
 
 /** Renderiza cartão de ciclo solar (`sun`) com nascer, pôr do sol e duração de luz do dia.
  * @param data Sinais meteorológicos ativos já sanitizados (entrada).
+ * @param sunOpts Flags de exibição de luz do dia e fase lunar (entrada opcional).
  * @returns Marcação HTML completa do widget `sun`.
  */
-export function renderSunCycleWidgetInnerHtml(data: WeatherWidgetRenderInput): string {
+export function renderSunCycleWidgetInnerHtml(
+  data: WeatherWidgetRenderInput,
+  sunOpts?: { showDaylight?: boolean; showMoon?: boolean },
+): string {
   const sunrise = data.sunriseLabel || "--:--";
   const sunset = data.sunsetLabel || "--:--";
   const daylight = data.daylightLabel || "Calculando";
+  const showDaylight = sunOpts?.showDaylight !== false;
   return `
     <div class="tk-sun-root">
       <div class="tk-wx-head">
@@ -452,27 +477,31 @@ export function renderSunCycleWidgetInnerHtml(data: WeatherWidgetRenderInput): s
         ${renderWeather3dIconHtml(data.condition || "clear_day", "weather-icon--hero-sm")}
         <div class="tk-sun-stat is-right"><span>🌇 PÔR</span><strong>${escapeSafeHtml(sunset)}</strong></div>
       </div>
-      <span class="tk-wx-meta-line" style="text-align:center;">Luz solar: ${escapeSafeHtml(daylight)} · Vento ${data.windKmh} km/h</span>
+      ${showDaylight ? `<span class="tk-wx-meta-line" style="text-align:center;">Luz solar: ${escapeSafeHtml(daylight)} · Vento ${data.windKmh} km/h</span>` : ""}
     </div>
   `;
 }
 
 /** Renderiza cartão de condições do ar e conforto térmico (`air`) usando umidade, vento e precipitação reais.
  * @param data Sinais meteorológicos ativos já sanitizados (entrada).
+ * @param airOpts Flag opcional para exibir ou compactar linha de umidade/vento (entrada opcional).
  * @returns Marcação HTML completa do widget `air`.
  */
-export function renderAirConditionsWidgetInnerHtml(data: WeatherWidgetRenderInput): string {
+export function renderAirConditionsWidgetInnerHtml(
+  data: WeatherWidgetRenderInput,
+  airOpts?: { showHumidity?: boolean },
+): string {
   const unit = data.temperatureUnit === "fahrenheit" ? "fahrenheit" : "celsius";
   const feels = data.apparentTempC !== null ? formatWeatherTempValue(data.apparentTempC, unit, true) : "--°";
+  const showHumidity = airOpts?.showHumidity !== false;
   return `
     <div class="tk-sun-root">
       <div class="tk-wx-head">
         <span class="tk-wx-lbl" style="color:#38bdf8;">CONFORTO &amp; AR</span>
         <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
       </div>
-      <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; align-items:center;">
-        <div class="tk-sun-stat"><span>UMIDADE</span><strong>${data.humidityPercent}%</strong></div>
-        <div class="tk-sun-stat"><span>VENTO</span><strong>${data.windKmh}<small style="font-size:10px;"> km/h</small></strong></div>
+      <div style="display:grid; grid-template-columns:repeat(${showHumidity ? 3 : 1}, minmax(0, 1fr)); gap:6px; align-items:center;">
+        ${showHumidity ? `<div class="tk-sun-stat"><span>UMIDADE</span><strong>${data.humidityPercent}%</strong></div><div class="tk-sun-stat"><span>VENTO</span><strong>${data.windKmh}<small style="font-size:10px;"> km/h</small></strong></div>` : ""}
         <div class="tk-sun-stat"><span>SENSAÇÃO</span><strong>${escapeSafeHtml(feels)}</strong></div>
       </div>
       <span class="tk-wx-meta-line">Chuva prevista: ${data.rainProbPercent}% · ${escapeSafeHtml(data.label)}</span>

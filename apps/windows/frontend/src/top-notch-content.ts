@@ -1,6 +1,7 @@
 import dockPreview from "../../../../previews/tokibi-notch/tokibi-top-notch-preview.html?raw";
 import calendarStyles from "../../../../previews/tokibi-notch/tokibi-notch-calendar.css?raw";
 import weatherIcons from "../../../../previews/tokibi-notch/tokibi-weather-icons.js?raw";
+import motionRuntimeScript from "../../node_modules/motion/dist/motion.js?raw";
 
 import taskbarPanelStyles from "./styles/taskbar-notch-panel.css?raw";
 
@@ -26,7 +27,7 @@ export function parseTopNotchPresentation(value: unknown): TopNotchPresentation 
 export const TOP_NOTCH_DOCUMENT = dockPreview
   // A página avulsa lê os arquivos vizinhos. O iframe opaco recebe os mesmos recursos no documento.
   .replace('<link rel="stylesheet" href="./tokibi-notch-calendar.css">', () => `<style>${calendarStyles}</style>`)
-  .replace('<script src="./tokibi-weather-icons.js"></script>', () => `<script>${weatherIcons}</script>`)
+  .replace('<script src="./tokibi-weather-icons.js"></script>', () => `<script>${motionRuntimeScript}</script><script>${weatherIcons}</script>`)
   .replace('<html lang="pt-BR">', '<html lang="pt-BR" data-top-overlay>')
   .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`);
 

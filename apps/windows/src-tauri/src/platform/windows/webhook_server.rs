@@ -978,9 +978,9 @@ impl WebhookServerHandle {
             return;
         }
 
-        // Autenticação Bearer obrigatória em toda rota /api/* sobre LAN HTTPS (shell PWA estático é público e sem segredos).
+        // Autenticação Bearer obrigatória em toda rota /api/* sobre LAN HTTPS (em USB loopback 127.0.0.1 não exige chave nem bloqueia por token antigo).
         let candidate_token = extract_bearer_or_query_token(&req, is_lan_tls);
-        if (!is_public_companion_asset && is_lan_tls) || candidate_token.is_some() {
+        if !is_public_companion_asset && is_lan_tls {
             let auth_ok = candidate_token.as_deref().is_some_and(|tok| {
                 self.sink.verify_bearer_token(tok).unwrap_or(false)
                     || self.verify_mobile_session_token(tok, req.path.as_str())

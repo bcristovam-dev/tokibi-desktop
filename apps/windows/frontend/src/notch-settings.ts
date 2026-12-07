@@ -1,5 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { animate } from "motion";
+import { isTokibiMotionReduced } from "./components/tokibi-motion";
 import {
   createTaskbarCapsule,
   formatMediaSourceLabel,
@@ -305,6 +307,7 @@ export function setupNotchSettings(
    * @param module Módulo a selecionar, se informado. As outras mudanças preservam a navegação interna.
    */
   function configurePreview(presentation?: TopNotchPresentation, openBottom?: boolean, module?: NotchModuleId): void {
+    const wasBottomOpen = bottomOpen;
     const previewModule = module === "developer" ? "dev" : module;
     const activeModule = preferences.initialModule === "developer" ? "dev" : preferences.initialModule;
     topFrame.hidden = !preferences.topEnabled;
@@ -326,6 +329,16 @@ export function setupNotchSettings(
     capsule.setExpanded(bottomOpen);
     renderControls();
     fitFrames();
+    if (bottomOpen && !wasBottomOpen && !isTokibiMotionReduced()) {
+      void animate(
+        bottomFrame,
+        { opacity: [0, 1], transform: ["translateY(10px) scale(0.985)", "translateY(0px) scale(1)"] },
+        { duration: 0.38, ease: [0.16, 1, 0.3, 1] },
+      ).finished?.then(() => {
+        bottomFrame.style.removeProperty("opacity");
+        bottomFrame.style.removeProperty("transform");
+      }).catch(() => {});
+    }
     updateTopPreview(
       {
         enabled: preferences.topEnabled,
@@ -440,6 +453,14 @@ export function setupNotchSettings(
   capsule.slot.addEventListener("pointerleave", scheduleBottomClose);
   bottomFrame.addEventListener("pointerenter", keepBottomOpen);
   bottomFrame.addEventListener("pointerleave", scheduleBottomClose);
+  stage.addEventListener("pointerdown", (event) => {
+    if (!bottomOpen) return;
+    const node = event.target as Node | null;
+    if (node && !bottomFrame.contains(node) && !capsule.slot.contains(node) && !(event.target instanceof Element && event.target.closest("[data-notch-scene]"))) {
+      bottomPinned = false;
+      configurePreview(undefined, false);
+    }
+  });
 
   // Encaminha controles de mídia e fechamento emitidos pelos dois painéis isolados da prévia.
   window.addEventListener("message", (event) => {

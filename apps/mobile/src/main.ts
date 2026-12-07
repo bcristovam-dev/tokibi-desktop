@@ -1980,7 +1980,8 @@ async function performHostRequest(
   }
 
   const headers: Record<string, string> = {};
-  if (bearerToken) {
+  const isLoopbackHttp = fullUrl.startsWith("http://127.0.0.1") || fullUrl.startsWith("http://localhost");
+  if (bearerToken && !isLoopbackHttp) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
   if ((method === "POST" || method === "PUT") && bodyJson) {
@@ -2017,7 +2018,7 @@ async function performHostRequest(
  */
 function describeMobileConnectionError(code: string, baseUrl: string): string {
   if (code === "usb_no_tunnel") {
-    return "Túnel USB ADB inativo em 127.0.0.1: no PC, abra Gadgets › Geral › Ponte USB ADB, aceite 'Depuração USB' no celular e clique em Parear USB (adb reverse).";
+    return "Túnel USB ADB inativo em 127.0.0.1: no PC, abra Gadgets › Geral › Dispositivos, ative 'Depuração USB' no celular e clique em Conectar Android via USB.";
   }
   if (code === "tls_untrusted_prompt") {
     return "Certificado HTTPS do PC encontrado e aguardando sua confirmação SHA-256 abaixo para ativar a conexão Wi-Fi segura.";
@@ -3483,7 +3484,7 @@ function bootstrapTokibiMobile(): void {
           </div>
           <div id="tm-pair-diag-wrap"></div>
           <div style="font-size:11.5px; color:#8a94a3; line-height:1.4;">
-            <strong>Cabo USB:</strong> use <code>http://127.0.0.1:9475</code> (sem senha) e clique <em>Parear USB</em> no PC.
+            <strong>Cabo USB:</strong> use <code>http://127.0.0.1:9475</code> (sem senha) e clique em <em>Conectar Android via USB</em> em <em>Geral › Dispositivos</em> no PC.
             · <strong>Wi-Fi:</strong> escaneie o <em>QR Login Direto</em> em <em>Webhooks</em> para entrar sem digitar.
           </div>
           <label style="display:grid; gap:4px; font-size:12px;">

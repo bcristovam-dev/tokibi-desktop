@@ -50,7 +50,7 @@ use tokibi_contracts::weather::{
     WeatherSnapshot,
 };
 use tokibi_core::gadgets_hub::{
-    default_gadgets_config, sanitize_plain_text, GadgetsHubEngine,
+    default_gadgets_config, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
 };
 use tokibi_core::weather::{forecast_model_to_str, sanitize_city_query, temperature_unit_to_str};
 
@@ -154,7 +154,7 @@ impl EngineWebhookSink {
         let masked_ref = guard.vault_summary.masked_reference.clone();
         let vault_ready = guard.vault_summary.vault_ready;
         let export_json = serialize_sanitized_export_json(guard.engine.config(), &masked_ref);
-        guard.engine.snapshot(
+        let mut snap = guard.engine.snapshot(
             now_epoch,
             &hhmm,
             &day_code,
@@ -165,7 +165,9 @@ impl EngineWebhookSink {
             webhook_server,
             bridges,
             export_json,
-        )
+        );
+        snap.widget_dependencies = self.device_bridges.current_dependencies();
+        snap
     }
 }
 
@@ -1021,7 +1023,7 @@ impl GadgetsHubRuntimeManager {
                 let masked_ref = guard.vault_summary.masked_reference.clone();
                 let vault_ready = guard.vault_summary.vault_ready;
                 let export_json = serialize_sanitized_export_json(guard.engine.config(), &masked_ref);
-                let full = guard.engine.snapshot(
+                let mut full = guard.engine.snapshot(
                     now_epoch,
                     &hhmm,
                     &day_code,
@@ -1033,6 +1035,7 @@ impl GadgetsHubRuntimeManager {
                     bridges,
                     export_json,
                 );
+                full.widget_dependencies = bridges_for_smtc.current_dependencies();
                 (tick_ev, full)
             };
 
@@ -1240,7 +1243,7 @@ impl GadgetsHubRuntimeManager {
             guard.engine.config(),
             &masked_ref,
         );
-        guard.engine.snapshot(
+        let mut snap = guard.engine.snapshot(
             now_epoch,
             &hhmm,
             &day_code,
@@ -1251,7 +1254,9 @@ impl GadgetsHubRuntimeManager {
             webhook_status,
             bridges,
             export_json,
-        )
+        );
+        snap.widget_dependencies = self.device_bridges.current_dependencies();
+        snap
     }
 
     /// Executa uma mutação atômica dentro do motor, persiste em disco quando solicitada e emite evento Tauri.
@@ -1345,7 +1350,7 @@ impl GadgetsHubRuntimeManager {
                 guard.engine.config(),
                 &masked_ref,
             );
-            let snap = guard.engine.snapshot(
+            let mut snap = guard.engine.snapshot(
                 now_epoch,
                 &hhmm,
                 &day_code,
@@ -1357,6 +1362,7 @@ impl GadgetsHubRuntimeManager {
                 bridges,
                 export_json,
             );
+            snap.widget_dependencies = self.device_bridges.current_dependencies();
             let _recorded = guard.diagnostics.record(LogEvent {
                 component: "gadgets_hub",
                 event: event_name,
@@ -2864,13 +2870,25 @@ pub(crate) async fn probe_gadgets_device_bridges(
     Ok(snap)
 }
 
-/// Pareia o aparelho Android via USB (`adb reverse`) e opcionalmente seleciona página ativa e abre WebView local.
+/// Pareia o aparelho Android via USB (`adb reverse`), instala o APK oficial caso ausente (por padrão)
+/// e opcionalmente seleciona página ativa e abre o aplicativo companheiro.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri chamadora validada pela política `main-only` (entrada).
+/// - `app`: handle global do aplicativo para acessar estado e emitir snapshot (entrada).
+/// - `page_id`: página alvo opcional a ativar antes do pareamento (entrada).
+/// - `open_on_device`: quando `true`, abre o aplicativo diretamente na URL loopback USB (entrada).
+/// - `auto_install_apk`: quando `Some(true)` ou `None`, instala o `.apk` embutido se ainda não existir no celular (entrada).
+///
+/// # Retorno
+/// Snapshot atualizado do Hub ou código de erro fechado.
 #[tauri::command]
 pub(crate) async fn sync_gadgets_adb_device(
     window: WebviewWindow<Wry>,
     app: AppHandle,
     page_id: Option<String>,
     open_on_device: bool,
+    auto_install_apk: Option<bool>,
 ) -> Result<GadgetsHubSnapshotV1, String> {
     require_allowed_window(&window, false)?;
     let mgr = hub_manager(&app)?.inner().clone();
@@ -2888,9 +2906,16 @@ pub(crate) async fn sync_gadgets_adb_device(
             mgr.webhook_server.current_status().loopback_port,
         )
     };
+    let should_auto_install = auto_install_apk.unwrap_or(true);
     let bridges = mgr.device_bridges.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        bridges.sync_adb_device(&conn, loopback_port, &active_page, open_on_device)
+        bridges.sync_adb_device(
+            &conn,
+            loopback_port,
+            &active_page,
+            open_on_device,
+            should_auto_install,
+        )
     })
     .await
     .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
@@ -2899,6 +2924,133 @@ pub(crate) async fn sync_gadgets_adb_device(
     let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
+}
+
+/// Instala o pacote oficial `Google.PlatformTools` (`adb.exe`) via `winget` sem shell e reavalia as bridges USB.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri chamadora validada pela política `main-only` (entrada).
+/// - `app`: handle global do aplicativo para consultar configuração e emitir snapshot (entrada).
+///
+/// # Retorno
+/// Snapshot atualizado já contendo o caminho detectado do `adb.exe` e aparelhos USB conectados.
+#[tauri::command]
+pub(crate) async fn install_adb_platform_tools(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+) -> Result<GadgetsHubSnapshotV1, String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?.inner().clone();
+    let conn = {
+        let guard = match mgr.inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.engine.config().general.connection.clone()
+    };
+    let bridges = mgr.device_bridges.clone();
+    tauri::async_runtime::spawn_blocking(move || bridges.install_adb_platform_tools(&conn))
+        .await
+        .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
+
+    let snap = mgr.build_snapshot(&app);
+    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    Ok(snap)
+}
+
+/// Reavalia localmente quais ferramentas/programas externos da permit-list de widgets já estão instalados no PC.
+///
+/// # Parâmetros
+/// - `window`: janela principal Tauri autorizada pela política `main-only` (entrada).
+/// - `app`: handle do runtime para acessar bridges e publicar novo snapshot (entrada).
+///
+/// # Retorno
+/// `GadgetsHubSnapshotV1` atualizado com a lista `widgetDependencies` recém-sondada.
+#[tauri::command]
+pub(crate) async fn probe_gadgets_widget_dependencies(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+) -> Result<GadgetsHubSnapshotV1, String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?.inner().clone();
+    let adb_override = {
+        let guard = match mgr.inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.engine.config().general.connection.adb_path.clone()
+    };
+    let bridges = mgr.device_bridges.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        bridges.probe_widget_dependencies(&adb_override);
+    })
+    .await
+    .map_err(|_| "gadgets_dependency_task_failed".to_owned())?;
+
+    let snap = mgr.build_snapshot(&app);
+    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    Ok(snap)
+}
+
+/// Instala silenciosamente via `winget` uma dependência de widget validada contra a permit-list fechada no Rust.
+///
+/// # Parâmetros
+/// - `window`: janela principal autorizada onde o usuário clicou em instalar (entrada).
+/// - `app`: handle global do aplicativo para atualizar bridges, IA/GitHub e emitir eventos (entrada).
+/// - `dependency_id`: identificador curto permitido pela permit-list (`github_cli`, `obs_studio`, etc., entrada).
+///
+/// # Retorno
+/// Snapshot atualizado com o novo status da dependência instalada, ou código de falha fechado.
+#[tauri::command]
+pub(crate) async fn install_gadgets_widget_dependency(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+    dependency_id: String,
+) -> Result<GadgetsHubSnapshotV1, String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?.inner().clone();
+    let clean_id = dependency_id.trim().to_owned();
+    let adb_override = {
+        let guard = match mgr.inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.engine.config().general.connection.adb_path.clone()
+    };
+    let bridges = mgr.device_bridges.clone();
+    let id_for_worker = clean_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        bridges.install_widget_dependency(&id_for_worker, &adb_override)
+    })
+    .await
+    .map_err(|_| "gadgets_dependency_task_failed".to_owned())?;
+
+    if matches!(clean_id.as_str(), "github_cli" | "claude_code" | "codex_cli") && res.is_ok() {
+        mgr.ai_telemetry.trigger_background_refresh(true, None);
+    }
+
+    let snap = mgr.build_snapshot(&app);
+    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    res.map(|_| snap)
+}
+
+/// Abre com segurança no navegador padrão a página oficial da dependência de widget selecionada.
+///
+/// # Parâmetros
+/// - `window`: janela principal autorizada pela política `main-only` (entrada).
+/// - `dependency_id`: chave da dependência usada para resolver exclusivamente a URL fixa no backend Rust (entrada).
+///
+/// # Retorno
+/// `Ok(())` após encaminhar ao shell Windows via `open_validated_external_url`, ou erro fechado.
+#[tauri::command]
+pub(crate) fn open_gadgets_dependency_url(
+    window: WebviewWindow<Wry>,
+    dependency_id: String,
+) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let spec = lookup_widget_dependency_spec(&dependency_id)
+        .ok_or_else(|| "unknown_widget_dependency".to_owned())?;
+    open_validated_external_url(spec.download_url).map_err(str::to_owned)
 }
 
 /// Instala via USB `adb install -r` o `.apk` companheiro oficial do Tokibi no aparelho Android selecionado.

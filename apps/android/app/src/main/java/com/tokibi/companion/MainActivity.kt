@@ -343,7 +343,10 @@ class MainActivity : Activity() {
             connection.useCaches = false
             connection.instanceFollowRedirects = false
             connection.requestMethod = safeMethod
-            if (bearerToken.isNotEmpty()) {
+            val isLoopbackHost = targetHost.equals("127.0.0.1", ignoreCase = true) ||
+                targetHost.equals("localhost", ignoreCase = true)
+            // Túnel USB loopback (`http://127.0.0.1`) autentica pela conexão física sem exigir nem enviar Bearer antigo.
+            if (bearerToken.isNotEmpty() && isHttps && !isLoopbackHost) {
                 connection.setRequestProperty("Authorization", "Bearer $bearerToken")
             }
 
