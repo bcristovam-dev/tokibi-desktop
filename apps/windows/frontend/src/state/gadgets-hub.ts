@@ -529,6 +529,35 @@ export interface GadgetsGithubSummary {
   updatedAtEpoch?: number | null;
 }
 
+/** Jogo Steam atualmente em execução detectado localmente pelo Registro Windows (`RunningAppID`). */
+export interface GadgetsSteamActiveGame {
+  appId: number;
+  title: string;
+  coverDataUrl?: string | null;
+  sessionSec: number;
+  playtimeMinutes: number;
+  stateLabel: string;
+}
+
+/** Jogo instalado na biblioteca local da Steam listado a partir dos manifestos `.acf`/`.vdf`. */
+export interface GadgetsSteamGameItem {
+  appId: number;
+  title: string;
+  coverDataUrl?: string | null;
+  playtimeMinutes: number;
+  lastPlayedEpoch: number;
+  sizeOnDiskMb: number;
+  runningNow: boolean;
+}
+
+/** Estado local da Steam (cliente instalado, jogo ativo agora e jogos recentes). */
+export interface GadgetsSteamRuntime {
+  steamInstalled: boolean;
+  installedCount: number;
+  activeGame?: GadgetsSteamActiveGame | null;
+  recentGames: GadgetsSteamGameItem[];
+}
+
 /** Estado de instalação opt-in e recebimento ao vivo dos hooks de clientes CLI. */
 export interface GadgetsAiHookStatus {
   provider: string;
@@ -639,6 +668,7 @@ export interface GadgetsLiveSignals {
   githubSummary?: GadgetsGithubSummary;
   aiHooks?: GadgetsAiHookStatus[];
   aiLastRefreshEpoch?: number | null;
+  steamRuntime?: GadgetsSteamRuntime;
 }
 
 /** Telemetria de uma unidade fixa montada localmente (`C:`, `D:`, ...). */
@@ -907,6 +937,18 @@ export function makeDefaultDeviceBridgesStatus(): GadgetsDeviceBridgesStatus {
   };
 }
 
+/** Metadados e estado detectado no Windows de uma dependência externa instalada ou necessária para widgets. */
+export interface GadgetsWidgetDependencyStatus {
+  id: string;
+  name: string;
+  wingetId: string;
+  downloadUrl: string;
+  postInstallNote: string;
+  installed: boolean;
+  status: "installed" | "missing" | "failed" | string;
+  lastErrorCode: string | null;
+}
+
 /** Snapshot autoritativo completo recebido do backend Rust. */
 export interface GadgetsHubSnapshot {
   contract: string;
@@ -922,6 +964,7 @@ export interface GadgetsHubSnapshot {
   system: GadgetsSystemTelemetry;
   webhookServer: GadgetsWebhookServerStatus;
   deviceBridges: GadgetsDeviceBridgesStatus;
+  widgetDependencies: GadgetsWidgetDependencyStatus[];
   catalogTotalCount: number;
   templateTotalCount: number;
   sanitizedExportJson: string;
@@ -1197,6 +1240,9 @@ export function validateGadgetsHubSnapshot(raw: unknown): GadgetsHubSnapshot {
       serialPorts: Array.isArray(snap.deviceBridges.serialPorts) ? snap.deviceBridges.serialPorts : [],
     }
     : baseBridges;
+  snap.widgetDependencies = Array.isArray(snap.widgetDependencies)
+    ? snap.widgetDependencies
+    : [];
   return snap;
 }
 

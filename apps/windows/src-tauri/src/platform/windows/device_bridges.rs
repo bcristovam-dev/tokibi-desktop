@@ -16,12 +16,13 @@ use std::time::{Duration, Instant};
 use tokibi_contracts::gadgets_hub::{
     GadgetsAdbDeviceV1, GadgetsConnectionConfigV1, GadgetsDeviceBridgesStatusV1,
     GadgetsLiveSignalsV1, GadgetsPageV1, GadgetsPersistedConfigV1, GadgetsSerialPortInfoV1,
-    GadgetsSystemTelemetryV1,
+    GadgetsSystemTelemetryV1, GadgetsWidgetDependencyStatusV1,
 };
 use tokibi_core::esp32_rgb565::build_esp32_wire_packet;
 use tokibi_core::gadgets_hub::{
-    sanitize_adb_executable_path, sanitize_adb_serial, sanitize_esp32_baud_rate,
-    sanitize_ping_host, sanitize_plain_text, sanitize_serial_port_name,
+    lookup_widget_dependency_spec, sanitize_adb_executable_path, sanitize_adb_serial,
+    sanitize_esp32_baud_rate, sanitize_ping_host, sanitize_plain_text, sanitize_serial_port_name,
+    GadgetsWidgetDependencySpec, WIDGET_DEPENDENCY_SPECS,
 };
 
 #[cfg(windows)]
@@ -34,6 +35,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ADB_CMD_TIMEOUT: Duration = Duration::from_secs(12);
 /// Limite de espera para instalação USB do APK oficial via `adb install -r`.
 const ADB_INSTALL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Limite de espera para instalação automática do Android Platform Tools (`adb.exe`) via `winget`.
+const ADB_WINGET_INSTALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Limite de espera para instalação silenciosa de dependências de widgets (`gh`, `OBS`, `Docker`, etc.) via `winget`.
+const WIDGET_DEP_WINGET_INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// Identificador oficial do aplicativo companheiro Android `Tokibi`.
 const TOKIBI_ANDROID_PACKAGE: &str = "com.tokibi.companion";
 /// Teto de bytes aceito da saída padrão ou erro do `adb.exe`.
@@ -41,16 +46,18 @@ const MAX_ADB_OUTPUT_BYTES: usize = 16 * 1024;
 /// Limite máximo para conexão e escrita TCP no firmware `ESP32-S3` em rede local.
 const ESP32_TCP_TIMEOUT: Duration = Duration::from_millis(2_000);
 
-/// Gerenciador thread-safe de sondagem e envio para `Android (ADB)` e `ESP32-S3 (Serial / Wi-Fi RGB565)`.
+/// Gerenciador thread-safe de sondagem e envio para `Android (ADB)`, `ESP32-S3` e dependências externas dos widgets.
 #[derive(Clone)]
 pub(crate) struct GadgetsDeviceBridgeHandle {
     status: Arc<Mutex<GadgetsDeviceBridgesStatusV1>>,
+    deps: Arc<Mutex<Vec<GadgetsWidgetDependencyStatusV1>>>,
     diagnostics: OperationalLogger,
 }
 
 impl GadgetsDeviceBridgeHandle {
-    /// Cria instância inicial vazia com logging operacional local e status neutro.
+    /// Cria instância inicial vazia com logging operacional local e sondagem inicial leve das dependências de widgets.
     pub(crate) fn new(diagnostics: OperationalLogger) -> Self {
+        let initial_deps = collect_widget_dependency_statuses("", None);
         Self {
             status: Arc::new(Mutex::new(GadgetsDeviceBridgesStatusV1 {
                 adb_last_sync_status: "idle".to_owned(),
@@ -60,8 +67,114 @@ impl GadgetsDeviceBridgeHandle {
                 apk_install_status: "idle".to_owned(),
                 ..Default::default()
             })),
+            deps: Arc::new(Mutex::new(initial_deps)),
             diagnostics,
         }
+    }
+
+    /// Retorna cópia em cache do estado atual das dependências externas detectadas para os widgets.
+    pub(crate) fn current_dependencies(&self) -> Vec<GadgetsWidgetDependencyStatusV1> {
+        let guard = match self.deps.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clone()
+    }
+
+    /// Reavalia localmente todas as dependências da permit-list sem invocar shell externo e atualiza o cache em RAM.
+    ///
+    /// # Parâmetros
+    /// - `adb_override`: caminho opcional configurado para `adb.exe` pelo usuário (entrada).
+    ///
+    /// # Retorno
+    /// Lista atualizada de `GadgetsWidgetDependencyStatusV1` na ordem oficial do catálogo.
+    pub(crate) fn probe_widget_dependencies(
+        &self,
+        adb_override: &str,
+    ) -> Vec<GadgetsWidgetDependencyStatusV1> {
+        let next = collect_widget_dependency_statuses(adb_override, None);
+        let mut guard = match self.deps.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *guard = next.clone();
+        next
+    }
+
+    /// Instala silenciosamente via `winget.exe` uma dependência estritamente contida na permit-list fechada do Rust.
+    ///
+    /// # Parâmetros
+    /// - `dependency_id`: identificador curto validado contra `WIDGET_DEPENDENCY_SPECS` (entrada).
+    /// - `adb_override`: caminho opcional de `adb.exe` configurado nas preferências (entrada).
+    ///
+    /// # Retorno
+    /// Lista atualizada das dependências quando instalada ou erro fechado em caso de indisponibilidade/falha do `winget`.
+    pub(crate) fn install_widget_dependency(
+        &self,
+        dependency_id: &str,
+        adb_override: &str,
+    ) -> Result<Vec<GadgetsWidgetDependencyStatusV1>, String> {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+        let spec = lookup_widget_dependency_spec(dependency_id)
+            .ok_or_else(|| "unknown_widget_dependency".to_owned())?;
+
+        if probe_single_dependency_installed(spec.id, adb_override) {
+            return Ok(self.probe_widget_dependencies(adb_override));
+        }
+
+        let install_res = run_winget_exact_install(spec.winget_id, WIDGET_DEP_WINGET_INSTALL_TIMEOUT);
+        let now_installed = probe_single_dependency_installed(spec.id, adb_override);
+
+        if now_installed {
+            let next = collect_widget_dependency_statuses(adb_override, None);
+            {
+                let mut guard = match self.deps.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                *guard = next.clone();
+            }
+            let _ = self.diagnostics.record(LogEvent {
+                component: "gadgets_dependency_installer",
+                event: "gadgets_hub.dependency.install",
+                severity: LogSeverity::Info,
+                operation_id: &op_id,
+                stage: "winget_install",
+                outcome: "succeeded",
+                error_code: None,
+                provider_id: Some(spec.id),
+                platform_code: None,
+                duration_ms: Some(started.elapsed().as_millis() as u64),
+            });
+            return Ok(next);
+        }
+
+        let err_code = match install_res {
+            Err(code) => code,
+            Ok(()) => "dependency_not_detected_after_install",
+        };
+        let next = collect_widget_dependency_statuses(adb_override, Some((spec.id, err_code)));
+        {
+            let mut guard = match self.deps.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard = next;
+        }
+        let _ = self.diagnostics.record(LogEvent {
+            component: "gadgets_dependency_installer",
+            event: "gadgets_hub.dependency.install",
+            severity: LogSeverity::Warn,
+            operation_id: &op_id,
+            stage: "winget_install",
+            outcome: "failed",
+            error_code: Some(err_code),
+            provider_id: Some(spec.id),
+            platform_code: None,
+            duration_ms: Some(started.elapsed().as_millis() as u64),
+        });
+        Err(err_code.to_owned())
     }
 
     /// Retorna cópia atual sanitizada do estado das bridges sem bloquear hardware externo.
@@ -182,13 +295,16 @@ impl GadgetsDeviceBridgeHandle {
         guard.clone()
     }
 
-    /// Pareia o aparelho Android via USB `adb reverse tcp:<remote> tcp:<local>` e opcionalmente abre a página no WebView.
+    /// Pareia o aparelho Android via USB `adb reverse tcp:<remote> tcp:<local>`,
+    /// instala automaticamente o `.apk` oficial embutido caso ausente (quando `auto_install_apk = true`)
+    /// e opcionalmente abre a página no WebView do aplicativo companheiro.
     ///
     /// # Parâmetros
     /// - `conn`: preferências ADB configuradas (`adbPath`, `selectedAdbSerial`, `adbReversePort`, entrada).
     /// - `loopback_port`: porta real onde o listener HTTP `127.0.0.1` do Tokibi está ativo (entrada).
     /// - `active_page_id`: página atual sanitizada selecionada para exibição imediata no Android (entrada).
     /// - `open_on_device`: força lançamento seguro da URL loopback local `am start ...VIEW` (entrada).
+    /// - `auto_install_apk`: quando `true`, instala `tokibi-companion.apk` antes de abrir caso ainda não esteja no celular (entrada).
     ///
     /// # Retorno
     /// Estado atualizado das bridges em `Ok(...)` ou código de erro estável na falha.
@@ -198,6 +314,7 @@ impl GadgetsDeviceBridgeHandle {
         loopback_port: u16,
         active_page_id: &str,
         open_on_device: bool,
+        auto_install_apk: bool,
     ) -> Result<GadgetsDeviceBridgesStatusV1, String> {
         let started = Instant::now();
         let op_id = OperationalLogger::new_operation_id();
@@ -246,6 +363,29 @@ impl GadgetsDeviceBridgeHandle {
             return Err(err_code.to_owned());
         };
 
+        let mut apk_installed = is_tokibi_apk_installed_on_device(&adb_exe, &serial);
+        let apk_bundled = resolve_tokibi_companion_apk();
+        if !apk_installed && auto_install_apk {
+            if let Some(ref apk_path) = apk_bundled {
+                let apk_arg = apk_path.to_string_lossy().into_owned();
+                if let Err(code) = install_apk_with_signature_fallback(&adb_exe, &serial, &apk_arg) {
+                    let mut guard = match self.status.lock() {
+                        Ok(g) => g,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.adb_available = true;
+                    guard.detected_adb_path = sanitize_plain_text(&adb_exe.to_string_lossy(), 200);
+                    guard.adb_devices = devices;
+                    guard.apk_bundled = true;
+                    guard.apk_install_status = "error".to_owned();
+                    guard.apk_last_error_code = Some(code.to_owned());
+                    self.record_adb_failure(&op_id, "error", code, started);
+                    return Err(code.to_owned());
+                }
+                apk_installed = true;
+            }
+        }
+
         let local_port = loopback_port.max(1024);
         let remote_port = if conn.adb_reverse_port >= 1024 {
             conn.adb_reverse_port
@@ -262,7 +402,6 @@ impl GadgetsDeviceBridgeHandle {
             return Err(code.to_owned());
         }
 
-        let mut apk_installed = is_tokibi_apk_installed_on_device(&adb_exe, &serial);
         if open_on_device || conn.adb_auto_open_url {
             let clean_page: String = active_page_id
                 .chars()
@@ -349,9 +488,56 @@ impl GadgetsDeviceBridgeHandle {
         guard.adb_last_sync_epoch = Some(current_unix_epoch_seconds());
         guard.adb_last_sync_status = "synced".to_owned();
         guard.adb_last_error_code = None;
-        guard.apk_bundled = resolve_tokibi_companion_apk().is_some();
+        guard.apk_bundled = apk_bundled.is_some();
         guard.apk_installed_on_target = apk_installed;
+        if apk_installed {
+            guard.apk_install_status = "installed".to_owned();
+            guard.apk_last_error_code = None;
+        }
         Ok(guard.clone())
+    }
+
+    /// Instala o pacote oficial `Google.PlatformTools` (`adb.exe`) sem shell via `winget.exe` com argumentos estáticos.
+    ///
+    /// # Parâmetros
+    /// - `conn`: configuração atual das bridges usada para sondar dispositivos após a instalação (entrada).
+    ///
+    /// # Retorno
+    /// Snapshot atualizado das bridges com `adbAvailable = true` ou código de erro fechado.
+    pub(crate) fn install_adb_platform_tools(
+        &self,
+        conn: &GadgetsConnectionConfigV1,
+    ) -> Result<GadgetsDeviceBridgesStatusV1, String> {
+        let started = Instant::now();
+        let op_id = OperationalLogger::new_operation_id();
+
+        if resolve_adb_executable(&conn.adb_path).is_some() || resolve_adb_executable("").is_some() {
+            let _ = self.probe_widget_dependencies(&conn.adb_path);
+            return Ok(self.probe_bridges(conn));
+        }
+
+        let install_res = run_winget_exact_install("Google.PlatformTools", ADB_WINGET_INSTALL_TIMEOUT);
+
+        if resolve_adb_executable("").is_some() {
+            let _ = self.probe_widget_dependencies(&conn.adb_path);
+            let _ = self.diagnostics.record(LogEvent {
+                component: "gadgets_device_bridge",
+                event: "gadgets_hub.bridge.install_adb_tools",
+                severity: LogSeverity::Info,
+                operation_id: &op_id,
+                stage: "winget_install",
+                outcome: "succeeded",
+                error_code: None,
+                provider_id: Some("winget"),
+                platform_code: None,
+                duration_ms: Some(started.elapsed().as_millis() as u64),
+            });
+            return Ok(self.probe_bridges(conn));
+        }
+
+        let code = install_res.err().unwrap_or("adb_platform_tools_install_failed");
+        self.record_adb_failure(&op_id, "error", code, started);
+        Err(code.to_owned())
     }
 
     /// Instala o pacote oficial `.apk` companheiro (`com.tokibi.companion`) no Android conectado via `adb install -r`
@@ -421,11 +607,7 @@ impl GadgetsDeviceBridgeHandle {
         };
 
         let apk_arg = apk_path.to_string_lossy().into_owned();
-        if let Err(code) = run_adb_with_timeout(
-            &adb_exe,
-            &["-s", &serial, "install", "-r", &apk_arg],
-            ADB_INSTALL_TIMEOUT,
-        ) {
+        if let Err(code) = install_apk_with_signature_fallback(&adb_exe, &serial, &apk_arg) {
             let mut guard = match self.status.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
@@ -680,6 +862,21 @@ fn resolve_adb_executable(configured_path: &str) -> Option<PathBuf> {
         let local_root = PathBuf::from(local_app);
         candidates.push(local_root.join("Android").join("Sdk").join("platform-tools").join("adb.exe"));
         candidates.push(local_root.join("Microsoft").join("WinGet").join("Links").join("adb.exe"));
+        candidates.push(local_root.join("Tokibi").join("platform-tools").join("adb.exe"));
+        // Procura também na pasta direta de pacotes do WinGet caso o link em `WinGet\Links` ainda não exista.
+        let winget_pkgs = local_root.join("Microsoft").join("WinGet").join("Packages");
+        if let Ok(entries) = std::fs::read_dir(&winget_pkgs) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .starts_with("google.platformtools")
+                {
+                    candidates.push(entry.path().join("platform-tools").join("adb.exe"));
+                }
+            }
+        }
     }
     if let Some(user_home) = std::env::var_os("USERPROFILE") {
         let home_root = PathBuf::from(user_home);
@@ -709,6 +906,332 @@ fn resolve_adb_executable(configured_path: &str) -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Resolve caminho local seguro do `winget.exe` sem recorrer a shell nem caminhos UNC.
+///
+/// # Retorno
+/// `Some(PathBuf)` quando `winget.exe` é encontrado em `%LOCALAPPDATA%\Microsoft\WindowsApps` ou no `PATH`.
+fn resolve_winget_executable() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(
+            PathBuf::from(local_app)
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("winget.exe"),
+        );
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        // Verifica apenas pastas locais do PATH ignorando caminhos de rede UNC.
+        for entry in std::env::split_paths(&path_var) {
+            let s = entry.to_string_lossy();
+            if s.starts_with(r"\\") {
+                continue;
+            }
+            candidates.push(entry.join("winget.exe"));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Executa `winget.exe install --id <package_id>` de modo silencioso e sem shell para pacotes da permit-list.
+///
+/// # Parâmetros
+/// - `package_id`: identificador exato de pacote validado em tabela estática Rust (entrada).
+/// - `timeout`: prazo máximo aguardado antes de cancelar o instalador (entrada).
+///
+/// # Retorno
+/// `Ok(())` quando o `winget` terminou sem erro ou código fechado (`winget_not_found`, `winget_command_failed`, etc.).
+fn run_winget_exact_install(package_id: &str, timeout: Duration) -> Result<(), &'static str> {
+    let Some(winget_exe) = resolve_winget_executable() else {
+        return Err("winget_not_found");
+    };
+    run_process_with_timeout(
+        &winget_exe,
+        &[
+            "install",
+            "--id",
+            package_id,
+            "--exact",
+            "--silent",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+        ],
+        timeout,
+        "winget",
+    )
+    .map(|_| ())
+}
+
+/// Constrói a lista de status de todas as dependências externas da permit-list para envio seguro ao frontend.
+///
+/// # Parâmetros
+/// - `adb_override`: caminho opcional configurado para o executável `adb.exe` (entrada).
+/// - `failed`: par opcional `(dependency_id, error_code)` referente a tentativa recém-falhada (entrada).
+///
+/// # Retorno
+/// Vetor na mesma ordem de `WIDGET_DEPENDENCY_SPECS` indicando instalação atual e links oficiais.
+fn collect_widget_dependency_statuses(
+    adb_override: &str,
+    failed: Option<(&str, &str)>,
+) -> Vec<GadgetsWidgetDependencyStatusV1> {
+    let mut out = Vec::with_capacity(WIDGET_DEPENDENCY_SPECS.len());
+    // Percorre todas as dependências auditadas da permit-list para produzir o retrato de instalação da máquina.
+    for spec in WIDGET_DEPENDENCY_SPECS {
+        out.push(build_single_dependency_status(spec, adb_override, failed));
+    }
+    out
+}
+
+/// Monta o registro serializável de uma entrada individual da permit-list de dependências.
+fn build_single_dependency_status(
+    spec: &GadgetsWidgetDependencySpec,
+    adb_override: &str,
+    failed: Option<(&str, &str)>,
+) -> GadgetsWidgetDependencyStatusV1 {
+    let installed = probe_single_dependency_installed(spec.id, adb_override);
+    let err_code = if installed {
+        None
+    } else {
+        failed.and_then(|(fid, code)| {
+            if fid == spec.id {
+                Some(code.to_owned())
+            } else {
+                None
+            }
+        })
+    };
+    let status = if installed {
+        "installed".to_owned()
+    } else if err_code.is_some() {
+        "failed".to_owned()
+    } else {
+        "missing".to_owned()
+    };
+    GadgetsWidgetDependencyStatusV1 {
+        id: spec.id.to_owned(),
+        name: spec.name.to_owned(),
+        winget_id: spec.winget_id.to_owned(),
+        download_url: spec.download_url.to_owned(),
+        post_install_note: spec.post_install_note.to_owned(),
+        installed,
+        status,
+        last_error_code: err_code,
+    }
+}
+
+/// Procura um binário apenas em diretórios locais do `PATH` e na pasta de links do `WinGet` (sem UNC nem shell).
+fn find_in_local_path_or_winget_links(bin_names: &[&str]) -> bool {
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+        let links_dir = PathBuf::from(&local_app)
+            .join("Microsoft")
+            .join("WinGet")
+            .join("Links");
+        let win_apps_dir = PathBuf::from(local_app)
+            .join("Microsoft")
+            .join("WindowsApps");
+        // Confere atalhos criados pelo WinGet e WindowsApps antes mesmo de reiniciar variáveis de ambiente.
+        for bin in bin_names {
+            if links_dir.join(bin).is_file() || win_apps_dir.join(bin).is_file() {
+                return true;
+            }
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        // Inspeciona pastas do PATH ignorando caminhos de rede UNC (`\\servidor\...`).
+        for entry in std::env::split_paths(&path_var) {
+            if entry.to_string_lossy().starts_with(r"\\") {
+                continue;
+            }
+            for bin in bin_names {
+                if entry.join(bin).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Verifica se qualquer caminho absoluto conhecido existe como arquivo regular na máquina Windows.
+fn any_regular_file(paths: &[PathBuf]) -> bool {
+    paths.iter().any(|p| p.is_file())
+}
+
+/// Sonda localmente se uma dependência fechada está presente em caminhos padrão de instalação ou `PATH`.
+///
+/// # Parâmetros
+/// - `dependency_id`: chave da dependência em `WIDGET_DEPENDENCY_SPECS` (entrada).
+/// - `adb_override`: caminho opcional do executável `adb.exe` configurado (entrada).
+///
+/// # Retorno
+/// `true` quando um executável compatível é encontrado em disco local.
+fn probe_single_dependency_installed(dependency_id: &str, adb_override: &str) -> bool {
+    let local_app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let app_data = std::env::var_os("APPDATA").map(PathBuf::from);
+    let user_home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let prog_files = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let prog_files_x86 = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+
+    match dependency_id {
+        "github_cli" => {
+            if find_in_local_path_or_winget_links(&["gh.exe"]) {
+                return true;
+            }
+            let mut paths = vec![
+                prog_files.join("GitHub CLI").join("gh.exe"),
+                prog_files_x86.join("GitHub CLI").join("gh.exe"),
+            ];
+            if let Some(la) = local_app.as_ref() {
+                paths.push(la.join("Programs").join("GitHub CLI").join("gh.exe"));
+            }
+            any_regular_file(&paths)
+        }
+        "claude_code" => {
+            if find_in_local_path_or_winget_links(&["claude.exe", "claude.cmd"]) {
+                return true;
+            }
+            let mut paths = Vec::new();
+            if let Some(ad) = app_data.as_ref() {
+                paths.push(ad.join("npm").join("claude.cmd"));
+                paths.push(
+                    ad.join("npm")
+                        .join("node_modules")
+                        .join("@anthropic-ai")
+                        .join("claude-code")
+                        .join("bin")
+                        .join("claude.exe"),
+                );
+            }
+            if let Some(uh) = user_home.as_ref() {
+                paths.push(uh.join(".local").join("bin").join("claude.exe"));
+            }
+            if let Some(la) = local_app.as_ref() {
+                paths.push(la.join("Programs").join("ClaudeCode").join("claude.exe"));
+                paths.push(la.join("Programs").join("claude").join("claude.exe"));
+            }
+            any_regular_file(&paths)
+        }
+        "codex_cli" => {
+            if find_in_local_path_or_winget_links(&["codex.exe", "codex.cmd"]) {
+                return true;
+            }
+            let mut paths = Vec::new();
+            if let Some(ad) = app_data.as_ref() {
+                paths.push(ad.join("npm").join("codex.cmd"));
+            }
+            if let Some(uh) = user_home.as_ref() {
+                paths.push(uh.join(".local").join("bin").join("codex.exe"));
+            }
+            if let Some(la) = local_app.as_ref() {
+                paths.push(
+                    la.join("Programs")
+                        .join("OpenAI")
+                        .join("Codex")
+                        .join("bin")
+                        .join("codex.exe"),
+                );
+            }
+            any_regular_file(&paths)
+        }
+        "ollama" => {
+            if find_in_local_path_or_winget_links(&["ollama.exe"]) {
+                return true;
+            }
+            let mut paths = vec![prog_files.join("Ollama").join("ollama.exe")];
+            if let Some(la) = local_app.as_ref() {
+                paths.push(la.join("Programs").join("Ollama").join("ollama.exe"));
+            }
+            any_regular_file(&paths)
+        }
+        "docker_desktop" => {
+            if find_in_local_path_or_winget_links(&["docker.exe"]) {
+                return true;
+            }
+            any_regular_file(&[
+                prog_files.join("Docker").join("Docker").join("Docker Desktop.exe"),
+                prog_files
+                    .join("Docker")
+                    .join("Docker")
+                    .join("resources")
+                    .join("bin")
+                    .join("docker.exe"),
+            ])
+        }
+        "obs_studio" => {
+            if find_in_local_path_or_winget_links(&["obs64.exe"]) {
+                return true;
+            }
+            any_regular_file(&[
+                prog_files
+                    .join("obs-studio")
+                    .join("bin")
+                    .join("64bit")
+                    .join("obs64.exe"),
+                prog_files_x86
+                    .join("obs-studio")
+                    .join("bin")
+                    .join("64bit")
+                    .join("obs64.exe"),
+            ])
+        }
+        "discord" => {
+            if find_in_local_path_or_winget_links(&["Discord.exe"]) {
+                return true;
+            }
+            let mut paths = Vec::new();
+            if let Some(la) = local_app.as_ref() {
+                paths.push(la.join("Discord").join("Update.exe"));
+                paths.push(la.join("DiscordPTB").join("Update.exe"));
+                paths.push(la.join("DiscordCanary").join("Update.exe"));
+            }
+            any_regular_file(&paths)
+        }
+        "steam" => {
+            if find_in_local_path_or_winget_links(&["steam.exe"]) {
+                return true;
+            }
+            any_regular_file(&[
+                prog_files_x86.join("Steam").join("steam.exe"),
+                prog_files.join("Steam").join("steam.exe"),
+            ])
+        }
+        "spotify" => {
+            if find_in_local_path_or_winget_links(&["Spotify.exe"]) {
+                return true;
+            }
+            let mut paths = Vec::new();
+            if let Some(ad) = app_data.as_ref() {
+                paths.push(ad.join("Spotify").join("Spotify.exe"));
+            }
+            any_regular_file(&paths)
+        }
+        "plex" => {
+            if find_in_local_path_or_winget_links(&["Plex.exe", "Plex Media Server.exe"]) {
+                return true;
+            }
+            any_regular_file(&[
+                prog_files.join("Plex").join("Plex").join("Plex.exe"),
+                prog_files_x86.join("Plex").join("Plex").join("Plex.exe"),
+                prog_files
+                    .join("Plex")
+                    .join("Plex Media Server")
+                    .join("Plex Media Server.exe"),
+                prog_files_x86
+                    .join("Plex")
+                    .join("Plex Media Server")
+                    .join("Plex Media Server.exe"),
+            ])
+        }
+        "android_adb" => resolve_adb_executable(adb_override).is_some(),
+        _ => false,
+    }
 }
 
 /// Executa `adb.exe devices -l` e converte a lista textual retornada pelo servidor ADB.
@@ -839,13 +1362,58 @@ fn ensure_adb_server_started(adb_exe: &Path) {
     }
 }
 
+/// Instala o `.apk` via `adb install -r` e, em caso de assinatura incompatível ou downgrade,
+/// remove o pacote `com.tokibi.companion` anterior e reinstala de forma limpa.
+///
+/// # Parâmetros
+/// - `adb_exe`: caminho validado para `adb.exe` (entrada).
+/// - `serial`: serial sanitizado do aparelho Android alvo (entrada).
+/// - `apk_arg`: caminho completo do `.apk` local oficial (entrada).
+///
+/// # Retorno
+/// `Ok(())` após instalação bem-sucedida ou código de erro estável fechado.
+fn install_apk_with_signature_fallback(
+    adb_exe: &Path,
+    serial: &str,
+    apk_arg: &str,
+) -> Result<(), &'static str> {
+    match run_adb_with_timeout(adb_exe, &["-s", serial, "install", "-r", apk_arg], ADB_INSTALL_TIMEOUT) {
+        Ok(_) => Ok(()),
+        Err("adb_apk_signature_mismatch") | Err("adb_apk_version_downgrade") => {
+            let _ = run_adb_bounded(adb_exe, &["-s", serial, "uninstall", TOKIBI_ANDROID_PACKAGE]);
+            run_adb_with_timeout(adb_exe, &["-s", serial, "install", apk_arg], ADB_INSTALL_TIMEOUT)
+                .map(|_| ())
+        }
+        Err(code) => Err(code),
+    }
+}
+
 /// Invoca `adb.exe` diretamente sem shell intermediário com limite configurável de tempo e saída.
 fn run_adb_with_timeout(
     adb_exe: &Path,
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, &'static str> {
-    let mut cmd = Command::new(adb_exe);
+    run_process_with_timeout(adb_exe, args, timeout, "adb")
+}
+
+/// Executa um binário local explicitamente permitido sem shell intermediário (`CREATE_NO_WINDOW`) e com timeout rígido.
+///
+/// # Parâmetros
+/// - `exe`: caminho absoluto ou local do executável autorizado (entrada).
+/// - `args`: argumentos fixos passados diretamente ao processo filho (entrada).
+/// - `timeout`: limite máximo de espera antes de encerrar o processo à força (entrada).
+/// - `kind`: categoria de diagnóstico para mapear códigos de erro (`"adb"` ou `"winget"`, entrada).
+///
+/// # Retorno
+/// Saída padrão capturada até `MAX_ADB_OUTPUT_BYTES` ou código de erro estável fechado.
+fn run_process_with_timeout(
+    exe: &Path,
+    args: &[&str],
+    timeout: Duration,
+    kind: &str,
+) -> Result<String, &'static str> {
+    let mut cmd = Command::new(exe);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -853,17 +1421,48 @@ fn run_adb_with_timeout(
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let mut child = cmd.spawn().map_err(|_| "adb_spawn_failed")?;
+    let mut child = cmd.spawn().map_err(|_| {
+        if kind == "winget" {
+            "winget_spawn_failed"
+        } else {
+            "adb_spawn_failed"
+        }
+    })?;
     let deadline = Instant::now() + timeout;
-    // Aguarda encerramento do comando até o timeout sem bloquear indefinidamente caso o daemon ADB trave.
+    // Aguarda encerramento do processo até o timeout sem bloquear indefinidamente a thread do backend.
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let output = child.wait_with_output().map_err(|_| "adb_read_output_failed")?;
+                let output = child.wait_with_output().map_err(|_| {
+                    if kind == "winget" {
+                        "winget_read_output_failed"
+                    } else {
+                        "adb_read_output_failed"
+                    }
+                })?;
                 let mut text = output.stdout;
                 text.truncate(MAX_ADB_OUTPUT_BYTES);
                 if !status.success() {
-                    let err_txt = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+                    if kind == "winget" {
+                        return Err("winget_command_failed");
+                    }
+                    let err_txt = format!(
+                        "{}\n{}",
+                        String::from_utf8_lossy(&output.stderr),
+                        String::from_utf8_lossy(&text)
+                    )
+                    .to_ascii_lowercase();
+                    if err_txt.contains("install_failed_update_incompatible")
+                        || err_txt.contains("signatures do not match")
+                    {
+                        return Err("adb_apk_signature_mismatch");
+                    }
+                    if err_txt.contains("install_failed_version_downgrade") {
+                        return Err("adb_apk_version_downgrade");
+                    }
+                    if err_txt.contains("install_failed_user_restricted") {
+                        return Err("adb_apk_user_restricted");
+                    }
                     if err_txt.contains("unauthorized") {
                         return Err("adb_device_unauthorized");
                     }
@@ -881,13 +1480,21 @@ fn run_adb_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("adb_command_timeout");
+                    return Err(if kind == "winget" {
+                        "winget_command_timeout"
+                    } else {
+                        "adb_command_timeout"
+                    });
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
                 let _ = child.kill();
-                return Err("adb_wait_failed");
+                return Err(if kind == "winget" {
+                    "winget_wait_failed"
+                } else {
+                    "adb_wait_failed"
+                });
             }
         }
     }

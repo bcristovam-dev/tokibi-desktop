@@ -5,6 +5,10 @@ namespace TokibiWallpaperHost;
 internal sealed class DesktopLayer
 {
     private const uint DesktopWorkerMessage = 0x052C;
+    private const uint NoSize = 0x0001;
+    private const uint NoMove = 0x0002;
+    private const uint NoZOrder = 0x0004;
+    private const uint NoRedraw = 0x0008;
     private const uint NoActivate = 0x0010;
     private const uint FrameChanged = 0x0020;
     private const uint ShowWindow = 0x0040;
@@ -118,10 +122,10 @@ internal sealed class DesktopLayer
         return layer;
     }
 
-    /// <summary>Confere a camada e reaplica estilos, atributos layered, posição e visibilidade quando alterados.</summary>
-    /// <param name="wallpaperWindow">Janela do wallpaper já vinculada a esta camada.</param>
-    /// <param name="bounds">Limites físicos atuais do monitor.</param>
-    /// <param name="repaired">Saída indicando se algum estilo, atributo layered, posição ou ordem Z precisou ser restaurado.</param>
+    /// <summary>Confere a camada e restaura apenas estilos, opacidade, geometria ou ordem Z que realmente divergiram.</summary>
+    /// <param name="wallpaperWindow">Janela nativa do wallpaper já vinculada a esta camada.</param>
+    /// <param name="bounds">Limites físicos atuais do monitor em pixels da tela.</param>
+    /// <param name="repaired">Saída indicando se visibilidade, camada layered ou geometria precisaram ser recomposicionados.</param>
     /// <returns><c>true</c> se a camada do Explorer continua válida e a janela está íntegra; <c>false</c> se exigir novo vínculo.</returns>
     public bool Maintain(IntPtr wallpaperWindow, Rectangle bounds, out bool repaired)
     {
@@ -129,28 +133,48 @@ internal sealed class DesktopLayer
         if (!IsWindow(parent) || GetParent(wallpaperWindow) != parent) return false;
         if (iconLayer != IntPtr.Zero && GetParent(iconLayer) != parent) return false;
         if (!IsCurrentExplorerLayer()) return false;
-        if (HasRequiredStyles(wallpaperWindow) && HasOpaqueLayerAlpha(wallpaperWindow) &&
-            IsAtMonitorBounds(wallpaperWindow, bounds) && IsBetweenDesktopLayers(wallpaperWindow))
+
+        var stylesOk = HasRequiredStyles(wallpaperWindow);
+        var alphaOk = HasOpaqueLayerAlpha(wallpaperWindow);
+        var boundsOk = IsAtMonitorBounds(wallpaperWindow, bounds);
+        var orderOk = IsBetweenDesktopLayers(wallpaperWindow);
+        if (stylesOk && alphaOk && boundsOk && orderOk)
             return true;
 
-        repaired = true;
-        ApplyLayerStyles(wallpaperWindow);
-        var origin = new NativePoint { X = bounds.X, Y = bounds.Y };
-        if (!ScreenToClient(parent, ref origin)) return false;
-        if (!SetWindowPos(wallpaperWindow, iconLayer, origin.X, origin.Y, bounds.Width, bounds.Height,
-                NoActivate | ShowWindow | FrameChanged)) return false;
-        ForceLayeredRefresh(wallpaperWindow);
+        var wasVisible = HasVisibleStyle(wallpaperWindow);
+        var wasLayered = (GetWindowLongPtr(wallpaperWindow, ExtendedStyle).ToInt64() & Layered) != 0;
+        if (!stylesOk || !alphaOk)
+            ApplyLayerStyles(wallpaperWindow);
+
+        if (!boundsOk || !orderOk || !stylesOk)
+        {
+            var origin = new NativePoint { X = bounds.X, Y = bounds.Y };
+            if (!ScreenToClient(parent, ref origin)) return false;
+            var flags = NoActivate | NoRedraw;
+            if (boundsOk) flags |= NoMove | NoSize;
+            if (orderOk) flags |= NoZOrder;
+            if (!wasVisible) flags |= ShowWindow;
+            if (!stylesOk) flags |= FrameChanged;
+            if (!SetWindowPos(wallpaperWindow, orderOk ? IntPtr.Zero : iconLayer, origin.X, origin.Y, bounds.Width, bounds.Height, flags))
+                return false;
+        }
+
+        // Só força redesenho layered quando visibilidade, geometria ou composição layered sofreram perda real.
+        repaired = !wasVisible || !wasLayered || !alphaOk || !boundsOk;
+        if (repaired)
+            ForceLayeredRefresh(wallpaperWindow);
+
         return HasRequiredStyles(wallpaperWindow) && HasOpaqueLayerAlpha(wallpaperWindow) &&
             IsAtMonitorBounds(wallpaperWindow, bounds) && IsBetweenDesktopLayers(wallpaperWindow);
     }
 
-    /// <summary>Reaplica opacidade layered total e solicita redesenho imediato da janela e dos filhos.</summary>
+    /// <summary>Reaplica opacidade layered total e solicita invalidação leve quando a composição precisa ser refeita.</summary>
     /// <param name="wallpaperWindow">Janela nativa do wallpaper cujo conteúdo deve ser recomposicionado.</param>
     public static void ForceLayeredRefresh(IntPtr wallpaperWindow)
     {
         if (!IsWindow(wallpaperWindow)) return;
         _ = SetLayeredWindowAttributes(wallpaperWindow, 0, 255, LwaAlpha);
-        _ = RedrawWindow(wallpaperWindow, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren | RdwUpdateNow);
+        _ = RedrawWindow(wallpaperWindow, IntPtr.Zero, IntPtr.Zero, RdwInvalidate | RdwAllChildren);
     }
 
     /// <summary>Aplica os estilos Win32 de janela filha transparente a cliques e opacidade layered.</summary>

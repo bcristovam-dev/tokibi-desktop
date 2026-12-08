@@ -229,17 +229,59 @@ export async function probeGadgetsDeviceBridges(): Promise<GadgetsHubSnapshot> {
   return validateGadgetsHubSnapshot(raw);
 }
 
-/** Executa pareamento USB (`adb reverse`) com o Android e opcionalmente abre o painel na página escolhida.
+/** Executa pareamento USB (`adb reverse`) com o Android, instala o APK embutido se ausente (por padrão) e opcionalmente abre o app.
  * @param pageId Página alvo opcional para focalizar antes de sincronizar (entrada).
  * @param openOnDevice Quando `true`, aciona `am start` local para `http://127.0.0.1:<porta>` (entrada).
+ * @param autoInstallApk Quando `true` (padrão), instala `tokibi-companion.apk` automaticamente se não estiver no aparelho (entrada).
  * @returns Snapshot atualizado com o status do pareamento ADB.
  */
 export async function syncGadgetsAdbDevice(
   pageId: string | null = null,
   openOnDevice = false,
+  autoInstallApk = true,
 ): Promise<GadgetsHubSnapshot> {
-  const raw = await invoke<unknown>("sync_gadgets_adb_device", { pageId, openOnDevice });
+  const raw = await invoke<unknown>("sync_gadgets_adb_device", { pageId, openOnDevice, autoInstallApk });
   return validateGadgetsHubSnapshot(raw);
+}
+
+/** Instala o Android Platform Tools (`adb.exe`) oficialmente via `winget` sem abrir terminal ao usuário.
+ * @returns Snapshot atualizado já contendo o caminho detectado do `adb.exe` e eventuais aparelhos USB conectados.
+ */
+export async function installAdbPlatformTools(): Promise<GadgetsHubSnapshot> {
+  const raw = await invoke<unknown>("install_adb_platform_tools");
+  return validateGadgetsHubSnapshot(raw);
+}
+
+/** Reavalia localmente quais ferramentas/programas externos das dependências dos widgets já estão instalados no PC.
+ * @returns Snapshot atualizado com `widgetDependencies` recém-sondado.
+ */
+export async function probeGadgetsWidgetDependencies(): Promise<GadgetsHubSnapshot> {
+  const raw = await invoke<unknown>("probe_gadgets_widget_dependencies");
+  return validateGadgetsHubSnapshot(raw);
+}
+
+/** Instala silenciosamente via `winget` uma dependência externa validada pela permit-list do backend Rust.
+ * @param dependencyId Identificador fechado da dependência (`"github_cli"`, `"obs_studio"`, etc., entrada).
+ * @returns Snapshot atualizado com a dependência marcada como instalada e telemetria recarregada.
+ */
+export async function installGadgetsWidgetDependency(dependencyId: string): Promise<GadgetsHubSnapshot> {
+  const raw = await invoke<unknown>("install_gadgets_widget_dependency", { dependencyId });
+  return validateGadgetsHubSnapshot(raw);
+}
+
+/** Abre no navegador padrão do Windows o link oficial de download da dependência selecionada.
+ * @param dependencyId Chave da dependência usada para resolver exclusivamente a URL fixa no backend Rust (entrada).
+ */
+export async function openGadgetsDependencyUrl(dependencyId: string): Promise<void> {
+  await invoke<void>("open_gadgets_dependency_url", { dependencyId });
+}
+
+/** Inicia um jogo Steam previamente detectado na biblioteca local do Windows (`steam://rungameid/<appId>`).
+ * @param appId Identificador numérico oficial do jogo na Steam (entrada).
+ * @returns Título do jogo iniciado quando confirmado pelo Windows.
+ */
+export async function launchGadgetsSteamGame(appId: number): Promise<string> {
+  return await invoke<string>("launch_gadgets_steam_game", { appId });
 }
 
 /** Ticket efêmero de pareamento por QR Code emitido em RAM pelo backend Rust (`120 s`). */

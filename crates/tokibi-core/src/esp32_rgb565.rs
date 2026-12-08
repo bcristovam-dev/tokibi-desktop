@@ -269,14 +269,43 @@ fn summarize_widget_for_esp32(
                 .map_or_else(|| "--*C".to_owned(), |v| format!("{v}*C"));
             ("CLIMA".to_owned(), format!("{t} {}", signals.weather_city), sky)
         }
-        "media" => (
-            "MIDIA".to_owned(),
-            if signals.music_playing {
-                signals.music_title.clone()
+        "media" => {
+            if let Some(game) = signals.steam_runtime.active_game.as_ref().filter(|_| !signals.music_playing) {
+                (
+                    "STEAM".to_owned(),
+                    game.title.clone(),
+                    mint,
+                )
             } else {
-                "Nada tocando".to_owned()
-            },
-            amber,
+                (
+                    "MIDIA".to_owned(),
+                    if signals.music_playing {
+                        signals.music_title.clone()
+                    } else {
+                        "Nada tocando".to_owned()
+                    },
+                    amber,
+                )
+            }
+        }
+        "steam-playing" => {
+            if let Some(game) = signals.steam_runtime.active_game.as_ref() {
+                let mins = game.session_sec / 60;
+                (
+                    format!("STEAM {}m", mins),
+                    game.title.clone(),
+                    mint,
+                )
+            } else if let Some(last) = signals.steam_runtime.recent_games.first() {
+                ("STEAM".to_owned(), last.title.clone(), sky)
+            } else {
+                ("STEAM".to_owned(), "Sem jogo ativo".to_owned(), sky)
+            }
+        }
+        "steam-library" => (
+            "BIBLIOTECA".to_owned(),
+            format!("{} jogos", signals.steam_runtime.installed_count),
+            sky,
         ),
         "pomodoro" => ("FOCO".to_owned(), format!("{}s", signals.focus_remaining_sec), amber),
         "sessions" => (

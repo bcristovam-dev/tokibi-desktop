@@ -48,6 +48,8 @@ pub(crate) struct MediaSnapshot {
     pub revision: u64,
     pub available: bool,
     pub playing: bool,
+    /// Categoria semântica do card exibido no Notch (`"media"` para áudio/vídeo ou `"game"` para jogo Steam).
+    pub activity_kind: String,
     pub provider: String,
     pub title: String,
     pub artist: String,
@@ -66,6 +68,7 @@ impl Default for MediaSnapshot {
             revision: 0,
             available: false,
             playing: false,
+            activity_kind: "media".to_owned(),
             provider: String::new(),
             title: String::new(),
             artist: String::new(),
@@ -257,6 +260,32 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                 current_target = next_target;
                 last_playing_was_local = playing_local;
 
+                if (!snapshot.available || !snapshot.playing)
+                    && crate::top_notch::steam_in_media_enabled(&app)
+                {
+                    if let Some(steam_h) = app.try_state::<crate::steam_telemetry::SteamTelemetryHandle>() {
+                        if let Some(active_game) = steam_h.probe().active_game {
+                            snapshot = MediaSnapshot {
+                                revision: 0,
+                                available: true,
+                                playing: false,
+                                activity_kind: "game".to_owned(),
+                                provider: "Steam".to_owned(),
+                                title: clean_text(&active_game.title, 96),
+                                artist: clean_text(&active_game.state_label, 72),
+                                artwork_data_url: active_game.cover_data_url,
+                                favicon_data_url: None,
+                                position_seconds: Some(active_game.session_sec),
+                                duration_seconds: None,
+                                can_play_pause: false,
+                                can_previous: false,
+                                can_next: false,
+                            };
+                            current_target = ActiveTarget::None;
+                        }
+                    }
+                }
+
                 let wave_pid = match &current_target {
                     ActiveTarget::Local(local) => Some(local.pid),
                     ActiveTarget::Smtc(_) | ActiveTarget::None => None,
@@ -382,6 +411,7 @@ fn read_session(session: &GlobalSystemMediaTransportControlsSession) -> MediaSna
         revision: 0,
         available: !title.is_empty() || !artist.is_empty(),
         playing,
+        activity_kind: "media".to_owned(),
         provider,
         title,
         artist,
@@ -559,6 +589,7 @@ fn snapshot_from_local(
         revision: 0,
         available: true,
         playing: session.playing,
+        activity_kind: "media".to_owned(),
         provider: session.provider.to_owned(),
         title: clean_text(&session.title, 96),
         artist: String::new(),

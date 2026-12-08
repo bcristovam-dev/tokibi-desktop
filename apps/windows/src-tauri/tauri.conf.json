@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "Tokibi Desktop",
-        "width": 1180,
+        "width": 1280,
         "height": 1045,
-        "minWidth": 1180,
-        "minHeight": 1020,
+        "minWidth": 1280,
+        "minHeight": 1045,
         "resizable": true,
         "decorations": false,
         "transparent": true,

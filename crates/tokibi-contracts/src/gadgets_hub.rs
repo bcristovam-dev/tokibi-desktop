@@ -1049,6 +1049,61 @@ pub struct GadgetsLiveSignalsV1 {
     /// Instante UNIX em segundos da última atualização do coletor local de IA/GitHub.
     #[serde(default)]
     pub ai_last_refresh_epoch: Option<i64>,
+    /// Estado local da Steam (cliente instalado, jogo ativo agora e biblioteca recente sem depender de API web).
+    #[serde(default)]
+    pub steam_runtime: GadgetsSteamRuntimeV1,
+}
+
+/// Jogo Steam atualmente aberto detectado via Registro Windows (`RunningAppID`) e manifesto local.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamActiveGameV1 {
+    /// Identificador numérico oficial do jogo na Steam (`app_id > 0`).
+    pub app_id: u32,
+    /// Nome sanitizado do jogo extraído do manifesto `appmanifest_<app_id>.acf`.
+    pub title: String,
+    /// Capa oficial reamostrada do cache local (`data:image/jpeg;base64,...`, `<= 22 KiB`), quando disponível.
+    pub cover_data_url: Option<String>,
+    /// Duração decorrida da sessão atual em segundos desde a detecção de abertura.
+    pub session_sec: u32,
+    /// Tempo total acumulado em minutos registrado no `localconfig.vdf` (`0` se não disponível).
+    pub playtime_minutes: u32,
+    /// Rótulo curto de estado (`"Jogando agora"`, `"Atualizando"`, etc.).
+    pub state_label: String,
+}
+
+/// Entrada resumida de um jogo instalado na biblioteca local da Steam.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamGameItemV1 {
+    /// Identificador numérico oficial do jogo na Steam.
+    pub app_id: u32,
+    /// Nome sanitizado do jogo instalado.
+    pub title: String,
+    /// Capa oficial compacta em cache local (`data:image/jpeg;base64,...`) para renderização no widget.
+    pub cover_data_url: Option<String>,
+    /// Minutos totais jogados registrados localmente.
+    pub playtime_minutes: u32,
+    /// Último instante UNIX em segundos em que o jogo foi executado (`0` quando desconhecido).
+    pub last_played_epoch: i64,
+    /// Espaço aproximado ocupado em megabytes (`0` quando indisponível).
+    pub size_on_disk_mb: u32,
+    /// `true` quando este título corresponde ao `RunningAppID` ativo no momento.
+    pub running_now: bool,
+}
+
+/// Estado completo da telemetria local da Steam alimentando o Notch de mídia, `steam-playing` e `steam-library`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamRuntimeV1 {
+    /// `true` quando o cliente Steam foi encontrado no Registro Windows ou nas pastas padrão de instalação.
+    pub steam_installed: bool,
+    /// Total de jogos com manifesto `.acf` encontrados nas bibliotecas locais da máquina.
+    pub installed_count: u16,
+    /// Jogo em execução neste instante, quando `RunningAppID > 0`.
+    pub active_game: Option<GadgetsSteamActiveGameV1>,
+    /// Lista enxuta (`<= 12`) dos jogos locais ordenados por execução ativa, histórico recente e horas jogadas.
+    pub recent_games: Vec<GadgetsSteamGameItemV1>,
 }
 
 /// Janela individual de consumo/limite de um provedor de IA (ex.: `5 horas`, `Semanal`, `5h Gemini`).
@@ -1358,6 +1413,7 @@ impl Default for GadgetsLiveSignalsV1 {
             github_summary: GadgetsGithubSummaryV1::default(),
             ai_hooks: Vec::new(),
             ai_last_refresh_epoch: None,
+            steam_runtime: GadgetsSteamRuntimeV1::default(),
         }
     }
 }
@@ -1481,6 +1537,9 @@ pub struct GadgetsHubSnapshotV1 {
     /// Estado ao vivo das bridges USB ADB e Serial / Wi-Fi `RGB565` (`Onda 2 Frente 3`).
     #[serde(default)]
     pub device_bridges: GadgetsDeviceBridgesStatusV1,
+    /// Estado detectado dos pacotes e programas externos usados pelos widgets do catálogo.
+    #[serde(default)]
+    pub widget_dependencies: Vec<GadgetsWidgetDependencyStatusV1>,
     /// Quantidade oficial de widgets catalogados (`132`).
     pub catalog_total_count: u16,
     /// Quantidade oficial de modelos de página pré-prontos (`31`).
@@ -1896,4 +1955,26 @@ pub enum GadgetsDeckCommandV1 {
     MediaMode { mode: String },
     /// Seleciona pelo ID qual player SMTC aberto recebe os comandos do Deck (`media-sources`).
     MediaSelectSource { source_id: String },
+}
+
+/// Metadados seguros e estado local de uma dependência externa instalada ou recomendada para widgets do Hub.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GadgetsWidgetDependencyStatusV1 {
+    /// Identificador fechado na permit-list Rust (`github_cli`, `obs_studio`, `docker_desktop`, etc.).
+    pub id: String,
+    /// Nome amigável exibido na interface do usuário.
+    pub name: String,
+    /// Identificador exato oficial do Windows Package Manager (`winget install --id ...`).
+    pub winget_id: String,
+    /// Link oficial HTTPS para download ou documentação da dependência.
+    pub download_url: String,
+    /// Instrução curta de pós-instalação (ex.: autenticar CLI ou ativar WebSocket no OBS).
+    pub post_install_note: String,
+    /// Indica se o executável correspondente foi localizado no Windows sem depender do shell.
+    pub installed: bool,
+    /// Situação operacional atual (`installed`, `missing` ou `failed`).
+    pub status: String,
+    /// Último código de erro fechado quando uma instalação direta falhar (`None` quando ok).
+    pub last_error_code: Option<String>,
 }

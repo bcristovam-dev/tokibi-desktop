@@ -3,6 +3,7 @@ export interface TopNotchMediaSnapshot {
   revision: number;
   available: boolean;
   playing: boolean;
+  activityKind?: "media" | "game";
   provider: string;
   title: string;
   artist: string;
@@ -43,6 +44,7 @@ export function parseMediaSnapshot(raw: unknown): TopNotchMediaSnapshot | undefi
     revision: value.revision as number,
     available: value.available,
     playing: value.playing,
+    activityKind: value.activityKind === "game" ? "game" : "media",
     provider: text(value.provider, 64),
     title: text(value.title, 96),
     artist: text(value.artist, 72),
@@ -88,6 +90,7 @@ const KNOWN_MEDIA_SOURCES: Record<string, string> = {
   "twitch.tv": "Twitch",
   "soundcloud.com": "SoundCloud",
   "crunchyroll.com": "Crunchyroll",
+  "steam": "Steam",
 };
 
 /**
@@ -179,6 +182,11 @@ export function createTaskbarCapsule(controlsId: string): TaskbarCapsuleControll
       return;
     }
 
+    const isGame = snapshot.available && snapshot.activityKind === "game";
+    const isLiveVisual = snapshot.available && (snapshot.playing || isGame);
+    if (isGame) slot.dataset.activityKind = "game";
+    else delete slot.dataset.activityKind;
+
     const nextSource = snapshot.available ? formatMediaSourceLabel(snapshot.provider) : "Tokibi";
     if (sourceHeading.textContent !== nextSource) {
       sourceHeading.textContent = nextSource;
@@ -187,10 +195,10 @@ export function createTaskbarCapsule(controlsId: string): TaskbarCapsuleControll
     const nextTitle = snapshot.available
       ? snapshot.title || snapshot.provider || "Mídia do Windows"
       : "Painel de widgets";
-    applyTicker(nextTitle, snapshot.available && snapshot.playing);
+    applyTicker(nextTitle, isLiveVisual);
 
-    const artworkUrl = snapshot.available && snapshot.playing ? snapshot.artworkDataUrl : null;
-    const iconUrl = artworkUrl ?? (snapshot.available && snapshot.playing ? snapshot.faviconDataUrl : null);
+    const artworkUrl = isLiveVisual ? snapshot.artworkDataUrl : null;
+    const iconUrl = artworkUrl ?? (isLiveVisual ? snapshot.faviconDataUrl : null);
     if (iconUrl) {
       if (favicon.getAttribute("src") !== iconUrl) favicon.src = iconUrl;
       favicon.hidden = false;

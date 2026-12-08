@@ -42,7 +42,9 @@ use windows::Media::Control::{
 #[cfg(windows)]
 use windows::Media::MediaPlaybackAutoRepeatMode;
 #[cfg(windows)]
-use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
+use windows::Storage::Streams::{
+    DataReader, DataWriter, IRandomAccessStream, InMemoryRandomAccessStream,
+};
 #[cfg(windows)]
 use windows::Win32::Foundation::FILETIME;
 #[cfg(windows)]
@@ -912,6 +914,52 @@ fn transcode_smtc_thumbnail_jpeg(
     reader.ReadBytes(&mut jpeg_bytes).ok()?;
     let data_url = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(&jpeg_bytes));
     crate::gadgets_compat::sanitize_artwork_data_url(Some(&data_url))
+}
+
+/// Reamostra e converte bytes brutos de imagem (`JPEG`/`PNG`) em `data:image/jpeg;base64,...` compacto (`<= 16 KiB`).
+///
+/// # Parâmetros
+/// - `raw_bytes`: conteúdo binário da imagem lida em arquivo local (`<= 8 MiB`, entrada).
+///
+/// # Retorno
+/// `Some(String)` pronta e sanitizada para exibição no Desktop, Notch e Mobile, ou `None` se inválida.
+#[cfg(windows)]
+pub(crate) fn transcode_image_bytes_to_jpeg_data_url(raw_bytes: &[u8]) -> Option<String> {
+    if raw_bytes.is_empty() || raw_bytes.len() as u64 > MAX_SMTC_RAW_THUMB_BYTES {
+        return None;
+    }
+    struct ComInitGuard(bool);
+    impl Drop for ComInitGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: emparelhado somente quando `CoInitializeEx` retornou `Ok` nesta thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    let init_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let _com_guard = ComInitGuard(init_hr.is_ok());
+
+    if let Ok(stream) = InMemoryRandomAccessStream::new() {
+        if let Ok(writer) = DataWriter::CreateDataWriter(&stream) {
+            if writer.WriteBytes(raw_bytes).is_ok()
+                && writer.StoreAsync().ok().and_then(|op| op.join().ok()).is_some()
+                && stream.Seek(0).is_ok()
+            {
+                if let Ok(iface) = stream.cast::<IRandomAccessStream>() {
+                    if let Some(url) = transcode_smtc_thumbnail_jpeg(&iface) {
+                        return Some(url);
+                    }
+                }
+            }
+        }
+    }
+
+    if raw_bytes.len() <= 12_000 && raw_bytes.starts_with(&[0xFF, 0xD8]) {
+        let candidate = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(raw_bytes));
+        return crate::gadgets_compat::sanitize_artwork_data_url(Some(&candidate));
+    }
+    None
 }
 
 /// Envia tecla virtual global do Windows quando nenhuma sessão SMTC está registrada (`VK_MEDIA_*`).

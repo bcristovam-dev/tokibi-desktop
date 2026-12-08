@@ -5,7 +5,7 @@ html[data-top-overlay] .dynamic-notch {
   border: 1px solid #ffffff22;
   border-radius: 18px;
   background: var(--ink);
-  transition: none;
+  transition: width 380ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms ease;
 }
 /* Cada módulo usa a largura e altura naturais para evitar espaços vazios ou cortes. */
 html[data-top-overlay] .dynamic-notch[data-state="open"][data-panel] {

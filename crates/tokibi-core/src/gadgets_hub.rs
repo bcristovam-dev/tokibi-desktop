@@ -7,10 +7,10 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsLyricLineV1, GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPersistedConfigV1,
     GadgetsPingConfigV1, GadgetsRuleActionKindV1, GadgetsRuleV1, GadgetsShortcutActionV1,
     GadgetsShortcutV1, GadgetsSystemTelemetryV1, GadgetsWeatherConfigV1,
-    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetPlacementV1,
-    GADGETS_GRID_COLS, GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID, GADGETS_HUB_SCHEMA_VERSION,
-    GADGETS_MAX_PAGES, GADGETS_MAX_RULES, GADGETS_MAX_RUNTIME_ITEMS, GADGETS_MAX_SHORTCUTS,
-    GADGETS_MAX_WIDGETS_PER_PAGE, GADGETS_TELEMETRY_HISTORY_LEN,
+    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetDependencyStatusV1,
+    GadgetsWidgetPlacementV1, GADGETS_GRID_COLS, GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID,
+    GADGETS_HUB_SCHEMA_VERSION, GADGETS_MAX_PAGES, GADGETS_MAX_RULES, GADGETS_MAX_RUNTIME_ITEMS,
+    GADGETS_MAX_SHORTCUTS, GADGETS_MAX_WIDGETS_PER_PAGE, GADGETS_TELEMETRY_HISTORY_LEN,
 };
 use crate::weather::{
     forecast_model_to_str, parse_forecast_model, parse_temperature_unit, temperature_unit_to_str,
@@ -82,7 +82,7 @@ pub struct GadgetsCatalogMeta {
     pub wave: GadgetsWaveKind,
 }
 
-/// Registro oficial fechado dos `132` widgets (`131` catalogados + `companion` nativo `1:1`).
+/// Registro oficial fechado dos `133` widgets (`132` catalogados + `companion` nativo `1:1`).
 pub const WIDGET_CATALOG_META: &[GadgetsCatalogMeta] = &[
     GadgetsCatalogMeta { widget_type: "clock", def_w: 6, def_h: 4, min_w: 2, min_h: 1, wave: GadgetsWaveKind::Wave1Base },
     GadgetsCatalogMeta { widget_type: "analog", def_w: 3, def_h: 4, min_w: 2, min_h: 2, wave: GadgetsWaveKind::Wave1Base },
@@ -116,6 +116,7 @@ pub const WIDGET_CATALOG_META: &[GadgetsCatalogMeta] = &[
     GadgetsCatalogMeta { widget_type: "discord", def_w: 4, def_h: 5, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
     GadgetsCatalogMeta { widget_type: "steam", def_w: 6, def_h: 5, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
     GadgetsCatalogMeta { widget_type: "steam-activity", def_w: 6, def_h: 4, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
+    GadgetsCatalogMeta { widget_type: "steam-playing", def_w: 6, def_h: 4, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave2Windows },
     GadgetsCatalogMeta { widget_type: "steam-library", def_w: 6, def_h: 4, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
     GadgetsCatalogMeta { widget_type: "apps", def_w: 6, def_h: 4, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
     GadgetsCatalogMeta { widget_type: "obs", def_w: 4, def_h: 4, min_w: 3, min_h: 2, wave: GadgetsWaveKind::Wave3Integration },
@@ -231,6 +232,317 @@ pub fn lookup_widget_meta(widget_type: &str) -> Option<&'static GadgetsCatalogMe
         .find(|item| item.widget_type == widget_type)
 }
 
+/// Especificação fechada e auditada de pacote externo instalável via `winget` ou link oficial para widgets do Hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GadgetsWidgetDependencySpec {
+    /// Identificador único aceito pela fronteira IPC (`github_cli`, `obs_studio`, `docker_desktop`, etc.).
+    pub id: &'static str,
+    /// Nome legível da ferramenta ou aplicativo exibido ao usuário.
+    pub name: &'static str,
+    /// Identificador exato do pacote no Windows Package Manager (`winget install --id <winget_id>`).
+    pub winget_id: &'static str,
+    /// Endereço HTTPS oficial de download e documentação da ferramenta.
+    pub download_url: &'static str,
+    /// Orientação breve exibida após instalar (ex.: login no CLI ou ativação de servidor local).
+    pub post_install_note: &'static str,
+}
+
+/// Permit-list fechada de dependências externas suportadas pelos widgets no Windows (`11` pacotes oficiais).
+pub const WIDGET_DEPENDENCY_SPECS: &[GadgetsWidgetDependencySpec] = &[
+    GadgetsWidgetDependencySpec {
+        id: "github_cli",
+        name: "GitHub CLI (gh)",
+        winget_id: "GitHub.cli",
+        download_url: "https://cli.github.com/",
+        post_install_note: "Após instalar, execute 'gh auth login' uma vez no terminal para conectar sua conta GitHub.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "claude_code",
+        name: "Claude Code CLI",
+        winget_id: "Anthropic.ClaudeCode",
+        download_url: "https://docs.anthropic.com/en/docs/claude-code",
+        post_install_note: "Após instalar, abra 'claude' uma vez para autenticar e ative os hooks em Avançado › Telemetria de IA.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "codex_cli",
+        name: "OpenAI Codex CLI",
+        winget_id: "OpenAI.Codex",
+        download_url: "https://github.com/openai/codex",
+        post_install_note: "Após instalar, faça login no Codex CLI e ative os hooks em Avançado › Telemetria de IA.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "ollama",
+        name: "Ollama",
+        winget_id: "Ollama.Ollama",
+        download_url: "https://ollama.com/download",
+        post_install_note: "Permite acompanhar modelos locais ativos no widget de Sessões e usar IA local no Tokibi.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "docker_desktop",
+        name: "Docker Desktop",
+        winget_id: "Docker.DockerDesktop",
+        download_url: "https://www.docker.com/products/docker-desktop/",
+        post_install_note: "Abra o Docker Desktop uma vez após a instalação para iniciar o daemon local.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "obs_studio",
+        name: "OBS Studio",
+        winget_id: "OBSProject.OBSStudio",
+        download_url: "https://obsproject.com/download",
+        post_install_note: "No OBS Studio, habilite Ferramentas › Configurações do Servidor WebSocket (porta padrão 4455).",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "discord",
+        name: "Discord",
+        winget_id: "Discord.Discord",
+        download_url: "https://discord.com/download",
+        post_install_note: "Mantenha o aplicativo Discord aberto no PC para status de voz, mudo e controles.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "steam",
+        name: "Steam",
+        winget_id: "Valve.Steam",
+        download_url: "https://store.steampowered.com/about/",
+        post_install_note: "Configure sua chave da Steam Web API no Cofre do Tokibi caso queira exibir amigos e atividade.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "spotify",
+        name: "Spotify",
+        winget_id: "Spotify.Spotify",
+        download_url: "https://www.spotify.com/download/windows/",
+        post_install_note: "Mantenha o Spotify aberto no computador para fila ao vivo e favoritos.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "plex",
+        name: "Plex",
+        winget_id: "Plex.Plex",
+        download_url: "https://www.plex.tv/media-server-downloads/",
+        post_install_note: "Requer um Plex Media Server ou player Plex ativo na rede com token pareado.",
+    },
+    GadgetsWidgetDependencySpec {
+        id: "android_adb",
+        name: "Android Platform Tools (ADB)",
+        winget_id: "Google.PlatformTools",
+        download_url: "https://developer.android.com/tools/releases/platform-tools",
+        post_install_note: "Usado pelo pareamento USB de baixa latência ('adb reverse') com o Tokibi Companion.",
+    },
+];
+
+/// Consulta estritamente na permit-list fechada os metadados de instalação de uma dependência externa.
+///
+/// # Parâmetros
+/// - `dependency_id`: identificador curto vindo da camada UI/IPC (entrada emprestada somente leitura).
+///
+/// # Retorno
+/// `Some(&GadgetsWidgetDependencySpec)` quando o ID pertence à permit-list auditada, ou `None`.
+pub fn lookup_widget_dependency_spec(
+    dependency_id: &str,
+) -> Option<&'static GadgetsWidgetDependencySpec> {
+    let clean = dependency_id.trim();
+    WIDGET_DEPENDENCY_SPECS
+        .iter()
+        .find(|item| item.id == clean)
+}
+
+/// Dados estruturados extraídos de um arquivo `appmanifest_<app_id>.acf` local da Steam.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedSteamAppManifest {
+    /// Identificador numérico oficial do jogo na Steam.
+    pub app_id: u32,
+    /// Nome sanitizado do título instalado.
+    pub name: String,
+    /// `true` quando `StateFlags` indica instalação concluída (`bit 4`) sem atualização ativa.
+    pub is_ready: bool,
+    /// `true` quando `StateFlags` indica download ou atualização em andamento.
+    pub is_updating: bool,
+    /// Espaço em disco reportado no manifesto em megabytes.
+    pub size_on_disk_mb: u32,
+    /// Instante UNIX em segundos da última execução registrada no manifesto (`0` se ausente).
+    pub last_played_epoch: i64,
+}
+
+/// Extrai um par chave/valor entre aspas de uma linha VDF/ACF simples da Steam sem alocações desnecessárias.
+fn extract_vdf_kv_pair(line: &str) -> Option<(&str, &str)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('"') {
+        return None;
+    }
+    let rest_after_key_open = &trimmed[1..];
+    let key_end = rest_after_key_open.find('"')?;
+    let key = &rest_after_key_open[..key_end];
+    let after_key = rest_after_key_open[key_end + 1..].trim_start();
+    if !after_key.starts_with('"') {
+        return None;
+    }
+    let rest_after_val_open = &after_key[1..];
+    let mut val_end = None;
+    let mut escaped = false;
+    // Varre os bytes da linha buscando a aspa final do valor ignorando barras escapadas (`\\` / `\"`).
+    for (idx, b) in rest_after_val_open.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if b == b'\\' {
+            escaped = true;
+            continue;
+        }
+        if b == b'"' {
+            val_end = Some(idx);
+            break;
+        }
+    }
+    let val = &rest_after_val_open[..val_end?];
+    Some((key, val))
+}
+
+/// Analisa `libraryfolders.vdf` retornando até `16` diretórios raiz de bibliotecas Steam locais válidas.
+///
+/// # Parâmetros
+/// - `raw`: conteúdo textual UTF-8 lido de `steamapps/libraryfolders.vdf` com limite prévio de tamanho (entrada).
+///
+/// # Retorno
+/// Caminhos normalizados com separador único sem duplicatas e ignorando caminhos UNC.
+pub fn parse_steam_library_paths(raw: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    // Percorre cada linha do VDF coletando entradas `"path"` fora de caminhos de rede UNC (`\\servidor`).
+    for line in raw.lines().take(2_048) {
+        let Some((key, val)) = extract_vdf_kv_pair(line) else {
+            continue;
+        };
+        if !key.eq_ignore_ascii_case("path") {
+            continue;
+        }
+        let clean = val.trim().replace("\\\\", "\\");
+        if clean.is_empty() || clean.starts_with(r"\\") || clean.contains('\0') {
+            continue;
+        }
+        if !paths.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&clean)) {
+            paths.push(clean);
+        }
+        if paths.len() >= 16 {
+            break;
+        }
+    }
+    paths
+}
+
+/// Analisa o conteúdo de `appmanifest_<app_id>.acf` extraindo identificador, título sanitizado, tamanho e estado.
+///
+/// # Parâmetros
+/// - `raw`: texto do manifesto `.acf` limitado em bytes antes da chamada (entrada).
+///
+/// # Retorno
+/// `Some(ParsedSteamAppManifest)` quando `appid > 0` e `name` não vazio são válidos.
+pub fn parse_steam_appmanifest_acf(raw: &str) -> Option<ParsedSteamAppManifest> {
+    let mut app_id: u32 = 0;
+    let mut name = String::new();
+    let mut state_flags: u32 = 0;
+    let mut size_bytes: u64 = 0;
+    let mut last_played_epoch: i64 = 0;
+
+    // Extrai apenas as propriedades conhecidas ignorando subblocos profundos de depós/configuração.
+    for line in raw.lines().take(256) {
+        let Some((key, val)) = extract_vdf_kv_pair(line) else {
+            continue;
+        };
+        if key.eq_ignore_ascii_case("appid") {
+            app_id = val.trim().parse::<u32>().unwrap_or(0);
+        } else if key.eq_ignore_ascii_case("name") && name.is_empty() {
+            name = sanitize_plain_text(val, 84);
+        } else if key.eq_ignore_ascii_case("StateFlags") {
+            state_flags = val.trim().parse::<u32>().unwrap_or(0);
+        } else if key.eq_ignore_ascii_case("SizeOnDisk") {
+            size_bytes = val.trim().parse::<u64>().unwrap_or(0);
+        } else if key.eq_ignore_ascii_case("LastPlayed") {
+            last_played_epoch = val.trim().parse::<i64>().unwrap_or(0).max(0);
+        }
+    }
+
+    if app_id == 0 || name.is_empty() {
+        return None;
+    }
+    let is_updating = (state_flags & (2 | 6 | 1024 | 2048)) != 0 && state_flags != 4;
+    let is_ready = (state_flags & 4) != 0 && !is_updating;
+    let size_on_disk_mb = (size_bytes / (1024 * 1024)).min(u64::from(u32::MAX)) as u32;
+    Some(ParsedSteamAppManifest {
+        app_id,
+        name,
+        is_ready,
+        is_updating,
+        size_on_disk_mb,
+        last_played_epoch,
+    })
+}
+
+/// Analisa `localconfig.vdf` coletando tempo total jogado (minutos) e último uso por `AppID`.
+///
+/// # Parâmetros
+/// - `raw`: conteúdo limitado de `userdata/<id>/config/localconfig.vdf` (entrada).
+///
+/// # Retorno
+/// Mapa `app_id -> (playtime_minutes, last_played_epoch)` mantendo somente jogos com registro numérico válido.
+pub fn parse_steam_localconfig_playtimes(raw: &str) -> std::collections::BTreeMap<u32, (u32, i64)> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut in_apps_block = false;
+    let mut apps_depth: usize = 0;
+    let mut current_depth: usize = 0;
+    let mut pending_key = String::new();
+    let mut current_app_id: Option<u32> = None;
+    let mut cur_playtime: u32 = 0;
+    let mut cur_last_played: i64 = 0;
+
+    // Acompanha chaves de seção e abertura/fechamento de `{}` para ler somente o bloco `apps -> <AppID>`.
+    for raw_line in raw.lines().take(120_000) {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "{" {
+            current_depth = current_depth.saturating_add(1);
+            if !in_apps_block && pending_key.eq_ignore_ascii_case("apps") {
+                in_apps_block = true;
+                apps_depth = current_depth;
+            } else if in_apps_block && current_depth == apps_depth + 1 {
+                current_app_id = pending_key.parse::<u32>().ok().filter(|id| *id > 0);
+                cur_playtime = 0;
+                cur_last_played = 0;
+            }
+            pending_key.clear();
+            continue;
+        }
+        if trimmed == "}" {
+            if in_apps_block && current_depth == apps_depth + 1 {
+                if let Some(app_id) = current_app_id.take() {
+                    if cur_playtime > 0 || cur_last_played > 0 {
+                        out.insert(app_id, (cur_playtime, cur_last_played));
+                    }
+                }
+            } else if in_apps_block && current_depth == apps_depth {
+                break;
+            }
+            current_depth = current_depth.saturating_sub(1);
+            pending_key.clear();
+            continue;
+        }
+        if let Some((k, v)) = extract_vdf_kv_pair(trimmed) {
+            if in_apps_block && current_depth == apps_depth + 1 && current_app_id.is_some() {
+                if k.eq_ignore_ascii_case("Playtime") {
+                    cur_playtime = v.trim().parse::<u32>().unwrap_or(0);
+                } else if k.eq_ignore_ascii_case("LastPlayed") {
+                    cur_last_played = v.trim().parse::<i64>().unwrap_or(0).max(0);
+                }
+            }
+            pending_key.clear();
+            continue;
+        }
+        if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+            pending_key = trimmed[1..trimmed.len() - 1].to_owned();
+        }
+    }
+    out
+}
+
 /// Remove caracteres de controle ASCII, normaliza espaços extremos e limita quantidade de caracteres Unicode.
 ///
 /// # Parâmetros
@@ -247,6 +559,45 @@ pub fn sanitize_plain_text(raw: &str, max_chars: usize) -> String {
         .chars()
         .take(max_chars)
         .collect()
+}
+
+/// Quantidade máxima de chaves de configuração por widget persistido na grade.
+pub const GADGETS_MAX_WIDGET_OPTIONS: usize = 24;
+/// Limite máximo de caracteres por valor de opção de widget (`lines`, `textarea`, `zones`, `widgets`).
+pub const GADGETS_MAX_OPTION_VALUE_CHARS: usize = 2_048;
+
+/// Sanitiza o mapa `key -> value` de opções individuais de um widget, restringindo chaves,
+/// tamanho máximo por valor e caracteres de controle perigosos.
+///
+/// # Parâmetros
+/// - `raw`: mapa bruto recebido da UI ou de arquivo persistido (entrada).
+///
+/// # Retorno
+/// Mapa `BTreeMap` contendo apenas chaves válidas e valores normalizados.
+fn sanitize_widget_options(
+    raw: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut clean = std::collections::BTreeMap::new();
+    // Itera em ordem determinística (BTreeMap), limitando total de chaves para evitar abuso de memória/JSON.
+    for (k, v) in raw {
+        if clean.len() >= GADGETS_MAX_WIDGET_OPTIONS {
+            break;
+        }
+        let key = k.trim();
+        let valid_key = !key.is_empty()
+            && key.len() <= 32
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !valid_key {
+            continue;
+        }
+        clean.insert(
+            key.to_owned(),
+            sanitize_plain_text(v, GADGETS_MAX_OPTION_VALUE_CHARS),
+        );
+    }
+    clean
 }
 
 /// Valida e normaliza uma cor hexadecimal `#RRGGBB`, aplicando valor seguro padrão caso inválida.
@@ -547,8 +898,7 @@ pub fn validate_page(page: &GadgetsPageV1) -> Result<GadgetsPageV1, &'static str
         if wid.is_empty() || !seen_ids.insert(wid.clone()) {
             return Err("invalid_or_duplicate_widget_id");
         }
-        let mut clean_opts = w.options.clone();
-        clean_opts.retain(|k, v| !k.is_empty() && k.len() <= 32 && v.chars().count() <= 256);
+        let clean_opts = sanitize_widget_options(&w.options);
 
         let sanitized = GadgetsWidgetPlacementV1 {
             id: wid,
@@ -2327,6 +2677,7 @@ impl GadgetsHubEngine {
             system,
             webhook_server,
             device_bridges,
+            widget_dependencies: Vec::<GadgetsWidgetDependencyStatusV1>::new(),
             catalog_total_count: WIDGET_CATALOG_META.len() as u16,
             template_total_count: PAGE_TEMPLATE_IDS.len() as u16,
             sanitized_export_json,
@@ -2340,9 +2691,10 @@ mod tests {
 
     #[test]
     fn catalogo_e_modelos_oficiais_preservam_contagem_exata() {
-        assert_eq!(WIDGET_CATALOG_META.len(), 132);
+        assert_eq!(WIDGET_CATALOG_META.len(), 133);
         assert_eq!(PAGE_TEMPLATE_IDS.len(), 31);
         assert!(lookup_widget_meta("companion").is_some());
+        assert!(lookup_widget_meta("steam-playing").is_some());
         assert!(lookup_widget_meta("unknown_widget_xyz").is_none());
     }
 
@@ -2798,5 +3150,104 @@ mod tests {
             ..quota_rule
         };
         assert!(evaluate_rule_matches(&ci_rule, &ai_sig, &ping_sys, engine.webhooks(), 1_010, "14:00", "mon"));
+    }
+
+    #[test]
+    fn opcoes_de_widget_sanitizam_chaves_invalidas_e_preservam_textos_longos() {
+        let mut raw = std::collections::BTreeMap::new();
+        raw.insert("zones".to_owned(), "São Paulo=America/Sao_Paulo\n\u{0000}Tokyo=Asia/Tokyo".to_owned());
+        raw.insert("chave invalida!".to_owned(), "valor".to_owned());
+        raw.insert("longo".to_owned(), "x".repeat(GADGETS_MAX_OPTION_VALUE_CHARS + 50));
+        let sanitized = sanitize_widget_options(&raw);
+        assert_eq!(
+            sanitized.get("zones").map(String::as_str),
+            Some("São Paulo=America/Sao_Paulo\nTokyo=Asia/Tokyo")
+        );
+        assert!(!sanitized.contains_key("chave invalida!"));
+        assert_eq!(sanitize_widget_options(&raw).get("longo").map(|s| s.chars().count()), Some(GADGETS_MAX_OPTION_VALUE_CHARS));
+    }
+
+    #[test]
+    fn permit_list_dependencias_widgets_valida_ids_e_urls_https() {
+        let mut seen = BTreeSet::new();
+        // Valida cada pacote da permit-list garantindo ID único, pacote winget seguro e link HTTPS oficial.
+        for spec in WIDGET_DEPENDENCY_SPECS {
+            assert!(!spec.id.is_empty());
+            assert!(spec.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'));
+            assert!(seen.insert(spec.id), "ID duplicado na permit-list: {}", spec.id);
+            assert!(!spec.name.is_empty());
+            assert!(!spec.winget_id.is_empty());
+            assert!(spec.winget_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'));
+            assert!(spec.download_url.starts_with("https://"), "URL não HTTPS: {}", spec.download_url);
+            assert_eq!(lookup_widget_dependency_spec(spec.id), Some(spec));
+        }
+        assert!(lookup_widget_dependency_spec("GitHub.cli").is_none());
+        assert!(lookup_widget_dependency_spec("calc.exe && whoami").is_none());
+    }
+
+    #[test]
+    fn parsers_steam_locais_extraem_bibliotecas_manifestos_e_horas() {
+        let lib_vdf = r#"
+"libraryfolders"
+{
+    "0"
+    {
+        "path"		"C:\\Program Files (x86)\\Steam"
+    }
+    "1"
+    {
+        "path"		"H:\\SteamLibrary"
+    }
+    "2"
+    {
+        "path"		"\\\\rede\\Steam"
+    }
+}
+"#;
+        let libs = parse_steam_library_paths(lib_vdf);
+        assert_eq!(libs, vec![r"C:\Program Files (x86)\Steam", r"H:\SteamLibrary"]);
+
+        let acf = r#"
+"AppState"
+{
+    "appid"		"367520"
+    "name"		"Hollow Knight"
+    "StateFlags"		"4"
+    "SizeOnDisk"		"7845123456"
+    "LastPlayed"		"1733500123"
+}
+"#;
+        let parsed = parse_steam_appmanifest_acf(acf).expect("manifesto válido");
+        assert_eq!(parsed.app_id, 367520);
+        assert_eq!(parsed.name, "Hollow Knight");
+        assert!(parsed.is_ready);
+        assert!(!parsed.is_updating);
+        assert_eq!(parsed.size_on_disk_mb, 7481);
+        assert_eq!(parsed.last_played_epoch, 1_733_500_123);
+
+        let local_vdf = r#"
+"UserLocalConfigStore"
+{
+    "Software"
+    {
+        "Valve"
+        {
+            "Steam"
+            {
+                "apps"
+                {
+                    "367520"
+                    {
+                        "LastPlayed"		"1733500500"
+                        "Playtime"		"2550"
+                    }
+                }
+            }
+        }
+    }
+}
+"#;
+        let playtimes = parse_steam_localconfig_playtimes(local_vdf);
+        assert_eq!(playtimes.get(&367520), Some(&(2550, 1_733_500_500)));
     }
 }

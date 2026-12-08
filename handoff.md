@@ -1,6 +1,6 @@
 # Handoff do Tokibi Desktop
 
-Registre ao final do arquivo uma entrada por entrega, com a data, as mudanças feitas, as validações realizadas e o próximo passo. Assim, as entradas novas dão contexto à mensagem de commit e à retomada do trabalho.
+Registre ao final do arquivo uma entrada resumida quando precisar transferir contexto operacional e próximo passo. Para o registro completo das alterações e para formar mensagens de commit, utilize sempre [`dev_diary.md`](dev_diary.md).
 
 ## 2026-12-02 — Instalador Windows x64
 

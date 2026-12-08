@@ -3,23 +3,31 @@ using System.Text;
 
 namespace TokibiWallpaperHost;
 
+/// <summary>Detecta se alguma janela ativa visível e não oculta pelo DWM cobre o monitor do wallpaper.</summary>
 internal static class DesktopCoverage
 {
     private const uint ExtendedFrameBounds = 9;
+    private const uint DwmCloaked = 14;
     private const int EdgeTolerance = 2;
-    private static readonly StringBuilder WindowClass = new(64);
 
+    /// <summary>Verifica se a janela em primeiro plano visível cobre toda a tela ou área útil maximizada do monitor.</summary>
+    /// <param name="screen">Monitor monitorado pelo host de wallpaper cuja cobertura será testada.</param>
+    /// <returns><c>true</c> quando há uma janela visível em primeiro plano cobrindo o monitor.</returns>
     public static bool IsCovered(Screen screen)
     {
         var window = GetForegroundWindow();
-        if (window == IntPtr.Zero || window == GetShellWindow() || IsIconic(window))
+        if (window == IntPtr.Zero || window == GetShellWindow() || !IsWindowVisible(window) || IsIconic(window))
             return false;
 
-        _ = GetClassName(window, WindowClass, WindowClass.Capacity);
-        if (WindowClass.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+        if (DwmGetWindowAttribute(window, DwmCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
             return false;
 
-        if (DwmGetWindowAttribute(window, ExtendedFrameBounds, out var frame, Marshal.SizeOf<NativeRect>()) != 0 &&
+        var windowClass = new StringBuilder(64);
+        _ = GetClassName(window, windowClass, windowClass.Capacity);
+        if (windowClass.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            return false;
+
+        if (DwmGetWindowAttribute(window, ExtendedFrameBounds, out NativeRect frame, Marshal.SizeOf<NativeRect>()) != 0 &&
             !GetWindowRect(window, out frame))
             return false;
 
@@ -47,6 +55,10 @@ internal static class DesktopCoverage
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr window);
 
     [DllImport("user32.dll")]
@@ -59,4 +71,7 @@ internal static class DesktopCoverage
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
 }
