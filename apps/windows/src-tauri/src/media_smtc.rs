@@ -96,10 +96,10 @@ enum ActiveTarget {
     Smtc(GlobalSystemMediaTransportControlsSession),
     Local(LocalMediaTarget),
 }
-/// Pedido fechado e canal de resposta para o comando IPC da superfície.
+/// Pedido fechado e canal opcional de resposta para comandos ou despertares sob demanda.
 struct MediaRequest {
-    action: MediaAction,
-    reply: Sender<Result<(), &'static str>>,
+    action: Option<MediaAction>,
+    reply: Option<Sender<Result<(), &'static str>>>,
 }
 
 /// Canal de controles e último snapshot entre o Core e a thread que mantém as interfaces WinRT.
@@ -125,11 +125,22 @@ impl MediaHandle {
         };
         let (reply, response) = mpsc::channel();
         self.sender
-            .send(MediaRequest { action, reply })
+            .send(MediaRequest {
+                action: Some(action),
+                reply: Some(reply),
+            })
             .map_err(|_| "media_worker_unavailable")?;
         response
             .recv_timeout(Duration::from_secs(2))
             .map_err(|_| "media_control_timeout")?
+    }
+
+    /// Acorda imediatamente o worker de mídia quando uma superfície (Notch ou Barra) passa a ficar visível.
+    pub(crate) fn wake(&self) {
+        let _ = self.sender.send(MediaRequest {
+            action: None,
+            reply: None,
+        });
     }
 
     /// Retorna uma cópia do estado atual para janelas que assinam o evento depois da primeira publicação.
@@ -169,7 +180,9 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     Ok(manager) => break manager,
                     Err(_) => match receiver.recv_timeout(Duration::from_secs(5)) {
                         Ok(request) => {
-                            let _ = request.reply.send(Err("media_manager_unavailable"));
+                            if let Some(reply) = request.reply {
+                                let _ = reply.send(Err("media_manager_unavailable"));
+                            }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
                             unsafe { CoUninitialize() };
@@ -186,24 +199,59 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
             let mut last_playing_was_local = false;
             let mut daw_sound_hold: Option<(isize, Instant)> = None;
             let mut fast_poll = false;
+            let mut idle_sleep = false;
 
             // Consulta novamente a sessão, aplica comandos pendentes e encerra quando o canal principal fecha.
             loop {
                 let wait = if fast_poll {
                     Duration::from_millis(140)
+                } else if idle_sleep {
+                    Duration::from_secs(4)
                 } else {
                     Duration::from_millis(900)
                 };
                 fast_poll = false;
                 match receiver.recv_timeout(wait) {
                     Ok(request) => {
-                        let result = apply_action(&current_target, request.action);
-                        let _ = request.reply.send(result);
-                        fast_poll = result.is_ok();
+                        if let Some(action) = request.action {
+                            let result = apply_action(&current_target, action);
+                            if let Some(reply) = request.reply {
+                                let _ = reply.send(result);
+                            }
+                            fast_poll = result.is_ok();
+                        }
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
+
+                let notch_enabled = app.try_state::<TopNotchState>()
+                    .and_then(|state| state.0.lock().ok().map(|settings| settings.enabled))
+                    .unwrap_or(false);
+                let taskbar_enabled = crate::taskbar::notch_is_enabled(&app);
+                let preview_enabled = crate::top_notch::preview_is_active(&app);
+                let gadgets_enabled = crate::gadgets_hub_engine::media_bridge_is_needed(&app);
+                let any_surface = notch_enabled || taskbar_enabled || preview_enabled || gadgets_enabled;
+                if let Some(bridge) = app.try_state::<BrowserBridge>() {
+                    bridge.set_enabled(any_surface);
+                }
+
+                if !any_surface {
+                    // Em repouso absoluto sem consumidores, libera caches em RAM e evita varrer COM/WASAPI/Steam.
+                    idle_sleep = true;
+                    crate::performance_observability::record_smtc_idle_skip();
+                    artwork = None;
+                    artwork_key.clear();
+                    artwork_checked_at = None;
+                    icon_cache.clear();
+                    current_target = ActiveTarget::None;
+                    last_playing_was_local = false;
+                    daw_sound_hold = None;
+                    wave_handle.update(crate::media_wave::WaveTarget::default());
+                    continue;
+                }
+                idle_sleep = false;
+                crate::performance_observability::record_smtc_poll();
 
                 let session = select_session(&manager);
                 let key = session.as_ref().map(media_key).unwrap_or_default();
@@ -216,16 +264,6 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                 {
                     artwork = session.as_ref().and_then(read_artwork);
                     artwork_checked_at = Some(Instant::now());
-                }
-                let notch_enabled = app.try_state::<TopNotchState>()
-                    .and_then(|state| state.0.lock().ok().map(|settings| settings.enabled))
-                    .unwrap_or(false);
-                let taskbar_enabled = crate::taskbar::notch_is_enabled(&app);
-                let preview_enabled = crate::top_notch::preview_is_active(&app);
-                let gadgets_enabled = crate::gadgets_hub_engine::media_bridge_is_needed(&app);
-                let any_surface = notch_enabled || taskbar_enabled || preview_enabled || gadgets_enabled;
-                if let Some(bridge) = app.try_state::<BrowserBridge>() {
-                    bridge.set_enabled(any_surface);
                 }
                 let mut snapshot = session.as_ref().map(read_session).unwrap_or_default();
                 let smtc_source = session

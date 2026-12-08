@@ -57,12 +57,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
 };
 
-/// Intervalo padrão de repouso quando nenhuma sessão de mídia está em reprodução (`2 s`).
+/// Intervalo padrão de repouso quando nenhuma sessão de mídia está em reprodução (`5 s`).
 #[cfg(windows)]
-const SMTC_IDLE_POLL: Duration = Duration::from_millis(2_000);
-/// Intervalo reduzido enquanto há reprodução ativa ou tentativa pendente de miniatura (`1 s`).
+const SMTC_IDLE_POLL: Duration = Duration::from_millis(5_000);
+/// Intervalo reduzido enquanto há reprodução ativa ou tentativa pendente de miniatura (`2 s`; eventos WinRT acordam antes).
 #[cfg(windows)]
-const SMTC_ACTIVE_POLL: Duration = Duration::from_millis(1_000);
+const SMTC_ACTIVE_POLL: Duration = Duration::from_millis(2_000);
 /// Atraso para tentar novamente caso `RequestAsync` falhe na partida inicial (`5 s`).
 #[cfg(windows)]
 const SMTC_RETRY_MANAGER_DELAY: Duration = Duration::from_secs(5);

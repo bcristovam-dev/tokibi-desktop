@@ -373,11 +373,15 @@ export function setupWallpaperControls(
   async function refreshMonitors(): Promise<void> {
     if (loadingMonitors) return;
     loadingMonitors = true;
+    const prevAvailable = available;
+    let shouldRender = false;
     try {
       const result = await invoke<{ monitors: WallpaperMonitor[]; available: boolean }>("wallpaper_monitors");
       available = result.available;
+      shouldRender = available !== prevAvailable;
       if (JSON.stringify(displays) !== JSON.stringify(result.monitors)) {
         displays = result.monitors;
+        shouldRender = true;
         select.replaceChildren(...displays.map((display) =>
           new Option(monitorLabel(display) + " · " + display.width + " × " + display.height, display.id),
         ));
@@ -390,9 +394,10 @@ export function setupWallpaperControls(
       monitorPicker.hidden = select.disabled;
     } catch (error) {
       session(selectedId).error = messageFor(error);
+      shouldRender = true;
     } finally {
       loadingMonitors = false;
-      render();
+      if (shouldRender) render();
     }
   }
 
@@ -403,7 +408,7 @@ export function setupWallpaperControls(
       window.addEventListener("focus", () => void refreshMonitors());
       window.setInterval(() => {
         if (document.visibilityState === "visible") void refreshMonitors();
-      }, 4000);
+      }, 10_000);
     }).catch((error) => {
       session(selectedId).error = messageFor(error);
       render();

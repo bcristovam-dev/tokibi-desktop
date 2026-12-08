@@ -146,9 +146,9 @@ const PING_MEASURE_INTERVAL: Duration = Duration::from_millis(5_000);
 /// Tempo limite em milissegundos de cada sondagem ICMP/TCP sem bloquear o loop.
 #[cfg(windows)]
 const PING_TIMEOUT_MS: u32 = 900;
-/// Intervalo econômico quando a aba `Gadgets` não está visível no Desktop.
+/// Intervalo econômico quando a aba `Gadgets` não está visível no Desktop (`30 s`).
 #[cfg(windows)]
-const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(10_000);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(30_000);
 /// Timeout máximo aguardado pelos comandos síncronos enviados à thread MTA do coletor.
 #[cfg(windows)]
 const CONTROL_RPC_TIMEOUT: Duration = Duration::from_millis(2_500);
@@ -3277,7 +3277,10 @@ fn run_windows_telemetry_worker(
             *fg_g = fg_info;
         }
         if streaming || force_emit_sample {
+            crate::performance_observability::record_telemetry_sample();
             observer(&sample);
+        } else {
+            crate::performance_observability::record_telemetry_idle_run();
         }
     }
 }

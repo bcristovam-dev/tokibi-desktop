@@ -509,7 +509,14 @@ async function setupTaskbarWindow(): Promise<void> {
   const primaryPreference = requireElement<HTMLElement>("#taskbar-windows-primary");
   const secondaryPreference = requireElement<HTMLElement>("#taskbar-windows-secondary");
   windowsStatus.textContent = "Lendo as preferências do Windows…";
-  /** Atualiza o resumo para refletir valores que o Windows pode alterar enquanto o app está aberto. */
+  /** Evita mutações redundantes no DOM quando o texto calculado permanece idêntico.
+   * @param element Elemento alvo cujo conteúdo textual será sincronizado.
+   * @param value Novo texto desejado para exibição.
+   */
+  function setTextIfChanged(element: HTMLElement, value: string): void {
+    if (element.textContent !== value) element.textContent = value;
+  }
+  /** Atualiza o resumo para refletir valores que o Windows pode alterar enquanto a aba está ativa. */
   async function syncWindowsTaskbarPreferences(): Promise<void> {
     try {
       const preference = await invoke<{
@@ -521,22 +528,29 @@ async function setupTaskbarWindow(): Promise<void> {
         combineLabels: string;
         combineLabelsSecondary: string;
       }>("taskbar_windows_preferences_command");
-      positionPreference.textContent = preference.position;
-      alignmentPreference.textContent = preference.alignment;
-      sizePreference.textContent = preference.iconSize;
-      autoHidePreference.textContent = preference.autoHide ? "Ativada" : "Desativada";
-      autoHidePreference.dataset.enabled = String(preference.autoHide);
-      monitorsPreference.textContent = preference.appsOnMonitors;
-      primaryPreference.textContent = preference.combineLabels;
-      secondaryPreference.textContent = preference.combineLabelsSecondary;
+      setTextIfChanged(positionPreference, preference.position);
+      setTextIfChanged(alignmentPreference, preference.alignment);
+      setTextIfChanged(sizePreference, preference.iconSize);
+      const autoHideLabel = preference.autoHide ? "Ativada" : "Desativada";
+      setTextIfChanged(autoHidePreference, autoHideLabel);
+      const autoHideFlag = String(preference.autoHide);
+      if (autoHidePreference.dataset.enabled !== autoHideFlag) {
+        autoHidePreference.dataset.enabled = autoHideFlag;
+      }
+      setTextIfChanged(monitorsPreference, preference.appsOnMonitors);
+      setTextIfChanged(primaryPreference, preference.combineLabels);
+      setTextIfChanged(secondaryPreference, preference.combineLabelsSecondary);
       windowsPreferences.hidden = false;
       windowsStatus.hidden = true;
-      taskbarNote.textContent = preference.autoHide
+      setTextIfChanged(
+        taskbarNote,
+        preference.autoHide
           ? "O Tokibi se recolhe e reaparece junto com a barra do Windows."
-          : "O Tokibi acompanha a posição, os ícones e as barras de monitores do Windows.";
+          : "O Tokibi acompanha a posição, os ícones e as barras de monitores do Windows.",
+      );
     } catch {
       windowsPreferences.hidden = true;
-      windowsStatus.textContent = "Não foi possível ler as preferências da barra do Windows.";
+      setTextIfChanged(windowsStatus, "Não foi possível ler as preferências da barra do Windows.");
       windowsStatus.hidden = false;
     }
   }
@@ -569,7 +583,17 @@ async function setupTaskbarWindow(): Promise<void> {
   taskbarToggle.hidden = false;
   taskbarNote.textContent = "O visual do Tokibi acompanha as barras do Windows. Nos monitores complementares, o formato é Obsidiana.";
   void syncWindowsTaskbarPreferences();
-  window.setInterval(() => { void syncWindowsTaskbarPreferences(); }, 1500);
+  const shouldSyncTaskbarPreferences = (): boolean =>
+    document.visibilityState === "visible" && (scene.dataset.activeView === "taskbar" || taskbarEnabled);
+  window.setInterval(() => {
+    if (shouldSyncTaskbarPreferences()) void syncWindowsTaskbarPreferences();
+  }, 3000);
+  document.addEventListener("visibilitychange", () => {
+    if (shouldSyncTaskbarPreferences()) void syncWindowsTaskbarPreferences();
+  });
+  scene.addEventListener("tokibi-view-changed", () => {
+    if (scene.dataset.activeView === "taskbar") void syncWindowsTaskbarPreferences();
+  });
 
   // Enquanto o Core abre ou fecha a janela, bloqueia uma segunda solicitação no botão.
   taskbarToggle.addEventListener("click", async () => {
@@ -661,6 +685,7 @@ function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
     }
   }
   gadgetsHubController.setActive(viewId === "gadgets");
+  if (isTaskbar) scene.dispatchEvent(new CustomEvent("tokibi-view-changed"));
   viewport.scrollTop = 0;
 }
 

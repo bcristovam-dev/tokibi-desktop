@@ -971,7 +971,8 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::gadgets_hub_engine::refresh_gadgets_ai_telemetry,
             crate::gadgets_hub_engine::preview_gadgets_ai_hook_install,
             crate::gadgets_hub_engine::install_gadgets_ai_hooks,
-            crate::gadgets_hub_engine::uninstall_gadgets_ai_hooks
+            crate::gadgets_hub_engine::uninstall_gadgets_ai_hooks,
+            crate::performance_observability::runtime_performance_snapshot
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {

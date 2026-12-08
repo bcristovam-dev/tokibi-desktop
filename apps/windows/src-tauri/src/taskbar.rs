@@ -542,7 +542,13 @@ pub async fn taskbar_set(
     };
     let position = PhysicalPosition::new(work.position.x, y);
 
-    create_surface(app, LABEL, position, PhysicalSize::new(work.size.width, height), scale)
+    let created = create_surface(app, LABEL, position, PhysicalSize::new(work.size.width, height), scale);
+    if created.is_ok() && notch_is_enabled(app) {
+        if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() {
+            media.wake();
+        }
+    }
+    created
 }
 
 /// Abre uma superfície oculta até o renderer aplicar seu recorte.
