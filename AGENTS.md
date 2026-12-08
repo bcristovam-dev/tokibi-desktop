@@ -10,6 +10,7 @@ As skills locais ficam em `skills/`. Antes de iniciar uma tarefa, confira o cat�
 | [`code-glossary`](skills/tokibi-code-glossary/SKILL.md) | Ao explicar código ou introduzir contratos, tipos e convenções que precisem de contexto para quem está começando. |
 | [`desktop-security`](skills/tokibi-desktop-security/SKILL.md) | Ao lidar com permissões, IPC, arquivos, processos, rede, dados locais, credenciais, integrações, logs ou distribuição. |
 | [`html-component-preview`](skills/tokibi-html-component-preview/SKILL.md) | Ao criar ou manter um preview HTML navegável de uma tela ou componente. |
+| [`performance-observability`](skills/tokibi-performance-observability/SKILL.md) | Ao auditar ou melhorar consumo de RAM, CPU, threads, timers, WebViews, IPC e observabilidade. |
 | [`tokibi-wallpaper-scenes`](skills/tokibi-wallpaper-scenes/SKILL.md) | Ao criar ou ajustar cenários, animações ambientais, terrenos dos ícones ou recursos de wallpaper. |
 
 Para recuperar o contexto operacional recente, consulte o [handoff](handoff.md); para histórico completo de entregas e geração de mensagens de commit, utilize sempre o [diário de desenvolvimento](dev_diary.md). Para referências mencionadas por uma skill, confira primeiro os caminhos deste repositório. Se uma referência estiver ausente, siga com as instruções disponíveis e registre a ausência quando ela limitar a entrega.

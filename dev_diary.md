@@ -14,6 +14,52 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 
 ## 2026-12-08
 
+### Pente-fino de performance, economia em repouso e observabilidade leve
+- **Skill de performance e observabilidade**:
+  - Criada [`skills/tokibi-performance-observability/SKILL.md`](skills/tokibi-performance-observability/SKILL.md) com diretrizes de orçamento de RAM/CPU/WebView2, pausa real fora da tela, workers sob demanda (`Condvar` e back-off), higiene de IPC/DOM e observabilidade lock-free, registrada no catálogo de [`AGENTS.md`](AGENTS.md).
+- **Observabilidade lock-free e snapshot sob demanda (`performance_observability.rs`)**:
+  - Adicionado módulo `performance_observability` com contadores atômicos sem bloqueio (`SMTC_POLLS_EXECUTED`, `SMTC_IDLE_SKIPS`, `WAVE_SAMPLES_EXECUTED`, `WAVE_IDLE_PARKS`, `TELEMETRY_SAMPLES_EXECUTED`, `TELEMETRY_IDLE_RUNS`, `TARGETED_IPC_EMITS`) e comando Tauri `runtime_performance_snapshot` restrito à janela `main` via capability `allow-performance-observability`.
+  - Consulta sob demanda via `CreateToolhelp32Snapshot` e `GetProcessMemoryInfo` apenas nos descendentes do PID atual (`main_working_set_mb`, `wallpaper_hosts_working_set_mb`, `webview_children_working_set_mb`, `total_tree_working_set_mb`), sem threads extras e sem expor caminhos, argumentos ou títulos.
+- **Redução de loops ativos e caches ociosos no backend Rust**:
+  - `media_wave.rs`: loop de amostragem WASAPI convertido de polling contínuo de `240 ms` em `RwLock` para bloqueio em `Mutex` + `Condvar` (CPU zero em repouso), liberando os handles COM (`MeterSet`) ao estacionar e acordando por `WaveHandle::set_active`.
+  - `media_smtc.rs`: `worker` passou a pular leituras de `select_session`, artwork, `choose_media_source` e Steam quando não há superfície consumindo mídia (`!any_surface`), limpando `artwork` e `icon_cache`, recuando para espera de `4 s` e expondo `MediaHandle::wake()` acionado imediatamente por `top_notch.rs` (`top_notch_preview_active`, `top_notch_set`, `open_agent_surface`) e `taskbar.rs` (`taskbar_set`).
+  - `system_telemetry.rs`: `IDLE_POLL_INTERVAL` ampliado de `10 s` para `30 s` quando o Hub não está em streaming ativo, registrando contadores `record_telemetry_sample` e `record_telemetry_idle_run`.
+  - `top_notch.rs` e `tauri.conf.json`: removida a janela estática `tokibi-top-notch` de `app.windows`; `ensure_surface` agora instancia a WebView2 do Top Notch apenas quando `enabled` está ativo ou o atalho do agente abre a superfície (já aplicando `set_ignore_cursor_events(true)` na criação), `top_notch_layout` força nova sincronização de `sync_cursor_area()` após `window.show()` para impedir que a área transparente `1004×800` capture cliques sobre a moldura principal, e `top_notch_set` foi tornado `async` executando `stop_cursor_tracking` via `run_on_main_thread` antes de `surface.hide()` / `surface.close()`.
+  - `tauri.bundle.conf.json` e `nsis/hooks.nsh`: adicionado `NSIS_HOOK_PREINSTALL` via `bundle.windows.nsis.installerHooks` para renomear `Tokibi.TaskbarTap.V8.dll` (`.old` + `Delete /REBOOTOK`) antes da extração quando o `explorer.exe` ainda mantiver a DLL travada em memória.
+  - `gadgets_media_smtc.rs`: `SMTC_IDLE_POLL` ampliado de `2 s` para `5 s` e `SMTC_ACTIVE_POLL` de `1 s` para `2 s` (mantendo despertar imediato pelos eventos WinRT).
+  - `gadgets_hub_engine.rs`: eventos `GADGETS_HUB_STATE_EVENT`, `GADGETS_TELEMETRY_EVENT` e `GADGETS_MEDIA_PLAYBACK_STATE_EVENT` passaram a usar `emit_main_event` (`app.emit_to("main", ...)`), evitando acordar e desserializar snapshots nas WebViews auxiliares (`tokibi-top-notch` e `tokibi-taskbar`).
+- **Higiene de timers e mutações DOM no frontend**:
+  - `main.ts`: `syncWindowsTaskbarPreferences` espaçado de `1,5 s` para `3 s`, condicionado a `document.visibilityState === "visible"` e à aba `taskbar` ativa (ou barra do Tokibi ligada), com disparo imediato ao abrir a aba/voltar à visibilidade e guarda `setTextIfChanged`.
+  - `wallpaper-controls.ts`: `refreshMonitors` passou a só chamar `render()` quando `monitors`, `available` ou estado de erro mudam, e a checagem periódica visível foi espaçada de `4 s` para `10 s`.
+  - `notch-settings.ts`: `syncClock` só executa quando `#view-notch` está visível e a janela em primeiro plano, sincronizando imediatamente ao abrir a aba/voltar à visibilidade.
+  - `taskbar-window.ts`: `updateTime` passou a evitar mutações DOM quando relógio, contagem regressiva e rótulo do botão não mudam e roda a `1 s` com o timer pausado (`deadline === 0`), e o reconciliador `refreshGeometry` passou de `400 ms` para `1,5 s`.
+- **Arquivos principais**:
+  - `AGENTS.md`, `skills/tokibi-performance-observability/SKILL.md`
+  - `apps/windows/src-tauri/tauri.conf.json`, `apps/windows/src-tauri/tauri.bundle.conf.json`, `apps/windows/src-tauri/nsis/hooks.nsh`
+  - `apps/windows/src-tauri/src/performance_observability.rs`, `apps/windows/src-tauri/src/lib.rs`, `apps/windows/src-tauri/src/wallpaper.rs`
+  - `apps/windows/src-tauri/permissions/desktop.toml`, `apps/windows/src-tauri/capabilities/main-window.json`
+  - `apps/windows/src-tauri/src/media_wave.rs`, `apps/windows/src-tauri/src/media_smtc.rs`, `apps/windows/src-tauri/src/top_notch.rs`, `apps/windows/src-tauri/src/taskbar.rs`
+  - `apps/windows/src-tauri/src/platform/windows/system_telemetry.rs`, `apps/windows/src-tauri/src/platform/windows/gadgets_media_smtc.rs`, `apps/windows/src-tauri/src/gadgets_hub_engine.rs`
+  - `apps/windows/frontend/src/main.ts`, `apps/windows/frontend/src/wallpaper-controls.ts`, `apps/windows/frontend/src/notch-settings.ts`, `apps/windows/frontend/src/taskbar-window.ts`
+- **Checks executados após a última edição de código**:
+  - `npm --prefix apps/windows run build` (`tsc --noEmit && vite build`) → exit `0` (`503` módulos transformados).
+  - `cargo check --offline --manifest-path apps/windows/src-tauri/Cargo.toml` → exit `0`.
+  - `cargo test --offline --manifest-path apps/windows/src-tauri/Cargo.toml performance_observability::tests -- --nocapture` (executado antes da mudança em `top_notch.rs`/`tauri.conf.json`) → compilação em perfil `test` concluída (`Finished 'test' profile`), mas a execução do binário `tokibi_desktop_lib` falhou ao iniciar no Windows com `0xc0000139` (`STATUS_ENTRYPOINT_NOT_FOUND`).
+  - `git diff --check` → exit `0`.
+
+### Enseada do Sonho — Peixes e fauna abaixo da canoa do pescador
+- **Correção da ordem de camadas (`lagoon-motion.js`)**:
+  - Movida a criação do canvas WebGL da fauna (`createLagoonFauna`, `.lagoon-fauna`) para antes da inserção de `layer` (`.lagoon-motion`) em `surface`, evitando que peixes, tartarugas e arraia fossem desenhados por cima da canoa do pescador adormecido, do veleiro e do bote.
+  - Ajustado o fallback SVG dentro de `layer` de `layer.append(waterLight, boat, school)` para `layer.append(waterLight, school, boat)`, mantendo a fauna também atrás dos barcos quando WebGL não estiver disponível.
+- **Arquivo principal**:
+  - `apps/windows/frontend/src/lagoon-motion.js`
+- **Checks executados após a última edição**:
+  - `node --check apps/windows/frontend/src/lagoon-motion.js` → exit `0`.
+  - `npm --prefix apps/windows run build` (`tsc --noEmit && vite build`) → exit `0` (`503` módulos transformados).
+  - `powershell -NoProfile -File apps/windows/scripts/publish-wallpaper-host.ps1 -Force` → exit `0` (`publish/win-x64/` atualizado com `lagoon-motion.js`).
+  - `dotnet build apps/windows/platform/windows/TokibiWallpaperHost/TokibiWallpaperHost.csproj --configuration Debug --no-restore -p:NuGetAudit=false` → não concluiu a cópia para `bin/Debug/` (`MSB3026`/`MSB3021`: `TokibiWallpaperHost.exe` estava em uso pelos PIDs `9848` e `21616` da sessão `tauri:dev`).
+  - `git diff --check` → exit `0`.
+
 ### Estabilização do wallpaper ativo na área de trabalho (`TokibiWallpaperHost`)
 - **Correção de piscadas e redesenhos em `DesktopLayer` e `WallpaperWindow`**:
   - `DesktopLayer.Maintain` passou a verificar individualmente estilos, opacidade `LWA_ALPHA`, limites físicos do monitor e ordem Z, usando `SWP_NOACTIVATE | SWP_NOREDRAW` (com `SWP_NOMOVE | SWP_NOSIZE` / `SWP_NOZORDER` quando aplicável) em vez de aplicar `SWP_FRAMECHANGED | SWP_SHOWWINDOW` e `RedrawWindow` com `RDW_UPDATENOW` em todo reparo; `ForceLayeredRefresh` passou a usar `RDW_INVALIDATE | RDW_ALLCHILDREN` somente quando visibilidade, camada `WS_EX_LAYERED` ou geometria sofreram perda real.

@@ -101,21 +101,36 @@ export async function startTaskbar(): Promise<void> {
   const duration = 25 * 60 * 1000;
   let remaining = duration;
   let deadline = 0;
+  let lastClockText = "";
+  let lastCountdownText = "";
+  let lastFocusLabel = "";
+  let idleTickParity = false;
   const timeFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-  /** Atualiza o relógio opcional e a contagem do temporizador sem alterar os controles nativos. */
+  /** Atualiza o relógio opcional e a contagem do temporizador evitando escritas redundantes no DOM. */
   function updateTime(): void {
     const now = new Date();
-    widgetClock.textContent = timeFormat.format(now);
+    const clockText = timeFormat.format(now);
+    if (clockText !== lastClockText) {
+      lastClockText = clockText;
+      widgetClock.textContent = clockText;
+    }
     if (deadline) {
       remaining = Math.max(0, deadline - now.getTime());
       if (remaining === 0) deadline = 0;
     }
     const seconds = Math.ceil(remaining / 1000);
-    countdown.textContent = `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
+    const countdownText = `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
+    if (countdownText !== lastCountdownText) {
+      lastCountdownText = countdownText;
+      countdown.textContent = countdownText;
+    }
     const label = deadline ? "Pausar foco" : remaining === 0 ? "Reiniciar foco" : "Iniciar foco";
-    focus.title = label;
-    focus.setAttribute("aria-label", label);
+    if (label !== lastFocusLabel) {
+      lastFocusLabel = label;
+      focus.title = label;
+      focus.setAttribute("aria-label", label);
+    }
   }
   focus.addEventListener("click", () => {
     if (deadline) {
@@ -128,7 +143,14 @@ export async function startTaskbar(): Promise<void> {
     updateTime();
   });
   updateTime();
-  window.setInterval(updateTime, 500);
+  // Com o foco parado o relógio só muda a cada minuto; reduz a cadência para 1 s fora de contagem ativa.
+  window.setInterval(() => {
+    if (deadline === 0) {
+      idleTickParity = !idleTickParity;
+      if (idleTickParity) return;
+    }
+    updateTime();
+  }, 500);
 
   let frame = 0;
   let revealing = false;
@@ -336,5 +358,5 @@ export async function startTaskbar(): Promise<void> {
   settings ??= initialSettings;
   await listen("taskbar-geometry-changed", () => { void refreshGeometry().catch(fail); }, { target });
   await refreshGeometry();
-  window.setInterval(() => { void refreshGeometry().catch(fail); }, 400);
+  window.setInterval(() => { void refreshGeometry().catch(fail); }, 1500);
 }

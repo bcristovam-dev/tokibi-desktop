@@ -325,9 +325,7 @@ export function createLagoonMotion(surface) {
   waterBase.append(cutout(waterArtwork, "1335", "766", "360", "264"), cleanShoreWater, cleanWater);
   surface.append(waterBase);
   const sea = createLagoonSea(surface);
-  layer.append(waterLight, boat, school);
-  const drawBoats = createLagoonBoats(waterBase, layer);
-  surface.append(layer);
+  // Mantém a fauna (WebGL e fallback SVG) abaixo da canoa do pescador e dos demais barcos.
   let fauna = null;
   let refreshFauna = () => {};
   try {
@@ -335,6 +333,9 @@ export function createLagoonMotion(surface) {
   } catch {
     // The original painting and still-image fauna remain available without WebGL.
   }
+  layer.append(waterLight, school, boat);
+  const drawBoats = createLagoonBoats(waterBase, layer);
+  surface.append(layer);
 
   /** @type {number | null} */
   let startedAt = null;

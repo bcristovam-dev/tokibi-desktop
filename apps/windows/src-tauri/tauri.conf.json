@@ -25,23 +25,6 @@
         "shadow": false,
         "visible": true,
         "dragDropEnabled": false
-      },
-      {
-        "label": "tokibi-top-notch",
-        "title": "Tokibi Top Notch",
-        "url": "top-notch.html",
-        "width": 1004,
-        "height": 800,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "center": true,
-        "shadow": false,
-        "visible": false,
-        "dragDropEnabled": false
       }
     ],
     "security": {

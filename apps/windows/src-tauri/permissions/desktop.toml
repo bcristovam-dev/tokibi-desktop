@@ -129,3 +129,10 @@ commands.allow = [
   "install_gadgets_ai_hooks",
   "uninstall_gadgets_ai_hooks",
 ]
+
+[[permission]]
+identifier = "allow-performance-observability"
+description = "Allows reading lightweight runtime performance metrics from the main window"
+commands.allow = [
+  "runtime_performance_snapshot",
+]

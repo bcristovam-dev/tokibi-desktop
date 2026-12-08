@@ -1,7 +1,7 @@
 //! Amostragem em tempo real dos níveis de pico do Windows (WASAPI) para animar as ondas do Notch.
 
 use std::{
-    sync::{Arc, RwLock},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
@@ -23,7 +23,6 @@ use windows::{
 pub(crate) const WAVE_EVENT: &str = "top-notch-audio-wave";
 
 const ACTIVE_TICK: Duration = Duration::from_millis(45);
-const IDLE_TICK: Duration = Duration::from_millis(240);
 const METER_REFRESH_INTERVAL: Duration = Duration::from_millis(900);
 const BAR_FLOOR: u8 = 16;
 const BAR_CEIL: u8 = 100;
@@ -53,14 +52,20 @@ pub(crate) struct AudioWavePayload {
     pub bars: [u8; 4],
 }
 
-/// Controlador thread-safe para atualizar o alvo de medição de ondas.
+/// Estado sincronizado entre a thread de mídia e o leitor WASAPI com estacionamento via `Condvar`.
+struct WaveSync {
+    target: Mutex<WaveTarget>,
+    wake: Condvar,
+}
+
+/// Controlador thread-safe para atualizar o alvo de medição de ondas e despertar o worker sob demanda.
 #[derive(Clone)]
 pub(crate) struct WaveHandle {
-    target: Arc<RwLock<WaveTarget>>,
+    sync: Arc<WaveSync>,
 }
 
 impl WaveHandle {
-    /// Atualiza os dados da mídia em reprodução para orientar a leitura do medidor WASAPI.
+    /// Atualiza os dados da mídia em reprodução e desperta a thread apenas quando houver mudança real.
     ///
     /// # Parâmetros
     /// - `next`: novo alvo de reprodução derivado do snapshot atual de mídia.
@@ -68,9 +73,10 @@ impl WaveHandle {
     /// # Retorno
     /// Não retorna valores.
     pub(crate) fn update(&self, next: WaveTarget) {
-        if let Ok(mut guard) = self.target.write() {
+        if let Ok(mut guard) = self.sync.target.lock() {
             if *guard != next {
                 *guard = next;
+                self.sync.wake.notify_one();
             }
         }
     }
@@ -175,8 +181,11 @@ struct MeterSet {
 /// # Retorno
 /// Retorna um [`WaveHandle`] para atualizar qual mídia está sendo monitorada.
 pub(crate) fn start(app: AppHandle) -> WaveHandle {
-    let target = Arc::new(RwLock::new(WaveTarget::default()));
-    let worker_target = Arc::clone(&target);
+    let sync = Arc::new(WaveSync {
+        target: Mutex::new(WaveTarget::default()),
+        wake: Condvar::new(),
+    });
+    let worker_sync = Arc::clone(&sync);
 
     let _ = std::thread::Builder::new()
         .name("tokibi-top-notch-wave".into())
@@ -194,25 +203,32 @@ pub(crate) fn start(app: AppHandle) -> WaveHandle {
             };
             let mut refreshed_at = Instant::now() - METER_REFRESH_INTERVAL;
 
-            // Loop contínuo de amostragem enquanto o processo desktop permanecer em execução.
+            // Loop bloqueante em repouso via Condvar; consome CPU apenas com áudio ativo e superfície visível.
             loop {
-                let current = worker_target
-                    .read()
-                    .map(|guard| guard.clone())
-                    .unwrap_or_default();
-
-                if !current.active
-                    || (!current.notch_enabled && !current.taskbar_enabled && !current.preview_enabled)
-                {
-                    smoother.reset();
-                    if last_bars != [BAR_FLOOR; 4] {
-                        last_bars = [BAR_FLOOR; 4];
-                        emit_wave(&app, &current, last_bars);
+                let current = {
+                    let Ok(mut guard) = worker_sync.target.lock() else {
+                        break;
+                    };
+                    // Estaciona sem despertar periódico até haver reprodução ativa e alguma superfície interessada.
+                    while !guard.active
+                        || (!guard.notch_enabled && !guard.taskbar_enabled && !guard.preview_enabled)
+                    {
+                        smoother.reset();
+                        meters.sessions.clear();
+                        meters.fallback = None;
+                        if last_bars != [BAR_FLOOR; 4] {
+                            last_bars = [BAR_FLOOR; 4];
+                            emit_wave(&app, &guard, last_bars);
+                        }
+                        last_target = guard.clone();
+                        crate::performance_observability::record_wave_idle_park();
+                        guard = match worker_sync.wake.wait(guard) {
+                            Ok(next) => next,
+                            Err(_) => return,
+                        };
                     }
-                    last_target = current;
-                    std::thread::sleep(IDLE_TICK);
-                    continue;
-                }
+                    guard.clone()
+                };
 
                 let target_changed = current.pid != last_target.pid
                     || current.process_hint != last_target.process_hint
@@ -230,12 +246,13 @@ pub(crate) fn start(app: AppHandle) -> WaveHandle {
                     last_bars = bars;
                     emit_wave(&app, &current, bars);
                 }
+                crate::performance_observability::record_wave_sample();
 
                 std::thread::sleep(ACTIVE_TICK);
             }
         });
 
-    WaveHandle { target }
+    WaveHandle { sync }
 }
 
 /// Emite o quadro de ondas apenas para as janelas Notch habilitadas no momento.

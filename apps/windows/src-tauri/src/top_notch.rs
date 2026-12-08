@@ -10,7 +10,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, EventTarget, Manager, State, WebviewWindow};
+use tauri::{
+    Emitter, EventTarget, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::WindowsAndMessaging::{
@@ -286,7 +288,20 @@ pub fn top_notch_preview_active(
         return Err("Operação indisponível nesta janela.".into());
     }
     preview.0.store(active, Ordering::Relaxed);
+    if active {
+        wake_media_worker(window.app_handle());
+    }
     Ok(())
+}
+
+/// Acorda o worker de mídia imediatamente quando uma superfície do Notch passa a precisar de snapshot.
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação usada para alcançar `MediaHandle` sem duplicar estado.
+fn wake_media_worker(app: &tauri::AppHandle) {
+    if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() {
+        media.wake();
+    }
 }
 
 /// Autoriza apenas as superfícies que exibem mídia e clima do Notch.
@@ -319,7 +334,45 @@ pub async fn top_notch_weather(
         .map_err(str::to_owned)
 }
 
-/// Atualiza o estado do Top Notch e mostra ou oculta a janela nativa já declarada no app.
+/// Garante que a janela flutuante do Top Notch seja instanciada apenas enquanto estiver habilitada.
+/// Deve rodar fora da thread de UI (comando `async` ou thread auxiliar) para não travar o `WebviewWindowBuilder::build`.
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação usada para recuperar ou construir a WebView sob demanda.
+fn ensure_surface(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(surface) = app.get_webview_window(LABEL) {
+        return Ok(surface);
+    }
+    let surface = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("top-notch.html".into()))
+        .title("Tokibi Top Notch")
+        .inner_size(f64::from(SURFACE_WIDTH), f64::from(SURFACE_HEIGHT))
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .center()
+        .shadow(false)
+        .visible(false)
+        .disable_drag_drop_handler()
+        .build()
+        .map_err(|error| error.to_string())?;
+    let _ = surface.set_ignore_cursor_events(true);
+    let app_handle = app.clone();
+    surface.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Some(closing) = app_handle.get_webview_window(LABEL) {
+                stop_cursor_tracking(&closing);
+            } else {
+                CURSOR_AREA.with_borrow_mut(|area| *area = None);
+            }
+        }
+    });
+    Ok(surface)
+}
+
+/// Atualiza o estado do Top Notch, criando a WebView apenas quando ligado e fechando-a ao desativar.
 ///
 /// # Parâmetros
 /// - window: janela principal que autoriza a alteração.
@@ -329,9 +382,9 @@ pub async fn top_notch_weather(
 /// - initial_module: identifica a vista inicial da cápsula.
 ///
 /// # Retorno
-/// Ok(()) após guardar a preferência e encaminhar a mudança à WebView flutuante pelo rótulo.
+/// Ok(()) após guardar a preferência e sincronizar ou encerrar a WebView flutuante.
 #[tauri::command]
-pub fn top_notch_set(
+pub async fn top_notch_set(
     window: WebviewWindow,
     state: State<'_, TopNotchState>,
     enabled: bool,
@@ -346,11 +399,21 @@ pub fn top_notch_set(
         initial_module,
         show_steam_in_media: show_steam_in_media.unwrap_or(true),
     };
-    *state.0.lock().map_err(|error| error.to_string())? = settings.clone();
-    let surface = window
-        .app_handle()
-        .get_webview_window(LABEL)
-        .ok_or("A janela do Top Notch não está disponível.")?;
+    {
+        let mut guard = state.0.lock().map_err(|error| error.to_string())?;
+        *guard = settings.clone();
+    }
+    let app = window.app_handle();
+    if !enabled {
+        if let Some(surface) = app.get_webview_window(LABEL) {
+            let surface_for_timer = surface.clone();
+            let _ = app.run_on_main_thread(move || stop_cursor_tracking(&surface_for_timer));
+            let _ = surface.hide();
+            surface.close().map_err(|error| error.to_string())?;
+        }
+        return Ok(());
+    }
+    let surface = ensure_surface(app)?;
     surface
         .emit_to(
             EventTarget::webview_window(LABEL),
@@ -358,10 +421,7 @@ pub fn top_notch_set(
             settings,
         )
         .map_err(|error| error.to_string())?;
-    if !enabled {
-        surface.hide().map_err(|error| error.to_string())?;
-        stop_cursor_tracking(&surface);
-    }
+    wake_media_worker(app);
     Ok(())
 }
 
@@ -527,6 +587,17 @@ pub fn top_notch_layout(
             stop_cursor_tracking(&window);
             return Err(error.to_string());
         }
+        // Reaplica `WS_EX_TRANSPARENT` após `show()` para evitar que a camada invisível `1004x800` capture cliques na moldura abaixo.
+        CURSOR_AREA.with_borrow_mut(|area| {
+            if let Some(area) = area {
+                area.ignores_cursor = None;
+            }
+        });
+        if let Err(error) = sync_cursor_area() {
+            stop_cursor_tracking(&window);
+            let _ = window.hide();
+            return Err(error);
+        }
     }
     Ok(())
 }
@@ -548,9 +619,7 @@ pub(crate) fn open_agent_surface(app: &tauri::AppHandle) -> Result<(), String> {
             *guard = settings.clone();
         }
     }
-    let surface = app
-        .get_webview_window(LABEL)
-        .ok_or("A janela do Top Notch não está disponível.")?;
+    let surface = ensure_surface(app)?;
     surface
         .emit_to(
             EventTarget::webview_window(LABEL),
@@ -564,6 +633,7 @@ pub(crate) fn open_agent_surface(app: &tauri::AppHandle) -> Result<(), String> {
     let _ = surface.set_ignore_cursor_events(false);
     let _ = surface.show();
     let _ = surface.set_focus();
+    wake_media_worker(app);
     Ok(())
 }
 
@@ -590,9 +660,7 @@ pub(crate) fn open_approval_surface(app: &tauri::AppHandle) -> Result<(), String
     let Some(settings) = maybe_settings else {
         return Ok(());
     };
-    let surface = app
-        .get_webview_window(LABEL)
-        .ok_or("A janela do Top Notch não está disponível.")?;
+    let surface = ensure_surface(app)?;
     surface
         .emit_to(
             EventTarget::webview_window(LABEL),
@@ -603,6 +671,7 @@ pub(crate) fn open_approval_surface(app: &tauri::AppHandle) -> Result<(), String
     let _ = surface.set_ignore_cursor_events(false);
     let _ = surface.show();
     let _ = surface.set_focus();
+    wake_media_worker(app);
     Ok(())
 }
 

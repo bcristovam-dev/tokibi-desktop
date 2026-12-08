@@ -98,6 +98,18 @@ pub(crate) struct GadgetsHubRuntimeManager {
     ai_telemetry: AiTelemetryHandle,
 }
 
+/// Envia eventos de estado e telemetria do Hub exclusivamente à WebView `main`.
+/// Evita acordar ou serializar snapshots pesados nas superfícies auxiliares (`top-notch` e `taskbar`).
+///
+/// # Parâmetros
+/// - `app`: instância da aplicação Tauri usada para rotear o evento.
+/// - `event`: nome do canal direcionado para a janela principal.
+/// - `payload`: carga serializável enviada somente para `main`.
+fn emit_main_event<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: &S) {
+    crate::performance_observability::record_targeted_ipc_emit();
+    let _ = app.emit_to("main", event, payload);
+}
+
 /// Adaptador que liga rotas aceitas pelo servidor HTTP/TLS ao motor `GadgetsHubEngine` e eventos Tauri.
 struct EngineWebhookSink {
     app: AppHandle,
@@ -658,7 +670,7 @@ impl WebhookCommandSink for EngineWebhookSink {
         if let Some(weak_srv) = self.server_ref.get() {
             if let Some(srv) = weak_srv.upgrade() {
                 let snap = self.build_snapshot_with_status(srv.current_status());
-                let _ = self.app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+                emit_main_event(&self.app, GADGETS_HUB_STATE_EVENT, &snap);
             }
         }
     }
@@ -911,7 +923,7 @@ impl GadgetsHubRuntimeManager {
                     live_signals: Some(signals),
                 }
             };
-            let _ = app_handle.emit(GADGETS_TELEMETRY_EVENT, &tick_payload);
+            emit_main_event(&app_handle, GADGETS_TELEMETRY_EVENT, &tick_payload);
             if media_changed {
                 if let Some(signals) = tick_payload.live_signals.as_ref() {
                     publish_media_playback_to_surfaces(
@@ -1039,8 +1051,8 @@ impl GadgetsHubRuntimeManager {
                 (tick_ev, full)
             };
 
-            let _ = app_for_smtc.emit(GADGETS_TELEMETRY_EVENT, &tick_payload);
-            let _ = app_for_smtc.emit(GADGETS_HUB_STATE_EVENT, &full_snap);
+            emit_main_event(&app_for_smtc, GADGETS_TELEMETRY_EVENT, &tick_payload);
+            emit_main_event(&app_for_smtc, GADGETS_HUB_STATE_EVENT, &full_snap);
             publish_media_playback_to_surfaces(
                 &app_for_smtc,
                 media_playback_state_from_signals(&full_snap.live_signals),
@@ -1077,7 +1089,7 @@ impl GadgetsHubRuntimeManager {
         ai_telemetry.set_on_change(move || {
             if let Some(mgr) = app_for_ai.try_state::<GadgetsHubRuntimeManager>() {
                 let snap = mgr.build_snapshot(&app_for_ai);
-                let _ = app_for_ai.emit(GADGETS_HUB_STATE_EVENT, &snap);
+                emit_main_event(&app_for_ai, GADGETS_HUB_STATE_EVENT, &snap);
                 mgr.webhook_server.notify_state_changed();
             }
         });
@@ -1143,7 +1155,7 @@ impl GadgetsHubRuntimeManager {
         };
         let _ = next_cfg;
         let updated = self.build_snapshot(app);
-        let _ = app.emit(GADGETS_HUB_STATE_EVENT, &updated);
+        emit_main_event(app, GADGETS_HUB_STATE_EVENT, &updated);
         let _ = self.webhook_server.notify_state_changed();
     }
 
@@ -1378,7 +1390,7 @@ impl GadgetsHubRuntimeManager {
             snap
         };
 
-        let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snapshot);
+        emit_main_event(app, GADGETS_HUB_STATE_EVENT, &snapshot);
         let _ = self.webhook_server.notify_state_changed();
         Ok(snapshot)
     }
@@ -1436,7 +1448,7 @@ fn enrich_wave2_telemetry_and_signals(
     let lyr = lyrics_cache.resolve_or_fetch(&signals.music_title, &signals.music_artist, move || {
         if let Some(mgr) = app_clone.try_state::<GadgetsHubRuntimeManager>() {
             let snap = mgr.build_snapshot(&app_clone);
-            let _ = app_clone.emit(GADGETS_HUB_STATE_EVENT, &snap);
+            emit_main_event(&app_clone, GADGETS_HUB_STATE_EVENT, &snap);
             let _ = mgr.webhook_server.notify_state_changed();
         }
         if let Some(weak_srv) = srv_clone.as_ref().and_then(|s| s.get()).and_then(|w| w.upgrade()) {
@@ -1682,7 +1694,7 @@ fn execute_deck_command_with_deps(
                 .trigger_task(&task_id, move || {
                     if let Some(mgr) = app_c.try_state::<GadgetsHubRuntimeManager>() {
                         let snap = mgr.build_snapshot(&app_c);
-                        let _ = app_c.emit(GADGETS_HUB_STATE_EVENT, &snap);
+                        emit_main_event(&app_c, GADGETS_HUB_STATE_EVENT, &snap);
                         let _ = mgr.webhook_server.notify_state_changed();
                     }
                     if let Some(weak_srv) = srv_c.as_ref().and_then(|s| s.get()).and_then(|w| w.upgrade()) {
@@ -1938,7 +1950,7 @@ pub(crate) fn notify_desktop_media_changed(app: &AppHandle) {
         };
         guard.diagnostics.clone()
     };
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(app, GADGETS_HUB_STATE_EVENT, &snap);
     publish_media_playback_to_surfaces(
         app,
         media_playback_state_from_signals(&snap.live_signals),
@@ -2035,7 +2047,7 @@ fn publish_media_playback_to_surfaces(
     state: GadgetsMediaPlaybackStateV1,
     _diagnostics: &OperationalLogger,
 ) {
-    let _ = app.emit(GADGETS_MEDIA_PLAYBACK_STATE_EVENT, &state);
+    emit_main_event(app, GADGETS_MEDIA_PLAYBACK_STATE_EVENT, &state);
 }
 
 /// Gera representação JSON sanitizada e formatada da configuração para o editor da aba `Avançado`, sem segredos.
@@ -2199,7 +2211,7 @@ pub(crate) fn save_gadgets_hub_config(
     mgr.reconfigure_webhook_listeners();
     mgr.reconfigure_network_monitoring();
     let updated = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &updated);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &updated);
     Ok(updated)
 }
 
@@ -2217,7 +2229,7 @@ pub(crate) fn reset_gadgets_hub_config(
     mgr.reconfigure_webhook_listeners();
     mgr.reconfigure_network_monitoring();
     let updated = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &updated);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &updated);
     Ok(updated)
 }
 
@@ -2277,7 +2289,7 @@ pub(crate) fn apply_gadgets_hub_json(
     mgr.reconfigure_webhook_listeners();
     mgr.reconfigure_network_monitoring();
     let updated = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &updated);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &updated);
     Ok(updated)
 }
 
@@ -2535,7 +2547,7 @@ pub(crate) fn set_gadgets_webhook_lan(
     mgr.reconfigure_webhook_listeners();
     mgr.reconfigure_network_monitoring();
     let updated = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &updated);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &updated);
     Ok(updated)
 }
 
@@ -2607,7 +2619,7 @@ pub(crate) fn set_gadgets_audio_control(
     }
     res.map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2688,7 +2700,7 @@ pub(crate) fn control_gadgets_media(
         media_playback_state_from_signals(&snap.live_signals),
         &diagnostics,
     );
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2709,7 +2721,7 @@ pub(crate) fn trigger_gadgets_companion_interact(
         guard.bump_sync_event(Some("Tokibi · Magia ao toque!"), true);
     }
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2752,7 +2764,7 @@ pub(crate) fn set_gadgets_display_brightness(
     }
     res.map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2792,7 +2804,7 @@ pub(crate) fn set_gadgets_power_plan(
     }
     res.map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2844,7 +2856,7 @@ pub(crate) fn execute_gadgets_deck_command(
     }
     res.map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2869,7 +2881,7 @@ pub(crate) async fn probe_gadgets_device_bridges(
         .await
         .map_err(|_| "gadgets_bridge_task_failed".to_owned())?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     Ok(snap)
 }
 
@@ -2924,7 +2936,7 @@ pub(crate) async fn sync_gadgets_adb_device(
     .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     let _ = mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -2957,7 +2969,7 @@ pub(crate) async fn install_adb_platform_tools(
         .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     Ok(snap)
 }
 
@@ -2991,7 +3003,7 @@ pub(crate) async fn probe_gadgets_widget_dependencies(
     .map_err(|_| "gadgets_dependency_task_failed".to_owned())?;
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     Ok(snap)
 }
 
@@ -3033,7 +3045,7 @@ pub(crate) async fn install_gadgets_widget_dependency(
     }
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     res.map(|_| snap)
 }
 
@@ -3102,7 +3114,7 @@ pub(crate) async fn install_gadgets_android_apk(
         .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     Ok(snap)
 }
 
@@ -3173,7 +3185,7 @@ pub(crate) async fn push_gadgets_esp32_frame(
     .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;
 
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     Ok(snap)
 }
 
@@ -3201,7 +3213,7 @@ pub(crate) fn refresh_gadgets_ai_telemetry(
     };
     mgr.ai_telemetry.trigger_background_refresh(true, Some(ai_cfg));
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -3252,7 +3264,7 @@ pub(crate) fn install_gadgets_ai_hooks(
         .install_hooks(&provider)
         .map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }
@@ -3279,7 +3291,7 @@ pub(crate) fn uninstall_gadgets_ai_hooks(
         .uninstall_hooks(&provider)
         .map_err(str::to_owned)?;
     let snap = mgr.build_snapshot(&app);
-    let _ = app.emit(GADGETS_HUB_STATE_EVENT, &snap);
+    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
     mgr.webhook_server.notify_state_changed();
     Ok(snap)
 }

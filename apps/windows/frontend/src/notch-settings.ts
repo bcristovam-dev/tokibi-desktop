@@ -551,8 +551,12 @@ export function setupNotchSettings(
       attributeFilter: ["aria-pressed"],
     });
   }
-  new MutationObserver(() => void syncPreviewSubscription()).observe(viewNotch, { attributes: true, attributeFilter: ["hidden"] });
-  document.addEventListener("visibilitychange", () => void syncPreviewSubscription());
+  const syncVisiblePreviewState = (): void => {
+    void syncPreviewSubscription();
+    if (!viewNotch.hidden && document.visibilityState === "visible") syncClock();
+  };
+  new MutationObserver(syncVisiblePreviewState).observe(viewNotch, { attributes: true, attributeFilter: ["hidden"] });
+  document.addEventListener("visibilitychange", syncVisiblePreviewState);
   window.addEventListener("pagehide", () => {
     if (isTauri()) void invoke("top_notch_preview_active", { active: false }).catch(() => {});
   });
@@ -572,7 +576,9 @@ export function setupNotchSettings(
   }
 
   syncClock();
-  window.setInterval(syncClock, 15_000);
+  window.setInterval(() => {
+    if (!viewNotch.hidden && document.visibilityState === "visible") syncClock();
+  }, 15_000);
   syncBackdrop();
   syncForm();
   configurePreview(preferences.topState, false, preferences.initialModule);
