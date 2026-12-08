@@ -12,8 +12,9 @@ internal sealed class WallpaperWindow : Form
 {
     private const string SceneHost = "tokibi-wallpaper.local";
     private const string SceneUri = "https://" + SceneHost + "/wallpaper.html";
+    private static readonly Color SurfaceBackdrop = Color.FromArgb(8, 11, 14);
     private readonly JsonLineProtocol protocol;
-    private readonly WebView2 browser = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly WebView2 browser = new() { Dock = DockStyle.Fill, Visible = false, DefaultBackgroundColor = SurfaceBackdrop };
     private readonly SemaphoreSlim commandGate = new(1, 1);
     private readonly System.Windows.Forms.Timer shellWatch = new() { Interval = 1200 };
     private readonly System.Windows.Forms.Timer dragWatch = new() { Interval = 42 };
@@ -53,6 +54,7 @@ internal sealed class WallpaperWindow : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
+        BackColor = SurfaceBackdrop;
         Bounds = new Rectangle(-32000, -32000, 1, 1);
         Controls.Add(browser);
         shellWatch.Tick += async (_, _) => await RefreshDesktopAsync();
@@ -397,14 +399,12 @@ internal sealed class WallpaperWindow : Form
             {
                 try
                 {
+                    var hadIcons = latestIcons is not null;
                     attachedLayer = await DesktopLayer.AttachAsync(Handle, target.Bounds);
                     waitingForLayer = false;
-                    repaired = true;
-                    lastPlaybackReport = null;
-                    latestIcons = null;
                     dragTracker.Reset();
                     lastDrag = null;
-                    StartDesktopLayoutFeed();
+                    StartDesktopLayoutFeed(resetCache: !hadIcons);
                 }
                 catch (Exception exception) when (exception is COMException or InvalidOperationException)
                 {
@@ -416,8 +416,7 @@ internal sealed class WallpaperWindow : Form
             }
 
             waitingForLayer = false;
-            EnsureBrowserSurface(forceRepaint: repaired || forceSurfaceRefresh);
-            if (repaired) lastPlaybackReport = null;
+            EnsureBrowserSurface(forceRepaint: forceSurfaceRefresh && !repaired);
             PublishArtworkQuality();
             RefreshPlayback(manuallyPaused);
             ReportPlayback();
@@ -433,14 +432,13 @@ internal sealed class WallpaperWindow : Form
     }
 
     /// <summary>Garante que o controle WebView2 ocupe a janela visível e força recomposição DWM quando necessário.</summary>
-    /// <param name="forceRepaint">Indica se a camada layered e o WebView2 devem ser invalidados imediatamente.</param>
+    /// <param name="forceRepaint">Indica se a camada layered deve ser invalidada imediatamente após evento externo.</param>
     private void EnsureBrowserSurface(bool forceRepaint)
     {
         if (IsDisposed) return;
         if (!browser.Visible) browser.Visible = true;
         if (browser.Bounds != ClientRectangle) browser.Bounds = ClientRectangle;
         if (!forceRepaint || !IsHandleCreated) return;
-        browser.Invalidate(true);
         DesktopLayer.ForceLayeredRefresh(Handle);
     }
 
@@ -540,7 +538,7 @@ internal sealed class WallpaperWindow : Form
             var core = browser.CoreWebView2 ?? throw new InvalidOperationException("renderer_unavailable");
             core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "state", paused = shouldPause }));
             animationPaused = shouldPause;
-            desktopLayoutTimer?.Change(shouldPause ? Timeout.Infinite : 0, shouldPause ? Timeout.Infinite : 900);
+            desktopLayoutTimer?.Change(shouldPause ? Timeout.Infinite : 250, shouldPause ? Timeout.Infinite : 900);
         }
         RefreshDragWatch();
     }
@@ -606,10 +604,13 @@ internal sealed class WallpaperWindow : Form
         }
     }
 
-    private void StartDesktopLayoutFeed()
+    /// <summary>Inicia ou reinicia a leitura periódica da posição dos ícones na área de trabalho.</summary>
+    /// <param name="resetCache">Quando verdadeiro, limpa o último layout serializado para forçar o próximo envio.</param>
+    private void StartDesktopLayoutFeed(bool resetCache = true)
     {
         desktopLayoutTimer?.Dispose();
-        lastDesktopLayout = null;
+        if (resetCache)
+            lastDesktopLayout = null;
         desktopLayoutTimer = new System.Threading.Timer(
             _ => PublishDesktopLayout(), null,
             animationPaused ? Timeout.Infinite : 0, animationPaused ? Timeout.Infinite : 900);
@@ -658,6 +659,8 @@ internal sealed class WallpaperWindow : Form
 
             var monitor = screen.Bounds;
             var icons = DesktopIconLayout.Capture(attachedLayer.IconViewHandle, monitor);
+            if (icons is null)
+                return;
             var message = JsonSerializer.Serialize(new { type = "desktopLayout", width = monitor.Width, height = monitor.Height, icons });
             if (message == lastDesktopLayout)
                 return;

@@ -12,6 +12,30 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 
 ---
 
+## 2026-12-08
+
+### Estabilização do wallpaper ativo na área de trabalho (`TokibiWallpaperHost`)
+- **Correção de piscadas e redesenhos em `DesktopLayer` e `WallpaperWindow`**:
+  - `DesktopLayer.Maintain` passou a verificar individualmente estilos, opacidade `LWA_ALPHA`, limites físicos do monitor e ordem Z, usando `SWP_NOACTIVATE | SWP_NOREDRAW` (com `SWP_NOMOVE | SWP_NOSIZE` / `SWP_NOZORDER` quando aplicável) em vez de aplicar `SWP_FRAMECHANGED | SWP_SHOWWINDOW` e `RedrawWindow` com `RDW_UPDATENOW` em todo reparo; `ForceLayeredRefresh` passou a usar `RDW_INVALIDATE | RDW_ALLCHILDREN` somente quando visibilidade, camada `WS_EX_LAYERED` ou geometria sofreram perda real.
+  - `WallpaperWindow` deixou de chamar `browser.Invalidate(true)` + segunda recomposição duplicada após `Maintain`, preservou `lastPlaybackReport` e o cache `lastDesktopLayout` quando os ícones já haviam sido capturados durante re-vínculo, e definiu fundo escuro `#080b0e` (`SurfaceBackdrop`) em `BackColor` e `browser.DefaultBackgroundColor` para evitar flashes claros/cinza do WinForms/WebView2.
+- **Preservação do layout de ícones em falhas transitórias do Explorer (`DesktopIconLayout`)**:
+  - `DesktopIconLayout.Capture` passou a retornar `null` quando `SysListView32` ou `IAccessible` falharem (`COMException` / falha de enumeração / nenhuma leitura resolvida com itens presentes), mantendo `PublishDesktopLayout` com a última captura válida em vez de limpar e redesenhar os grupos na tela. Adicionado desempate por `Id` na ordenação dos ícones.
+- **Cobertura e pausa automática (`DesktopCoverage` e `wallpaper.html`)**:
+  - `DesktopCoverage.IsCovered` passou a ignorar janelas ocultas (`!IsWindowVisible`) ou mascaradas pelo DWM (`DWMWA_CLOAKED`), usando buffer local por chamada.
+  - `wallpaper.html` deixou de reconstruir `#desktop-layout` e `#desktop-labels` (`renderDesktopLayout()`) apenas por alternância de pausa/retomada quando tema, folga e títulos não mudaram, e `WallpaperWindow.RefreshPlayback` passou a retomar `desktopLayoutTimer` com atraso inicial de `250 ms`.
+- **Arquivos principais**:
+  - `apps/windows/platform/windows/TokibiWallpaperHost/DesktopLayer.cs`
+  - `apps/windows/platform/windows/TokibiWallpaperHost/DesktopCoverage.cs`
+  - `apps/windows/platform/windows/TokibiWallpaperHost/DesktopIconLayout.cs`
+  - `apps/windows/platform/windows/TokibiWallpaperHost/WallpaperWindow.cs`
+  - `apps/windows/platform/windows/TokibiWallpaperHost/wallpaper.html`
+- **Checks executados após a última edição de código**:
+  - `dotnet build apps/windows/platform/windows/TokibiWallpaperHost/TokibiWallpaperHost.csproj --configuration Debug --no-restore -p:NuGetAudit=false` → exit `0` (`0 Aviso(s)`, `0 Erro(s)`).
+  - `npm --prefix apps/windows run host:publish` → exit `0` (`TokibiWallpaperHost.exe` publicado em `publish/win-x64/`).
+  - `npm --prefix apps/windows run check` → exit `0` (`tsc --noEmit`).
+  - Validação de sintaxe JS inline em `wallpaper.html` (`WALLPAPER_HTML_JS_OK`) → exit `0`.
+  - `git diff --check` → exit `0`.
+
 ## 2026-12-07
 
 ### Marco base no Git
@@ -20,7 +44,7 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 ### Pareamento USB Android e Companion `0.1.6`
 - **Fluxo USB guiado em 1 clique**: checklist em 4 etapas no Gadgets Hub (Driver ADB no PC, Cabo USB & Depuração USB, App Tokibi Companion e Túnel USB local), instalação do `platform-tools` via `winget.exe`, auto-detecção USB e sincronização via `sync_gadgets_adb_device` com fallback automático para conflito de assinatura (`install_apk_with_signature_fallback`).
 - **Correção de autenticação em loopback (`127.0.0.1`)**: `webhook_server.rs`, `MainActivity.kt` e `apps/mobile/src/main.ts` alinhados para não enviar nem exigir Bearer token obsoleto em conexões locais via túnel USB ADB.
-- **Build Companion `0.1.6`**: bundle mobile gerado (`apps/mobile/src/main.ts` -> `apps/android/app/src/main/assets/mobile/mobile.js` e `apps/windows/src-tauri/generated-mobile/mobile.js`), versão atualizada em `apps/android/app/build.gradle.kts` (`versionCode = 13`) e APK empacotado em `apps/windows/src-tauri/resources/tokibi-companion.apk`.
+- **Build Companion `0.1.7`**: bundle mobile regenerado (`apps/mobile/src/main.ts` -> `apps/android/app/src/main/assets/mobile/mobile.js` e `apps/windows/src-tauri/generated-mobile/mobile.js`) espelhando na íntegra os cards `steam-library` e `steam-playing` (banner destaque `● JOGANDO AGORA` com capa blur e `GPU/CPU`, miniaturas de capa em todas as linhas, tamanho em disco e preenchimento `flex:1`), `MAX_API_RESPONSE_BYTES` ampliado para `1_048_576` (`1 MiB`) em `MainActivity.kt` para evitar truncamento de JSON com múltiplas capas em base64, versão atualizada em `apps/android/app/build.gradle.kts` (`versionCode = 14`, `0.1.7`), `.apk` recompilado via Gradle, copiado para `apps/windows/src-tauri/resources/tokibi-companion.apk` (`1.165.838` bytes) e atualizado via `adb install -r` no dispositivo conectado (`ZF523PFLP8`).
 - **Arquivos principais**:
   - `apps/windows/src-tauri/src/platform/windows/device_bridges.rs`
   - `apps/windows/src-tauri/src/platform/windows/webhook_server.rs`
@@ -28,6 +52,7 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
   - `apps/windows/src-tauri/src/wallpaper.rs`
   - `apps/windows/src-tauri/permissions/desktop.toml`
   - `apps/windows/frontend/src/services/gadgets-hub.ts`
+  - `apps/android/app/build.gradle.kts`
   - `apps/android/app/src/main/java/com/tokibi/companion/MainActivity.kt`
   - `apps/mobile/src/main.ts`
   - `docs/seguranca/gadgets-hub.md`
@@ -35,7 +60,7 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 ### Gadgets Hub — Paleta Notch, organização de telas e correções de UI
 - **Paleta padrão Notch**: tokens visuais do Gadgets Hub alinhados ao tema Notch (`--frame: #080809`, `--surface: #111113`, `--surface-raised: #19191c`, `--line: #2c2b2e`, `--text: #f1ede6`, `--muted: #afabb2`, `--accent: #e2bd83`) em `gadgets-hub-module.css`.
 - **Reorganização estrutural e janela**: janela mínima ajustada para `1280×1020` em `tauri.conf.json`; melhoria da distribuição em duas colunas em `Geral › Dispositivos` (cards `Android via Cabo USB`, `Bridge ESP32-S3`, subcard colapsável `Opções avançadas` e `Dispositivos Registrados & Permissões`), além de atualização in-place sem perda de foco durante eventos de telemetria/clima.
-- **Correções de layout e sliders**: corrigido colapso vertical das linhas de adaptadores em `Ping & Rede` (layout flex vertical com altura mínima) e sincronização exata de `--range-fill` nos controles deslizantes (`syncRangeFill` / `syncAllRangeFills` e evento delegado de `input`).
+- **Correções de layout, sliders e renomeação de página**: corrigido colapso vertical das linhas de adaptadores em `Ping & Rede` (layout flex vertical com altura mínima), sincronização exata de `--range-fill` nos controles deslizantes (`syncRangeFill` / `syncAllRangeFills` e evento delegado de `input`) e corrigida a edição de nome da página (`#gh-inp-page-name` em `gadgets-hub-module.ts`: atualização em tempo real no evento `input`, commit com `Enter`, `Escape` para restaurar e eliminação do `renderModule()` síncrono no `change` que destruía o botão `Salvar` antes do clique, com flush automático em `persistCurrentConfig`).
 - **Arquivos principais**:
   - `apps/windows/frontend/src/components/gadgets-hub-module.ts`
   - `apps/windows/frontend/src/components/gadgets-hub-sections.ts`
@@ -106,12 +131,60 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
   - `apps/windows/frontend/src/styles/gadgets-hub-module.css`
   - `docs/seguranca/gadgets-hub.md`
 
+### Gadgets Hub & Notch — Detecção Local da Steam, Mídia Híbrida e Widget `steam-playing`
+- **Coletor nativo Windows Steam sem chave de API (`steam_telemetry.rs`)**: leitura segura somente em `KEY_READ` de `HKCU\Software\Valve\Steam` (`RunningAppID`, `SteamPath`), parsers de `libraryfolders.vdf`, `appmanifest_<AppID>.acf` e `localconfig.vdf` em `crates/tokibi-core/src/gadgets_hub.rs` com limites rígidos de tamanho e rejeição de caminhos UNC, além de varredura ampliada de capas locais em `appcache/librarycache/<AppID>/` (inclui subpastas com hash, prefixos `<AppID>_*` e `.png`/`.jpg` com priorização de `header`/`capsule` antes de `icon`/`logo`) reamostradas para JPEG compacto (`<= 12 KiB` em bytes / `<= 16 KiB` base64) via `transcode_image_bytes_to_jpeg_data_url` (`gadgets_media_smtc.rs`).
+- **Mídia híbrida no Notch e no widget `media`**: quando nenhuma música/vídeo SMTC estiver tocando e `showSteamInMedia` (`#notch-show-steam`, padrão ligado) estiver ativo, `media_smtc.rs` publica o jogo aberto (`activityKind: "game"`) com capa e cronômetro de sessão na cápsula e popover do Notch (`notch-media.ts`, `notch-settings.ts`, `tokibi-top-notch-preview.html`) e no widget `Tocando agora` (Desktop, Mobile e ESP32-S3).
+- **Novo widget `steam-playing` ("Jogando agora · Steam"), `steam-library`, `steam` ("Amigos do Steam") e `steam-activity` ("Atividade de amigos do Steam")**: catálogo ampliado para `133` widgets (`WIDGET_CATALOG_META`), renderização dedicada nos widgets Desktop (`gadgets-hub-live-preview.ts`) e Mobile (`apps/mobile/src/main.ts`) colocando o jogo em execução como painel hero dominante (`flex:1`) com capa ampla (`114×66` px) + fundo translúcido desfocado, `#AppID`, cronômetro de sessão, horas totais, tamanho em disco, barra HUD gamer com telemetria ao vivo (`GPU · VRAM`, `CPU · °C`, `RAM` e `Rede/Ping`) e prateleira compacta em 2 colunas no rodapé para os títulos recentes (`Pronto`); `steam` e `steam-activity` redesenhados com avatares de status, miniaturas de capa reaproveitadas do cache local quando há correspondência, selo `Prévia Web API`, timeline de alertas e novas opções configuráveis (`sort`, `showCover`, `showStatusChip`, `events`, `showTimestamps`, `compact`) em `gadgets-hub-catalog.ts`, além de abertura opcional validada por manifesto local (`launch_gadgets_steam_game` via `steam://rungameid/<u32>`) e suporte no framebuffer `ESP32-S3` (`crates/tokibi-core/src/esp32_rgb565.rs`).
+- **Arquivos principais**:
+  - `crates/tokibi-contracts/src/gadgets_hub.rs`
+  - `crates/tokibi-core/src/gadgets_hub.rs`
+  - `crates/tokibi-core/src/esp32_rgb565.rs`
+  - `apps/windows/src-tauri/src/platform/windows/steam_telemetry.rs`
+  - `apps/windows/src-tauri/src/platform/windows/gadgets_media_smtc.rs`
+  - `apps/windows/src-tauri/src/gadgets_hub_engine.rs`
+  - `apps/windows/src-tauri/src/media_smtc.rs`
+  - `apps/windows/src-tauri/src/top_notch.rs`
+  - `apps/windows/src-tauri/src/lib.rs`
+  - `apps/windows/src-tauri/src/wallpaper.rs`
+  - `apps/windows/src-tauri/permissions/desktop.toml`
+  - `apps/windows/frontend/index.html`
+  - `apps/windows/frontend/src/notch-media.ts`
+  - `apps/windows/frontend/src/notch-settings.ts`
+  - `previews/tokibi-notch/tokibi-top-notch-preview.html`
+  - `apps/windows/frontend/src/state/gadgets-hub.ts`
+  - `apps/windows/frontend/src/state/gadgets-hub-catalog.ts`
+  - `apps/windows/frontend/src/services/gadgets-hub.ts`
+  - `apps/windows/frontend/src/components/gadgets-hub-live-preview.ts`
+  - `apps/windows/frontend/src/components/gadgets-hub-module.ts`
+  - `apps/mobile/src/main.ts`
+  - `apps/android/app/src/main/assets/mobile/mobile.js`
+  - `apps/windows/src-tauri/generated-mobile/mobile.js`
+  - `docs/seguranca/gadgets-hub.md`
+
+### Plano arquitetural e prévia interativa — ESP32-S3 Deck (`agents-deck` + Tamagotchi 3D + Gadgets)
+- **Documento de arquitetura e guia Tripo3D.ai + Blender**: criado [`docs/esp32-s3-agents-deck-tamagotchi.md`](docs/esp32-s3-agents-deck-tamagotchi.md) detalhando o encaixe do `brushknight/agents-deck` sobre os módulos existentes no `tokibi-desktop` (`ai_telemetry.rs`, `agent.rs`, `gadgets_hub_engine.rs`, `esp32_rgb565.rs`, `device_bridges.rs`), a adição da 6ª aba principal (`#tab-esp32-deck`), a migração do firmware `ES3C35P` e do flasher do `tokibi-dock-ai` com `Esp32PortCoordinator` e protocolo bidirecional `TKB2`, além de guia completo para iniciantes do pipeline `Tripo3D.ai -> Blender -> Three.js (.glb) + microSD (.tkb)`.
+- **Prévia HTML interativa**: criado [`previews/esp32-agents-deck/esp32-agents-deck-preview.html`](previews/esp32-agents-deck/esp32-agents-deck-preview.html) com recorte transparente do Companion 3D em `previews/esp32-agents-deck/assets/companion-tripo3d.png`, diagrama SVG clicável, shell no tema Notch com as 6 abas e emulador interativo da placa `ES3C35P (480×320)` com retorno simulado `ESP32 → PC`.
+- **Arquivos atualizados**:
+  - `docs/esp32-s3-agents-deck-tamagotchi.md`
+  - `docs/README.md`
+  - `previews/esp32-agents-deck/esp32-agents-deck-preview.html`
+  - `previews/esp32-agents-deck/assets/companion-tripo3d.png`
+  - `previews/README.md`
+- **Verificações da entrega**: sintaxe do script embutido validada com `node` (`JS syntax OK, chars: 25490`) e imagem recortada conferida via leitura; inspeção visual no navegador ficou pendente porque o `chrome_devtools` não encontrou `DevToolsActivePort` ativo no ambiente.
+
+### Migração da documentação `agents-deck` para PT-BR (`docs/referencias/agents-deck-esp32-s3/`)
+- **Tradução integral para PT-BR**: migrados os manuais de `H:\.Projetos\agents-deck-main\agents-deck-main\docs` (e `README.md`) para [`docs/referencias/agents-deck-esp32-s3/`](docs/referencias/agents-deck-esp32-s3/README.md), cobrindo `README.md`, `dispositivos.md`, `funcionalidades.md`, `poses-dos-pets.md`, `gravacao-firmware.md`, `instalacao.md`, `protocolo-api.md`, `mcp.md`, `harnesses.md`, `app-celular.md`, `releases.md`, `roadmap.md`, `link/protocolo-deck-link.md` e `link/novo-dispositivo.md`.
+- **Referências visuais preservadas localmente**: copiadas as `61` imagens oficiais de `docs/images/` (incluindo `devices/*.png`, `critters-v2.png`, `grow-stages-v1.png`, `web-board-v5.png`, `web-needs-you-v5.png`, `panel-*.png` e `settings-*.png`) para `docs/referencias/agents-deck-esp32-s3/images/` com links relativos atualizados nos documentos.
+- **Índices atualizados**: referenciados em `docs/README.md` e `docs/esp32-s3-agents-deck-tamagotchi.md`.
+
 ### Documentação persistente e fluxo de commit
 - Criado `dev_diary.md` na raiz do repositório e atualizados `AGENTS.md`, `handoff.md` e `dev_diary.md` para definir o `dev_diary.md` como fonte oficial na geração de mensagens de commit (em vez de `handoff.md`).
 
 ### O que foi conferido
-- `cargo test --manifest-path crates/tokibi-core/Cargo.toml gadgets_hub` — `8 passed; 0 failed` (`permit_list_dependencias_widgets_valida_ids_e_urls_https` e `opcoes_de_widget_sanitizam_chaves_invalidas_e_preservam_textos_longos` incluídos).
-- `cargo check --manifest-path apps/windows/src-tauri/Cargo.toml` — passou (`exit 0`, `0.44s` após todas as edições Rust).
-- `npm --prefix apps/windows run build` (`tsc --noEmit && vite build`) — passou (`exit 0`, `503` módulos transformados em `8.59s`).
-- Build do Companion Android (`node apps\mobile\build-mobile.mjs` + Gradle `assembleDebug`) — APK `0.1.6` gerado e atualizado em `apps/windows/src-tauri/resources/tokibi-companion.apk`.
+- `cargo test --manifest-path crates/tokibi-core/Cargo.toml gadgets_hub` — `9 passed; 0 failed` (inclui `parsers_steam_locais_extraem_bibliotecas_manifestos_e_horas` e contagem `133`).
+- `cargo check --manifest-path apps/windows/src-tauri/Cargo.toml` — passou sem warnings (`exit 0`).
+- `npm --prefix apps/windows run build` (`tsc --noEmit && vite build`) — passou (`exit 0`, `503` módulos transformados em `2.21s`).
+- `npx --prefix apps/windows tsc -p apps/mobile/tsconfig.json --noEmit` — passou (`exit 0`).
+- `node apps/mobile/build-mobile.mjs` — bundle Mobile atualizado (`TOKIBI_MOBILE_BUNDLE_BUILT`).
+- `gradle.bat --project-dir apps\android --no-daemon assembleDebug` — `BUILD SUCCESSFUL in 14s` (`versionCode = 14` / `0.1.7`, `1.302.670` bytes) + `adb -s ZF523PFLP8 install -r apps\windows\src-tauri\resources\tokibi-companion.apk` (`Success`).
 - `git diff --check` — passou (`exit 0`).

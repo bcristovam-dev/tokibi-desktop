@@ -363,8 +363,13 @@
         if (typeof message.paused === "boolean") world.dataset.paused = String(message.paused);
         if (typeof message.reducedMotion === "boolean") world.dataset.reduced = String(message.reducedMotion);
         syncMotion();
-        let layoutChanged = priorTheme !== world.dataset.theme || wasAnimated !== canAnimate();
-        if (!canAnimate() || priorTheme !== world.dataset.theme) clearDrag();
+        let layoutChanged = priorTheme !== world.dataset.theme;
+        if (!canAnimate() || priorTheme !== world.dataset.theme) {
+          // Descarta apenas a prévia de arraste em curso sem reconstruir os grupos estáveis ao pausar ou retomar.
+          const hadDrag = Boolean(dragPreview);
+          clearDrag();
+          if (hadDrag && !layoutChanged) renderTerrain();
+        }
         if (Number.isInteger(message.clearance) && message.clearance >= 8 && message.clearance <= 40) {
           world.dataset.clearance = String(message.clearance);
           layoutChanged = true;

@@ -43,21 +43,22 @@ internal static class DesktopIconLayout
         [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2, ArraySubType = UnmanagedType.Struct)] object[] children,
         out int obtained);
 
-    /// <summary>Captura os itens visíveis e omite chaves ambíguas para evitar atribuir títulos ao grupo errado.</summary>
+    /// <summary>Captura os itens visíveis, omitindo chaves ambíguas e devolvendo nulo quando a leitura do Explorer falhar.</summary>
     /// <param name="iconView">Janela de ícones da sessão atual do Explorer.</param>
     /// <param name="monitor">Limites físicos usados para projetar o layout no monitor.</param>
-    public static IReadOnlyList<DesktopIconBounds> Capture(IntPtr iconView, Rectangle monitor)
+    /// <returns>Lista ordenada de ícones visíveis ou <c>null</c> quando o Explorer não puder ser lido com segurança.</returns>
+    public static IReadOnlyList<DesktopIconBounds>? Capture(IntPtr iconView, Rectangle monitor)
     {
         if (iconView == IntPtr.Zero || monitor.Width <= 0 || monitor.Height <= 0)
-            return Array.Empty<DesktopIconBounds>();
+            return null;
 
         var listView = FindWindowEx(iconView, IntPtr.Zero, "SysListView32", null);
         if (listView == IntPtr.Zero)
-            return Array.Empty<DesktopIconBounds>();
+            return null;
 
         var interfaceId = AccessibleInterface;
         if (AccessibleObjectFromWindow(listView, ClientObjectId, ref interfaceId, out var accessible) < 0)
-            return Array.Empty<DesktopIconBounds>();
+            return null;
 
         try
         {
@@ -67,24 +68,30 @@ internal static class DesktopIconLayout
 
             var children = new object[count];
             var enumeration = AccessibleChildren(accessible, 0, count, children, out var obtained);
-            if (enumeration < 0 && obtained == 0)
-                return Array.Empty<DesktopIconBounds>();
+            if (enumeration < 0 || obtained <= 0)
+                return null;
 
             var icons = new List<DesktopIconBounds>(count);
             var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-            // Enumera até 512 ícones e conta também os nomes iguais que estão fora deste monitor.
-            for (var index = 0; index < Math.Clamp(obtained, 0, count); index++)
+            var limit = Math.Clamp(obtained, 0, count);
+            var resolved = 0;
+            // Enumera até 512 ícones, conta duplicatas fora do monitor e confirma ao menos uma leitura válida.
+            for (var index = 0; index < limit; index++)
             {
                 var child = children[index];
-                TryAddChildLocation(accessible, child, monitor, icons, seen);
+                if (TryAddChildLocation(accessible, child, monitor, icons, seen))
+                    resolved++;
             }
 
+            if (resolved == 0)
+                return null;
+
             return icons.Select(icon => icon.Id is { } id && seen[id] > 1 ? icon with { Id = null } : icon)
-                .OrderBy(icon => icon.Y).ThenBy(icon => icon.X).ToArray();
+                .OrderBy(icon => icon.Y).ThenBy(icon => icon.X).ThenBy(icon => icon.Id, StringComparer.Ordinal).ToArray();
         }
         catch (Exception exception) when (exception is COMException or ArgumentException or InvalidCastException)
         {
-            return Array.Empty<DesktopIconBounds>();
+            return null;
         }
         finally
         {
@@ -121,13 +128,14 @@ internal static class DesktopIconLayout
     /// <param name="monitor">Área física de recorte da captura.</param>
     /// <param name="icons">Ícones visíveis produzidos pela enumeração.</param>
     /// <param name="seen">Contagem das chaves na enumeração, inclusive fora do recorte.</param>
-    private static void TryAddChildLocation(IAccessible parent, object? child, Rectangle monitor, List<DesktopIconBounds> icons, Dictionary<string, int> seen)
+    /// <returns><c>true</c> quando a geometria do item foi lida com sucesso (mesmo fora deste monitor).</returns>
+    private static bool TryAddChildLocation(IAccessible parent, object? child, Rectangle monitor, List<DesktopIconBounds> icons, Dictionary<string, int> seen)
     {
         try
         {
             var source = child as IAccessible ?? parent;
             var item = child is IAccessible ? 0 : child is int childId && childId > 0 ? childId : -1;
-            if (item < 0) return;
+            if (item < 0) return false;
             string? id = null;
             var selected = false;
             try
@@ -143,10 +151,12 @@ internal static class DesktopIconLayout
             catch (COMException) { /* A geometria ainda pode estar disponível. */ }
             source.accLocation(out var left, out var top, out var width, out var height, item);
             AddVisibleIcon(icons, new Rectangle(left, top, width, height), monitor, id, selected);
+            return true;
         }
         catch (Exception exception) when (exception is COMException or ArgumentException or InvalidCastException)
         {
-            // Some Explorer children are transient or do not expose a location.
+            // Alguns filhos do Explorer são transitórios ou não expõem geometria durante atualizações da vista.
+            return false;
         }
         finally
         {

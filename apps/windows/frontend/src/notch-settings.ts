@@ -29,6 +29,7 @@ export interface NotchPreferences {
   bottomMode: NotchOpenMode;
   bottomPosition: NotchBottomPosition;
   initialModule: NotchModuleId;
+  showSteamGame: boolean;
 }
 
 type PreviewScene = "rest" | "top" | "bottom" | "both";
@@ -59,6 +60,7 @@ export const DEFAULT_NOTCH_PREFERENCES: NotchPreferences = {
   bottomMode: "click",
   bottomPosition: "side",
   initialModule: "music",
+  showSteamGame: true,
 };
 
 /**
@@ -83,6 +85,7 @@ export function parseNotchPreferences(raw: unknown): NotchPreferences {
     bottomMode: value.bottomMode === "hover" ? "hover" : "click",
     bottomPosition,
     initialModule,
+    showSteamGame: typeof value.showSteamGame === "boolean" ? value.showSteamGame : DEFAULT_NOTCH_PREFERENCES.showSteamGame,
   };
 }
 
@@ -117,6 +120,7 @@ export function setupNotchSettings(
   const bottomMode = form.querySelector<HTMLSelectElement>("#notch-bottom-mode")!;
   const bottomPosition = form.querySelector<HTMLSelectElement>("#notch-bottom-position")!;
   const moduleSelect = form.querySelector<HTMLSelectElement>("#notch-initial-module")!;
+  const showSteamToggle = form.querySelector<HTMLInputElement>("#notch-show-steam");
   const status = form.querySelector<HTMLOutputElement>("#notch-status")!;
 
   const capsule = createTaskbarCapsule("notch-bottom-preview");
@@ -221,7 +225,9 @@ export function setupNotchSettings(
 
   /** Atualiza o subtítulo do cartão com o estado real da mídia em execução. */
   function updateMediaStatus(snapshot: TopNotchMediaSnapshot): void {
-    if (snapshot.available && snapshot.playing) {
+    if (snapshot.available && snapshot.activityKind === "game") {
+      previewStatus.textContent = `Jogando · Steam — ${snapshot.title || "Jogo em execução"}`;
+    } else if (snapshot.available && snapshot.playing) {
       previewStatus.textContent = `Ao vivo · ${formatMediaSourceLabel(snapshot.provider)} — ${snapshot.title || "Mídia em reprodução"}`;
     } else if (snapshot.available) {
       previewStatus.textContent = `Pausado · ${formatMediaSourceLabel(snapshot.provider)} — ${snapshot.title || "Mídia pausada"}`;
@@ -366,6 +372,7 @@ export function setupNotchSettings(
     bottomMode.value = preferences.bottomMode;
     bottomPosition.value = preferences.bottomPosition;
     moduleSelect.value = preferences.initialModule;
+    if (showSteamToggle) showSteamToggle.checked = preferences.showSteamGame;
     renderControls();
   }
 
@@ -379,6 +386,7 @@ export function setupNotchSettings(
       enabled: preferences.topEnabled,
       presentation: preferences.topState,
       initialModule: preferences.initialModule,
+      showSteamInMedia: preferences.showSteamGame,
     };
     const update = runtimeUpdate
       .then(() => invoke<void>("top_notch_set", settings))
@@ -503,6 +511,7 @@ export function setupNotchSettings(
       bottomMode: bottomMode.value,
       bottomPosition: bottomPosition.value,
       initialModule: moduleSelect.value,
+      showSteamGame: showSteamToggle ? showSteamToggle.checked : true,
     }));
     configurePreview(
       event.target === topState || event.target === topEnabled ? preferences.topState : undefined,
@@ -511,7 +520,7 @@ export function setupNotchSettings(
     );
     status.value = "Preferências atualizadas";
     onSave("Preferências do Notch salvas.");
-    if (event.target === topState || event.target === topEnabled || event.target === moduleSelect) syncTopNotchRuntime();
+    if (event.target === topState || event.target === topEnabled || event.target === moduleSelect || event.target === showSteamToggle) syncTopNotchRuntime();
   });
 
   // O formulário é restaurado somente após o navegador voltar aos valores padrão.

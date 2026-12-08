@@ -276,6 +276,14 @@ export async function openGadgetsDependencyUrl(dependencyId: string): Promise<vo
   await invoke<void>("open_gadgets_dependency_url", { dependencyId });
 }
 
+/** Inicia um jogo Steam previamente detectado na biblioteca local do Windows (`steam://rungameid/<appId>`).
+ * @param appId Identificador numérico oficial do jogo na Steam (entrada).
+ * @returns Título do jogo iniciado quando confirmado pelo Windows.
+ */
+export async function launchGadgetsSteamGame(appId: number): Promise<string> {
+  return await invoke<string>("launch_gadgets_steam_game", { appId });
+}
+
 /** Ticket efêmero de pareamento por QR Code emitido em RAM pelo backend Rust (`120 s`). */
 export interface GadgetsQrPairingTicket {
   code: string;

@@ -529,6 +529,35 @@ export interface GadgetsGithubSummary {
   updatedAtEpoch?: number | null;
 }
 
+/** Jogo Steam atualmente em execução detectado localmente pelo Registro Windows (`RunningAppID`). */
+export interface GadgetsSteamActiveGame {
+  appId: number;
+  title: string;
+  coverDataUrl?: string | null;
+  sessionSec: number;
+  playtimeMinutes: number;
+  stateLabel: string;
+}
+
+/** Jogo instalado na biblioteca local da Steam listado a partir dos manifestos `.acf`/`.vdf`. */
+export interface GadgetsSteamGameItem {
+  appId: number;
+  title: string;
+  coverDataUrl?: string | null;
+  playtimeMinutes: number;
+  lastPlayedEpoch: number;
+  sizeOnDiskMb: number;
+  runningNow: boolean;
+}
+
+/** Estado local da Steam (cliente instalado, jogo ativo agora e jogos recentes). */
+export interface GadgetsSteamRuntime {
+  steamInstalled: boolean;
+  installedCount: number;
+  activeGame?: GadgetsSteamActiveGame | null;
+  recentGames: GadgetsSteamGameItem[];
+}
+
 /** Estado de instalação opt-in e recebimento ao vivo dos hooks de clientes CLI. */
 export interface GadgetsAiHookStatus {
   provider: string;
@@ -639,6 +668,7 @@ export interface GadgetsLiveSignals {
   githubSummary?: GadgetsGithubSummary;
   aiHooks?: GadgetsAiHookStatus[];
   aiLastRefreshEpoch?: number | null;
+  steamRuntime?: GadgetsSteamRuntime;
 }
 
 /** Telemetria de uma unidade fixa montada localmente (`C:`, `D:`, ...). */

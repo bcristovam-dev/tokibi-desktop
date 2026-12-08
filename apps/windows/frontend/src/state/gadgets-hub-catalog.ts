@@ -731,7 +731,15 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "showSteamGame",
+        "label": "Mostrar jogo da Steam quando não houver música tocando",
+        "type": "bool",
+        "default": true,
+        "hint": "Exibe o jogo ativo na Steam com capa e cronômetro enquanto nenhuma mídia SMTC estiver ativa."
+      }
+    ]
   },
   {
     "type": "lyrics",
@@ -1077,6 +1085,29 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Mostrar amigos offline",
         "type": "bool",
         "default": false
+      },
+      {
+        "key": "sort",
+        "label": "Ordenar lista por",
+        "type": "select",
+        "default": "ingame",
+        "choices": [
+          { "value": "ingame", "label": "Em jogo primeiro" },
+          { "value": "status", "label": "Status (online / ausente)" },
+          { "value": "name", "label": "Ordem alfabética" }
+        ]
+      },
+      {
+        "key": "showCover",
+        "label": "Mostrar capa do jogo atual",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showStatusChip",
+        "label": "Mostrar resumo de online no topo",
+        "type": "bool",
+        "default": true
       }
     ]
   },
@@ -1093,7 +1124,88 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador / API",
     "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "events",
+        "label": "Eventos exibidos no feed",
+        "type": "select",
+        "default": "all",
+        "choices": [
+          { "value": "all", "label": "Todos (jogos + presença)" },
+          { "value": "games", "label": "Apenas início/fim de jogos" },
+          { "value": "presence", "label": "Apenas online / offline" }
+        ]
+      },
+      {
+        "key": "showTimestamps",
+        "label": "Mostrar tempo decorrido",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "compact",
+        "label": "Modo compacto",
+        "type": "bool",
+        "default": false
+      }
+    ]
+  },
+  {
+    "type": "steam-playing",
+    "cat": "Computador",
+    "name": "Jogando agora · Steam",
+    "desc": "Detecta em tempo real o jogo aberto na Steam com capa oficial, tempo de sessão, horas totais, GPU/CPU e atalho rápido.",
+    "w": 6,
+    "h": 4,
+    "minW": 3,
+    "minH": 2,
+    "wave": "Onda 2 · Telemetria & Deck Windows",
+    "status": "Nativo Windows (Steam local)",
+    "source": "Módulo Windows (Registro Steam + manifestos `.acf`/`.vdf` + GPU/CPU)",
+    "espFit": "Compacto OK",
+    "options": [
+      {
+        "key": "showCover",
+        "label": "Exibir capa oficial do jogo",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showSessionTimer",
+        "label": "Mostrar cronômetro da sessão atual",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showPlaytime",
+        "label": "Mostrar horas totais jogadas",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "showHardwareStats",
+        "label": "Exibir carga de GPU, VRAM e CPU durante o jogo",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "idleBehavior",
+        "label": "Quando nenhum jogo estiver em execução",
+        "type": "select",
+        "default": "recent",
+        "choices": [
+          { "value": "recent", "label": "Mostrar último jogo jogado" },
+          { "value": "launcher", "label": "Mostrar últimos 3 jogos para abrir" },
+          { "value": "waiting", "label": "Aguardar próxima partida" }
+        ]
+      },
+      {
+        "key": "allowLaunch",
+        "label": "Permitir abrir jogo selecionado com 1 clique pelo card",
+        "type": "bool",
+        "default": false
+      }
+    ]
   },
   {
     "type": "steam-library",
@@ -5625,6 +5737,9 @@ export const GADGETS_WIDGET_DEPENDENCIES_BY_TYPE: Readonly<Record<string, readon
   ],
   steam: [
     { id: "steam", required: true, reason: "Integra status de jogos com o cliente Steam e Steam Web API." },
+  ],
+  "steam-playing": [
+    { id: "steam", required: true, reason: "Detecta jogos instalados e partidas ativas direto dos arquivos locais da Steam." },
   ],
   "steam-activity": [
     { id: "steam", required: true, reason: "Integra alertas recentes com o cliente Steam e Steam Web API." },

@@ -108,6 +108,10 @@ pub enum Module {
     Routines,
 }
 
+fn default_true_flag() -> bool {
+    true
+}
+
 /// Preferências validadas que a janela flutuante consome ao iniciar ou atualizar.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +119,9 @@ pub struct Settings {
     pub enabled: bool,
     pub presentation: Presentation,
     pub initial_module: Module,
+    /// Permite exibir jogo Steam em execução na cápsula quando nenhuma música/vídeo estiver tocando.
+    #[serde(default = "default_true_flag")]
+    pub show_steam_in_media: bool,
 }
 
 /// Define a configuração inicial oculta até o renderer principal aplicar preferências persistidas.
@@ -124,8 +131,16 @@ impl Default for Settings {
             enabled: false,
             presentation: Presentation::Auto,
             initial_module: Module::Music,
+            show_steam_in_media: true,
         }
     }
+}
+
+/// Informa se a exibição automática de jogos da Steam nas superfícies de mídia do Notch está ligada.
+pub(crate) fn steam_in_media_enabled(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TopNotchState>()
+        .and_then(|s| s.0.lock().ok().map(|cfg| cfg.show_steam_in_media))
+        .unwrap_or(true)
 }
 
 /// Guarda as preferências de sessão compartilhadas entre a janela principal e o Top Notch.
@@ -322,12 +337,14 @@ pub fn top_notch_set(
     enabled: bool,
     presentation: Presentation,
     initial_module: Module,
+    show_steam_in_media: Option<bool>,
 ) -> Result<(), String> {
     require_main(&window)?;
     let settings = Settings {
         enabled,
         presentation,
         initial_module,
+        show_steam_in_media: show_steam_in_media.unwrap_or(true),
     };
     *state.0.lock().map_err(|error| error.to_string())? = settings.clone();
     let surface = window
@@ -519,10 +536,12 @@ pub fn top_notch_layout(
 /// # Parâmetros
 /// - `app`: instância da aplicação Tauri usada para atualizar o estado compartilhado e focar a janela.
 pub(crate) fn open_agent_surface(app: &tauri::AppHandle) -> Result<(), String> {
+    let prev_show_steam = steam_in_media_enabled(app);
     let settings = Settings {
         enabled: true,
         presentation: Presentation::Open,
         initial_module: Module::Routines,
+        show_steam_in_media: prev_show_steam,
     };
     if let Some(state) = app.try_state::<TopNotchState>() {
         if let Ok(mut guard) = state.0.lock() {

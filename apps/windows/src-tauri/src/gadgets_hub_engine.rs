@@ -1411,6 +1411,9 @@ fn enrich_wave2_telemetry_and_signals(
     let (fg_app, fg_title) = telemetry.current_foreground_app();
     signals.foreground_app = fg_app;
     signals.foreground_title = fg_title;
+    if let Some(steam_h) = app.try_state::<crate::steam_telemetry::SteamTelemetryHandle>() {
+        signals.steam_runtime = steam_h.probe();
+    }
 
     dev_tasks.sync_server_statuses(
         webhook_status.loopback_active,
@@ -3051,6 +3054,28 @@ pub(crate) fn open_gadgets_dependency_url(
     let spec = lookup_widget_dependency_spec(&dependency_id)
         .ok_or_else(|| "unknown_widget_dependency".to_owned())?;
     open_validated_external_url(spec.download_url).map_err(str::to_owned)
+}
+
+/// Inicia um jogo Steam instalado localmente via protocolo seguro `steam://rungameid/<app_id>` validado no coletor.
+///
+/// # Parâmetros
+/// - `window`: janela principal Tauri autorizada pela política `main-only` (entrada).
+/// - `app`: handle global para consultar a lista de manifestos Steam locais detectados (entrada).
+/// - `app_id`: identificador numérico positivo do jogo alvo (`> 0`, entrada).
+///
+/// # Retorno
+/// Título do jogo iniciado quando presente nos manifestos locais ou erro fechado (`steam_game_not_installed`).
+#[tauri::command]
+pub(crate) fn launch_gadgets_steam_game(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+    app_id: u32,
+) -> Result<String, String> {
+    require_allowed_window(&window, false)?;
+    let steam = app
+        .try_state::<crate::steam_telemetry::SteamTelemetryHandle>()
+        .ok_or_else(|| "steam_telemetry_unavailable".to_owned())?;
+    steam.launch_installed_game(app_id).map_err(str::to_owned)
 }
 
 /// Instala via USB `adb install -r` o `.apk` companheiro oficial do Tokibi no aparelho Android selecionado.

@@ -454,6 +454,9 @@ export function getWidgetSvgIcon(widgetType: string): string {
   if (widgetType === "pomodoro" || widgetType === "timer" || widgetType === "stopwatch" || widgetType === "countdown") {
     return `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="9" r="5"/><path d="M6 2h4M8 6.5V9l2 1"/></svg>`;
   }
+  if (widgetType === "steam-playing" || widgetType === "steam" || widgetType === "steam-activity" || widgetType === "steam-library") {
+    return `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="12" height="7" rx="3.2"/><path d="M5 8h2.5M6.25 6.75v2.5"/><circle cx="10.7" cy="7.3" r="0.6" fill="currentColor"/><circle cx="12" cy="8.7" r="0.6" fill="currentColor"/></svg>`;
+  }
   if (widgetType === "sessions" || widgetType === "github" || widgetType === "task-runner" || widgetType === "docker" || widgetType === "dev-servers") {
     return `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M5 6.5L7 8 5 9.5M8.5 9.5H11"/></svg>`;
   }
@@ -681,6 +684,53 @@ function renderLiveWidgetHtml(
     const tr = GADGETS_DEMO_TRACKS[ui.media.trackIdx % GADGETS_DEMO_TRACKS.length];
     const hasRealMusic = !ui.media.overrideActive && Boolean(sig.musicTitle && sig.musicTitle !== "Nada tocando");
     const isPlaying = ui.media.overrideActive ? ui.media.playing : sig.musicPlaying;
+    const steamGame = (!ui.media.overrideActive && !hasRealMusic && !isPlaying && lpOptBool(w, "showSteamGame", true))
+      ? (sig.steamRuntime?.activeGame ?? null)
+      : null;
+
+    if (steamGame) {
+      const hasCover = typeof steamGame.coverDataUrl === "string" && steamGame.coverDataUrl.startsWith("data:image/");
+      const hrs = steamGame.playtimeMinutes > 0
+        ? `${(steamGame.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h totais`
+        : "Steam local";
+      const liveMuted = sys.audio.masterMuted;
+      const liveVol = liveMuted ? 0 : sys.audio.masterVolumePercent;
+      const hwSub = hasRealTelemetry
+        ? `GPU ${sys.gpuPercent}% · CPU ${sys.cpuPercent}%`
+        : hrs;
+      return `
+        <div class="gh-lp-w gh-lp-card gh-lp-media" style="${styleSpan}; border-color:rgba(62,207,142,0.34);">
+          <div class="gh-lp-media-top">
+            <div class="gh-lp-art" style="background:#0f242c; border-color:rgba(62,207,142,0.52);">
+              ${hasCover
+                ? `<img src="${escapeHubHtml(steamGame.coverDataUrl)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;" />`
+                : `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#3ecf8e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7.5 12h3M9 10.5v3"/><circle cx="15.5" cy="11" r="0.8" fill="#3ecf8e"/><circle cx="17.5" cy="13" r="0.8" fill="#3ecf8e"/></svg>`}
+            </div>
+            <div style="min-width:0; display:grid; gap:2px;">
+              <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; font-weight:700; color:#3ecf8e;">STEAM · ${escapeHubHtml(steamGame.stateLabel || "JOGANDO AGORA")}</span>
+              <div style="font-size:17px; font-weight:700; line-height:1.18; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(steamGame.title)}</div>
+              <span style="font-size:11.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(hwSub)}</span>
+            </div>
+          </div>
+          <div>
+            <div class="gh-lp-bar"><div class="gh-lp-bar-track"><div class="gh-lp-bar-fill" style="width:100%; background:#3ecf8e;"></div></div></div>
+            <div style="display:flex; justify-content:space-between; font-size:10px; color:#8a94a3; margin-top:2px;">
+              <span>Sessão ${escapeHubHtml(formatMinutesSeconds(steamGame.sessionSec || 0))}</span>
+              <span>${escapeHubHtml(hrs)}</span>
+            </div>
+          </div>
+          <div class="gh-lp-media-ctrls">
+            <span class="gh-lp-pill" style="border-color:rgba(62,207,142,0.38); color:#3ecf8e;">🎮 Partida ativa</span>
+            <div class="gh-lp-vol-row">
+              <button type="button" class="gh-lp-m-btn" style="width:28px; height:28px; color:${liveMuted ? "#e84a58" : "#8a94a3"};" data-gh-lp-wasapi-mute="${liveMuted ? "unmute" : "mute"}" aria-label="Silenciar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5z"/></svg></button>
+              <input type="range" class="gh-lp-vol-range" id="gh-lp-wasapi-master-vol" min="0" max="100" value="${liveVol}" aria-label="Volume do PC" />
+              <span id="gh-lp-vol-txt" style="font-size:11px; color:#8a94a3; width:24px; text-align:right;">${liveVol}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     const isIdle = ui.media.overrideActive ? !ui.media.playing && ui.media.posSec === 0 : !sig.musicPlaying && !hasRealMusic;
     const realPalette = resolveDesktopAlbumPalette(sig.musicArtworkDataUrl, sig.musicProvider, hasRealMusic);
     const appName = ui.media.overrideActive ? tr.app : (sig.musicProvider ? sig.musicProvider.replace(/_/g, " ").toUpperCase() : "MÍDIA PC");
@@ -2447,13 +2497,512 @@ function renderExtendedCatalogWidgetHtml(
     ], "Server Tokibi");
   }
 
-  if (w.type === "steam" || w.type === "steam-activity" || w.type === "steam-library") {
-    const title = w.type === "steam-library" ? "BIBLIOTECA STEAM" : (w.type === "steam-activity" ? "ATIVIDADE STEAM" : "AMIGOS STEAM");
-    return renderCompactListCardHtml(styleSpan, title, "#60a5fa", [
+  /** Renderiza miniatura de capa Steam com fallback vetorial quando o cache local ainda não existe. */
+  const renderSteamThumb = (
+    coverDataUrl: string | undefined | null,
+    widthPx: number,
+    heightPx: number,
+    radiusPx: number,
+    borderColor: string,
+    iconPx: number,
+  ): string => {
+    const validCover = typeof coverDataUrl === "string" && coverDataUrl.startsWith("data:image/");
+    return `
+      <div style="width:${widthPx}px; height:${heightPx}px; flex:0 0 ${widthPx}px; border-radius:${radiusPx}px; overflow:hidden; display:flex; align-items:center; justify-content:center; border:1px solid ${borderColor}; background:radial-gradient(circle at 30% 25%, rgba(56,189,248,0.22), rgba(15,23,42,0.94)); box-shadow:0 3px 10px rgba(0,0,0,0.28);">
+        ${validCover
+          ? `<img src="${escapeHubHtml(coverDataUrl!)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;" />`
+          : `<svg width="${iconPx}" height="${iconPx}" viewBox="0 0 24 24" fill="none" stroke="rgba(148,163,184,0.85)" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7.5 12h3M9 10.5v3"/><circle cx="15.5" cy="11" r="0.8" fill="currentColor"/><circle cx="17.5" cy="13" r="0.8" fill="currentColor"/></svg>`}
+      </div>
+    `;
+  };
+
+  /** Renderiza barra HUD gamer compacta com telemetria real (GPU/VRAM, CPU/Temp, RAM e Ping). */
+  const renderSteamGamerHudHtml = (): string => {
+    const hasRealSys = Boolean(sys.collectedAtEpoch);
+    const gpuPct = hasRealSys ? sys.gpuPercent : 48;
+    const cpuPct = hasRealSys ? sys.cpuPercent : 26;
+    const ramPct = hasRealSys ? sys.memoryUsedPercent : 44;
+    const vramUsedGb = hasRealSys ? (sys.gpuVramUsedMb / 1024).toFixed(1).replace(".", ",") : "4,2";
+    const vramTotGb = hasRealSys && sys.gpuVramTotalMb > 0 ? `/${(sys.gpuVramTotalMb / 1024).toFixed(0)}G` : "G";
+    const cpuTemp = hasRealSys && typeof sys.cpuTempC === "number" && sys.cpuTempC > 0
+      ? `${Math.round(sys.cpuTempC)}°C`
+      : "CPU";
+    const ramGb = hasRealSys && sys.memoryUsedMb > 0 ? `${(sys.memoryUsedMb / 1024).toFixed(0)}G` : "RAM";
+    const pingVal = hasRealSys && typeof sys.pingMs === "number" && sys.pingMs >= 0 ? `${Math.round(sys.pingMs)} ms` : (hasRealSys && sys.pingOk === false ? "Offline" : "14 ms");
+    const pingColor = hasRealSys && sys.pingOk === false ? "#f87171" : (hasRealSys && typeof sys.pingMs === "number" && sys.pingMs > 85 ? "#fbbf24" : "#3ecf8e");
+    const cells: Array<[string, string, number, string]> = [
+      [`GPU · ${vramUsedGb}${vramTotGb}`, `${gpuPct}%`, gpuPct, "#3ecf8e"],
+      [`CPU · ${cpuTemp}`, `${cpuPct}%`, cpuPct, "#60a5fa"],
+      [`RAM · ${ramGb}`, `${ramPct}%`, ramPct, "#a78bfa"],
+      ["REDE · PING", pingVal, hasRealSys && sys.pingOk === false ? 15 : 85, pingColor],
+    ];
+    return `
+      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px;">
+        ${cells.map(([lbl, val, pct, col]) => `
+          <div style="padding:4px 6px; border-radius:7px; background:rgba(8,12,18,0.62); border:1px solid rgba(255,255,255,0.08); display:grid; gap:3px; min-width:0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; min-width:0;">
+              <span style="font-size:8px; font-weight:700; letter-spacing:0.04em; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(lbl)}</span>
+              <strong style="font-size:10px; color:${col}; font-variant-numeric:tabular-nums; flex-shrink:0;">${escapeHubHtml(val)}</strong>
+            </div>
+            <div style="height:2.5px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;">
+              <div style="height:100%; width:${Math.max(6, Math.min(100, pct))}%; background:${col}; border-radius:99px;"></div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  };
+
+  if (w.type === "steam-playing") {
+    const rt = sig.steamRuntime;
+    const activeGame = rt?.activeGame ?? null;
+    const recentList = rt?.recentGames || [];
+    const showCover = lpOptBool(w, "showCover", true);
+    const showTimer = lpOptBool(w, "showSessionTimer", true);
+    const showPlaytime = lpOptBool(w, "showPlaytime", true);
+    const showHw = lpOptBool(w, "showHardwareStats", true);
+    const idleBehavior = lpOptStr(w, "idleBehavior", "recent");
+    const allowLaunch = lpOptBool(w, "allowLaunch", false);
+    const isMapMock = w.id.startsWith("map_") && !activeGame && recentList.length === 0;
+
+    if (activeGame || isMapMock) {
+      const title = activeGame ? activeGame.title : "Hollow Knight";
+      const stateLbl = activeGame ? (activeGame.stateLabel || "Jogando agora") : "Jogando agora";
+      const sessSec = activeGame ? activeGame.sessionSec : 2_310;
+      const playMin = activeGame ? activeGame.playtimeMinutes : 2_550;
+      const playHours = playMin > 0 ? `${(playMin / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local";
+      const matchingItem = activeGame ? recentList.find((g) => g.appId === activeGame.appId) : undefined;
+      const diskLbl = matchingItem && matchingItem.sizeOnDiskMb > 0
+        ? `${(matchingItem.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB em disco`
+        : `${rt?.installedCount || 0} jogos locais`;
+      const coverUrl = showCover ? activeGame?.coverDataUrl : null;
+      const hasCover = Boolean(coverUrl && coverUrl.startsWith("data:image/"));
+      return `
+        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:11px 13px; border-color:rgba(62,207,142,0.52); background:linear-gradient(155deg, rgba(14,44,36,0.94), rgba(10,14,20,0.98));">
+          ${hasCover ? `<img src="${escapeHubHtml(coverUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.24; filter:blur(14px) saturate(1.3) scale(1.18); pointer-events:none;" />` : ""}
+          <div style="position:relative; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="gh-lp-stat-lbl" style="color:#3ecf8e;">● STEAM · ${escapeHubHtml(stateLbl.toUpperCase())}</span>
+              ${activeGame ? `<span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(255,255,255,0.08); color:#cbd5e1;">#${activeGame.appId}</span>` : ""}
+            </div>
+            ${showTimer ? `<span class="gh-lp-pill" style="border-color:rgba(62,207,142,0.52); background:rgba(16,46,36,0.82); color:#d1fae5; font-weight:700; font-variant-numeric:tabular-nums;">⏱ ${escapeHubHtml(formatMinutesSeconds(sessSec))}</span>` : ""}
+          </div>
+          <div style="position:relative; flex:1; display:flex; align-items:center; gap:12px; min-width:0;">
+            ${showCover ? renderSteamThumb(coverUrl, 96, 56, 9, "rgba(62,207,142,0.58)", 24) : ""}
+            <div style="min-width:0; display:grid; gap:4px; flex:1;">
+              <strong style="font-size:16.5px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHubHtml(title)}</strong>
+              ${showPlaytime ? `<span class="gh-lp-stat-sub" style="color:#cbd5e1;">🏆 <strong style="color:#f8fafc;">${escapeHubHtml(playHours)}</strong> · 💾 ${escapeHubHtml(diskLbl)}</span>` : `<span class="gh-lp-stat-sub" style="color:#cbd5e1;">💾 ${escapeHubHtml(diskLbl)}</span>`}
+            </div>
+          </div>
+          ${showHw ? `<div style="position:relative;">${renderSteamGamerHudHtml()}</div>` : ""}
+        </div>
+      `;
+    }
+
+    if (idleBehavior === "launcher" && recentList.length > 0) {
+      return `
+        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">STEAM · INICIAR RÁPIDO</span>
+            <span style="font-size:10px; color:#8a94a3;">${rt?.installedCount || recentList.length} jogos</span>
+          </div>
+          <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
+            ${recentList.slice(0, 3).map((g) => `
+              <div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.07); font-size:11px;">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                  ${showCover ? renderSteamThumb(g.coverDataUrl, 44, 26, 5, "rgba(96,165,250,0.28)", 14) : ""}
+                  <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; color:#eef2f6;">${escapeHubHtml(g.title)}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  ${showPlaytime && g.playtimeMinutes > 0 ? `<span style="color:#8a94a3; font-size:10px;">${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h</span>` : ""}
+                  ${allowLaunch ? `<button type="button" class="gh-btn is-sm is-mint" data-gh-lp-steam-launch="${g.appId}">▶ Jogar</button>` : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    const lastGame = idleBehavior === "recent" ? recentList[0] : undefined;
+    if (lastGame) {
+      const coverUrl = showCover ? lastGame.coverDataUrl : null;
+      const hasCover = Boolean(coverUrl && coverUrl.startsWith("data:image/"));
+      const playHours = lastGame.playtimeMinutes > 0
+        ? `${(lastGame.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h acumuladas`
+        : `${lastGame.sizeOnDiskMb > 0 ? `${(lastGame.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Instalado"}`;
+      return `
+        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:11px 13px;">
+          ${hasCover ? `<img src="${escapeHubHtml(coverUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.12; filter:blur(12px) scale(1.15); pointer-events:none;" />` : ""}
+          <div style="position:relative; display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">STEAM · ÚLTIMO JOGO</span>
+            <span style="font-size:10px; color:#8a94a3;">${rt?.installedCount || 0} na biblioteca</span>
+          </div>
+          <div style="position:relative; flex:1; display:flex; align-items:center; gap:10px; min-width:0;">
+            ${showCover ? renderSteamThumb(coverUrl, 68, 40, 7, "rgba(96,165,250,0.34)", 18) : ""}
+            <div style="min-width:0; display:grid; gap:2px; flex:1;">
+              <strong style="font-size:14.5px; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(lastGame.title)}</strong>
+              ${showPlaytime ? `<span class="gh-lp-stat-sub">${escapeHubHtml(playHours)}</span>` : ""}
+            </div>
+            ${allowLaunch ? `<button type="button" class="gh-btn is-sm is-mint" data-gh-lp-steam-launch="${lastGame.appId}">▶ Abrir</button>` : ""}
+          </div>
+          <span class="gh-lp-stat-sub" style="position:relative;">Nenhum jogo aberto agora · atualização automática</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; padding:11px 13px;">
+        <span class="gh-lp-stat-lbl" style="color:#60a5fa;">JOGANDO AGORA · STEAM</span>
+        <strong style="font-size:14px; color:#eef2f6;">${rt?.steamInstalled ? "Nenhuma partida aberta" : "Steam não detectada"}</strong>
+        <span class="gh-lp-stat-sub">${rt?.steamInstalled ? `${rt.installedCount} jogos prontos na biblioteca local` : "Instale ou abra a Steam para acompanhar sessões"}</span>
+      </div>
+    `;
+  }
+
+  if (w.type === "steam-library") {
+    const rt = sig.steamRuntime;
+    const recent = rt?.recentGames || [];
+    const activeGame = rt?.activeGame ?? null;
+    const allowLaunch = lpOptBool(w, "allowLaunch", false);
+    const showCover = lpOptBool(w, "showCover", true);
+    const limit = Math.max(2, Math.min(6, lpOptNum(w, "limit", 3)));
+    if (recent.length > 0 || activeGame) {
+      const runningItem = recent.find((g) => g.runningNow);
+      const hero = activeGame ?? (runningItem
+        ? {
+          appId: runningItem.appId,
+          title: runningItem.title,
+          coverDataUrl: runningItem.coverDataUrl,
+          sessionSec: 0,
+          playtimeMinutes: runningItem.playtimeMinutes,
+          stateLabel: "Jogando agora",
+        }
+        : null);
+      const hasHeroCover = showCover && Boolean(hero?.coverDataUrl && hero.coverDataUrl.startsWith("data:image/"));
+      const secondaryList = hero
+        ? recent.filter((g) => g.appId !== hero.appId).slice(0, Math.max(1, limit - 1))
+        : recent.slice(0, limit);
+      const heroMatch = hero ? recent.find((g) => g.appId === hero.appId) : undefined;
+      const heroDiskLbl = heroMatch && heroMatch.sizeOnDiskMb > 0
+        ? `${(heroMatch.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB`
+        : "Biblioteca Steam";
+      const totalDiskGb = recent.reduce((acc, g) => acc + (g.sizeOnDiskMb || 0), 0) / 1024;
+      const totalHrs = Math.round(recent.reduce((acc, g) => acc + (g.playtimeMinutes || 0), 0) / 60);
+
+      return `
+        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span class="gh-lp-stat-lbl" style="color:${hero ? "#3ecf8e" : "#60a5fa"};">${hero ? "BIBLIOTECA STEAM · AO VIVO" : "BIBLIOTECA STEAM"}</span>
+            <span class="gh-lp-pill" style="font-size:9.5px; padding:1px 7px; border-color:rgba(255,255,255,0.10); color:#9aa4b2;">${rt?.installedCount || recent.length} jogos${totalDiskGb >= 1 ? ` · ${totalDiskGb.toFixed(0)} GB` : ""}${totalHrs > 0 ? ` · ${totalHrs} h` : ""}</span>
+          </div>
+          ${hero ? `
+            <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:6px;">
+              <div style="flex:1; min-height:112px; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:10px 11px; border-radius:11px; border:1px solid rgba(62,207,142,0.54); background:linear-gradient(145deg, rgba(15,48,38,0.95), rgba(10,15,21,0.98)); box-shadow:0 8px 22px rgba(0,0,0,0.34);">
+                ${hasHeroCover ? `<img src="${escapeHubHtml(hero.coverDataUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.25; filter:blur(13px) saturate(1.3) scale(1.18); pointer-events:none;" />` : ""}
+                <div style="position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <span style="font-size:9.5px; font-weight:800; letter-spacing:0.06em; color:#3ecf8e;">● JOGANDO AGORA</span>
+                    <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(255,255,255,0.08); color:#cbd5e1;">#${hero.appId}</span>
+                  </div>
+                  ${hero.sessionSec > 0 ? `<span class="gh-lp-pill" style="padding:2px 8px; border-color:rgba(62,207,142,0.52); background:rgba(16,46,36,0.82); color:#d1fae5; font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums;">⏱ ${escapeHubHtml(formatMinutesSeconds(hero.sessionSec))}</span>` : ""}
+                </div>
+                <div style="position:relative; flex:1; display:flex; align-items:center; gap:12px; min-width:0;">
+                  ${showCover ? renderSteamThumb(hero.coverDataUrl, 114, 66, 9, "rgba(62,207,142,0.58)", 24) : ""}
+                  <div style="position:relative; min-width:0; flex:1; display:grid; gap:4px;">
+                    <strong style="font-size:16px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHubHtml(hero.title)}</strong>
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:10px; color:#cbd5e1;">
+                      <span>🏆 <strong style="color:#f8fafc;">${hero.playtimeMinutes > 0 ? `${(hero.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local"}</strong></span>
+                      <span style="color:#64748b;">•</span>
+                      <span>💾 ${escapeHubHtml(heroDiskLbl)}</span>
+                    </div>
+                  </div>
+                </div>
+                <div style="position:relative;">${renderSteamGamerHudHtml()}</div>
+              </div>
+              ${secondaryList.length > 0 ? `
+                <div style="flex:0 0 auto; display:grid; grid-template-columns:repeat(${secondaryList.length >= 2 ? 2 : 1}, minmax(0, 1fr)); gap:5px;">
+                  ${secondaryList.map((g) => {
+                    const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
+                    const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
+                    return `
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:7px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,0.032); border:1px solid rgba(255,255,255,0.07); min-width:0;">
+                        <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1;">
+                          ${showCover ? renderSteamThumb(g.coverDataUrl, 38, 22, 5, "rgba(255,255,255,0.14)", 13) : ""}
+                          <div style="min-width:0; display:grid; gap:1px;">
+                            <span style="font-size:10.5px; font-weight:600; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(g.title)}</span>
+                            <span style="font-size:8.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(hrs)} · ${escapeHubHtml(diskLbl)}</span>
+                          </div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                          <span style="font-size:9px; color:#60a5fa; font-weight:700;">Pronto</span>
+                          ${allowLaunch ? `<button type="button" class="gh-btn is-sm" data-gh-lp-steam-launch="${g.appId}">▶</button>` : ""}
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              ` : ""}
+            </div>
+          ` : `
+            <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
+              ${secondaryList.map((g, idx) => {
+                const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
+                const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
+                const highlightFirst = idx === 0;
+                return `
+                  <div style="flex:1; min-height:30px; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 8px; border-radius:8px; background:${highlightFirst ? "rgba(96,165,250,0.09)" : "rgba(255,255,255,0.03)"}; border:1px solid ${highlightFirst ? "rgba(96,165,250,0.28)" : "rgba(255,255,255,0.06)"};">
+                    <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                      ${showCover ? renderSteamThumb(g.coverDataUrl, highlightFirst ? 60 : 48, highlightFirst ? 35 : 28, 6, highlightFirst ? "rgba(96,165,250,0.40)" : "rgba(255,255,255,0.12)", 15) : ""}
+                      <div style="min-width:0; display:grid; gap:1px;">
+                        <span style="font-size:${highlightFirst ? "12px" : "11px"}; font-weight:700; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(g.title)}</span>
+                        <span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(diskLbl)}${highlightFirst ? " · Último jogado" : ""}</span>
+                      </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; font-size:10px;">
+                      <span style="color:#9aa4b2; font-variant-numeric:tabular-nums;">${escapeHubHtml(hrs)}</span>
+                      <span style="color:#60a5fa; font-weight:700;">Pronto</span>
+                      ${allowLaunch ? `<button type="button" class="gh-btn is-sm" data-gh-lp-steam-launch="${g.appId}">▶</button>` : ""}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `}
+        </div>
+      `;
+    }
+    return renderCompactListCardHtml(styleSpan, "BIBLIOTECA STEAM", "#60a5fa", [
       ["Hollow Knight", "42,5 h", "Jogando", "#40d67e"],
       ["Balatro", "18,2 h", "Recente", "#e2bd83"],
       ["Hades II", "31,0 h", "Pronto", "#8a94a3"],
-    ], "4 online");
+    ], rt?.steamInstalled ? `${rt.installedCount} locais` : "Demo");
+  }
+
+  if (w.type === "steam") {
+    const rt = sig.steamRuntime;
+    const recent = rt?.recentGames || [];
+    const showOffline = lpOptBool(w, "offline", false);
+    const sortBy = lpOptStr(w, "sort", "ingame");
+    const showCover = lpOptBool(w, "showCover", true);
+    const showStatusChip = lpOptBool(w, "showStatusChip", true);
+    const g0 = recent[0];
+    const g1 = recent[1];
+
+    interface DemoSteamFriend {
+      name: string;
+      initials: string;
+      avatarBg: string;
+      state: "ingame" | "online" | "away" | "offline";
+      stateText: string;
+      gameTitle?: string;
+      coverUrl?: string | null;
+      elapsed?: string;
+    }
+
+    const baseFriends: DemoSteamFriend[] = [
+      {
+        name: "Kael",
+        initials: "KL",
+        avatarBg: "linear-gradient(135deg,#10b981,#047857)",
+        state: "ingame",
+        stateText: "Em partida",
+        gameTitle: g0?.title || "Counter-Strike 2",
+        coverUrl: g0?.coverDataUrl || null,
+        elapsed: "há 42 min",
+      },
+      {
+        name: "Nyx",
+        initials: "NX",
+        avatarBg: "linear-gradient(135deg,#38bdf8,#1d4ed8)",
+        state: "ingame",
+        stateText: "Co-op ativo",
+        gameTitle: g1?.title || "Grand Theft Auto V",
+        coverUrl: g1?.coverDataUrl || null,
+        elapsed: "há 18 min",
+      },
+      {
+        name: "Dante",
+        initials: "DT",
+        avatarBg: "linear-gradient(135deg,#8b5cf6,#6d28d9)",
+        state: "online",
+        stateText: "Online na Steam",
+        elapsed: "Lobby",
+      },
+      {
+        name: "Maya",
+        initials: "MY",
+        avatarBg: "linear-gradient(135deg,#f59e0b,#b45309)",
+        state: "away",
+        stateText: "Ausente",
+        elapsed: "há 25 min",
+      },
+      {
+        name: "Rafa",
+        initials: "RF",
+        avatarBg: "linear-gradient(135deg,#475569,#334155)",
+        state: "offline",
+        stateText: "Offline",
+        elapsed: "Visto há 3 h",
+      },
+    ];
+
+    const stateOrder: Record<DemoSteamFriend["state"], number> = { ingame: 0, online: 1, away: 2, offline: 3 };
+    const visibleFriends = baseFriends
+      .filter((f) => showOffline || f.state !== "offline")
+      .sort((a, b) => {
+        if (sortBy === "name") return a.name.localeCompare(b.name, "pt-BR");
+        if (sortBy === "status") {
+          const sa = a.state === "ingame" ? 0 : stateOrder[a.state];
+          const sb = b.state === "ingame" ? 0 : stateOrder[b.state];
+          return sa - sb || a.name.localeCompare(b.name, "pt-BR");
+        }
+        return stateOrder[a.state] - stateOrder[b.state];
+      });
+    const inGameCount = baseFriends.filter((f) => f.state === "ingame").length;
+    const onlineCount = baseFriends.filter((f) => f.state === "online" || f.state === "away").length;
+    const dotCol = (st: DemoSteamFriend["state"]): string => (
+      st === "ingame" ? "#3ecf8e" : st === "online" ? "#60a5fa" : st === "away" ? "#fbbf24" : "#64748b"
+    );
+
+    return `
+      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">AMIGOS STEAM</span>
+            <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
+          </div>
+          ${showStatusChip ? `
+            <div style="display:flex; align-items:center; gap:6px; font-size:9.5px; flex-shrink:0;">
+              <span style="color:#3ecf8e; font-weight:700;">● ${inGameCount} jogando</span>
+              <span style="color:#60a5fa; font-weight:600;">• ${onlineCount} online</span>
+            </div>
+          ` : ""}
+        </div>
+        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
+          ${visibleFriends.slice(0, 5).map((f) => {
+            const col = dotCol(f.state);
+            const inGame = f.state === "ingame";
+            return `
+              <div style="flex:1; min-height:34px; display:flex; align-items:center; justify-content:space-between; gap:9px; padding:5px 8px; border-radius:9px; background:${inGame ? "rgba(62,207,142,0.08)" : "rgba(255,255,255,0.03)"}; border:1px solid ${inGame ? "rgba(62,207,142,0.28)" : "rgba(255,255,255,0.06)"};">
+                <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
+                  <div style="position:relative; width:32px; height:32px; flex:0 0 32px; border-radius:8px; background:${f.avatarBg}; border:1.5px solid ${col}; display:grid; place-items:center; font-size:11px; font-weight:800; color:#f8fafc; box-shadow:0 3px 8px rgba(0,0,0,0.28);">
+                    ${escapeHubHtml(f.initials)}
+                    <span style="position:absolute; right:-3px; bottom:-3px; width:9px; height:9px; border-radius:99px; background:${col}; border:2px solid #111317;"></span>
+                  </div>
+                  <div style="min-width:0; display:grid; gap:1px; flex:1;">
+                    <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                      <strong style="font-size:12px; color:#f1f5f9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(f.name)}</strong>
+                      <span style="font-size:9px; color:${col}; font-weight:700; flex-shrink:0;">${escapeHubHtml(f.stateText)}</span>
+                    </div>
+                    <span style="font-size:10px; color:${inGame ? "#bbf7d0" : "#8a94a3"}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                      ${f.gameTitle ? `🎮 ${escapeHubHtml(f.gameTitle)}` : escapeHubHtml(f.elapsed || "")}
+                    </span>
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+                  ${showCover && f.gameTitle ? renderSteamThumb(f.coverUrl, 40, 24, 5, "rgba(62,207,142,0.34)", 12) : ""}
+                  ${f.gameTitle && f.elapsed ? `<span style="font-size:9.5px; color:#8a94a3; font-variant-numeric:tabular-nums;">${escapeHubHtml(f.elapsed)}</span>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  if (w.type === "steam-activity") {
+    const rt = sig.steamRuntime;
+    const recent = rt?.recentGames || [];
+    const eventFilter = lpOptStr(w, "events", "all");
+    const showTimestamps = lpOptBool(w, "showTimestamps", true);
+    const compact = lpOptBool(w, "compact", false);
+    const g0 = recent[0];
+    const g1 = recent[1];
+
+    interface DemoSteamFeedItem {
+      kind: "games" | "presence";
+      actor: string;
+      action: string;
+      target: string;
+      detail: string;
+      timeAgo: string;
+      accent: string;
+      coverUrl?: string | null;
+    }
+
+    const feed: DemoSteamFeedItem[] = [
+      {
+        kind: "games",
+        actor: "Kael",
+        action: "começou a jogar",
+        target: g0?.title || "Counter-Strike 2",
+        detail: "Partida competitiva · Lobby aberto",
+        timeAgo: "agora",
+        accent: "#3ecf8e",
+        coverUrl: g0?.coverDataUrl || null,
+      },
+      {
+        kind: "presence",
+        actor: "Dante",
+        action: "ficou online na",
+        target: "Steam",
+        detail: "Disponível para jogar",
+        timeAgo: "há 6 min",
+        accent: "#60a5fa",
+      },
+      {
+        kind: "games",
+        actor: "Nyx",
+        action: "entrou em",
+        target: g1?.title || "Grand Theft Auto V",
+        detail: "Sessão privada · Co-op",
+        timeAgo: "há 18 min",
+        accent: "#3ecf8e",
+        coverUrl: g1?.coverDataUrl || null,
+      },
+      {
+        kind: "presence",
+        actor: "Maya",
+        action: "saiu da partida e ficou",
+        target: "Ausente",
+        detail: "Último jogo: Balatro",
+        timeAgo: "há 41 min",
+        accent: "#fbbf24",
+      },
+    ];
+
+    const filtered = feed.filter((ev) => eventFilter === "all" || ev.kind === eventFilter);
+    return `
+      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:${compact ? "5px" : "7px"}; padding:10px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">ATIVIDADE STEAM</span>
+            <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
+          </div>
+          <span class="gh-lp-pill" style="font-size:9.5px; padding:1px 7px; border-color:rgba(255,255,255,0.10); color:#9aa4b2;">${filtered.length} alertas</span>
+        </div>
+        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:${compact ? "4px" : "5px"};">
+          ${filtered.map((ev, idx) => `
+            <div style="flex:1; min-height:${compact ? "26px" : "34px"}; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:${compact ? "4px 7px" : "5px 9px"}; border-radius:8px; background:${idx === 0 ? "rgba(62,207,142,0.07)" : "rgba(255,255,255,0.03)"}; border:1px solid ${idx === 0 ? "rgba(62,207,142,0.24)" : "rgba(255,255,255,0.06)"}; border-left:3px solid ${ev.accent};">
+              <div style="min-width:0; flex:1; display:grid; gap:1px;">
+                <div style="font-size:${compact ? "10.5px" : "11px"}; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                  <strong style="color:#ffffff;">${escapeHubHtml(ev.actor)}</strong>
+                  <span style="color:#94a3b8;"> ${escapeHubHtml(ev.action)} </span>
+                  <strong style="color:${ev.accent};">${escapeHubHtml(ev.target)}</strong>
+                </div>
+                ${!compact ? `<span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(ev.detail)}</span>` : ""}
+              </div>
+              <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+                ${!compact && ev.kind === "games" ? renderSteamThumb(ev.coverUrl, 36, 22, 5, "rgba(255,255,255,0.14)", 12) : ""}
+                ${showTimestamps ? `<span style="font-size:9.5px; color:${idx === 0 ? "#3ecf8e" : "#8a94a3"}; font-weight:${idx === 0 ? "700" : "500"}; font-variant-numeric:tabular-nums;">${escapeHubHtml(ev.timeAgo)}</span>` : ""}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
   }
 
   if (w.type === "apps") {

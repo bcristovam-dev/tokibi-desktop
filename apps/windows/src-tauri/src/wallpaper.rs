@@ -966,6 +966,7 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::gadgets_hub_engine::probe_gadgets_widget_dependencies,
             crate::gadgets_hub_engine::install_gadgets_widget_dependency,
             crate::gadgets_hub_engine::open_gadgets_dependency_url,
+            crate::gadgets_hub_engine::launch_gadgets_steam_game,
             crate::gadgets_hub_engine::push_gadgets_esp32_frame,
             crate::gadgets_hub_engine::refresh_gadgets_ai_telemetry,
             crate::gadgets_hub_engine::preview_gadgets_ai_hook_install,

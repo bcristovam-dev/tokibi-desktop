@@ -122,6 +122,7 @@ commands.allow = [
   "probe_gadgets_widget_dependencies",
   "install_gadgets_widget_dependency",
   "open_gadgets_dependency_url",
+  "launch_gadgets_steam_game",
   "push_gadgets_esp32_frame",
   "refresh_gadgets_ai_telemetry",
   "preview_gadgets_ai_hook_install",

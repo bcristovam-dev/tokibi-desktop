@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         private const val OFFLINE_ORIGIN = "https://tokibi.local"
         private const val EXTRA_HOST = "tokibi_host"
         private const val EXTRA_PAGE = "tokibi_page"
-        private const val MAX_API_RESPONSE_BYTES = 262_144
+        private const val MAX_API_RESPONSE_BYTES = 1_048_576
     }
 
     private lateinit var webView: WebView

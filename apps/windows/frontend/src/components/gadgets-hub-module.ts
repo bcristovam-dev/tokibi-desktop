@@ -10,6 +10,7 @@ import {
   installGadgetsAndroidApk,
   installGadgetsWidgetDependency,
   issueGadgetsQrPairingTicket,
+  launchGadgetsSteamGame,
   listenGadgetsHubState,
   listenGadgetsTelemetry,
   openGadgetsDependencyUrl,
@@ -875,6 +876,15 @@ export function setupGadgetsHubModule(
   }
 
   async function persistCurrentConfig(): Promise<void> {
+    const activeNameInput = panel.querySelector<HTMLInputElement>("#gh-inp-page-name");
+    if (activeNameInput && section === "paginas") {
+      const curPage = workingSnapshot.config.pages.find((p) => p.id === activePageId)
+        ?? workingSnapshot.config.pages[0];
+      const normalized = activeNameInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48);
+      if (curPage && normalized) {
+        curPage.name = normalized;
+      }
+    }
     try {
       const saved = await saveGadgetsHubConfig(workingSnapshot.config);
       dirty = false;
@@ -1092,7 +1102,7 @@ export function setupGadgetsHubModule(
             <div class="gh-pg-head-bar">
               <div class="gh-pg-head-id">
                 <span class="gh-pg-icon-box" aria-hidden="true">${escapeHubHtml(page.icon || "◻")}</span>
-                <input type="text" class="gh-input gh-pg-name-input" id="gh-inp-page-name" value="${escapeHubHtml(page.name)}" aria-label="Nome da página" />
+                <input type="text" class="gh-input gh-pg-name-input" id="gh-inp-page-name" maxlength="48" value="${escapeHubHtml(page.name)}" aria-label="Nome da página" title="Editar nome da página (Enter para salvar)" />
                 <button type="button" class="gh-btn is-sm ${isHomePage ? "is-mint" : ""}" id="gh-btn-make-home" aria-pressed="${isHomePage}">${isHomePage ? "★ Inicial" : "Definir inicial"}</button>
                 <button type="button" class="gh-btn is-sm" id="gh-btn-toggle-shown" aria-pressed="${page.shown}">${page.shown ? "● Exibida" : "○ Oculta"}</button>
               </div>
@@ -1553,11 +1563,48 @@ export function setupGadgetsHubModule(
       renderModule();
     });
 
-    panel.querySelector("#gh-inp-page-name")?.addEventListener("change", (e) => {
-      page.name = (e.target as HTMLInputElement).value.trim() || page.name;
-      dirty = true;
-      renderModule();
-    });
+    const pageNameInput = panel.querySelector<HTMLInputElement>("#gh-inp-page-name");
+    if (pageNameInput) {
+      const originalPageName = page.name;
+      // Atualiza nome, rótulo da pílula e status sem reconstruir o DOM para nunca perder foco nem engolir cliques no botão Salvar.
+      const syncPageNameInPlace = (commitBlankFallback: boolean): void => {
+        const cleaned = pageNameInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48);
+        if (cleaned) {
+          page.name = cleaned;
+        } else if (commitBlankFallback) {
+          pageNameInput.value = page.name || originalPageName;
+        }
+        dirty = true;
+        const revertBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-revert");
+        if (revertBtn) revertBtn.disabled = false;
+        setStatus("Alterações pendentes", false);
+        const pill = Array.from(panel.querySelectorAll<HTMLElement>("[data-gh-page]"))
+          .find((el) => el.dataset.ghPage === page.id);
+        const pillLabel = pill?.querySelector<HTMLElement>(".gh-pg-lbl");
+        if (pillLabel) pillLabel.textContent = page.name;
+        if (pill) pill.title = `${page.name} (${page.widgets.length} widgets)`;
+      };
+
+      pageNameInput.addEventListener("input", () => syncPageNameInPlace(false));
+      pageNameInput.addEventListener("change", () => syncPageNameInPlace(true));
+      pageNameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          syncPageNameInPlace(true);
+          pageNameInput.blur();
+          void persistCurrentConfig();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          page.name = originalPageName;
+          pageNameInput.value = originalPageName;
+          const pillLabel = Array.from(panel.querySelectorAll<HTMLElement>("[data-gh-page]"))
+            .find((el) => el.dataset.ghPage === page.id)
+            ?.querySelector<HTMLElement>(".gh-pg-lbl");
+          if (pillLabel) pillLabel.textContent = originalPageName;
+          pageNameInput.blur();
+        }
+      });
+    }
     panel.querySelector("#gh-btn-make-home")?.addEventListener("click", () => {
       workingSnapshot.config.general.display.homePage = page.id;
       dirty = true;
@@ -2200,6 +2247,20 @@ export function setupGadgetsHubModule(
           showPreviewToast("Ação executada no Control Deck");
         } catch (err) {
           setStatus(`Falha no Control Deck (${stableNativeErrorCode(err)}).`, true);
+        }
+      }),
+    );
+
+    panel.querySelectorAll<HTMLElement>("[data-gh-lp-steam-launch]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const appId = Number(b.dataset.ghLpSteamLaunch || 0);
+        if (!Number.isInteger(appId) || appId <= 0) return;
+        try {
+          const title = await launchGadgetsSteamGame(appId);
+          showPreviewToast(`Iniciando ${title}...`);
+          setStatus(`Iniciando ${title} pela Steam.`, false);
+        } catch (err) {
+          setStatus(`Falha ao abrir jogo Steam (${stableNativeErrorCode(err)}).`, true);
         }
       }),
     );

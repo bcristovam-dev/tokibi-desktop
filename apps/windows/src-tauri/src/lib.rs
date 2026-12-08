@@ -41,6 +41,9 @@ mod notch_weather;
 #[cfg(windows)]
 mod operational_logging;
 #[cfg(windows)]
+#[path = "platform/windows/steam_telemetry.rs"]
+mod steam_telemetry;
+#[cfg(windows)]
 #[path = "platform/windows/system_telemetry.rs"]
 mod system_telemetry;
 #[cfg(windows)]
@@ -78,6 +81,7 @@ pub fn run() {
             #[cfg(windows)]
             {
                 use tauri::Manager;
+                app.manage(steam_telemetry::SteamTelemetryHandle::new());
                 app.manage(media_browser::BrowserBridge::start(app.handle().clone()));
                 app.manage(media_smtc::start(app.handle().clone()));
                 app.manage(agent::start(app.handle().clone()));

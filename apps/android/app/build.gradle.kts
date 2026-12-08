@@ -12,8 +12,8 @@ android {
         applicationId = "com.tokibi.companion"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.1.6"
+        versionCode = 14
+        versionName = "0.1.7"
     }
 
     buildTypes {
