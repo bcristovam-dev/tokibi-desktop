@@ -12,6 +12,8 @@ Esta pasta registra a visão, o estado atual do shell e o plano para o wallpaper
 - [Protocolo do host](protocolo-host-wallpaper.md): schema JSON Lines, comandos, eventos e limites do helper Windows.
 - [Protocolo do host Windows-Use e Memória de Rotina](protocolo-host-windows-use.md): proposta de schema da memória adaptativa, cache de sugestões e contrato IPC com o sidecar Python.
 - [Plano ESP32-S3 Deck (`agents-deck` + Tamagotchi 3D + Gadgets)](esp32-s3-agents-deck-tamagotchi.md): arquitetura da 6ª aba `ESP32 Deck`, protocolo bidirecional `TKB2`, migração do firmware/flasher do `tokibi-dock-ai` e guia completo Tripo3D.ai + Blender para iniciantes.
+- [Mapa dos companions e Guardiões](companions-guardioes.md): regras de evolução, corações e ações, cobertura da arte existente e decisões em aberto (proposta).
+- [Roteiros dos pets (Monster Tamer 192)](pets/roteiros-monster-tamer/README.md): roteiro único em 4 atos para cada uma das 98 criaturas, ovos, eclosão e evolução, com estado de aprovação por par (rascunho).
 - [Referência `agents-deck` em PT-BR](referencias/agents-deck-esp32-s3/README.md): documentação completa traduzida (`dispositivos`, `funcionalidades`, `poses-dos-pets`, `gravacao-firmware`, `protocolo-api`, `protocolo-deck-link`, `mcp`, `harnesses`, `roadmap`) com `61` imagens preservadas em `docs/referencias/agents-deck-esp32-s3/images/`.
 - [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
 - [Segurança da integração Windows-Use](seguranca/windows-use.md): ameaças (incluindo prompt injection), cofre de credenciais, aprovação humana e kill switch.

@@ -23,6 +23,12 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsAiHookStatusV1, GadgetsAiProviderQuotaV1, GadgetsAiQuotaWindowV1,
     GadgetsAiSessionItemV1, GadgetsGithubPrItemV1, GadgetsGithubSummaryV1,
 };
+use tokibi_core::agent_deck::deck_board;
+use tokibi_core::agent_approval::{
+    approval_broker, provider_supports_permission_hook, render_permission_hook_stdout,
+    summarize_permission_text, ApprovalDecision, SubmitError, SubmitParams, WaitOutcome,
+    PERMISSION_HOOK_TIMEOUT_SEC, PERMISSION_WAIT_MAX_SEC,
+};
 use tokibi_core::ai_telemetry::{
     compute_antigravity_cooldown_until, decide_antigravity_cli_probe, is_tokibi_managed_command,
     make_quota_window, normalize_ai_sessions, normalize_plan_label, order_provider_quotas,
@@ -46,6 +52,15 @@ const TOKIBI_APP_DATA_IDENTIFIER: &str = "com.tokibi.desktop";
 const AI_HOOK_PORT_FILE: &str = "ai-hook-port.txt";
 /// Arquivo com segredo efêmero local (`AppLocalData`) para autenticar `--agent-hook` em `127.0.0.1`.
 const AI_HOOK_SECRET_FILE: &str = "ai-hook-secret.token";
+/// Rota loopback que bloqueia até o deck decidir um pedido de permissão (`PermissionRequest`).
+const AI_PERMISSION_PATH: &str = "/api/ai/permission";
+/// Mensagem mostrada ao agente quando o usuário recusa no deck.
+const PERMISSION_DENY_MESSAGE: &str = "Recusado no deck do Tokibi.";
+/// Janela mínima antes de um evento posterior da mesma sessão cancelar um pedido em espera.
+///
+/// Os hooks assíncronos (`PreToolUse`) podem chegar ao servidor depois do `PermissionRequest` do mesmo
+/// comando; sem esta guarda eles cancelariam o pedido recém-criado.
+const PERMISSION_CLEAR_GRACE: Duration = Duration::from_secs(3);
 /// Teto estrito lido de stdin quando invocado como hook CLI (`32 KiB`).
 const MAX_HOOK_STDIN_BYTES: usize = 32_768;
 /// Limite defensivo para leitura de arquivos de configuração JSON (`2 MiB`).
@@ -311,6 +326,71 @@ impl AiTelemetryHandle {
         !expected.is_empty() && constant_time_token_eq(candidate.trim(), expected)
     }
 
+    /// Trata `POST /api/ai/permission`: registra o evento, enfileira o pedido para o deck e bloqueia até a decisão.
+    ///
+    /// Roda na thread do worker HTTP da conexão (no máximo [`PERMISSION_WAIT_MAX_SEC`] segundos).
+    ///
+    /// # Retorno
+    /// JSON `{"ok":true,"decision":"allow"|"deny"|"none","reason":...}`; `none` faz o relé não imprimir nada.
+    pub(crate) fn handle_permission_request(
+        &self,
+        raw_body: &[u8],
+        peer_gone: &dyn Fn() -> bool,
+    ) -> Result<Value, &'static str> {
+        // O pedido também é um evento de sessão: o estado vira "Aguardando" no Top Notch e no deck.
+        self.ingest_hook_event(raw_body)?;
+        let obj: Value =
+            serde_json::from_slice(raw_body).map_err(|_| "ai_hook_payload_invalid")?;
+        let provider = sanitize_plain_text(
+            obj.get("provider").and_then(Value::as_str).unwrap_or(""),
+            24,
+        )
+        .to_ascii_lowercase();
+        if !provider_supports_permission_hook(&provider) {
+            return Err("ai_permission_unsupported_provider");
+        }
+        let params = SubmitParams {
+            provider,
+            session_id: sanitize_plain_text(
+                obj.get("sessionId").and_then(Value::as_str).unwrap_or(""),
+                36,
+            ),
+            project: sanitize_folder_basename(
+                obj.get("projectLabel")
+                    .and_then(Value::as_str)
+                    .unwrap_or("workspace"),
+            ),
+            tool: sanitize_plain_text(
+                obj.get("toolName").and_then(Value::as_str).unwrap_or("tool"),
+                24,
+            ),
+            // Resumo já sanitizado no relé; aqui só limpa controles e reaplica o teto.
+            summary: sanitize_plain_text(
+                obj.get("summary").and_then(Value::as_str).unwrap_or(""),
+                120,
+            ),
+        };
+        let broker = approval_broker();
+        let id = match broker.submit(params, Duration::from_secs(PERMISSION_WAIT_MAX_SEC)) {
+            Ok(id) => id,
+            Err(reason) => {
+                let code = match reason {
+                    SubmitError::Disabled => "disabled",
+                    SubmitError::DeckOffline => "deck_offline",
+                    SubmitError::TooMany => "too_many",
+                };
+                return Ok(json!({ "ok": true, "decision": "none", "reason": code }));
+            }
+        };
+        // Se o CLI encerrar o processo do hook (usuário respondeu no terminal), `peer_gone` fica verdadeiro e o
+        // deck recebe o aviso "respondido no PC".
+        Ok(match broker.wait_probe(id, peer_gone) {
+            WaitOutcome::Decided(d) => json!({ "ok": true, "decision": d.as_str() }),
+            WaitOutcome::TimedOut => json!({ "ok": true, "decision": "none", "reason": "timeout" }),
+            WaitOutcome::Cancelled => json!({ "ok": true, "decision": "none", "reason": "cancelled" }),
+        })
+    }
+
     /// Retorna retrato atual sanitizado das cotas, sessões, GitHub e situação de hooks (dispara refresh em 2o plano se vencido).
     pub(crate) fn current_snapshot(&self, cfg: &GadgetsAiConfigV1) -> AiTelemetrySnapshot {
         self.update_config(cfg);
@@ -417,6 +497,8 @@ impl AiTelemetryHandle {
             obj.get("planLabel").and_then(Value::as_str).unwrap_or(""),
         );
         let now_epoch = current_unix_epoch_sec();
+        // Diagnóstico da aba ESP32 Deck: conta todo evento que chegou, antes de qualquer filtro.
+        deck_board().note_hook(&provider, &event_kind, &project_label, now_epoch);
 
         if let Ok(mut map) = self.inner.hook_last_event_by_provider.lock() {
             map.insert(provider.clone(), now_epoch);
@@ -443,6 +525,31 @@ impl AiTelemetryHandle {
                     }
                 }
             }
+        }
+
+        // Se a sessão avançou (novo prompt, fim de turno...), o pedido pendente já foi resolvido no PC.
+        {
+            let lower = event_kind.to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "userpromptsubmit" | "pretooluse" | "posttooluse" | "stop" | "sessionend" | "interrupt"
+            ) || lower.contains("idle_prompt")
+            {
+                approval_broker().clear_session(
+                    &provider,
+                    &session_id,
+                    "resolved_pc",
+                    PERMISSION_CLEAR_GRACE,
+                );
+            }
+        }
+
+        // Alimenta o quadro de agentes do ESP32 Deck. Pings e `statusLine` não mudam o estado do agente.
+        if !matches!(
+            event_kind.trim().to_ascii_lowercase().as_str(),
+            "" | "ping" | "status" | "statusline"
+        ) {
+            deck_board().on_event(&provider, &session_id, &project_label, &event_kind, now_epoch);
         }
 
         let (state, state_label) = classify_hook_event_state(&event_kind);
@@ -715,9 +822,43 @@ pub fn try_run_agent_hook_cli_from_args() -> Option<i32> {
         .read_to_end(&mut raw_buf);
     let raw_stdin = String::from_utf8_lossy(&raw_buf);
 
+    // `PermissionRequest` é o único hook síncrono: espera a decisão do deck e imprime o veredito em stdout.
+    if !is_statusline && is_permission_request_stdin(&raw_stdin) {
+        log_hook_relay_line(&clean_prov, "PermissionRequest", raw_buf.len(), "permissao");
+        return Some(run_permission_relay(&clean_prov, &raw_stdin));
+    }
+
     let payload = build_sanitized_hook_http_json(&clean_prov, is_statusline, &raw_stdin);
-    let _ = post_sanitized_hook_loopback(&payload);
+    let result = post_sanitized_hook_loopback(&payload);
+    let kind = serde_json::from_str::<Value>(&payload)
+        .ok()
+        .and_then(|v| v.get("eventKind").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    log_hook_relay_line(&clean_prov, &kind, raw_buf.len(), result.err().unwrap_or("ok"));
     Some(0)
+}
+
+/// Anota cada chamada do relé em `ai-hook-relay.log` (só provedor, tipo de evento e resultado), para
+/// diagnosticar hooks que "não chegam". Mantém o arquivo pequeno: passando de 64 KB recomeça.
+fn log_hook_relay_line(provider: &str, event_kind: &str, stdin_bytes: usize, outcome: &str) {
+    let Some(dir) = resolve_tokibi_local_data_dir() else {
+        return;
+    };
+    let path = dir.join("ai-hook-relay.log");
+    if fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false) {
+        let _ = fs::remove_file(&path);
+    }
+    let line = format!(
+        "{} provider={} evento={} stdin={}B resultado={}\n",
+        current_unix_epoch_sec(),
+        sanitize_plain_text(provider, 24),
+        sanitize_plain_text(event_kind, 32),
+        stdin_bytes,
+        outcome
+    );
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(line.as_bytes());
+    }
 }
 
 /// Monta o JSON mínimo seguro enviado pelo relé de hook ao servidor loopback do Tokibi.
@@ -734,6 +875,163 @@ pub fn build_sanitized_hook_http_json(provider: &str, is_statusline: bool, raw_s
         "windows": windows,
     })
     .to_string()
+}
+
+/// Indica se o `stdin` do hook descreve um evento `PermissionRequest`.
+fn is_permission_request_stdin(raw_stdin: &str) -> bool {
+    serde_json::from_str::<Value>(raw_stdin.trim())
+        .ok()
+        .and_then(|v| {
+            v.get("hook_event_name")
+                .or_else(|| v.get("hookEventName"))
+                .and_then(Value::as_str)
+                .map(|n| n.eq_ignore_ascii_case("PermissionRequest"))
+        })
+        .unwrap_or(false)
+}
+
+/// Duas últimas partes de um caminho (`pasta/arquivo.rs`), sem unidade nem diretórios pessoais.
+fn last_two_path_components(raw: &str) -> String {
+    let parts: Vec<&str> = raw
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty())
+        .collect();
+    let start = parts.len().saturating_sub(2);
+    parts[start..].join("/")
+}
+
+/// Extrai o texto principal do pedido: comando, caminho de arquivo ou primeiro valor textual.
+fn permission_primary_text(val: &Value) -> String {
+    let Some(input) = val.get("tool_input") else {
+        return String::new();
+    };
+    if let Some(cmd) = input.get("command") {
+        if let Some(text) = cmd.as_str() {
+            return text.to_owned();
+        }
+        if let Some(arr) = cmd.as_array() {
+            // Codex pode enviar o comando como vetor de argumentos.
+            return arr
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+    }
+    for key in ["file_path", "path", "notebook_path"] {
+        if let Some(path) = input.get(key).and_then(Value::as_str) {
+            return last_two_path_components(path);
+        }
+    }
+    if let Some(map) = input.as_object() {
+        // Demais ferramentas: só o nome de cada campo, nunca o conteúdo (pode ser arquivo inteiro ou prompt).
+        let keys: Vec<&str> = map.keys().map(String::as_str).take(4).collect();
+        return keys.join(", ");
+    }
+    String::new()
+}
+
+/// Monta o corpo JSON sanitizado enviado a `POST /api/ai/permission`.
+///
+/// Não inclui prompt, conteúdo de arquivos nem caminhos absolutos; o comando passa por
+/// [`summarize_permission_text`], que oculta credenciais e limita o tamanho.
+///
+/// # Retorno
+/// `None` quando o provedor não suporta hook de permissão ou o `stdin` não é JSON.
+pub fn build_permission_request_json(provider: &str, raw_stdin: &str) -> Option<String> {
+    if !provider_supports_permission_hook(provider) {
+        return None;
+    }
+    let val: Value = serde_json::from_str(raw_stdin.trim()).ok()?;
+    let session_id = val
+        .get("session_id")
+        .or_else(|| val.get("sessionId"))
+        .and_then(Value::as_str)
+        .map(|s| sanitize_plain_text(s, 36))
+        .unwrap_or_default();
+    let project = sanitize_folder_basename(
+        val.get("cwd")
+            .or_else(|| val.get("workspace"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    let mut tool = sanitize_plain_text(
+        val.get("tool_name").and_then(Value::as_str).unwrap_or(""),
+        24,
+    );
+    if tool.is_empty() {
+        tool = "tool".to_owned();
+    }
+    let summary = summarize_permission_text(&tool, &permission_primary_text(&val));
+    Some(
+        json!({
+            "provider": provider,
+            "eventKind": "PermissionRequest",
+            "sessionId": session_id,
+            "projectLabel": project,
+            "toolName": tool,
+            "summary": summary,
+        })
+        .to_string(),
+    )
+}
+
+/// Executa o relé bloqueante do `PermissionRequest` e devolve sempre `0` (falha = sem decisão = diálogo normal).
+fn run_permission_relay(provider: &str, raw_stdin: &str) -> i32 {
+    let Some(body) = build_permission_request_json(provider, raw_stdin) else {
+        return 0;
+    };
+    let Some(decision) = post_permission_loopback(&body).and_then(|d| ApprovalDecision::parse(&d))
+    else {
+        return 0;
+    };
+    if let Some(stdout) = render_permission_hook_stdout(provider, decision, PERMISSION_DENY_MESSAGE) {
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(stdout.as_bytes());
+        let _ = out.flush();
+    }
+    0
+}
+
+/// Envia o pedido ao Tokibi e espera (até [`PERMISSION_WAIT_MAX_SEC`]) o campo `decision` da resposta.
+///
+/// Qualquer falha (Tokibi fechado, sem segredo, sem deck, tempo esgotado, `decision: "none"`) devolve `None`.
+fn post_permission_loopback(json_body: &str) -> Option<String> {
+    let local_dir = resolve_tokibi_local_data_dir()?;
+    let port: u16 = fs::read_to_string(local_dir.join(AI_HOOK_PORT_FILE))
+        .unwrap_or_default()
+        .trim()
+        .parse()
+        .unwrap_or(9475);
+    let secret = fs::read_to_string(local_dir.join(AI_HOOK_SECRET_FILE))
+        .map(|s| s.trim().to_owned())
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    let addr: SocketAddr = format!("127.0.0.1:{port}").parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(250)).ok()?;
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(450)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(PERMISSION_WAIT_MAX_SEC + 4)));
+    let req = format!(
+        "POST {AI_PERMISSION_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nX-Tokibi-Hook-Token: {secret}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        json_body.len(),
+        json_body
+    );
+    // Não fechar a metade de escrita aqui: o servidor interpreta o socket fechado como "o CLI matou o hook
+    // porque o usuário respondeu no terminal" e avisa o deck (`tcp_peer_closed` em webhook_server.rs).
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut response = Vec::new();
+    // Lê até o servidor fechar a conexão; o teto protege contra respostas inesperadas.
+    let _ = stream.take(8_192).read_to_end(&mut response);
+    let text = String::from_utf8_lossy(&response);
+    let body = text.split("\r\n\r\n").nth(1)?;
+    let parsed: Value = serde_json::from_str(body.trim()).ok()?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    parsed
+        .get("decision")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// Envia POST autenticado para `127.0.0.1:<porta>/api/ai/hook` em até `500 ms` sem depender de GUI ativa.
@@ -2569,11 +2867,19 @@ pub fn build_hook_install_plan(
         let mut entry_obj = Map::new();
         entry_obj.insert("type".to_owned(), json!("command"));
         entry_obj.insert("command".to_owned(), json!(cmd));
+        let is_permission_hook = *ev == "PermissionRequest";
         entry_obj.insert(
             "timeout".to_owned(),
-            json!(if clean_provider == "codex" { 3 } else { 2 }),
+            json!(if is_permission_hook {
+                // Hook síncrono: precisa durar mais que a espera do relé no deck.
+                PERMISSION_HOOK_TIMEOUT_SEC
+            } else if clean_provider == "codex" {
+                3
+            } else {
+                2
+            }),
         );
-        if clean_provider == "claude" && *ev != "SessionEnd" {
+        if clean_provider == "claude" && *ev != "SessionEnd" && !is_permission_hook {
             entry_obj.insert("async".to_owned(), json!(true));
         }
 
@@ -2934,6 +3240,7 @@ fn classify_hook_event_state(event_kind: &str) -> (&'static str, &'static str) {
         ("waiting", "Aguardando")
     } else if lower == "userpromptsubmit"
         || lower == "pretooluse"
+        || lower == "posttooluse"
         || lower == "beforeagent"
         || lower == "sessionstart"
     {
@@ -3469,11 +3776,11 @@ mod tests {
         assert!(merged.contains("\"theme\": \"dark\""));
 
         let (tokibi_n, foreign_n) = inspect_hooks_json_counts(&merged);
-        assert_eq!(tokibi_n, 6);
+        assert_eq!(tokibi_n, 8);
         assert_eq!(foreign_n, 1);
 
         let (cleaned, removed) = build_hook_remove_plan("claude", &merged).expect("remoção limpa");
-        assert_eq!(removed, 6);
+        assert_eq!(removed, 8);
         assert!(!cleaned.contains("--agent-hook"));
         assert!(cleaned.contains("koda-claude-hook-relay.ps1"));
         assert!(cleaned.contains("\"theme\": \"dark\""));

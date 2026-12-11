@@ -1,0 +1,8 @@
+# Tokibi Gadgets ES3C35P, flash de 16 MB.
+# "pet" guarda a arte da Succubus (arte comprada, fora do Git): gere com tools/export_succubus_board.py
+# e grave com tools/flash_pet_pack.ps1. O app não a embute; sem ela a aba Pet avisa e o resto funciona.
+# Name,     Type, SubType, Offset,    Size
+nvs,        data, nvs,     0x9000,    0x6000
+phy_init,   data, phy,     0xf000,    0x1000
+factory,    app,  factory, 0x10000,   0x300000
+pet,        data, 0x40,    0x310000,  0x800000

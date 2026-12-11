@@ -1,0 +1,6 @@
+# Dependencias leves do Compositor Grafico (Camada 2) — sem PyTorch no repositorio.
+# A inferencia GPU (SDXL / Illustrious XL / BiRefNet) roda exclusivamente no ComfyUI local.
+Pillow>=10.4.0
+numpy>=1.26.0
+# Triangulação do rig corporal 2D; já disponível no Python portable usado na curadoria.
+scipy>=1.11.0

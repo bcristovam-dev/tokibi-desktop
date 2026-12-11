@@ -11,13 +11,19 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 use tokibi_contracts::gadgets_hub::{
     GadgetsAdbDeviceV1, GadgetsConnectionConfigV1, GadgetsDeviceBridgesStatusV1,
     GadgetsLiveSignalsV1, GadgetsPageV1, GadgetsPersistedConfigV1, GadgetsSerialPortInfoV1,
     GadgetsSystemTelemetryV1, GadgetsWidgetDependencyStatusV1,
 };
+use tokibi_core::agent_approval::{
+    approval_broker, encode_permission_clear, encode_permission_request, BrokerEvent, DeckAnswerReader,
+};
+use tokibi_core::agent_deck::deck_board;
 use tokibi_core::esp32_rgb565::build_esp32_wire_packet;
 use tokibi_core::gadgets_hub::{
     lookup_widget_dependency_spec, sanitize_adb_executable_path, sanitize_adb_serial,
@@ -45,6 +51,10 @@ const TOKIBI_ANDROID_PACKAGE: &str = "com.tokibi.companion";
 const MAX_ADB_OUTPUT_BYTES: usize = 16 * 1024;
 /// Limite máximo para conexão e escrita TCP no firmware `ESP32-S3` em rede local.
 const ESP32_TCP_TIMEOUT: Duration = Duration::from_millis(2_000);
+/// Arquivo (em `%LOCALAPPDATA%\com.tokibi.desktop`) que, se existir, desliga a aprovação pelo deck e libera a porta COM.
+///
+/// Serve para gravar o firmware (`idf.py flash`) ou abrir o monitor serial sem fechar o Tokibi.
+const DECK_APPROVALS_OFF_FLAG: &str = "deck-approvals-off.flag";
 
 /// Gerenciador thread-safe de sondagem e envio para `Android (ADB)`, `ESP32-S3` e dependências externas dos widgets.
 #[derive(Clone)]
@@ -52,12 +62,16 @@ pub(crate) struct GadgetsDeviceBridgeHandle {
     status: Arc<Mutex<GadgetsDeviceBridgesStatusV1>>,
     deps: Arc<Mutex<Vec<GadgetsWidgetDependencyStatusV1>>>,
     diagnostics: OperationalLogger,
+    /// Sessão serial persistente com o deck (envio de pedidos e leitura das respostas de aprovação).
+    link: Arc<Mutex<Option<DeckSerialLink>>>,
 }
 
 impl GadgetsDeviceBridgeHandle {
     /// Cria instância inicial vazia com logging operacional local e sondagem inicial leve das dependências de widgets.
     pub(crate) fn new(diagnostics: OperationalLogger) -> Self {
         let initial_deps = collect_widget_dependency_statuses("", None);
+        let link: Arc<Mutex<Option<DeckSerialLink>>> = Arc::new(Mutex::new(None));
+        install_approval_listener(&link);
         Self {
             status: Arc::new(Mutex::new(GadgetsDeviceBridgesStatusV1 {
                 adb_last_sync_status: "idle".to_owned(),
@@ -69,6 +83,7 @@ impl GadgetsDeviceBridgeHandle {
             })),
             deps: Arc::new(Mutex::new(initial_deps)),
             diagnostics,
+            link,
         }
     }
 
@@ -699,8 +714,12 @@ impl GadgetsDeviceBridgeHandle {
         let fmt = frame_format_override
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&conn.esp32_frame_format);
-        let packet = build_esp32_wire_packet(fmt, page, config, signals, system, hhmm)
+        let mut packet = build_esp32_wire_packet(fmt, page, config, signals, system, hhmm)
             .map_err(str::to_owned)?;
+        // O deck só entende o estado em JSON; nele segue também o quadro de agentes (pacote 0x06).
+        if fmt.trim().eq_ignore_ascii_case("state_json") {
+            packet.extend(deck_board().encode_packet(current_unix_epoch_seconds()));
+        }
         let packet_bytes = u32::try_from(packet.len()).unwrap_or(u32::MAX);
 
         let serial_ports = list_windows_serial_ports();
@@ -726,7 +745,7 @@ impl GadgetsDeviceBridgeHandle {
         let (transport_name, target_label, send_res) = if use_serial {
             if let Some(port) = resolved_port {
                 let baud = sanitize_esp32_baud_rate(conn.esp32_baud_rate);
-                let res = write_serial_frame_win32(&port, baud, &packet);
+                let res = self.write_serial_via_link(&port, baud, &packet);
                 ("serial".to_owned(), port, res)
             } else {
                 (
@@ -807,6 +826,68 @@ impl GadgetsDeviceBridgeHandle {
                 Err(code.to_owned())
             }
         }
+    }
+
+    /// Indica se o envio automático ao deck pode rodar agora: porta serial escolhida pelo usuário e sem a chave de desligar.
+    ///
+    /// Não registra log nem abre a porta, para poder ser consultado com frequência.
+    pub(crate) fn esp32_autopush_ready(&self, config: &GadgetsPersistedConfigV1) -> bool {
+        if deck_approvals_disabled_by_flag() {
+            return false;
+        }
+        let conn = &config.general.connection;
+        if conn.esp32_transport.as_str() == "wifi" {
+            return false;
+        }
+        // Só envia sozinho para a porta que o usuário escolheu: nunca adivinha, para não escrever em
+        // outro dispositivo serial (Arduino, adaptador etc.).
+        !conn.esp32_serial_port.trim().is_empty()
+            && sanitize_serial_port_name(&conn.esp32_serial_port).is_ok()
+    }
+
+    /// Envia o pacote pela sessão serial persistente, abrindo-a (ou reabrindo-a) quando necessário.
+    ///
+    /// Mantém a porta aberta para ler as respostas de aprovação do deck. Se o arquivo
+    /// [`DECK_APPROVALS_OFF_FLAG`] existir, usa o envio pontual antigo (abre, grava, fecha) e libera a porta.
+    fn write_serial_via_link(&self, port: &str, baud: u32, packet: &[u8]) -> Result<(), &'static str> {
+        if deck_approvals_disabled_by_flag() {
+            approval_broker().set_enabled(false);
+            approval_broker().set_deck_online(false);
+            if let Ok(mut guard) = self.link.lock() {
+                *guard = None;
+            }
+            return write_serial_frame_win32(port, baud, packet);
+        }
+        approval_broker().set_enabled(true);
+
+        let result = {
+            let mut guard = match self.link.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let reusable = guard
+                .as_ref()
+                .is_some_and(|l| l.is_alive() && l.matches(port, baud));
+            let opened = if reusable {
+                Ok(())
+            } else {
+                // Descarta a sessão antiga (o `Drop` sinaliza parada à thread leitora) antes de reabrir.
+                *guard = None;
+                DeckSerialLink::open(port, baud).map(|l| *guard = Some(l))
+            };
+            let written = match (opened, guard.as_ref()) {
+                (Ok(()), Some(l)) => l.write(packet),
+                (Err(code), _) => Err(code),
+                (Ok(()), None) => Err("esp32_link_missing"),
+            };
+            if written.is_err() {
+                *guard = None;
+            }
+            written
+        };
+        // Fora do lock: `set_deck_online(false)` cancela pedidos e o ouvinte volta a travar `link`.
+        approval_broker().set_deck_online(result.is_ok());
+        result
     }
 
     /// Registra falha ou ausência de dispositivo ADB no logger operacional local sem dados pessoais.
@@ -1618,6 +1699,232 @@ impl Drop for SerialHandleGuard {
         unsafe {
             let _ = windows::Win32::Foundation::CloseHandle(self.0);
         }
+    }
+}
+
+/// Indica se o usuário desligou a aprovação pelo deck criando [`DECK_APPROVALS_OFF_FLAG`].
+pub(crate) fn deck_approvals_disabled_by_flag() -> bool {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|d| d.join("com.tokibi.desktop").join(DECK_APPROVALS_OFF_FLAG))
+        .is_some_and(|p| p.exists())
+}
+
+/// Liga o broker de aprovações à sessão serial: pedidos novos e encerramentos viram pacotes para o deck.
+fn install_approval_listener(link: &Arc<Mutex<Option<DeckSerialLink>>>) {
+    let link = Arc::clone(link);
+    approval_broker().set_listener(Some(Arc::new(move |event: BrokerEvent| {
+        let packet = match &event {
+            BrokerEvent::Requested { view, queued } => encode_permission_request(view, *queued),
+            BrokerEvent::Cleared { id, reason } => encode_permission_clear(*id, reason),
+        };
+        let guard = match link.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(active) = guard.as_ref() {
+            // Falha de escrita aqui é tolerada: sem resposta o relé expira e o CLI usa o diálogo normal.
+            let _ = active.write(&packet);
+        }
+    })));
+}
+
+/// Handle de porta serial compartilhado entre a thread leitora e as escritas; fecha quando o último `Arc` cai.
+#[cfg(windows)]
+struct SharedSerialHandle(windows::Win32::Foundation::HANDLE);
+
+// SAFETY: handle de dispositivo Win32 pode ser usado por várias threads; as escritas são serializadas por
+// `DeckSerialLink::write_lock` e a única outra operação é a leitura da thread dedicada.
+#[cfg(windows)]
+unsafe impl Send for SharedSerialHandle {}
+#[cfg(windows)]
+unsafe impl Sync for SharedSerialHandle {}
+
+#[cfg(windows)]
+impl Drop for SharedSerialHandle {
+    fn drop(&mut self) {
+        // SAFETY: handle exclusivo retornado por `CreateFileW` fechado uma única vez.
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+/// Sessão serial persistente com o deck: escrita sob demanda e leitura contínua das respostas `TKB1 0x10`.
+#[cfg(windows)]
+struct DeckSerialLink {
+    port: String,
+    baud: u32,
+    handle: Arc<SharedSerialHandle>,
+    write_lock: Mutex<()>,
+    stop: Arc<AtomicBool>,
+    alive: Arc<AtomicBool>,
+}
+
+#[cfg(windows)]
+impl Drop for DeckSerialLink {
+    fn drop(&mut self) {
+        // A thread leitora termina em até ~100 ms e então o último `Arc` fecha a porta.
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(windows)]
+impl DeckSerialLink {
+    /// Abre `COMn` (8N1, DTR/RTS desligados para não reiniciar o ESP32) e inicia a thread leitora.
+    fn open(port_name: &str, baud_rate: u32) -> Result<Self, &'static str> {
+        use windows::core::PCWSTR;
+        use windows::Win32::Devices::Communication::{
+            GetCommState, PurgeComm, SetCommState, SetCommTimeouts, COMMTIMEOUTS, DCB, DCB_PARITY,
+            DCB_STOP_BITS, PURGE_RXCLEAR, PURGE_TXCLEAR,
+        };
+        use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_MODE, OPEN_EXISTING,
+        };
+
+        let clean_port = sanitize_serial_port_name(port_name)?;
+        let device_path: Vec<u16> = format!(r"\\.\{clean_port}")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: abre exatamente o dispositivo serial `\\.\COMn` validado em modo exclusivo.
+        let raw = unsafe {
+            CreateFileW(
+                PCWSTR(device_path.as_ptr()),
+                GENERIC_READ.0 | GENERIC_WRITE.0,
+                FILE_SHARE_MODE(0),
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .map_err(|_| "esp32_serial_open_failed")?;
+        let handle = Arc::new(SharedSerialHandle(raw));
+
+        let mut dcb = DCB {
+            DCBlength: std::mem::size_of::<DCB>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: lê e aplica 8N1 com `_bitfield = 1` (`fBinary = 1`, DTR/RTS desativados).
+        unsafe {
+            GetCommState(raw, &mut dcb).map_err(|_| "esp32_serial_dcb_get_failed")?;
+            dcb.BaudRate = baud_rate;
+            dcb.ByteSize = 8;
+            dcb.Parity = DCB_PARITY(0);
+            dcb.StopBits = DCB_STOP_BITS(0);
+            dcb._bitfield = 1;
+            SetCommState(raw, &dcb).map_err(|_| "esp32_serial_dcb_set_failed")?;
+            // Leitura retorna em até 100 ms mesmo sem dados, para a thread leitora poder encerrar.
+            let timeouts = COMMTIMEOUTS {
+                ReadIntervalTimeout: 20,
+                ReadTotalTimeoutMultiplier: 0,
+                ReadTotalTimeoutConstant: 100,
+                WriteTotalTimeoutMultiplier: 0,
+                WriteTotalTimeoutConstant: 2_500,
+            };
+            SetCommTimeouts(raw, &timeouts).map_err(|_| "esp32_serial_timeouts_failed")?;
+            let _ = PurgeComm(raw, PURGE_RXCLEAR | PURGE_TXCLEAR);
+        }
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let alive = Arc::new(AtomicBool::new(true));
+        let reader_handle = Arc::clone(&handle);
+        let reader_stop = Arc::clone(&stop);
+        let reader_alive = Arc::clone(&alive);
+        thread::Builder::new()
+            .name("tokibi-deck-link-rx".to_owned())
+            .spawn(move || deck_link_read_loop(&reader_handle, &reader_stop, &reader_alive))
+            .map_err(|_| "esp32_link_thread_failed")?;
+
+        Ok(Self {
+            port: clean_port,
+            baud: baud_rate,
+            handle,
+            write_lock: Mutex::new(()),
+            stop,
+            alive,
+        })
+    }
+
+    /// Verdadeiro quando a sessão aponta para a mesma porta e velocidade.
+    fn matches(&self, port: &str, baud: u32) -> bool {
+        self.port.eq_ignore_ascii_case(port) && self.baud == baud
+    }
+
+    /// Verdadeiro enquanto a thread leitora não encontrou erro de porta (cabo removido, por exemplo).
+    fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    /// Grava o pacote inteiro em fatias de até 16 KiB, uma escrita por vez.
+    fn write(&self, payload: &[u8]) -> Result<(), &'static str> {
+        use windows::Win32::Storage::FileSystem::WriteFile;
+        let _serial = match self.write_lock.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        for chunk in payload.chunks(16 * 1024) {
+            let mut written = 0u32;
+            // SAFETY: fatia válida e `written` inicializado na stack; o handle vive enquanto `self` existir.
+            unsafe {
+                WriteFile(self.handle.0, Some(chunk), Some(&mut written), None)
+                    .map_err(|_| "esp32_serial_write_failed")?;
+            }
+            if (written as usize) != chunk.len() {
+                return Err("esp32_serial_short_write");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Lê a porta até a parada ou erro e entrega cada resposta de aprovação ao broker.
+///
+/// Se terminar por erro (e não por substituição da sessão), marca o deck como desconectado.
+#[cfg(windows)]
+fn deck_link_read_loop(handle: &SharedSerialHandle, stop: &AtomicBool, alive: &AtomicBool) {
+    use windows::Win32::Storage::FileSystem::ReadFile;
+    let mut reader = DeckAnswerReader::new();
+    let mut buf = [0u8; 256];
+    while !stop.load(Ordering::SeqCst) {
+        let mut read = 0u32;
+        // SAFETY: buffer local válido; o handle é mantido vivo pelo `Arc` desta thread.
+        let outcome = unsafe { ReadFile(handle.0, Some(&mut buf), Some(&mut read), None) };
+        if outcome.is_err() {
+            break;
+        }
+        if read > 0 {
+            for answer in reader.feed(&buf[..read as usize]) {
+                // Resposta de pedido já expirado ou cancelado é ignorada pelo broker.
+                let _ = approval_broker().answer(answer.id, answer.decision);
+            }
+        }
+    }
+    alive.store(false, Ordering::SeqCst);
+    if !stop.load(Ordering::SeqCst) {
+        approval_broker().set_deck_online(false);
+    }
+}
+
+/// Sem Windows não há sessão persistente: o envio pontual devolve o erro estável.
+#[cfg(not(windows))]
+struct DeckSerialLink;
+
+#[cfg(not(windows))]
+impl DeckSerialLink {
+    fn open(_port_name: &str, _baud_rate: u32) -> Result<Self, &'static str> {
+        Err("esp32_serial_windows_only")
+    }
+    fn matches(&self, _port: &str, _baud: u32) -> bool {
+        false
+    }
+    fn is_alive(&self) -> bool {
+        false
+    }
+    fn write(&self, _payload: &[u8]) -> Result<(), &'static str> {
+        Err("esp32_serial_windows_only")
     }
 }
 

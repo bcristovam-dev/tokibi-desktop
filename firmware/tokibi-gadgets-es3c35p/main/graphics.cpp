@@ -22,7 +22,11 @@
 #endif
 #if TOKIBI_HUB
 #include "dock_receiver.h"
+#if TOKIBI_DECK
+#include "deck_screen.h"
+#else
 #include "hub_screen.h"
+#endif
 #endif
 
 namespace {
@@ -35,7 +39,7 @@ constexpr int kDrawPixels = TOKIBI_FULL_FRAME ? kWidth * kHeight : kStripePixels
 constexpr int kDmaTimeoutMs = 100;
 constexpr int64_t kFrameBudget45Us = 22222;
 constexpr const char *kTag = "tokibi_gfx";
-constexpr const char *kMode = TOKIBI_HUB ? "hub" : TOKIBI_FULL_FRAME ? "full" : "partial";
+constexpr const char *kMode = TOKIBI_DECK ? "deck" : TOKIBI_HUB ? "hub" : TOKIBI_FULL_FRAME ? "full" : "partial";
 static_assert(sizeof(lv_color_t) == 2 && LV_COLOR_16_SWAP == 1);
 static_assert(kWidth % 4 == 0 && kHeight % 4 == 0 && kStripeRows % 4 == 0);
 
@@ -437,7 +441,11 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(lv_indev_drv_register(&touch_driver) ? ESP_OK : ESP_ERR_NO_MEM);
 #if TOKIBI_HUB
     start_dock_receiver();
+#if TOKIBI_DECK
+    open_agents_deck();
+#else
     open_gadgets_hub();
+#endif
     // O boot já drenou o DMA. Começa uma janela de medição só da interface.
     portENTER_CRITICAL(&display.stats_lock);
     display.stats = {};

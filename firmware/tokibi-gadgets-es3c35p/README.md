@@ -113,3 +113,67 @@ idf.py -C firmware\tokibi-gadgets-es3c35p -B H:\.Projetos\tokibi-dock-ai\target\
 ```
 
 Após autorização específica para a gravação, use o mesmo comando com `-p COM3 flash monitor` no lugar de `build`. O Hub foi gravado e verificado na COM3 em 01/12/2026. O monitor serial precisa liberar a porta antes do envio pelo Dock. Para regenerar o cenário e o idle embutidos, rode `python tools/export_es3c35p_hub_art.py` com Pillow e o pack de sprites disponível.
+
+## Pet (Succubus) na placa — Etapa 2A
+
+A página **Pet** do Deck tem o mesmo visual da aba *ESP32 Deck* do app: moldura dourada com ornamentos, topo TOKIBI com a fase e o progresso, corações, Alegria, Energia, moedas, chip dos agentes, cenário animado (estrelas, reflexos, névoa, braseiro) e a barra de botões **Enseada | Comer | Brincar | Dormir | Ações | Evolução**. O PC calcula tudo (tokens, nível, humor) e envia pelo USB; a placa só desenha. Sem o PC, a página roda com um estado de demonstração.
+
+- **Comer**: painel com as 6 comidas (custo em moedas); a comida voa até a boca da Succubus.
+- **Ações**: *Automático* (ela patrulha o cais sozinha: anda, corre, pula, voa, chuta, deita…) ou uma de 8 ações simples — Chicote, Correr, Pular, Sentada, Inclinada, Provocar, Agachada, Deitar (Sentada, Inclinada e Agachada são as Cenas D, E e F da folha, só a partir da Humana Diaba). A ação repete até voltar ao *Automático*. O botão **Roupa** alterna *Coberta* / *Sem sutiã* nas formas diabas (na placa volta a *Coberta* ao reiniciar). Comer, Dormir e Brincar cancelam a ação manual. As 36 linhas (33 do catálogo + Cenas D–F) continuam no pacote; o painel só mostra as 8 mais úteis.
+- **Evolução**: caminho Ovo → Humana → Humana Diaba → Morena → Diaba Roxa → Diaba Vermelha.
+- **Enseada** volta à página do Lago; o dock Lago | Pet | Do PC some enquanto a página Pet está aberta.
+
+**Como é desenhado.** O motor (`main/pet_core.*`) pinta o quadro inteiro 480x320 a cada 50 ms e devolve uma lista de textos; o LVGL (`pet_screen.cpp`) mostra o quadro num canvas e põe os textos por cima. Os toques voltam ao motor, que decide o que foi tocado. O log `event=render avg_ms=` mostra o custo médio do quadro.
+
+**Partições.** O firmware usa `partitions.csv` (app de 3 MB + partição `pet` de 8 MB no deslocamento `0x310000`). Como a tabela mudou, apague a pasta de build antes de compilar (ou rode `idf.py fullclean`) e grave tudo de novo com `flash`.
+
+**Arte da Succubus (fora do Git).** A arte é comprada e não entra no repositório nem no app. O conversor gera o pacote `pet_pack/succubus.tkpet` (~950 KB, ignorado pelo Git) a partir das folhas em `apps/windows/frontend/public/pets/succubus/`:
+
+```bat
+python tools\export_succubus_board.py
+powershell -File tools\flash_pet_pack.ps1 -Port COM3
+```
+
+O segundo comando grava o pacote na partição `pet` (agora ~4,5 MB: 9 formas × 33 linhas; demora mais). **Repita os dois sempre que o conversor mudar** (a versão com as 33 ações e a versão *Sem sutiã* trocou o formato do pacote); um pacote antigo faz a página Pet mostrar um aviso. Sem o pacote o resto do Deck funciona normalmente.
+
+**Ícones e comidas (arte própria, vão no Git).** `main/deck_assets/pet_ui.bin` (ícones 32x32 e as 6 comidas com 5 mordidas) é gerado por `python tools\export_pet_ui_board.py` e embutido no firmware.
+
+**Cenários.** Os três fundos (luar, entardecer, alvorada) são arte própria e vão no app (`main/deck_assets/pet_lago_*.rgb565`). Para regenerar: `python tools\export_pet_scenes_board.py`. Dormindo, a placa usa o luar escurecido.
+
+**Protocolo USB (TKB1).** Pacote `0x07` (PC → placa), JSON: `{"t":tokens,"h":0-4,"j":0-100,"e":0-100,"c":moedas,"a":0-3,"s":0-2,"z":0|1}` (`a`: 0 calmo, 1 trabalhando, 2 esperando você, 3 erro; `s`: cena; `z`: dormindo). Pacote `0x11` (placa → PC), JSON: `{"cmd":"feed|play|sleep|wake|pet"}`; em `feed` vai também `"arg"` com o índice da comida (0 a 5). O PC decide o resultado e devolve o estado novo.
+
+**Teste no PC (sem placa).** O motor do pet (`main/pet_core.*`) não depende de ESP-IDF nem de LVGL:
+
+```bash
+g++ -std=c++17 -O2 -Imain tools/pet_host_test.cpp main/pet_core.cpp -o pet_host_test
+pet_host_test pet_pack/succubus.tkpet main/deck_assets/pet_ui.bin fundo.rgb565 saida
+```
+
+**XP da Succubus (app e placa, mesmas regras).** O XP total é `50.000 × 1,18^(nível−1)` (nível 1 = 50 mil; 10 ≈ 222 mil; 20 ≈ 1,2 mi; 30 ≈ 6 mi; 40 ≈ 32 mi). Os Diabretes dos agentes seguem com a curva antiga (1,25). Fontes de XP, todas somando no mesmo número (o campo `tokens` do estado):
+- **Tokens** (com o PC): 1 XP por token, como antes; também rendem moedas (1 a cada 10 mil) e corações (1 a cada 20 mil).
+- **Companhia** (sozinha): 20 XP por minuto acordada (o ovo também, e só com coração > 0); +1 moeda a cada 15 min; −1 coração a cada 12 h acordada (fome, só na placa sozinha).
+- **Cuidados**: comer (300 + 150 por coração da comida), carinho (10), acordar descansada (800) e o **mini-jogo caça-chamas** (Brincar: 12 s, até 3 chamas por vez que somem em ~2 s; chama dourada vale 3; combo x2/x3 a cada 4 acertos; 300 + 60 por ponto; 1 moeda a cada 4 pontos; custa 12 de energia). Esses ganhos saem de uma *reserva* de até 6000 XP que enche 7 por minuto (≈ 10 mil por dia), para não dar para "fazer fazenda" de XP.
+- **Sequência diária**: no primeiro uso de cada dia, 1000 XP × dias seguidos (máx. 7) e moedas (máx. 5). No app o dia vem do relógio do PC (`localStorage`); no motor da placa é `Pet::set_today(dia)` (dias desde 1970), que o código do aparelho chama quando tiver hora (PC ou Wi-Fi). Sem hora, a sequência fica desligada.
+Simulação do motor (jogador dedicado, 16 h acordada por dia): ≈ 29–37 mil XP por dia → forma Pálida (nível 10) no 7º dia; só ligada, sem cuidar, o ovo choca em ~1,5 dia e a fome zera os corações em ~3 dias. O motor não grava nada: o estado (`State`, com `last_day` e `streak`) é uma estrutura simples para o código do aparelho salvar na flash (o ESP32-C3 reaproveita este mesmo `pet_core`).
+
+Fica para a Etapa 2B: evoluções com os efeitos do Bloodmoon, ovo animado e tokens reais por agente.
+
+## Persistência (não perde mais tudo ao reiniciar)
+
+A placa grava o estado da Succubus na NVS (partição `nvs`, namespace `tokibi`, chave `pet`, bloco de 35 bytes): XP, corações, alegria, energia, moedas, sono, roupa (coberta/sem sutiã), sequência diária e os contadores de companhia/fome/reserva de cuidados. A gravação acontece no máximo a cada 30 s e só se algo visível mudou (poupa a flash); numa queda de energia perde-se no máximo esse trecho. Ao ligar, `restore_saved()` em `pet_screen.cpp` devolve o estado antes do primeiro quadro; com o PC conectado, o estado do PC passa a valer (e a placa guarda o espelho). Bloco de outra versão ou estragado é ignorado (começa do zero). No app do PC o mesmo estado fica no `localStorage` (`tokibi.deck.pet`), gravado a cada 5 s e ao fechar. A sequência diária da placa sozinha ainda precisa de uma fonte de data (`Pet::set_today`).
+
+## Perfil da Succubus
+
+Tocar no nome (topo, "TOKIBI · forma · nível") abre o perfil, com duas abas. **Perfil**: retrato da forma atual (humana, diaba para Pálida e Morena, roxa, vermelha; o ovo mostra o coração), nível, barra e total de XP, corações, moedas, tempo juntos, sequência, recorde no Brincar, refeições e uma historinha curta por forma. **Marcos**: 10 conquistas (Despertar, Primeira refeição, Hora de brincar, 20 pontos no Brincar, 1 e 10 horas juntos, sequência de 3 dias, níveis 10, 20 e 40), calculadas dos números gravados. Os números do perfil (`Pet::Stats`) são gravados com o resto do estado (bloco `TKS` versão 2, 48 bytes; o bloco da versão 1 é ignorado uma vez). Com o PC conectado a placa só conta o que acontece nela.
+
+Os retratos são arte comprada e **não vão ao Git**. Copie os do pack para `assets/portraits/` (os `Succubus Portrait 64x64..67.png`) e rode `python tools/gen_portraits.py`: ele gera `apps/windows/frontend/public/pets/portraits/*.png` (app) e `main/pet_portraits.inc` (placa). Sem o `.inc` a placa compila e mostra só a moldura vazia.
+
+## Imp, o mascote
+
+Um Imp (Hell Asset Pack) voa perto da Succubus, em app e placa. Ele paira ao lado dela (do lado do centro da tela), segue quando ela anda, fica baixo e escurecido quando ela dorme e tem balão próprio (escuro, com borda dourada). O que faz:
+- **Avisa dos agentes**: com um agente esperando ou com erro ele abre as asas e mostra um balão fixo ("Tem agente chamando!" / "Agente com erro!"); tocar nele ou no balão abre os agentes (Enseada). O aviso saiu do balão dela.
+- **Ajuda no Brincar**: voa até cada chama nova (como se a acendesse), comemora cada acerto, grita "Dourada!" na dourada e comenta a pontuação no fim.
+- **Reage ao toque**: tocar nele faz ele zombar e falar (5 toques seguidos rendem uma bronca).
+- **Provoca e conversa**: uma fala a cada 20 a 50 s, sem pisar nas dela, conforme o momento (dormindo, com fome, agentes trabalhando, ovo ou conversa à toa).
+
+A arte é comprada e **não vai ao Git**: copie `Imp.png` do pack (`GandalfHardcore The Damned Enemies and NPCs`) para `assets/imp/` e rode `python tools/gen_imp.py`; ele gera `apps/windows/frontend/public/pets/imp.png` (app) e `main/pet_imp.inc` (placa). Sem o `.inc` a placa compila e o Imp simplesmente não aparece.

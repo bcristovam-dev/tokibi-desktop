@@ -9,6 +9,9 @@ import { setupWallpaperGroups } from "./wallpaper-groups";
 import { setupNotchSettings, DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, type NotchPreferences } from "./notch-settings";
 import { setupAgentSettings } from "./agent-settings";
 import { setupGadgetsHubModule, type GadgetsHubModuleController } from "./components/gadgets-hub-module";
+import { setupPetsModule, type PetsModuleController } from "./components/pets-module";
+import { setupDeckModule, type DeckModuleController } from "./components/deck-module";
+import { setupPetsXpSources } from "./components/pets-xp-sources";
 import "./styles.css";
 
 /** Contrato de apresentação fechado para cada ambiente desta prévia do Tokibi Desktop. */
@@ -128,6 +131,8 @@ const taskbarNote = requireElement<HTMLElement>("#desktop-taskbar-note");
 let taskbarEnabled = false;
 let taskbarUpdate = Promise.resolve();
 let gadgetsHubController: GadgetsHubModuleController = { setActive: () => {} };
+let petsController: PetsModuleController = { setActive: () => {} };
+let deckController: DeckModuleController = { setActive: () => {} };
 const settingsButton = requireElement<HTMLButtonElement>("#window-settings");
 const views = Array.from(viewport.querySelectorAll<HTMLElement>(".module-view"));
 const legacyPreferences = readVisualPreferences(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES;
@@ -685,6 +690,8 @@ function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
     }
   }
   gadgetsHubController.setActive(viewId === "gadgets");
+  petsController.setActive(viewId === "pets");
+  deckController.setActive(viewId === "deck");
   if (isTaskbar) scene.dispatchEvent(new CustomEvent("tokibi-view-changed"));
   viewport.scrollTop = 0;
 }
@@ -866,3 +873,6 @@ if (isTauri()) {
 applyVisualPreferences(previewPreferences);
 setupAgentSettings(announce);
 gadgetsHubController = setupGadgetsHubModule(moduleNavigation.dataset.active === "gadgets", announce);
+petsController = setupPetsModule(announce);
+deckController = setupDeckModule(announce);
+setupPetsXpSources(isTauri());

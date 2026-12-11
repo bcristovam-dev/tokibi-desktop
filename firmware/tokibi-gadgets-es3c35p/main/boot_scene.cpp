@@ -22,7 +22,8 @@ constexpr int kPanelWidth = 320;
 constexpr int kPanelHeight = 480;
 constexpr size_t kMaxRegions = 30;
 constexpr size_t kMaxRegionPixels = 7680;
-constexpr size_t kFrameCount = 48;
+/// Limite de quadros do pacote. A contagem real vem do cabeçalho: 48 no boot do mago e 80 no da Succubus.
+constexpr size_t kMaxFrames = 96;
 constexpr size_t kFrameMs = 80;
 constexpr size_t kMaxRaw = kPanelWidth * kPanelHeight * 2 + kMaxRegions * 8;
 
@@ -118,9 +119,10 @@ esp_err_t play_boot_scene()
     const auto *header = take(source, 16);
     if (!header || std::memcmp(header, "TKBBOOT1", 8) ||
         read16(header + 8) != kPanelWidth || read16(header + 10) != kPanelHeight ||
-        read16(header + 12) != kFrameCount || read16(header + 14) != 0) {
+        !read16(header + 12) || read16(header + 12) > kMaxFrames || read16(header + 14) != 0) {
         return ESP_ERR_INVALID_VERSION;
     }
+    const size_t frame_count = read16(header + 12);
     using Buffer = std::unique_ptr<uint8_t, decltype(&heap_caps_free)>;
     Buffer raw{static_cast<uint8_t *>(heap_caps_malloc(kMaxRaw, MALLOC_CAP_SPIRAM)), heap_caps_free};
     using Decoder = std::unique_ptr<tinfl_decompressor, decltype(&heap_caps_free)>;
@@ -128,14 +130,14 @@ esp_err_t play_boot_scene()
         heap_caps_calloc(1, sizeof(tinfl_decompressor), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)), heap_caps_free};
     if (!raw || !decoder) return ESP_ERR_NO_MEM;
 
-    FrameMetrics metrics[kFrameCount]{};
+    FrameMetrics metrics[kMaxFrames]{};
     uint32_t missed_deadlines = 0;
     int64_t visible_start = 0;
     int64_t due = 0;
     int64_t last_complete = 0;
-    ESP_LOGI(kTag, "event=start frames=%u planned_ms=%u", unsigned(kFrameCount), unsigned(kFrameCount * kFrameMs));
-    // Reproduz cada quadro na ordem do GIF, mantém os 80 ms autorais e para no último.
-    for (size_t i = 0; i < kFrameCount; ++i) {
+    ESP_LOGI(kTag, "event=start frames=%u planned_ms=%u", unsigned(frame_count), unsigned(frame_count * kFrameMs));
+    // Reproduz cada quadro na ordem do pacote, mantém os 80 ms autorais e para no último.
+    for (size_t i = 0; i < frame_count; ++i) {
         if (i) wait_until(due);
         const int64_t started = esp_timer_get_time();
         const auto *frame = take(source, 12);
@@ -184,7 +186,7 @@ esp_err_t play_boot_scene()
     const auto elapsed_ms = static_cast<unsigned>((esp_timer_get_time() - visible_start) / 1000);
     uint32_t max_render = 0, total_bytes = 0, max_gap = 0;
     // Imprime os dados já coletados depois da animação para que a serial não altere a cadência.
-    for (size_t i = 0; i < kFrameCount; ++i) {
+    for (size_t i = 0; i < frame_count; ++i) {
         const auto &m = metrics[i];
         max_render = std::max(max_render, m.render_us);
         max_gap = std::max(max_gap, m.gap_us);
@@ -193,7 +195,7 @@ esp_err_t play_boot_scene()
                  unsigned(i), unsigned(m.render_us), unsigned(m.decode_us), unsigned(m.gap_us), unsigned(m.bytes));
     }
     ESP_LOGI(kTag, "event=complete frames=%u elapsed_ms=%u max_render_us=%u max_gap_us=%u late=%u bytes=%u",
-             unsigned(kFrameCount), elapsed_ms, unsigned(max_render), unsigned(max_gap),
+             unsigned(frame_count), elapsed_ms, unsigned(max_render), unsigned(max_gap),
              unsigned(missed_deadlines), unsigned(total_bytes));
     return ESP_OK;
 }

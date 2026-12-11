@@ -1,3 +1,5 @@
+pub mod agent_deck;
+pub mod agent_approval;
 pub mod agents_hud;
 pub mod ai_telemetry;
 pub mod app;

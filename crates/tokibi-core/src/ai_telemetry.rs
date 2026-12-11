@@ -18,6 +18,8 @@ pub const CLAUDE_HOOK_EVENTS: &[&str] = &[
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
     "Notification",
     "Stop",
     "SessionEnd",
@@ -26,6 +28,8 @@ pub const CLAUDE_HOOK_EVENTS: &[&str] = &[
 pub const CODEX_HOOK_EVENTS: &[&str] = &[
     "SessionStart",
     "UserPromptSubmit",
+    "PermissionRequest",
+    "PostToolUse",
     "Interrupt",
     "Stop",
     "SessionEnd",
