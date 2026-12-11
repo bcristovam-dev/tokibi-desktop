@@ -14,6 +14,18 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 
 ## 2026-12-08
 
+### Inclusão dos firmwares ESP32-S3 (`tokibi-gadgets-es3c35p`) e ESP32-C3 (`tokibi-c3-keychain`)
+- **Firmware ESP32-S3 3,5" (`firmware/tokibi-gadgets-es3c35p/`)**:
+  - Projeto ESP-IDF (`esp32s3`) com suporte a atualização parcial/quadro inteiro (`TOKIBI_FULL_FRAME`), animação de boot (`boot_scene.cpp` + `tokibi_boot.tkb`), tela e receptor do Hub (`hub_screen.cpp`, `dock_receiver.cpp`, `hub_scene.rgb565`, `hub_idle.idx4`) e rotinas gráficas (`graphics.cpp`).
+- **Firmware ESP32-C3 Super Mini (`firmware/tokibi-c3-keychain/`)**:
+  - Projeto PlatformIO/Arduino (`tokibi_c3_keychain.ino` e `platformio.ini`) operando em modo bancada via USB CDC (`115200` baud) para integração Web Serial e LEDs de status com pinos SPI reservados para tela ST7789.
+- **Higiene do repositório (`.gitignore`)**:
+  - Ignorados os diretórios locais externos `/firmware/esp-idf-v5.4.5/` e `/firmware/3.5inch ESP32-S3 Display/`.
+- **Arquivos principais**:
+  - `.gitignore`
+  - `firmware/tokibi-gadgets-es3c35p/` (`CMakeLists.txt`, `README.md`, `dependencies.lock`, `sdkconfig.defaults`, `main/*`)
+  - `firmware/tokibi-c3-keychain/` (`platformio.ini`, `tokibi_c3_keychain.ino`)
+
 ### Pente-fino de performance, economia em repouso e observabilidade leve
 - **Skill de performance e observabilidade**:
   - Criada [`skills/tokibi-performance-observability/SKILL.md`](skills/tokibi-performance-observability/SKILL.md) com diretrizes de orçamento de RAM/CPU/WebView2, pausa real fora da tela, workers sob demanda (`Condvar` e back-off), higiene de IPC/DOM e observabilidade lock-free, registrada no catálogo de [`AGENTS.md`](AGENTS.md).

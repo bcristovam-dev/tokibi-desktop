@@ -24,3 +24,7 @@ __pycache__/
 /apps/android/build/
 /apps/android/app/build/
 /apps/android/local.properties
+
+# SDKs e pacotes externos de firmware mantidos localmente fora do Git
+/firmware/esp-idf-v5.4.5/
+/firmware/3.5inch ESP32-S3 Display/
