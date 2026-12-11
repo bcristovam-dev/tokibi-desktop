@@ -149,6 +149,18 @@ pub(crate) trait WebhookCommandSink: Send + Sync + 'static {
         Err("ai_hook_unavailable")
     }
 
+    /// Registra um pedido de permissão do agente e **bloqueia** até o deck decidir (ou o prazo acabar).
+    ///
+    /// Devolve `{"ok":true,"decision":"allow"|"deny"|"none"}`; `none` significa "sem decisão" e faz o CLI
+    /// seguir para o diálogo normal. Só é chamado por `--agent-hook` via loopback autenticado.
+    fn apply_ai_permission_request(
+        &self,
+        _raw_body: &[u8],
+        _peer_gone: &dyn Fn() -> bool,
+    ) -> Result<Value, &'static str> {
+        Err("ai_permission_unavailable")
+    }
+
     /// Solicita atualização imediata da telemetria local/CLI de Cotas de IA e GitHub.
     fn apply_ai_refresh(&self) -> Result<(), &'static str> {
         Err("ai_refresh_unavailable")
@@ -774,17 +786,25 @@ impl WebhookServerHandle {
                 return;
             };
             let mut tls_stream = StreamOwned::new(conn, stream);
-            self.process_http_io(&mut tls_stream, peer_ip, true);
+            self.process_http_io(&mut tls_stream, peer_ip, true, None);
             tls_stream.conn.send_close_notify();
             let _ = tls_stream.flush();
         } else {
+            // Segundo handle do mesmo socket, só para detectar fechamento pelo cliente durante esperas longas.
+            let probe = stream.try_clone().ok();
             let mut tcp = stream;
-            self.process_http_io(&mut tcp, peer_ip, false);
+            self.process_http_io(&mut tcp, peer_ip, false, probe.as_ref());
         }
     }
 
     /// Processa uma única requisição HTTP/1.1 dentro do stream já autenticado por transporte.
-    fn process_http_io<RW: Read + Write>(&self, io: &mut RW, peer_ip: IpAddr, is_lan_tls: bool) {
+    fn process_http_io<RW: Read + Write>(
+        &self,
+        io: &mut RW,
+        peer_ip: IpAddr,
+        is_lan_tls: bool,
+        peer: Option<&TcpStream>,
+    ) {
         let req = match read_bounded_http_request(io) {
             Ok(parsed) => parsed,
             Err((status_code, reason, err_code)) => {
@@ -965,6 +985,61 @@ impl WebhookServerHandle {
                 }
                 Err(code) => {
                     self.record_outcome(false, "Payload inválido em /api/ai/hook", code);
+                    let _ = write_json_response(
+                        io,
+                        400,
+                        "Bad Request",
+                        &json!({ "ok": false, "error": code }),
+                        None,
+                        None,
+                    );
+                }
+            }
+            return;
+        }
+
+        // Pedido de permissão do agente: mesmo canal restrito do `--agent-hook`, porém bloqueante até a decisão do deck.
+        if req.method == "POST" && req.path == "/api/ai/permission" {
+            if is_lan_tls || origin_hdr.is_some() {
+                self.record_outcome(false, "Canal /api/ai/permission bloqueado fora de CLI loopback", "forbidden");
+                let _ = write_json_response(
+                    io,
+                    403,
+                    "Forbidden",
+                    &json!({ "ok": false, "error": "ai_permission_loopback_only" }),
+                    None,
+                    None,
+                );
+                return;
+            }
+            let hook_tok = req
+                .headers
+                .get("x-tokibi-hook-token")
+                .map(String::as_str)
+                .unwrap_or("");
+            if !self.sink.verify_ai_hook_token(hook_tok) {
+                self.record_outcome(false, "Token inválido em /api/ai/permission (401)", "unauthorized");
+                let _ = write_json_response(
+                    io,
+                    401,
+                    "Unauthorized",
+                    &json!({ "ok": false, "error": "unauthorized" }),
+                    None,
+                    None,
+                );
+                return;
+            }
+            // Se o CLI encerrar o processo do hook (usuário respondeu no terminal), o socket fecha: é o sinal
+            // para avisar o deck. Em TLS (LAN) a rota já é recusada acima, então só o TCP puro chega aqui.
+            let peer_gone = || peer.is_some_and(tcp_peer_closed);
+            match self.sink.apply_ai_permission_request(&req.body, &peer_gone) {
+                Ok(payload) => {
+                    self.notify_state_changed();
+                    self.record_outcome(true, "POST /api/ai/permission", "");
+                    let _ = write_json_response(io, 200, "OK", &payload, None, None);
+                }
+                Err(code) => {
+                    self.record_outcome(false, "Payload inválido em /api/ai/permission", code);
                     let _ = write_json_response(
                         io,
                         400,
@@ -1890,6 +1965,7 @@ impl WebhookServerHandle {
             || path == "/api/weather/select"
             || path == "/api/ai/refresh"
             || path == "/api/ai/hook"
+            || path == "/api/ai/permission"
             || path.starts_with("/api/goto/")
             || path.starts_with("/api/shortcut/")
             || path.starts_with("/api/media/")
@@ -2650,6 +2726,26 @@ fn write_json_response<W: Write>(
 }
 
 /// Resposta rápida `503 Service Unavailable` caso o limite de workers paralelos seja atingido.
+/// Indica se o cliente já fechou a conexão (FIN/RST), sem consumir bytes.
+///
+/// Usa `peek` em modo não bloqueante e restaura o modo bloqueante antes de voltar. Só deve ser chamada
+/// pela thread que atende a conexão, enquanto ela não lê nem escreve no socket.
+fn tcp_peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let mut byte = [0u8; 1];
+    let closed = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => false,
+        Err(_) => true,
+    };
+    let _ = stream.set_nonblocking(false);
+    closed
+}
+
 fn send_plain_http_busy(mut stream: TcpStream) -> std::io::Result<()> {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let payload = json!({ "ok": false, "error": "server_busy" });
@@ -3536,6 +3632,7 @@ mod tests {
 
         assert!(is_allowed_mobile_session_route("/api/ai/refresh"));
         assert!(!is_allowed_mobile_session_route("/api/ai/hook"));
+        assert!(!is_allowed_mobile_session_route("/api/ai/permission"));
         let hook_unauth = send_raw_http_over_tcp(
             st.loopback_port,
             &build_http_post_req("/api/ai/hook", "127.0.0.1", None, r#"{"provider":"codex"}"#),

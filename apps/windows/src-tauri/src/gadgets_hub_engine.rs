@@ -36,7 +36,7 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsAiConfigV1, GadgetsAiHookPreviewV1, GadgetsAudioControlCommandV1,
     GadgetsDeckCommandV1, GadgetsHubSnapshotV1, GadgetsLiveSignalsV1,
     GadgetsMediaPlaybackSourceV1, GadgetsMediaPlaybackStateV1, GadgetsMediaSessionInfoV1,
-    GadgetsNotificationItemV1, GadgetsPersistedConfigV1,
+    GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPersistedConfigV1,
     GadgetsQrPairingTicketV1, GadgetsShortcutActionV1, GadgetsShortcutV1,
     GadgetsSystemTelemetryV1, GadgetsTelemetryTickEventV1, GadgetsWeatherConfigV1,
     GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GADGETS_HUB_CONTRACT_ID,
@@ -49,6 +49,7 @@ use tokibi_contracts::weather::{
     WeatherCityCandidate, WeatherLoadStatus, WeatherLocationMode, WeatherPreferencesUpdateV1,
     WeatherSnapshot,
 };
+use tokibi_core::agent_deck::deck_board;
 use tokibi_core::gadgets_hub::{
     default_gadgets_config, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
 };
@@ -654,6 +655,14 @@ impl WebhookCommandSink for EngineWebhookSink {
         self.ai_telemetry.ingest_hook_event(raw_body)
     }
 
+    fn apply_ai_permission_request(
+        &self,
+        raw_body: &[u8],
+        peer_gone: &dyn Fn() -> bool,
+    ) -> Result<Value, &'static str> {
+        self.ai_telemetry.handle_permission_request(raw_body, peer_gone)
+    }
+
     fn apply_ai_refresh(&self) -> Result<(), &'static str> {
         let ai_cfg = {
             let guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
@@ -1109,6 +1118,7 @@ impl GadgetsHubRuntimeManager {
         if !app.manage(manager) {
             return Err("gadgets_hub_manager_registration_failed".to_owned());
         }
+        spawn_deck_autopush(app.handle().clone());
         Ok(())
     }
 
@@ -2147,6 +2157,48 @@ pub(crate) fn get_gadgets_hub_state(
     Ok(hub_manager(&app)?.build_snapshot(&app))
 }
 
+/// Entrega à aba "ESP32 Deck" os agentes vistos pelos hooks e o contador de eventos recebidos.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+///
+/// # Retorno
+/// JSON com `now`, `hooks` (total e último evento) e `agents` (até 24, do mais urgente ao mais calmo).
+#[tauri::command]
+pub(crate) fn get_deck_agents(window: WebviewWindow<Wry>) -> Result<Value, String> {
+    require_allowed_window(&window, true)?;
+    let now = current_unix_epoch_seconds();
+    let board = deck_board();
+    let hooks = board.hook_stats();
+    let agents: Vec<Value> = board
+        .snapshot_limit(now, 24)
+        .into_iter()
+        .map(|a| {
+            json!({
+                "name": a.name,
+                "provider": a.provider,
+                "status": a.status.code(),
+                "pose": a.pose,
+                "doing": a.doing,
+                "minutes": a.minutes,
+                "level": a.level,
+                "idleSec": a.idle_sec,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "now": now,
+        "hooks": {
+            "total": hooks.total,
+            "lastAt": hooks.last_at,
+            "lastProvider": hooks.last_provider,
+            "lastKind": hooks.last_kind,
+            "lastProject": hooks.last_project,
+        },
+        "agents": agents,
+    }))
+}
+
 /// Retorna somente o estado de mídia que a ilha e o widget da taskbar precisam apresentar.
 ///
 /// # Parâmetros
@@ -3118,16 +3170,20 @@ pub(crate) async fn install_gadgets_android_apk(
     Ok(snap)
 }
 
-/// Renderiza quadro `480×320 RGB565` (ou JSON `TKB1`) da página selecionada e envia via Serial COM ou Wi-Fi LAN para o ESP32-S3.
-#[tauri::command]
-pub(crate) async fn push_gadgets_esp32_frame(
-    window: WebviewWindow<Wry>,
-    app: AppHandle,
-    page_id: Option<String>,
-    frame_format: Option<String>,
-) -> Result<GadgetsHubSnapshotV1, String> {
-    require_allowed_window(&window, false)?;
-    let mgr = hub_manager(&app)?.inner().clone();
+/// Reúne os dados de um envio ao ESP32: página, configuração, sinais ao vivo, telemetria e relógio local.
+///
+/// Usado pelo comando manual e pelo envio automático ao deck.
+fn collect_esp32_push_inputs(
+    app: &AppHandle,
+    mgr: &GadgetsHubRuntimeManager,
+    page_id: Option<&str>,
+) -> (
+    GadgetsPageV1,
+    GadgetsPersistedConfigV1,
+    GadgetsLiveSignalsV1,
+    GadgetsSystemTelemetryV1,
+    String,
+) {
     let cached_dev = {
         let guard = match mgr.inner.lock() {
             Ok(g) => g,
@@ -3136,7 +3192,7 @@ pub(crate) async fn push_gadgets_esp32_frame(
         guard.cached_dev_metrics
     };
     let smtc = mgr.media_smtc.current_snapshot();
-    let mut signals = collect_live_signals(&app, false, cached_dev, Some(&smtc));
+    let mut signals = collect_live_signals(app, false, cached_dev, Some(&smtc));
     let system = mgr.telemetry.current_snapshot();
     let (_, hhmm) = current_local_date_and_time();
     let now_epoch = current_unix_epoch_seconds();
@@ -3149,7 +3205,6 @@ pub(crate) async fn push_gadgets_esp32_frame(
         };
         guard.apply_sync_fields(&mut signals);
         let requested_id = page_id
-            .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
@@ -3169,6 +3224,72 @@ pub(crate) async fn push_gadgets_esp32_frame(
     };
     signals.companion_anim = anim;
     signals.companion_badge = badge.to_owned();
+    (page, config, signals, system, hhmm)
+}
+
+/// Inicia o envio automático ao ESP32 Deck: reenvia o estado a cada ~1,5 s e na hora em que um agente muda.
+///
+/// Sem isso, a placa só recebia dados quando alguém apertava o botão manual do Hub. Fica parado quando não
+/// há porta serial, quando o transporte é Wi-Fi ou quando existe a chave `deck-approvals-off.flag`
+/// (liberar a COM para gravar o firmware).
+fn spawn_deck_autopush(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("tokibi-deck-autopush".to_owned())
+        .spawn(move || {
+            let mut last_version = u64::MAX;
+            let mut last_push = std::time::Instant::now();
+            let mut next_allowed = std::time::Instant::now();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let now = std::time::Instant::now();
+                let version = deck_board().version();
+                let due = version != last_version
+                    || now.duration_since(last_push) >= std::time::Duration::from_millis(1500);
+                if !due || now < next_allowed {
+                    continue;
+                }
+                let Ok(state) = hub_manager(&app) else {
+                    next_allowed = now + std::time::Duration::from_secs(5);
+                    continue;
+                };
+                let mgr = state.inner().clone();
+                let cfg = {
+                    let guard = match mgr.inner.lock() {
+                        Ok(g) => g,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    guard.engine.config().clone()
+                };
+                if !mgr.device_bridges.esp32_autopush_ready(&cfg) {
+                    // Sem porta ou desligado: não abre nada nem registra log; tenta de novo em alguns segundos.
+                    next_allowed = now + std::time::Duration::from_secs(4);
+                    continue;
+                }
+                let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, None);
+                last_version = version;
+                last_push = std::time::Instant::now();
+                if mgr
+                    .device_bridges
+                    .push_esp32_frame(&page, &config, &signals, &system, &hhmm, Some("state_json"))
+                    .is_err()
+                {
+                    next_allowed = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                }
+            }
+        });
+}
+
+/// Renderiza quadro `480×320 RGB565` (ou JSON `TKB1`) da página selecionada e envia via Serial COM ou Wi-Fi LAN para o ESP32-S3.
+#[tauri::command]
+pub(crate) async fn push_gadgets_esp32_frame(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+    page_id: Option<String>,
+    frame_format: Option<String>,
+) -> Result<GadgetsHubSnapshotV1, String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?.inner().clone();
+    let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, page_id.as_deref());
 
     let bridges = mgr.device_bridges.clone();
     tauri::async_runtime::spawn_blocking(move || {

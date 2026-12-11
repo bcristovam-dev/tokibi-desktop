@@ -94,6 +94,7 @@ identifier = "allow-gadgets-hub-controls"
 description = "A janela principal configura páginas 12x6, atalhos, regras, webhooks LAN TLS, bridges ADB/ESP32-S3 e telemetria do Hub Gadgets."
 commands.allow = [
   "get_gadgets_hub_state",
+  "get_deck_agents",
   "get_gadgets_media_playback_state",
   "save_gadgets_hub_config",
   "reset_gadgets_hub_config",

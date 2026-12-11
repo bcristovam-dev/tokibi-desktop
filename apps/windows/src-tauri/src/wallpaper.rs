@@ -938,6 +938,7 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::weather_engine::set_weather_location,
             crate::weather_engine::set_weather_preferences,
             crate::gadgets_hub_engine::get_gadgets_hub_state,
+            crate::gadgets_hub_engine::get_deck_agents,
             crate::gadgets_hub_engine::get_gadgets_media_playback_state,
             crate::gadgets_hub_engine::save_gadgets_hub_config,
             crate::gadgets_hub_engine::reset_gadgets_hub_config,

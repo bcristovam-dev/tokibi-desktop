@@ -39,6 +39,12 @@
             <button class="module-tab" type="button" id="tab-gadgets" aria-controls="view-gadgets" data-view="gadgets">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="11" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 15.5h2M17 7.5h2a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 18.5h-2M17 11.5h3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span><span>Gadgets</span>
             </button>
+            <button class="module-tab" type="button" id="tab-pets" aria-controls="view-pets" data-view="pets">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20.5s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.9a4.3 4.3 0 0 1 7.5 2.6c0 5.6-7.5 10-7.5 10z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>Pets</span>
+            </button>
+            <button class="module-tab" type="button" id="tab-deck" aria-controls="view-deck" data-view="deck">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3 3 15 3 18 0l-2 4H5zM12 3c3 3 4 5 4 7a4 4 0 0 1-8 0c0-2 1-4 4-7z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>ESP32 Deck</span>
+            </button>
             <button class="module-tab" type="button" id="tab-notch" aria-controls="view-notch" data-view="notch">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 4.5v2.8a1.7 1.7 0 0 0 1.7 1.7h3.6a1.7 1.7 0 0 0 1.7-1.7V4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Notch</span>
             </button>
@@ -296,6 +302,14 @@
 
           <section class="module-view app-module-view gadgets-view-shell" id="view-gadgets" role="region" aria-labelledby="tab-gadgets" hidden>
             <div id="gadgets-module-panel" class="gadgets-module-panel" aria-label="Módulo Tokibi Gadgets Hub"></div>
+          </section>
+
+          <section class="module-view app-module-view" id="view-pets" role="region" aria-labelledby="tab-pets" hidden>
+            <div id="pets-module-panel" class="pets-module-panel" aria-label="Módulo Pets"></div>
+          </section>
+
+          <section class="module-view app-module-view" id="view-deck" role="region" aria-labelledby="tab-deck" hidden>
+            <div id="deck-module-panel" class="deck-module-panel" aria-label="Módulo ESP32 Deck"></div>
           </section>
 
           <section class="module-view app-module-view" id="view-notch" role="region" aria-labelledby="tab-notch" hidden>

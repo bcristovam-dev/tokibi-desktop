@@ -1,0 +1,5690 @@
+{
+ "criaturas": {
+  "1": {
+   "id": 1,
+   "nome": "Puffball Hamster",
+   "assinatura": "a bolinha que quica de lado",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "enche as bochechas → bigodes tremem e orelhas giram → solta o ar num \"pff\" → coça o focinho e volta",
+    "move": "rola o corpo de um lado ao outro → as bochechas atrasam um quadro → mini pulo de calcanhar → volta ao balanço",
+    "attack": "encolhe em bola → rola para frente como pião (smear) → bate e quica para trás → reassenta em pé",
+    "special": "enfia comida nas bochechas até ficar enorme → estoura as sementes em leque de brilhos → rebolo de satisfação → desincha",
+    "hurt": "achata de susto → pelos eriçam em silhueta → quica de lado com estrelas → ajeita a pelagem",
+    "faint": "bochechas esvaziam → cai de lado como bola murcha → quica uma vez → barriga sobe e desce devagar, alma em brilho",
+    "victory": "pula dobrando o corpo em bola → gira no ar com as patinhas pro alto → cai rebolando → faz pose de barriga"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "roll",
+    "fx": null
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "2": {
+   "id": 2,
+   "nome": "Chubby Battle Hamster",
+   "assinatura": "o tanque de capa vermelha",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "peito estufa sob o escudo → lenço balança com o ar → expira e o escudo brilha 1 quadro → relaxa os ombros",
+    "move": "pisada firme alternando os pés → lenço ondula atrás → ombro empurra o ar → fecha o passo",
+    "attack": "recua e levanta o escudo → investida com o ombro (smear dourado) → impacto com tremor → retorna arrastando os pés",
+    "special": "bate no escudo duas vezes → onda dourada em anéis → lenço abre como bandeira → recolhe o escudo",
+    "hurt": "escudo erguido por reflexo → silhueta clara e recuo → balança firme sem cair → bate a poeira do lenço",
+    "faint": "escudo cai primeiro → joelhos dobram → tomba de lado, lenço cobre → alma sobe",
+    "victory": "ergue o escudo → salta curto com poeira → lenço estala → pose de guerreiro"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": null
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "dust"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "3": {
+   "id": 3,
+   "nome": "Floppy-Eared Pup",
+   "assinatura": "o filhote que não para quieto",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo abana em 2 tempos → orelha esquerda cai um quadro depois da direita → ofega com a língua → rabo desacelera",
+    "move": "trote saltitante → orelhas voam para cima a cada passo → cheira o chão → volta ao trote",
+    "attack": "agacha com o rabo para cima → pula e dá uma mordida de brinquedo (smear curto) → sacode a cabeça → solta e abana",
+    "special": "late uma vez, ondas de som em anel → late mais alto, orelhas arrastadas pelo vento → corações pequenos sobem → ofega feliz",
+    "hurt": "ganido: orelhas coladas → recua com o rabo entre as pernas → treme → volta a abanar devagar",
+    "faint": "deita a cabeça entre as patas → língua para fora → rola de lado → orelha ainda se mexe e para",
+    "victory": "gira atrás do próprio rabo → salta e late → cai de barriga no chão → rabo martela"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": null
+   },
+   "special": {
+    "kind": "storm",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 0
+   }
+  },
+  "4": {
+   "id": 4,
+   "nome": "Loyal Guard Hound",
+   "assinatura": "o guarda de medalha",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "postura de sentinela → orelha gira para um som → rabo marca o compasso → senta e levanta",
+    "move": "passo de patrulha, cabeça alta → medalha balança → farejada rápida → retoma a marcha",
+    "attack": "rosna e abaixa o corpo → bote com mordida (smear) → segura e sacode → recua para a guarda",
+    "special": "uiva para cima → onda de luz azul-dourada em anéis → medalha brilha → latido de comando",
+    "hurt": "firme, só recua uma pata → silhueta clara → rosna de volta → endireita",
+    "faint": "cai de joelhos sem largar a postura → deita com a medalha ao lado → solta o ar → alma sobe",
+    "victory": "salta e late alto → cachecol voa → senta com orgulho → rabo abana"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "bite",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": "note"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 1,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "5": {
+   "id": 5,
+   "nome": "Round Chick",
+   "assinatura": "a bolinha amarela saltitante",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "balança sobre os pés → pisca devagar → bica o ar → volta",
+    "move": "pulinhos curtos de pé junto → asinhas batem para equilibrar → quase tropeça → retoma",
+    "attack": "recua e infla → bicada em arremesso (smear) → ricocheteia → pousa de bico",
+    "special": "cantarola um \"piii\" → anel de notas amarelas → asinhas abertas, brilho → fecha as asas",
+    "hurt": "achata e solta penugem → sobe em um pulinho → balança → ajeita as penas",
+    "faint": "olhos giram → tomba para trás com os pés pro alto → pia baixinho → alma sobe",
+    "victory": "pula três vezes crescendo → bate as asas em estrela → cai sentado → pia feliz"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "hop"
+   },
+   "faint": {
+    "kind": "spin_down",
+    "soul": null
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 1,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "6": {
+   "id": 6,
+   "nome": "Rooster Knight",
+   "assinatura": "o cavaleiro de crista",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "peito estufado → crista balança um quadro depois → cauda abre um pouco → desce",
+    "move": "passo alto de galo, cabeça avançando e voltando → cauda dança → pisada firme → fecha",
+    "attack": "puxa o peito e a espora → investida de esporão (smear) → impacto, penas voam → recua com a cauda aberta",
+    "special": "canta o amanhecer, bico para cima → anéis dourados de som → crista em chama, cauda em leque → fecha o leque",
+    "hurt": "penas eriçadas em silhueta → recua batendo asa → cabeça balança → compõe a postura",
+    "faint": "perde a crista (cai de lado) → tomba rígido → cauda amortece → alma sobe",
+    "victory": "canta de novo → abre o leque completo → pose de cavaleiro com espora no chão → cauda fecha"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": null
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 1,
+    "alt": 0,
+    "f": 3,
+    "q": 2
+   }
+  },
+  "7": {
+   "id": 7,
+   "nome": "Fluffy Lamb",
+   "assinatura": "a nuvem que pula",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "lã sobe e desce como respiração → orelha vira → bocejo → fecha os olhos e volta",
+    "move": "passo mole com a lã balançando atrasada → pulinho → tropeça de leve → retoma",
+    "attack": "recua balançando a cabeça → cabeçada fofa (smear) → a lã amortece e quica → reassenta",
+    "special": "gira soltando tufos de lã → nuvem de lã em anéis → brilhos sobem → para zonzo",
+    "hurt": "lã se achata → balança como nuvem → estrelas pequenas → sacode a lã",
+    "faint": "dobra as patas → vira lã no chão (bolinha) → tufo sobe com a respiração → alma sobe",
+    "victory": "pula, a lã infla → faz três saltos de carneiro → cai na lã → balança"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "yawn"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": null
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 2,
+    "alt": 1,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "8": {
+   "id": 8,
+   "nome": "Storm Wool Ram",
+   "assinatura": "o carneiro de tempestade",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "chifres soltam faíscas → lã crepita → bufa fumaça fina → acalma",
+    "move": "pisada de touro, cabeça baixa → faíscas nas patas → bufa → retoma",
+    "attack": "raspa o chão duas vezes → investida de cabeça (smear com raio) → impacto, relâmpago em anel → recua",
+    "special": "ergue a cabeça, o céu estala → relâmpago desce sobre os chifres → anéis elétricos → lã eriçada baixa",
+    "hurt": "raio ricocheteia na lã → silhueta clara → treme com faíscas → sacode a lã",
+    "faint": "faíscas se apagam → cai de lado → lã murcha → alma sobe",
+    "victory": "empina e solta raio para cima → cabeçada no ar → pousa com poeira → chifres brilham"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ember"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "dust"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "9": {
+   "id": 9,
+   "nome": "Ember Salamander",
+   "assinatura": "a lagartixa de cauda-vela",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "chama da cauda murcha → cresce de novo → estala uma fagulha → baixa",
+    "move": "ondula o corpo de lado, quatro patas alternadas → cauda balança a chama → língua testa o ar → fecha",
+    "attack": "puxa o ar e a chama encolhe → cospe bola de fogo curta (smear) → recuo pelo coice → chama volta",
+    "special": "gira a cauda em espiral → anel de brasas → cauda vira tocha gigante → apaga em fagulhas",
+    "hurt": "chama apaga num quadro (silhueta) → rola de lado → acende de novo trêmula → ajeita",
+    "faint": "chama cai a um pontinho → deita de barriga → fumaça sobe → alma sobe com brasa",
+    "victory": "acende a cauda forte → três saltinhos, fagulhas → gira atrás da chama → posa"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "ember"
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 1,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "10": {
+   "id": 10,
+   "nome": "Lava Salamander",
+   "assinatura": "o monstro de crosta e lava",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "crosta racha e brilha → respira lava pelas costas → solta uma bolha → fecha as rachaduras",
+    "move": "passo pesado de réptil → cada pisada deixa uma brasa → crista ondula → retoma",
+    "attack": "abaixa e a crista acende → investida com mordida em fogo (smear) → onda de lava no impacto → recua",
+    "special": "ergue o corpo e racha → coluna de lava dos dorsais → anéis de calor → esfria e fecha a crosta",
+    "hurt": "crosta estala e solta pedaços → silhueta clara → treme → cola de volta",
+    "faint": "a chama baixa → o corpo esfria em pedra cinza → tomba → alma sobe como brasa",
+    "victory": "rugido com a crista no máximo → pisada que lança brasas → postura de rei → crista baixa"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "bubble"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "pillar",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "stone",
+    "soul": "ember"
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 0,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "11": {
+   "id": 11,
+   "nome": "Flame Fox Cub",
+   "assinatura": "a raposinha travessa",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "cauda balança como chama ao vento → orelhas giram → boceja → cauda enrola",
+    "move": "trote leve, patas em pontas → cauda deixa fagulhas → pula uma poça imaginária → retoma",
+    "attack": "agacha com a cauda alta → pulo com rabada em fogo (smear) → pousa → cauda enrola",
+    "special": "gira em círculo → rastro de fogo em anel → cauda explode em estrela → bufa fumaça",
+    "hurt": "orelhas para trás, pelo eriçado → salto de lado → cauda tremula → ajeita",
+    "faint": "a chama da cauda pisca → rola de lado → cauda cobre o focinho → alma sobe",
+    "victory": "salta três vezes → gira com a cauda em roda de fogo → senta elegante → piscadela"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": "yawn"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "roll",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "12": {
+   "id": 12,
+   "nome": "Blazing Mane Fox",
+   "assinatura": "a raposa de juba em chamas",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "juba ondula em fogo → olhos semicerrados → pisca de brasa → abaixa a cabeça",
+    "move": "passo elegante de felino → juba e cauda ondulam em contratempo → pisada de brasa → fecha",
+    "attack": "puxa a juba para trás → salto com mordida flamejante (smear grande) → pousa em rastro de brasa → recompõe",
+    "special": "uiva, juba sobe → leque de chamas em anéis → luz laranja ilumina o chão → juba assenta",
+    "hurt": "juba apaga em onda → silhueta clara → recua → juba reacende",
+    "faint": "juba apaga de trás para frente → deita → fumaça fina → alma sobe",
+    "victory": "empina e uiva, fogo no máximo → salto de arco → pousa com juba em ondas → pose"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "bite",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 1,
+    "alt": 0,
+    "f": 3,
+    "q": 2
+   }
+  },
+  "15": {
+   "id": 15,
+   "nome": "Candle Wisp",
+   "assinatura": "a velinha fantasma",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "flutua em balanço lento → a chama inclina com uma brisa → pisca → volta ao centro",
+    "move": "desliza no ar, chama inclina para trás → cera pinga uma gota → ondula → chega",
+    "attack": "chama encolhe → arremessa uma gota de fogo (smear) → derrete um pouco no coice → refaz a forma",
+    "special": "gira, chama cresce → anéis de cera quente → chama azul no pico → esfria",
+    "hurt": "chama quase apaga (silhueta) → balança descontrolada → reacende devagar → firma",
+    "faint": "chama definha → pinga e derrete em poça → fumaça sobe → alma sobe",
+    "victory": "chama alta, dá uma cambalhota no ar → fagulhas → balança alegre → pousa leve"
+   },
+   "idle": {
+    "kind": "float",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "16": {
+   "id": 16,
+   "nome": "Torch Golem",
+   "assinatura": "o guardião de pedra e tocha",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "tocha crepita no topo → olhos de brasa piscam → pedras estalam → fecha",
+    "move": "pisada pesada com poeira → tocha balança → rachaduras brilham → retoma",
+    "attack": "levanta o punho de pedra → soco para baixo (smear grande) → chão rachado, brasas → recolhe devagar",
+    "special": "bate o peito → tocha vira pilar de fogo → anéis de calor → pedras brilham e esfriam",
+    "hurt": "pedras soltam pó → silhueta clara → balança sem cair → pedras se assentam",
+    "faint": "tocha apaga → desmonta em blocos → fumaça → alma sobe",
+    "victory": "ergue os dois punhos → chama alta → pisada que treme o chão → tocha firme"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "dust"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "pillar",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 2,
+    "alt": 1,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "17": {
+   "id": 17,
+   "nome": "Bubble Tadpole",
+   "assinatura": "o girino de bolhas",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "balança a cauda → solta uma bolha → pisca → cauda volta",
+    "move": "pulinhos de cauda batendo → bolhas na trilha → cai de lado → retoma",
+    "attack": "enche a bochecha → cospe jato de bolhas (smear) → recua do coice → desincha",
+    "special": "gira a cauda, bolhas nascem → bolhas formam anel → estouram em brilho → assenta",
+    "hurt": "bolha estoura na cabeça → achata → balança → volta a flutuar",
+    "faint": "vira de barriga para cima → boia → bolhas sobem → alma sobe",
+    "victory": "salta fora d'água → cambalhota → cai com respingo → cauda alegre"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "bubble"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "ripple"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "18": {
+   "id": 18,
+   "nome": "Frog Warrior",
+   "assinatura": "o guerreiro-sapo de capa",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "papo infla e esvazia → capa balança → olho pisca de lado → relaxa",
+    "move": "salto largo e pouso agachado → capa acompanha → olha em volta → próximo salto",
+    "attack": "agacha e tensiona → língua-chicote (smear longo) → recolhe → pousa em guarda",
+    "special": "coaxa, papo gigante → onda de água em anéis → capa abre → papo esvazia",
+    "hurt": "papo murcha, silhueta → desliza para trás → escorre água → volta firme",
+    "faint": "papo esvazia → deita de barriga → perna ainda treme → alma sobe",
+    "victory": "salto alto com giro → respingos → pousa de capa aberta → coaxa"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sneak",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "ripple"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 0,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "19": {
+   "id": 19,
+   "nome": "Baby Otter",
+   "assinatura": "a lontrinha brincalhona",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "esfrega as patinhas no rosto → olha para os lados → sacode a água → senta",
+    "move": "corre ondulando o corpo → rabo balança → desliza de barriga um quadro → retoma",
+    "attack": "pega uma pedrinha → arremesso (smear) → respingo → pega outra",
+    "special": "bate a barriga como tambor → ondas em anel → bolhas sobem → ri",
+    "hurt": "assustada, patas ao rosto → cai de lado → sacode → levanta",
+    "faint": "boia de barriga → patas relaxam → bolha sobe → alma sobe",
+    "victory": "cambalhota → bate palmas → boia feliz → rabo bate"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "20": {
+   "id": 20,
+   "nome": "Wave Rider Otter",
+   "assinatura": "a lontra surfista",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "capa de onda ondula → braços cruzados → joga a cabeça → respira",
+    "move": "passo gingado, capa em onda → pequenas gotas → acompanha o compasso → fecha",
+    "attack": "recua erguendo a mão com água → arremesso de onda (smear com arco azul) → respingo em anel → capa volta",
+    "special": "sobe numa onda e ergue as mãos → onda grande atrás → crista espuma em anel → baixa",
+    "hurt": "onda estoura no peito → silhueta clara → desliza → capa se refaz",
+    "faint": "capa vira poça → tomba → bolhas sobem → alma sobe",
+    "victory": "surfa no ar → gira com a capa → pousa de pé → polegar para cima"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "23": {
+   "id": 23,
+   "nome": "Baby Turtle",
+   "assinatura": "a tartaruguinha lenta",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "pescoço estica → olha em volta → esconde meia cabeça → volta",
+    "move": "passos curtos e lentos → casco balança → quase para → retoma",
+    "attack": "esconde a cabeça → rola para frente no casco (smear) → bate e quica → põe a cabeça para fora",
+    "special": "encolhe totalmente → casco brilha → anel de luz verde → sai e pisca",
+    "hurt": "esconde tudo → tremor no casco → espia → sai",
+    "faint": "cabeça pende → deita no casco → pata mexe e para → alma sobe",
+    "victory": "levanta as patas da frente → balança o casco → sorri → senta"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "roll",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "24": {
+   "id": 24,
+   "nome": "Shell Cannon Turtle",
+   "assinatura": "a tartaruga de canhão",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "canhão gira um pouco → ondas no casco → bufa → para",
+    "move": "pisada de tanque com poeira → canhão balança → onda lateral → retoma",
+    "attack": "mira o canhão, recuo → tiro de água (smear longo) → coice, fumaça → recarrega",
+    "special": "casco gira, canhão sobe → salva de três tiros → anéis de espuma → esfria",
+    "hurt": "casco recebe o golpe, faíscas → silhueta → balança → assenta",
+    "faint": "canhão baixa → pernas cedem → casco no chão → alma sobe",
+    "victory": "dispara para o alto → canhão em chuva de gotas → pisada → pose"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "beam",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "stomp",
+    "trail": "ripple"
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "25": {
+   "id": 25,
+   "nome": "Seedling Sprout",
+   "assinatura": "o brotinho de raiz",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "folhas balançam → fecha e abre os olhos → estica uma raiz → volta",
+    "move": "troca de raízes como pés → folhas batem → quase tomba → equilibra",
+    "attack": "puxa as folhas → chicoteia com a folha (smear verde) → solta uma semente → recolhe",
+    "special": "afunda as raízes → brilho verde sobe do chão → folha cresce um quadro → volta",
+    "hurt": "folhas caem para trás → rola de lado → folhas voltam → ajeita",
+    "faint": "murcha as folhas → cai de lado → raiz fica no ar → alma sobe",
+    "victory": "gira as folhas como hélice → salto → planta-se de volta → sorri"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "rays",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 1,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "26": {
+   "id": 26,
+   "nome": "Walking Flower Bulb",
+   "assinatura": "a flor que anda",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "botão pulsa devagar → pétalas se mexem → solta polén → fecha",
+    "move": "rebola pelas folhas-pé → botão balança no ritmo → polén cai → retoma",
+    "attack": "botão se fecha → abre num estouro de pétalas (smear rosa) → polén em leque → fecha",
+    "special": "pétalas abrem completas → anel de polén dourado → perfume em ondas → fecha",
+    "hurt": "pétalas se fecham → treme → perde uma pétala → reabre",
+    "faint": "pétalas caem uma a uma → cai de lado → botão se fecha → alma sobe",
+    "victory": "abre a flor em leque → pétalas chovem → gira → posa"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 0,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "27": {
+   "id": 27,
+   "nome": "Leaf Caterpillar",
+   "assinatura": "a lagarta de gomos",
+   "loco_txt": "desliza",
+   "txt": {
+    "idle": "corpo ondula → cabeça gira → mastiga uma folha → para",
+    "move": "onda corre do rabo à cabeça → cabeça balança → solta um fio → retoma",
+    "attack": "ergue a cabeça → cospe fio de seda (smear) → enrola o inimigo → recolhe",
+    "special": "enrola-se em casulo → brilha em verde → anéis de seda → desenrola",
+    "hurt": "encolhe em bola → rola → desenrola devagar → balança",
+    "faint": "esticada de barriga → gomos relaxam → folhinha cai → alma sobe",
+    "victory": "levanta metade do corpo → dança de onda → faz laço no ar → desce"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": "ripple"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 1,
+    "alt": 1,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "28": {
+   "id": 28,
+   "nome": "Leaf Wing Moth",
+   "assinatura": "a mariposa de asas-folha",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas batem lentas → antenas giram → pó dourado cai → asas fecham",
+    "move": "bate asas, avança em zigue-zague → deixa pó → desvia de nada → segue",
+    "attack": "recua as asas → bate forte e lança pó cortante (smear) → recuo → volta",
+    "special": "abre as asas inteiras → anel de pó e luz → folhas caem → fecha",
+    "hurt": "asas se fecham em susto → cai um pouco → balança → abre",
+    "faint": "asas param → cai de lado → asas sobem pelo vento → alma sobe",
+    "victory": "voa em laço → pó brilhante → pousa e abre as asas → antenas dançam"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": null
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 0,
+    "alt": 0,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "29": {
+   "id": 29,
+   "nome": "Mossy Bunny",
+   "assinatura": "o coelho de musgo",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "nariz mexe → orelha gira → lava a cara → senta",
+    "move": "pulos curtos com musgo balançando → orelha atrasa → cheira → pula",
+    "attack": "agacha → pulo com patada (smear) → pousa → olha de lado",
+    "special": "bate o pé duas vezes → musgo cresce em anel → flores brotam → encolhe",
+    "hurt": "orelhas coladas → cai de lado → balança → levanta",
+    "faint": "deita de lado → orelhas caem → musgo murcha um pouco → alma sobe",
+    "victory": "três pulos altos → giro de orelhas → pousa → nariz mexe"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "30": {
+   "id": 30,
+   "nome": "Forest Stag Rabbit",
+   "assinatura": "o coelho-cervo",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "galhos ganham folhas → orelhas giram → inspira devagar → solta o ar",
+    "move": "passo elegante com salto leve → galhos balançam → folhas caem → retoma",
+    "attack": "abaixa os galhos → investida com chifrada (smear) → folhas voam → ergue a cabeça",
+    "special": "galhos brilham → folhas giram em anel → flores brotam no chão → galhos assentam",
+    "hurt": "galho estala → silhueta → recua → galho se recompõe",
+    "faint": "galhos caem para frente → deita → folhas caem → alma sobe",
+    "victory": "empina, galhos floridos → salto em arco → pousa → posa de cervo"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "proud",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "31": {
+   "id": 31,
+   "nome": "Mushroom Kid",
+   "assinatura": "o cogumelinho tímido",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "chapéu sobe e desce → espia por baixo → pisca → fecha",
+    "move": "rebolado de pezinhos → chapéu balança → quase cai → equilibra",
+    "attack": "inclina o chapéu → esporo em jato (smear) → recua → ajeita",
+    "special": "chapéu gira, esporos sobem → anel de esporos coloridos → brilhos → para",
+    "hurt": "chapéu cobre a cara → balança → espia → sobe",
+    "faint": "chapéu cai de lado → deita → pé sai por baixo → alma sobe",
+    "victory": "pula e o chapéu voa → pega o chapéu → rebola → ri"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 1,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "32": {
+   "id": 32,
+   "nome": "Mushroom Elder",
+   "assinatura": "o ancião de barba",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "barba balança → olhos fechados → medita → abre um olho",
+    "move": "passo lento com bengala imaginária → capa arrasta → esporo cai → segue",
+    "attack": "ergue o braço → nuvem de esporos (smear grande) → chapéu treme → abaixa",
+    "special": "ergue o chapéu, esporos sobem → nuvem em anéis → luz verde → baixa",
+    "hurt": "chapéu amassa → silhueta → balança → chapéu volta",
+    "faint": "senta devagar → deita → barba cobre → alma sobe",
+    "victory": "levanta os braços → esporos chovem → ri alto → afaga a barba"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "padrao",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 1,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "37": {
+   "id": 37,
+   "nome": "Static Cloud Puff",
+   "assinatura": "a nuvenzinha de estática",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "infla e desinfla → raio pisca na lateral → espirra faísca → volta",
+    "move": "flutua em onda → solta faíscas → arrepia → chega",
+    "attack": "junta energia → lança raio pequeno (smear) → encolhe → infla",
+    "special": "escurece e cresce → chove com relâmpago → anel elétrico → clareia",
+    "hurt": "desmancha um pouco → silhueta → refaz → pisca",
+    "faint": "esvazia → vira fumaça no chão → fagulha sobe → alma sobe",
+    "victory": "gira, arco-íris de faíscas → pula no ar → balança → infla"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "dust"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ember"
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 2
+   }
+  },
+  "38": {
+   "id": 38,
+   "nome": "Thunderhead Beast",
+   "assinatura": "a fera de trovão",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "juba de nuvem ondula → raios correm pelas costas → bufa trovão → acalma",
+    "move": "pisada pesada com faíscas → nuvem acompanha → ruge baixo → retoma",
+    "attack": "nuvem escurece → investida com garra elétrica (smear) → trovão no impacto → recua",
+    "special": "ergue a cabeça → raio cai e o corpo brilha → anéis de trovão → fumaça",
+    "hurt": "raio ricocheteia → silhueta → faísca → assenta",
+    "faint": "raios apagam → cai de lado → fumaça → alma sobe",
+    "victory": "ruge → relâmpago ao céu → pisada que treme o chão → juba brilha"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": null
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 1,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "41": {
+   "id": 41,
+   "nome": "Snow Kitten",
+   "assinatura": "a gatinha de neve",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo ondula → lambe a pata → pisca devagar → enrola o rabo",
+    "move": "passos macios, deixa flocos → rabo balança → pula um floco → retoma",
+    "attack": "agacha, rabo para cima → pulo com patada de geada (smear) → pousa → lambe a pata",
+    "special": "gira, flocos sobem → anel de neve → ronrona em brilho → assenta",
+    "hurt": "pelo eriça → pula → treme → alisa",
+    "faint": "enrola-se → olhos fecham → flocos cobrem → alma sobe",
+    "victory": "três pulinhos na neve → gira → senta → ronrona"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": null
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": null
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 2,
+    "alt": 1,
+    "f": 2,
+    "q": 0
+   }
+  },
+  "42": {
+   "id": 42,
+   "nome": "Frost Lynx",
+   "assinatura": "o lince de cristal",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "orelhas de cristal brilham → rabo balança → olha ao longe → pisca",
+    "move": "passo de caçador, cristais tilintam → pegadas de gelo → cabeça baixa → segue",
+    "attack": "agacha e estica → salto com garra de gelo (smear) → cristais voam → pousa",
+    "special": "uiva, cristais crescem → espinhos de gelo em anel → luz azul → derretem",
+    "hurt": "cristal quebra → silhueta → recua → cristal se refaz",
+    "faint": "cristais apagam → deita → geada cobre → alma sobe",
+    "victory": "salto sobre o gelo → cristais brilham → pose de topo → rabo balança"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "43": {
+   "id": 43,
+   "nome": "Penguin Chick",
+   "assinatura": "o pinguinzinho desastrado",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "balança sobre os pés → bate as asinhas → olha em volta → fica reto",
+    "move": "rebola de lado → asinhas abertas → escorrega de barriga → levanta",
+    "attack": "recua → mergulha de bico (smear) → desliza → levanta",
+    "special": "pia alto → anel de neve → bate as asinhas → senta",
+    "hurt": "cai sentado → balança → olha → levanta",
+    "faint": "cai de bico → escorrega → asas abertas → alma sobe",
+    "victory": "pula, asinhas ao alto → escorrega feliz → bate palmas → pia"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "dive",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 0
+   }
+  },
+  "44": {
+   "id": 44,
+   "nome": "Glacier Emperor Penguin",
+   "assinatura": "o imperador de gelo",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "postura régia → capa balança → cristais brilham → respira fundo",
+    "move": "passo cadenciado, capa arrasta → cristal tilinta → olhar superior → segue",
+    "attack": "ergue a asa → corte de gelo (smear azul) → cristais voam → recompõe",
+    "special": "abre os braços → tempestade de neve em anéis → coroa brilha → silêncio",
+    "hurt": "coroa balança → silhueta → recua com dignidade → endireita",
+    "faint": "coroa cai → joelhos dobram → capa cobre → alma sobe",
+    "victory": "ergue a coroa → neve cai → faz uma reverência → capa balança"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "rain",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 1,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "47": {
+   "id": 47,
+   "nome": "Baby Yeti",
+   "assinatura": "a bolinha peluda de gelo",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "pelo balança → olhos piscam → sopra neve → cobre o rosto",
+    "move": "passos pesados de bebê → pelo balança → tropeça → retoma",
+    "attack": "junta neve → arremessa bola de neve (smear) → bate palma → junta mais",
+    "special": "bate no peito → anel de neve → brilhos → rola de rir",
+    "hurt": "cobre o rosto → cai sentado → chora de leve → levanta",
+    "faint": "deita em bola → pelo cobre → respira devagar → alma sobe",
+    "victory": "pula de braços ao alto → rola na neve → senta → aplaude"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": null
+   },
+   "special": {
+    "kind": "rays",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 0,
+    "alt": 0,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "48": {
+   "id": 48,
+   "nome": "Snow Yeti",
+   "assinatura": "o gigante das neves",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "peito sobe e desce → pelo agita → bufa vapor → abaixa a cabeça",
+    "move": "pisada de gigante, chão racha de gelo → braços balançam → ruge → retoma",
+    "attack": "ergue os dois punhos → soco no chão (smear grande) → espinhos de gelo → recolhe",
+    "special": "bate no peito, ruge → avalanche em anéis → pelo brilha → ofega",
+    "hurt": "cambaleia → silhueta → rosna → endireita",
+    "faint": "cai de joelhos → tomba → pelo cobre de neve → alma sobe",
+    "victory": "ruge de braços ao alto → neve cai → bate no peito → posa"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "stagger"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "57": {
+   "id": 57,
+   "nome": "Fluff Sparrow",
+   "assinatura": "o pardalzinho de penugem",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "infla a penugem → vira a cabeça aos pulinhos → bate uma asa → desinfla",
+    "move": "saltitos rápidos de pé junto → asas ajudam a pular → bica o chão → retoma",
+    "attack": "recua → mergulha de bico (smear) → pousa → sacode as penas",
+    "special": "bate as asas em rajada → redemoinho em anel → penas giram → pousa",
+    "hurt": "penas voam → cai de lado → balança → ajeita",
+    "faint": "asas caem → tomba de barriga → pena solta cai → alma sobe",
+    "victory": "voa em círculo curto → mergulha e sobe → pousa → pia"
+   },
+   "idle": {
+    "kind": "hop_tiny",
+    "quirk": null
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "dive",
+    "fx": null
+   },
+   "special": {
+    "kind": "storm",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "58": {
+   "id": 58,
+   "nome": "Gale Hawk",
+   "assinatura": "o falcão da ventania",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas abertas em suave batida → olhar fixo → pena se arrepia → recolhe",
+    "move": "voa com batidas largas → ventos em linha atrás → plana → bate de novo",
+    "attack": "sobe e recua → mergulho com garras (smear com rajada) → onda de vento no impacto → sobe",
+    "special": "abre as asas ao máximo → furacão em anéis → penas voam → planeia",
+    "hurt": "rajada o empurra → silhueta → bate asa → retoma altura",
+    "faint": "asas fecham → cai em espiral → pousa de lado → alma sobe",
+    "victory": "grito, rasante em giro → vento forte → plana → pousa"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "storm",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "spin_down",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 2,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "63": {
+   "id": 63,
+   "nome": "Griffin Chick",
+   "assinatura": "o grifinho de duas vozes",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "bate as asinhas curtas → inclina a cabeça → ronrona-pia → senta",
+    "move": "pulos desajeitados com as asas abertas → rabo de leão balança → tropeça → retoma",
+    "attack": "recua → bica e arranha juntos (smear) → rabo bate → recompõe",
+    "special": "pia e ruge → anel de penas e vento → asas abrem → fecha",
+    "hurt": "penas eriçadas → cai sentado → olha → levanta",
+    "faint": "deita com a cabeça nas asas → rabo bate fraco → para → alma sobe",
+    "victory": "pula e bate as asas → gira → pousa de pata erguida → pia"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "storm",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "64": {
+   "id": 64,
+   "nome": "Young Griffin",
+   "assinatura": "o jovem guardião alado",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "asas se ajustam → cauda de leão balança → olhar altivo → respira",
+    "move": "passo de leão com asas semiabertas → cauda marca o passo → olha ao redor → fecha",
+    "attack": "abaixa o peito e abre as asas → salto com garras (smear) → rajada de vento → pousa",
+    "special": "ergue as asas, ruge-guincha → ventania em anéis → penas douradas giram → baixa",
+    "hurt": "asas se fecham → silhueta → recua → abre",
+    "faint": "asas caem → corpo tomba → cauda arrasta → alma sobe",
+    "victory": "empina de asas abertas → batida forte → pousa com poeira → pose"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": null
+   },
+   "special": {
+    "kind": "storm",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "dust"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "75": {
+   "id": 75,
+   "nome": "Poison Mushroom Sprite",
+   "assinatura": "o cogumelinho venenoso",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "chapéu pulsa → pinta roxa brilha → solta um esporinho → recolhe",
+    "move": "rebola de pezinhos → chapéu balança → deixa gotas roxas → retoma",
+    "attack": "inclina o chapéu → cospe gosma roxa (smear) → recua → ajeita",
+    "special": "gira, esporos sobem → nuvem tóxica em anéis → bolhas roxas → dissipa",
+    "hurt": "chapéu amassa → solta esporos → balança → estufa",
+    "faint": "chapéu cai → murcha → gotas escorrem → alma sobe",
+    "victory": "pula, esporos em leque → gira → pousa → ri"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": null
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "76": {
+   "id": 76,
+   "nome": "Spore Cloud Fungus",
+   "assinatura": "o fungo da nuvem tóxica",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "nuvem roxa sobe e desce → cogumelinhos nascem e somem → olhos abrem → fecha",
+    "move": "rebola lentamente → nuvem acompanha → deixa trilha → retoma",
+    "attack": "chapéu incha → explode em nuvem (smear grande) → tosse → recompõe",
+    "special": "ergue o chapéu → tempestade de esporos em anéis → luzes roxas → assenta",
+    "hurt": "desmancha em nuvem → silhueta → se refaz → pulsa",
+    "faint": "nuvem murcha → cai → cogumelinhos secam → alma sobe",
+    "victory": "estufa de orgulho → solta uma nuvem festiva → rebola → posa"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "rain",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 2,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "89": {
+   "id": 89,
+   "nome": "Bedsheet Ghost",
+   "assinatura": "o lençolzinho",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "flutua em onda → barra do lençol balança → pisca → volta",
+    "move": "desliza → lençol ondula → desaparece um quadro → reaparece adiante",
+    "attack": "infla → joga-se sobre o alvo (smear) → desinfla → refaz a forma",
+    "special": "gira, ondas em anel → fica translúcido → \"buu\" em anéis → volta",
+    "hurt": "desmancha → silhueta → refaz → balança",
+    "faint": "murcha → cai como pano → um olho pisca → alma sobe",
+    "victory": "cambalhota no ar → \"buu\" feliz → rodopia → paira"
+   },
+   "idle": {
+    "kind": "float",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 1,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "90": {
+   "id": 90,
+   "nome": "Haunted Cloak Specter",
+   "assinatura": "o espectro de capa",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "capa ondula sem vento → olhos brilham no capuz → mãos de névoa se mexem → respira",
+    "move": "desliza com a capa arrastando → pega névoa → olha para trás → segue",
+    "attack": "abre a capa → dispara garras de névoa (smear roxo) → capa se fecha → recompõe",
+    "special": "abre a capa, o vazio aparece → uivo em anéis roxos → rostos de névoa → fecha",
+    "hurt": "capa se rasga → silhueta → se refaz → ondula",
+    "faint": "capa cai sobre si → vira trapo → névoa sobe → alma sobe",
+    "victory": "rodopia, capa em espiral → risada de névoa → paira → reverência"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "smoke"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "smoke"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": "smoke"
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 2,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "91": {
+   "id": 91,
+   "nome": "Lantern Ghost",
+   "assinatura": "a lanternazinha",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "luz pulsa → balança como pendurada → pisca → firma",
+    "move": "desliza, luz inclina → rastro de luz → balança → chega",
+    "attack": "luz concentra → lança bola de luz (smear) → apaga um instante → reacende",
+    "special": "gira, luz forte → anéis lilás → sombras dançam → baixa",
+    "hurt": "luz pisca em silhueta → balança → apaga quase → reacende",
+    "faint": "luz definha → cai ao chão → fumaça → alma sobe",
+    "victory": "acende forte → pula balançando → faíscas → pisca"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "spark"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 1,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "92": {
+   "id": 92,
+   "nome": "Wailing Lantern Spirit",
+   "assinatura": "o espírito lamurioso",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "correntes balançam → rosto no vidro muda → luz tremula → acalma",
+    "move": "desliza com as correntes arrastando → lamento visual (ondas) → luz fraca → segue",
+    "attack": "correntes se estendem → chicote de correntes (smear) → luz estoura → recolhe",
+    "special": "rosto grita → anéis de lamento → fantasmas pequenos saem → voltam",
+    "hurt": "vidro racha → silhueta → luz pisca → remenda",
+    "faint": "luz apaga → correntes caem → vidro escurece → alma sobe",
+    "victory": "luz forte → correntes giram → sorri no vidro → paira"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 2
+   }
+  },
+  "93": {
+   "id": 93,
+   "nome": "Pumpkin Sprite",
+   "assinatura": "a abobrinha traquina",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "balança sobre a videira → olhos de luz piscam → solta fumaça → firma",
+    "move": "pulos com a videira de rabo → rola um pouco → pisca → retoma",
+    "attack": "recua → rola como bola (smear) → bate e quica → levanta",
+    "special": "gira, a face acende → anel de brasas → sorriso largo → apaga",
+    "hurt": "amassa → rola → olhos piscam → ajeita",
+    "faint": "olhos apagam → rola para o lado → videira cai → alma sobe",
+    "victory": "pulos com risada → gira → faíscas → pisca"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "roll",
+    "fx": null
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "94": {
+   "id": 94,
+   "nome": "Jack-o'-Lantern Spirit",
+   "assinatura": "o espírito da abóbora",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "chama dentro pulsa → fumaça roxa sobe → videira balança → sorriso",
+    "move": "paira, videira ondula → rastro de chama → olhar de lado → segue",
+    "attack": "boca se abre → cospe fogo roxo (smear) → fumaça → fecha",
+    "special": "gira, fogo roxo em coluna → anéis de fogo → risada → apaga",
+    "hurt": "chama pisca → silhueta → videira treme → reacende",
+    "faint": "chama baixa → cai e rola → fumaça → alma sobe",
+    "victory": "gira em fogo festivo → pula → risada → paira"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "pillar",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "95": {
+   "id": 95,
+   "nome": "Skull Puppy",
+   "assinatura": "o filhote de caveira",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo de osso balança → mandíbula bate → olhos de brasa piscam → senta",
+    "move": "trote ossudo (ossos tilintam) → rabo balança → cabeça balança → retoma",
+    "attack": "agacha → morde (smear) → sacode o osso → recompõe",
+    "special": "uiva silencioso → anéis de névoa roxa → ossos brilham → fecha a boca",
+    "hurt": "ossos se desmontam um pouco → silhueta → remontam → treme",
+    "faint": "desmonta em pilha → crânio cai → olhos apagam → alma sobe",
+    "victory": "pula de ossos → rabo bate rápido → cai em pilha e se monta → late"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "spark"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "bite",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "96": {
+   "id": 96,
+   "nome": "Bone Hound",
+   "assinatura": "o cão de ossos",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "chama roxa corre pelas costelas → mandíbula treme → respira névoa → firma",
+    "move": "passo de caça, ossos tilintam → chama no rastro → cabeça baixa → segue",
+    "attack": "recua, mandíbula aberta → bote com mordida (smear roxo) → ossos batem → recompõe",
+    "special": "uiva, chama sobe → anéis fantasmas → cães de névoa correm → somem",
+    "hurt": "costelas racham → silhueta → remonta → rosna",
+    "faint": "chama apaga → desmonta → ossos em pilha → alma sobe",
+    "victory": "uiva de vitória → chama alta → salto → posa"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "bite",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "97": {
+   "id": 97,
+   "nome": "Shadow Kitten",
+   "assinatura": "a gatinha de sombra",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo ondula → luas brilham → pisca devagar → enrola o rabo",
+    "move": "passos silenciosos → sombra segue um quadro depois → pula → retoma",
+    "attack": "funde-se à sombra → salta de dentro dela (smear) → arranha → some e volta",
+    "special": "gira, sombras sobem → luas em anel → miado sem som → clareia",
+    "hurt": "pelo eriça → vira sombra → reaparece → treme",
+    "faint": "dissolve em sombra → poça escura → olhos brilham → alma sobe",
+    "victory": "salta, deixa três sombras → gira → senta → pisca"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "smoke"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "smoke"
+   },
+   "special": {
+    "kind": "orbit",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "smoke"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "98": {
+   "id": 98,
+   "nome": "Night Panther",
+   "assinatura": "a pantera da noite",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "anéis dourados brilham nas costas → rabo marca o tempo → olhar de predador → respira",
+    "move": "passo de caça sem som → anéis pulsam → pegadas de sombra → segue",
+    "attack": "agacha, funde-se → salto em garra (smear de sombra) → anéis estouram → emerge",
+    "special": "ruge, anéis giram → escuridão em anéis → olhos dourados → luz volta",
+    "hurt": "sombra se rasga → silhueta → recua → recompõe",
+    "faint": "anéis apagam → desmancha em sombra → olhos fecham → alma sobe",
+    "victory": "salto em arco, sombras atrás → ruge → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": "smoke"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "smoke"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "smoke"
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 2,
+    "alt": 1,
+    "f": 2,
+    "q": 0
+   }
+  },
+  "99": {
+   "id": 99,
+   "nome": "Small Crow",
+   "assinatura": "o corvinho curioso",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "inclina a cabeça → olho amarelo brilha → bate uma asa → firma",
+    "move": "saltinhos de lado → asas ajudam → bica algo brilhante → retoma",
+    "attack": "recua → bicada (smear) → pena cai → recompõe",
+    "special": "grasna, sombras sobem → anel de penas → olhos brilham → pousa",
+    "hurt": "penas voam → cai de lado → balança → levanta",
+    "faint": "asas caem → deita → pena cai → alma sobe",
+    "victory": "voa em círculo → pega uma jóia → pousa → grasna"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": "spark"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 1,
+    "alt": 0,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "100": {
+   "id": 100,
+   "nome": "Raven Shade",
+   "assinatura": "o corvo-sombra",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas com fumaça ondulam → olhar fixo → penas arrepiadas → recolhe",
+    "move": "voa em arcos, fumaça atrás → penas caem → plana → bate",
+    "attack": "sobe, recua → mergulha com garra (smear roxo) → fumaça em anel → sobe",
+    "special": "abre as asas, escuridão sobe → coro de corvos de fumaça em anéis → ruído visual → dissipa",
+    "hurt": "fumaça rasgada → silhueta → refaz → bate",
+    "faint": "asas se apagam → cai → vira fumaça → alma sobe",
+    "victory": "voo em espiral → grasna → pousa → penas brilham"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "smoke"
+   },
+   "attack": {
+    "kind": "dive",
+    "fx": "smoke"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 2,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "101": {
+   "id": 101,
+   "nome": "Little Imp",
+   "assinatura": "o diabrete travesso",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "asinhas batem → rabo chicoteia → risadinha silenciosa → coça o chifre",
+    "move": "pulinhos travessos → rabo balança → olha para trás → retoma",
+    "attack": "recua com a mão → joga bola de fogo roxa (smear) → ri → prepara outra",
+    "special": "dança, fogo roxo em espiral → anel de fogo → asinhas abertas → bufa fumaça",
+    "hurt": "chifres balançam → cai sentado → bufa → levanta",
+    "faint": "língua para fora → deita → rabo pende → alma sobe",
+    "victory": "cambalhota → risada → dancinha → posa"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "mist",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "102": {
+   "id": 102,
+   "nome": "Horned Shadow Demon",
+   "assinatura": "o demônio de sombra",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "asas abrem e fecham → olhos vermelhos brilham → fumaça sobe → fecha",
+    "move": "pisada pesada, chão escurece → asas balançam → rabo arrasta → retoma",
+    "attack": "abre as asas → garra de sombra (smear grande) → onda escura → fecha",
+    "special": "ergue os braços → pilar de sombra em anéis → olhos em chamas → apaga",
+    "hurt": "sombra se rasga → silhueta → rosna → recompõe",
+    "faint": "asas caem → ajoelha → tomba → alma sobe",
+    "victory": "ruge, asas abertas → pilar curto → pisada → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "pillar",
+    "fx": "smoke"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 0,
+    "alt": 0,
+    "f": 2,
+    "q": 0
+   }
+  },
+  "103": {
+   "id": 103,
+   "nome": "Gloom Slime",
+   "assinatura": "a gosma sombria",
+   "loco_txt": "desliza",
+   "txt": {
+    "idle": "corpo ondula → olhos brilham → solta uma bolha → assenta",
+    "move": "desliza, onda corre → deixa um rastro → estica → retoma",
+    "attack": "encolhe → estica e joga o corpo (smear) → volta ao tamanho → bolha",
+    "special": "infla, brilha → anéis de gosma → bolhas sobem → desincha",
+    "hurt": "espirra gosma → achata → volta → balança",
+    "faint": "derrete em poça → olhos apagam → bolha sobe → alma sobe",
+    "victory": "pula e estica → respinga brilhos → pousa → ondula"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "bubble"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "padrao",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "104": {
+   "id": 104,
+   "nome": "Void Blob",
+   "assinatura": "a massa do vazio",
+   "loco_txt": "desliza",
+   "txt": {
+    "idle": "pontos de luz giram dentro → corpo ondula → olhos abrem → fecha",
+    "move": "desliza, deixa um vazio no chão → pontos acompanham → estica → retoma",
+    "attack": "abre uma boca de vazio → engole o golpe (smear escuro) → expele → fecha",
+    "special": "cresce, estrelas aparecem → anéis de vazio → vórtice → encolhe",
+    "hurt": "buraco se abre → silhueta → fecha → ondula",
+    "faint": "estrelas apagam → colapsa → ponto de luz → alma sobe",
+    "victory": "cresce e brilha → estrelas giram → pulo → ondula"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "storm",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "105": {
+   "id": 105,
+   "nome": "Halo Puffball",
+   "assinatura": "a bolinha de asinhas",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "flutua em onda curta → asinhas batem → a auréola pequena brilha uma vez → volta",
+    "move": "voa rente ao chão, rebolando → asinhas aceleram → deixa uma pena → chega",
+    "attack": "infla → joga-se como bola de luz (smear) → quica → desincha",
+    "special": "gira, brilho cresce → anéis de luz → penas caem → pousa",
+    "hurt": "penas voam → rola no ar → balança → bate asas",
+    "faint": "asas param → cai macia → luz pisca → alma sobe",
+    "victory": "cambalhota, penas → brilha → voa em laço → pousa"
+   },
+   "idle": {
+    "kind": "float",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 1,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "106": {
+   "id": 106,
+   "nome": "Seraph Puff",
+   "assinatura": "a bolinha serafim",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "auréola gira → asas abertas batem lentas → estrela do rabo pisca → fecha",
+    "move": "flutua, deixando penas douradas → auréola acompanha → desliza → chega",
+    "attack": "auréola brilha → dispara disco de luz (smear dourado) → asas se fecham → abrem",
+    "special": "abre tudo, luz em coluna → anéis de luz → penas chovem → fecha",
+    "hurt": "auréola balança → silhueta → recompõe → bate asas",
+    "faint": "auréola apaga → cai suave → asas cobrem → alma sobe",
+    "victory": "gira, coro de luz → estrela forte → pirueta → paira"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "pillar",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "107": {
+   "id": 107,
+   "nome": "Glowing Fawn",
+   "assinatura": "o corço de pintas luminosas",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "orelha gira → pintas pulsam → pisca → rabo curto balança",
+    "move": "passo de pernas finas → pintas brilham em onda → pula uma poça → retoma",
+    "attack": "recua → cabeçada com brilho (smear) → pintas acendem → recompõe",
+    "special": "ergue a cabeça, pintas viram estrelas → anel de luz → trilha de luz → apaga",
+    "hurt": "cambaleia → pintas piscam → recompõe → orelhas giram",
+    "faint": "pernas dobram → deita → pintas apagam → alma sobe",
+    "victory": "salta com pernas finas → gira → pintas brilham → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "rays",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "108": {
+   "id": 108,
+   "nome": "Radiant Sun Stag",
+   "assinatura": "o cervo do sol",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "chifres brilham como sol → respira → orelha gira → olha ao longe",
+    "move": "passo majestoso → chifres lançam raios → cada pisada ilumina → segue",
+    "attack": "abaixa os chifres → investida com raio (smear dourado) → explosão de luz → ergue a cabeça",
+    "special": "ergue o corpo, sol nos chifres → anéis de luz → raios por todo lado → baixa",
+    "hurt": "chifres piscam → silhueta → recua → brilho volta",
+    "faint": "chifres apagam → ajoelha → deita → alma sobe",
+    "victory": "empina, sol no máximo → salto → pousa em luz → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "beam",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 1,
+    "alt": 0,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "109": {
+   "id": 109,
+   "nome": "Star Bunny",
+   "assinatura": "a coelhinha estrelada",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "nariz mexe → estrela do rabo brilha → orelha gira → senta",
+    "move": "pulinhos com estrelas caindo → orelha atrasa → olha → retoma",
+    "attack": "agacha → pulo com patada estrelada (smear) → estrelas voam → pousa",
+    "special": "gira, estrelas sobem → anel de estrelas → brilho no rabo → baixa",
+    "hurt": "estrelas caem → cai de lado → balança → levanta",
+    "faint": "deita → orelhas caem → estrela apaga → alma sobe",
+    "victory": "três pulos altos com estrelas → gira → pousa → nariz mexe"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "spark"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 1,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "110": {
+   "id": 110,
+   "nome": "Celestial Moon Rabbit",
+   "assinatura": "a coelha da lua",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "lua nas costas brilha → capa ondula → orelhas giram → respira",
+    "move": "saltos suaves, deixa luz da lua → capa flutua → pousa leve → segue",
+    "attack": "agacha → salto com lâmina de lua (smear azul-prata) → luz em anel → pousa",
+    "special": "ergue a lua → anéis de luz prateada → estrelas giram → baixa",
+    "hurt": "lua pisca → silhueta → recua → recompõe",
+    "faint": "lua some → deita → capa cobre → alma sobe",
+    "victory": "salta em arco, lua cheia → capa abre → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "spark"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "orbit",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 0,
+    "alt": 1,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "111": {
+   "id": 111,
+   "nome": "Glowing Owlet",
+   "assinatura": "a corujinha lanterna",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "pisca devagar → cabeça gira → pena brilha → firma",
+    "move": "pulinhos com asas abertas → cabeça gira → tropeça → retoma",
+    "attack": "recua → bicada de luz (smear) → pena brilha → recompõe",
+    "special": "gira a cabeça 360° → anéis de luz → olhos de lanterna → pousa",
+    "hurt": "penas eriçadas → cai sentada → pisca → levanta",
+    "faint": "cabeça tomba → deita → luz apaga → alma sobe",
+    "victory": "voa em círculo → pia → pousa → gira a cabeça"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "spark"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 1,
+    "alt": 1,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "112": {
+   "id": 112,
+   "nome": "Sun Owl",
+   "assinatura": "a coruja do sol",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas abertas, joia pulsa → cabeça gira → olhar de sol → fecha",
+    "move": "voa silenciosa, deixa luz → joia brilha → plana → bate",
+    "attack": "sobe → mergulho com garra de luz (smear dourado) → joia estoura → sobe",
+    "special": "abre as asas, joia vira sol → anéis de luz → penas douradas → fecha",
+    "hurt": "joia pisca → silhueta → bate → recompõe",
+    "faint": "joia apaga → cai suave → asas cobrem → alma sobe",
+    "victory": "voo em espiral, sol no peito → pia → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "spark"
+   },
+   "attack": {
+    "kind": "dive",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "flicker"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 1,
+    "alt": 0,
+    "f": 0,
+    "q": 0
+   }
+  },
+  "113": {
+   "id": 113,
+   "nome": "Pixie Sprout",
+   "assinatura": "a fadinha broto",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "asas batem leve → folha balança → pisca → firma",
+    "move": "passinhos leves, asas ajudam → folha balança → pó cai → retoma",
+    "attack": "junta pó → sopra pó brilhante (smear) → bate palmas → junta mais",
+    "special": "gira, pó sobe → anel de brilhos → folha cresce → baixa",
+    "hurt": "asas se fecham → cai sentada → olha → levanta",
+    "faint": "asas caem → deita → folha murcha → alma sobe",
+    "victory": "voa em volta → pó → pousa → faz mesura"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "114": {
+   "id": 114,
+   "nome": "Flower Fairy",
+   "assinatura": "a fada da flor",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "flor ondula → asas batem → pó dourado cai → fecha",
+    "move": "voa devagar → pétalas caem → asas brilham → chega",
+    "attack": "ergue a mão → lança pétalas (smear rosa) → flor se fecha → abre",
+    "special": "abre a flor → anel de pétalas e pó → asas brilham → fecha",
+    "hurt": "pétalas caem → silhueta → recompõe → bate asas",
+    "faint": "flor murcha → pousa → asas fecham → alma sobe",
+    "victory": "gira com pétalas → pó → pousa → mesura"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "leaf"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 0
+   }
+  },
+  "115": {
+   "id": 115,
+   "nome": "Ribbon Kitten",
+   "assinatura": "a gatinha do laço",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "laço balança → rabo ondula → lava a pata → pisca",
+    "move": "passos macios → laço balança → pula → retoma",
+    "attack": "agacha → patada com o laço (smear rosa) → laço voa → ajeita",
+    "special": "gira, laços em espiral → anel de laços → miado doce → baixa",
+    "hurt": "laço desamarra → pelo eriça → ajeita → refaz o laço",
+    "faint": "enrola-se → laço cai → ronca → alma sobe",
+    "victory": "pula, laço voa → gira → senta → ronrona"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "116": {
+   "id": 116,
+   "nome": "Candy Cat",
+   "assinatura": "a gata de doce",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "laços balançam → cauda enrolada gira → lambe a pata → pisca",
+    "move": "passo elegante → laços ondulam → deixa confete → segue",
+    "attack": "laços se estendem → chicote de laços (smear) → confete → recolhe",
+    "special": "gira, confete sobe → anel de doces → laços formam coração → baixa",
+    "hurt": "laço se solta → silhueta → refaz → balança",
+    "faint": "laços caem → deita → cauda enrolada para → alma sobe",
+    "victory": "pula, laços em leque → confete → pousa → posa"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "proud",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 1,
+    "alt": 1,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "121": {
+   "id": 121,
+   "nome": "Dragon Hatchling",
+   "assinatura": "o dragãozinho na casca",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "espia por cima da casca → rabo balança → bufa fumaça → desce",
+    "move": "salta com a casca nos pés → rabo balança → asinha bate → retoma",
+    "attack": "recua → baforada de fogo curta (smear) → casca balança → recompõe",
+    "special": "ruge, brasas sobem → anel de fogo → asinhas abrem → fecha",
+    "hurt": "casca balança → recua → bufa → ajeita",
+    "faint": "afunda na casca → só os olhos → fecha → alma sobe",
+    "victory": "pula na casca → ruge → fogo para cima → posa"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 0,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "122": {
+   "id": 122,
+   "nome": "Young Winged Dragon",
+   "assinatura": "o jovem dragão alado",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "asas se ajustam → cauda balança → bufa fogo fino → respira",
+    "move": "passo de réptil, asas semiabertas → cauda arrasta → olha ao redor → segue",
+    "attack": "puxa o ar → baforada de fogo (smear grande) → coice → fecha a boca",
+    "special": "abre as asas, ruge → anel de fogo → brasas giram → baixa",
+    "hurt": "asas se fecham em escudo → silhueta → recua dois passos → abre",
+    "faint": "asas caem → tomba → cauda estendida → alma sobe",
+    "victory": "empina, ruge → fogo para o céu → bate as asas → pose"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "123": {
+   "id": 123,
+   "nome": "Sea Serpent Hatchling",
+   "assinatura": "a serpentinha na casca",
+   "loco_txt": "desliza",
+   "txt": {
+    "idle": "espia pela casca → cauda ondula → bolha sobe → desce",
+    "move": "desliza com a casca → cauda marca ondas → olha → retoma",
+    "attack": "recua → jato de água (smear) → casca balança → recompõe",
+    "special": "ergue o pescoço → anéis de água → bolhas sobem → baixa",
+    "hurt": "casca treme → recua → bolhas → ajeita",
+    "faint": "afunda na casca → olhos fecham → bolha → alma sobe",
+    "victory": "salta na casca → jato para cima → ondula → posa"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "bubble"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "shiver"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "ripple"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 0,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "124": {
+   "id": 124,
+   "nome": "Sea Serpent",
+   "assinatura": "a serpente do mar",
+   "loco_txt": "desliza",
+   "txt": {
+    "idle": "corpo ondula → crista abre e fecha → olhar fixo → respira",
+    "move": "onda corre da cabeça à cauda → crista balança → bolhas → retoma",
+    "attack": "recua em S → bote com mordida (smear azul) → onda no impacto → volta ao S",
+    "special": "ergue o corpo, ruge → anéis de maré → crista dourada brilha → desce",
+    "hurt": "corpo se retorce → silhueta → ondula → firma",
+    "faint": "cabeça cai → corpo estendido → crista fecha → alma sobe",
+    "victory": "espiral para o alto → crista aberta → salto → pose"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "bite",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 1,
+    "f": 0,
+    "q": 0
+   }
+  },
+  "125": {
+   "id": 125,
+   "nome": "Baby Wyrm",
+   "assinatura": "o filhote de wyrm",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "cauda balança → boceja soltando fumaça → pisca → firma",
+    "move": "passinhos curtos, cauda arrasta → fumaça → tropeça → retoma",
+    "attack": "recua → mordida (smear) → balança a cabeça → recompõe",
+    "special": "bufa, brasas → anel de brasas → ruge fino → baixa",
+    "hurt": "cai sentado → fumaça → olha → levanta",
+    "faint": "deita → cauda sobre o nariz → ronca → alma sobe",
+    "victory": "pulinhos → fumaça festiva → gira atrás da cauda → posa"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": "yawn"
+   },
+   "move": {
+    "kind": "padrao",
+    "trail": "smoke"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "jumps3",
+    "trail": "smoke"
+   },
+   "p": {
+    "amp": 0.9,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "126": {
+   "id": 126,
+   "nome": "Horned Drake",
+   "assinatura": "o draco de chifres",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "chifres brilham → asas se ajustam → fumaça sobe → respira",
+    "move": "passo pesado de réptil alado → cauda marca o passo → ruge baixo → segue",
+    "attack": "abaixa os chifres → investida com chifrada (smear laranja) → fogo no impacto → ergue a cabeça",
+    "special": "abre as asas → onda de fogo em anéis → chifres em brasa → baixa",
+    "hurt": "asas fecham → silhueta → recua → abre",
+    "faint": "asas caem → tomba → cauda → alma sobe",
+    "victory": "ruge, asas abertas → fogo para o alto → pisada → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": "ember"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "ember"
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 1,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "127": {
+   "id": 127,
+   "nome": "Feathered Dragon Chick",
+   "assinatura": "o filhote emplumado",
+   "loco_txt": "rebola",
+   "txt": {
+    "idle": "penas arrepiam → cabeça inclina → bate uma asa → firma",
+    "move": "rebola de pés curtos → penas balançam → tropeça → retoma",
+    "attack": "recua → bicada-mordida (smear) → penas voam → recompõe",
+    "special": "gira, penas sobem → anel de penas → pia-ruge → baixa",
+    "hurt": "penas voam → cai sentado → olha → levanta",
+    "faint": "deita → cabeça nas asas → penas se acomodam → alma sobe",
+    "victory": "pula, penas em leque → gira → pousa → pia"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 0,
+    "alt": 0,
+    "f": 3,
+    "q": 2
+   }
+  },
+  "128": {
+   "id": 128,
+   "nome": "Feathered Sky Dragon",
+   "assinatura": "o dragão do céu",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "asas de pena se ajustam → cauda enrola e desenrola → olhar elevado → respira",
+    "move": "passo gracioso, asas semiabertas → penas ondulam → cauda marca o passo → segue",
+    "attack": "abre as asas → rajada de penas cortantes (smear branco) → vento no impacto → fecha",
+    "special": "ergue o corpo, asas abertas → ventania em anéis → penas douradas giram → baixa",
+    "hurt": "penas voam → silhueta → recua → recompõe",
+    "faint": "asas caem → tomba → penas cobrem → alma sobe",
+    "victory": "sobe em espiral, asas abertas → grito → pousa com vento → pose"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "breath",
+    "fx": null
+   },
+   "special": {
+    "kind": "storm",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "139": {
+   "id": 139,
+   "nome": "Tiger Cub",
+   "assinatura": "o tigrinho valente",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo balança → boceja mostrando as presas → orelha gira → senta",
+    "move": "trote saltitante → rabo marca o passo → quase tropeça → retoma",
+    "attack": "agacha, rabo alto → salto com patada (smear) → arranha → recompõe",
+    "special": "ruge fino → anel de som laranja → listras brilham → baixa",
+    "hurt": "pelo eriça → cai sentado → gane → levanta",
+    "faint": "deita de barriga → pata cobre o focinho → ronca → alma sobe",
+    "victory": "pulos com rugidos → gira → senta → rabo bate"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": "yawn"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "tail",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 0,
+    "alt": 1,
+    "f": 0,
+    "q": 0
+   }
+  },
+  "140": {
+   "id": 140,
+   "nome": "Battle Tiger",
+   "assinatura": "o tigre de guerra",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "faixas vermelhas brilham → rabo marca o tempo → olhar fixo → respira",
+    "move": "passo de caça, ombros balançam → rabo baixo → pegadas fundas → segue",
+    "attack": "abaixa o peito → bote com garras (smear vermelho) → rugido no impacto → recua à guarda",
+    "special": "ruge, onda de som → anéis vermelhos → listras em brasa → baixa",
+    "hurt": "recua um passo → silhueta → rosna → firma",
+    "faint": "joelhos dobram → tomba de lado → faixas apagam → alma sobe",
+    "victory": "empina, ruge → salto de ataque no ar → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sneak",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 0,
+    "alt": 1,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "141": {
+   "id": 141,
+   "nome": "Bear Cub",
+   "assinatura": "o ursinho desajeitado",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "coça a barriga → orelha gira → boceja → senta",
+    "move": "passos pesados de filhote → balança de lado → cheira o chão → retoma",
+    "attack": "ergue as patas → patada (smear) → cai para frente → levanta",
+    "special": "bate no peito → anel de som → rugido fofo → ri",
+    "hurt": "cai sentado → esfrega o focinho → olha → levanta",
+    "faint": "deita de bruços → pata sobre a cabeça → ronca → alma sobe",
+    "victory": "pula de braços ao alto → gira → senta → aplaude"
+   },
+   "idle": {
+    "kind": "stretch",
+    "quirk": "yawn"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.15,
+    "sh": 2,
+    "alt": 0,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "142": {
+   "id": 142,
+   "nome": "Armored War Bear",
+   "assinatura": "o urso de armadura",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "placas se ajustam → ombros sobem e descem → bufa → firma",
+    "move": "pisada pesada, chão treme → placas tilintam → cabeça baixa → segue",
+    "attack": "ergue a garra → golpe de cima (smear dourado) → chão racha → recolhe",
+    "special": "ruge, placas brilham → onda de impacto em anéis → faíscas douradas → baixa",
+    "hurt": "placa faísca → silhueta → balança → firma",
+    "faint": "joelhos no chão → tomba → placas se soltam → alma sobe",
+    "victory": "empina, ruge → soco no chão → poeira → pose"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": "puff"
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "roar",
+    "trail": "dust"
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 2
+   }
+  },
+  "145": {
+   "id": 145,
+   "nome": "Drum-Belly Frog",
+   "assinatura": "o sapo-tambor",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "bate a barriga de leve → papo infla → olha de lado → desinfla",
+    "move": "pulos ritmados, a barriga faz \"bum\" → papo balança → pousa → retoma",
+    "attack": "infla a barriga → onda de som (smear) → recua pelo coice → desinfla",
+    "special": "bate a barriga em ritmo → anéis de som → papo gigante → para",
+    "hurt": "barriga amassa → rola → bum fraco → levanta",
+    "faint": "deita de barriga → papo murcha → pé treme → alma sobe",
+    "victory": "pulos batendo no ritmo → cambalhota → bum triunfal → posa"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "sing",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 1,
+    "alt": 1,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "146": {
+   "id": 146,
+   "nome": "War Drum Toad",
+   "assinatura": "o sapo de guerra",
+   "loco_txt": "pisa forte",
+   "txt": {
+    "idle": "barriga-tambor sobe e desce → faixa balança → papo infla → solta o ar",
+    "move": "pulo curto e pesado, chão treme → tambor soa → faixa balança → retoma",
+    "attack": "ergue os punhos → bate no tambor (smear de som) → onda de choque → recua",
+    "special": "batida em crescendo → anéis de som vermelho → faixa voa → silêncio",
+    "hurt": "tambor racha o som → silhueta → bum abafado → firma",
+    "faint": "tambor para → cai de lado → faixa cai → alma sobe",
+    "victory": "batida de vitória → salto → pousa batendo → pose"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "stomp",
+    "trail": null
+   },
+   "attack": {
+    "kind": "sing",
+    "fx": "ripple"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "147": {
+   "id": 147,
+   "nome": "Bell Chick",
+   "assinatura": "o pintinho do sino",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "sino balança, tlin → bica o ar → pisca → firma",
+    "move": "pulinhos com o sino tocando → asinhas batem → tropeça → retoma",
+    "attack": "recua → cabeçada com sino (smear) → tlin forte → recompõe",
+    "special": "balança o sino → anéis de som → notas sobem → para",
+    "hurt": "sino toca torto → cai sentado → olha → levanta",
+    "faint": "deita → sino cai ao lado → tlin fraco → alma sobe",
+    "victory": "pula, sino toca → gira → pousa → pia"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "note"
+   },
+   "attack": {
+    "kind": "sing",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "note"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "148": {
+   "id": 148,
+   "nome": "Temple Bell Bird",
+   "assinatura": "a ave do sino do templo",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "sino balança devagar → crista em chama → asas se ajustam → respira",
+    "move": "passo solene → sino marca o compasso → penas ondulam → segue",
+    "attack": "puxa o sino → bate no alvo (smear dourado) → gongo em anel → recompõe",
+    "special": "abre as asas, sino gigante → anéis de gongo → notas de fogo → baixa",
+    "hurt": "sino toca grave → silhueta → recua → firma",
+    "faint": "sino cai → deita → gongo fraco → alma sobe",
+    "victory": "abre as asas → gongo triunfal → salto → pose"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "note"
+   },
+   "attack": {
+    "kind": "sing",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "ember"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "149": {
+   "id": 149,
+   "nome": "Music Note Sprite",
+   "assinatura": "o espírito da notinha",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "flutua no ritmo → bochecha rosada → solta uma notinha → volta",
+    "move": "desliza em ondas → notas acompanham → ritmo de passo → chega",
+    "attack": "recua → lança nota afiada (smear) → ecoa → refaz",
+    "special": "gira, notas sobem → anéis de melodia → notas formam acorde → para",
+    "hurt": "nota desafina → silhueta → afina → flutua",
+    "faint": "a melodia para → cai → nota apaga → alma sobe",
+    "victory": "dança, notas em leque → pirueta → nota final → paira"
+   },
+   "idle": {
+    "kind": "float",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "dance",
+    "trail": "note"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 0,
+    "alt": 0,
+    "f": 3,
+    "q": 0
+   }
+  },
+  "150": {
+   "id": 150,
+   "nome": "Orchestra Spirit",
+   "assinatura": "o espírito da orquestra",
+   "loco_txt": "paira",
+   "txt": {
+    "idle": "notas giram em órbita → clave pisca → cauda de névoa ondula → respira",
+    "move": "desliza regendo → notas em fila → pauta no ar → chega",
+    "attack": "rege o ar → acorde cortante (smear dourado) → eco → baixa os braços",
+    "special": "abre os braços, orquestra invisível → anéis de som → pautas se acendem → silêncio",
+    "hurt": "notas se espalham → silhueta → reúnem-se → ondula",
+    "faint": "notas caem uma a uma → desvanece → pauta apaga → alma sobe",
+    "victory": "grande final com notas → reverência → paira"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "note"
+   },
+   "attack": {
+    "kind": "sing",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "note"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 2,
+    "alt": 0,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "151": {
+   "id": 151,
+   "nome": "Echo Bat",
+   "assinatura": "o morceguinho do eco",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "orelhas giram → eco visual em anéis → asas se mexem → firma",
+    "move": "voa em zigue-zague → ecos à frente → desvia → segue",
+    "attack": "recua → guincho sônico (smear) → ecoa → volta",
+    "special": "abre as asas, orelhas grandes → anéis de eco → ondas por todo lado → fecha",
+    "hurt": "eco distorce → cai um pouco → bate → retoma",
+    "faint": "asas fecham → cai de cabeça para baixo → eco fraco → alma sobe",
+    "victory": "voa em loop → guincho feliz → pendura-se → balança"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "note"
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "notes",
+    "fx": "ripple"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 2,
+    "alt": 1,
+    "f": 1,
+    "q": 0
+   }
+  },
+  "152": {
+   "id": 152,
+   "nome": "Sonic Boom Bat",
+   "assinatura": "o morcego do estrondo",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas listradas batem lentas → orelhas parabólicas giram → anéis sonoros → fecha",
+    "move": "voa em arcos, deixa ondas → rasante → plana → bate",
+    "attack": "sobe → mergulha rompendo o som (smear) → estrondo em anel → sobe",
+    "special": "abre as asas, o ar vibra → estrondo em múltiplos anéis → asas listradas brilham → fecha",
+    "hurt": "onda o atinge → silhueta → bate → retoma",
+    "faint": "asas fecham → cai → ecos morrem → alma sobe",
+    "victory": "loop duplo com estrondo → pousa → dobra as asas → pose"
+   },
+   "idle": {
+    "kind": "padrao",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ripple"
+   },
+   "attack": {
+    "kind": "dive",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "padrao",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": "note"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 0.95,
+    "sh": 0,
+    "alt": 0,
+    "f": 3,
+    "q": 1
+   }
+  },
+  "153": {
+   "id": 153,
+   "nome": "Sand Kitten",
+   "assinatura": "a gatinha da areia",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "rabo ondula → cata um grão → pisca → senta",
+    "move": "passos leves, areia sobe → rabo balança → pula uma duna → retoma",
+    "attack": "agacha → patada com areia (smear) → areia em leque → recompõe",
+    "special": "gira, redemoinho de areia → anel de areia → miado → cai",
+    "hurt": "pelo eriça → rola → sacode areia → levanta",
+    "faint": "enrola-se → areia cobre → ronronar fraco → alma sobe",
+    "victory": "pula e levanta areia → gira → senta → rabo bate"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "dust"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "storm",
+    "fx": "dust"
+   },
+   "hurt": {
+    "kind": "spin"
+   },
+   "faint": {
+    "kind": "curl",
+    "soul": "dust"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "dust"
+   },
+   "p": {
+    "amp": 0.85,
+    "sh": 2,
+    "alt": 1,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "154": {
+   "id": 154,
+   "nome": "Dune Lynx",
+   "assinatura": "o lince das dunas",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "tufos das orelhas giram → capa balança → olhar de caçador → respira",
+    "move": "passo silencioso, areia atrás → capa ondula → farejada → segue",
+    "attack": "agacha → salto com garra (smear de areia) → tempestade curta → pousa",
+    "special": "ruge, tempestade de areia sobe → anéis de areia → capa voa → baixa",
+    "hurt": "capa balança → silhueta → recua → firma",
+    "faint": "joelhos dobram → deita → areia cobre → alma sobe",
+    "victory": "salto de duna em duna → capa abre → pousa → pose"
+   },
+   "idle": {
+    "kind": "look",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "dust"
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "dust"
+   },
+   "special": {
+    "kind": "rain",
+    "fx": "dust"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "dust"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.25,
+    "sh": 1,
+    "alt": 0,
+    "f": 2,
+    "q": 2
+   }
+  },
+  "157": {
+   "id": 157,
+   "nome": "Cactus Pup",
+   "assinatura": "o cãozinho cacto",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "flor balança → rabo curto abana → ofega → senta",
+    "move": "trote cuidadoso → flor balança → espinho cai → retoma",
+    "attack": "recua → atira espinhos (smear) → recarrega → recompõe",
+    "special": "gira, flor abre → anel de pólen e espinhos → perfume → fecha",
+    "hurt": "espinhos eriçam → cai sentado → olha → levanta",
+    "faint": "deita → flor murcha → rabo para → alma sobe",
+    "victory": "pulos com a flor → gira → late → senta"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "skip",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "petals",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 2,
+    "alt": 1,
+    "f": 2,
+    "q": 1
+   }
+  },
+  "158": {
+   "id": 158,
+   "nome": "Cactus Guardian Dog",
+   "assinatura": "o cão-guardião cacto",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "coroa de flores balança → espinhos se arrepiam → olhar de guarda → respira",
+    "move": "passo firme → flores balançam → espinhos tilintam → segue",
+    "attack": "eriça os espinhos → bote com espinhos (smear verde) → espinhos voam → recompõe",
+    "special": "late, flores abrem → chuva de espinhos em anéis → pólen rosa → fecha",
+    "hurt": "espinhos quebram → silhueta → recua → crescem de novo",
+    "faint": "espinhos baixam → deita → flores murcham → alma sobe",
+    "victory": "late, flores abertas → salto → pousa → pose"
+   },
+   "idle": {
+    "kind": "shiver",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "sway",
+    "trail": "leaf"
+   },
+   "attack": {
+    "kind": "projectile",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "rain",
+    "fx": "leaf"
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "slump",
+    "soul": "leaf"
+   },
+   "victory": {
+    "kind": "pose",
+    "trail": "leaf"
+   },
+   "p": {
+    "amp": 1.1,
+    "sh": 2,
+    "alt": 0,
+    "f": 0,
+    "q": 2
+   }
+  },
+  "181": {
+   "id": 181,
+   "nome": "Paper Crane",
+   "assinatura": "a grua de papel",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas de papel balançam → pescoço gira → dobra um canto → firma",
+    "move": "voa em arcos, estala → dobra o corpo → plana → bate",
+    "attack": "recua → corta o ar (smear) → rasga um canto → refaz",
+    "special": "abre, vira estrela de papel → anel de papéis → chuva de papel → dobra",
+    "hurt": "amassa → cai → desamassa → bate",
+    "faint": "dobra-se sobre si → cai → fica plana → alma sobe",
+    "victory": "voa em loop → dobra-se em estrela → pousa → reverência"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": null
+   },
+   "move": {
+    "kind": "glide",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": null
+   },
+   "special": {
+    "kind": "rain",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "squash"
+   },
+   "faint": {
+    "kind": "descend",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": "spark"
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 2,
+    "alt": 0,
+    "f": 1,
+    "q": 1
+   }
+  },
+  "182": {
+   "id": 182,
+   "nome": "Origami Phoenix",
+   "assinatura": "a fênix de origami",
+   "loco_txt": "voa",
+   "txt": {
+    "idle": "asas de papel-chama ondulam → crista acende → olhar → respira",
+    "move": "voa em arcos, deixa brasas de papel → cauda arrasta → plana → bate",
+    "attack": "recua → investida em chamas de papel (smear laranja) → explosão → sobe",
+    "special": "abre as asas, chamas sobem → anéis de papel em chama → renasce em brilho → fecha",
+    "hurt": "papel rasga → silhueta → refaz → bate",
+    "faint": "chamas apagam → vira cinza de papel → dobra-se → alma sobe",
+    "victory": "voo em espiral → renasce em chamas → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "glide",
+    "trail": "ember"
+   },
+   "attack": {
+    "kind": "headbutt",
+    "fx": null
+   },
+   "special": {
+    "kind": "rays",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "stone",
+    "soul": "smoke"
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.05,
+    "sh": 2,
+    "alt": 1,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "191": {
+   "id": 191,
+   "nome": "Masked Owlet",
+   "assinatura": "a corujinha mascarada",
+   "loco_txt": "salta",
+   "txt": {
+    "idle": "máscara balança → cabeça gira → pisca → firma",
+    "move": "pulinhos de asas abertas → máscara balança → tropeça → retoma",
+    "attack": "recua → bicada (smear) → máscara brilha → recompõe",
+    "special": "gira a cabeça → anel de luz da máscara → olhos brilham → para",
+    "hurt": "máscara torta → cai sentada → ajeita → levanta",
+    "faint": "máscara cai → deita → olhos fecham → alma sobe",
+    "victory": "voa em círculo → máscara brilha → pousa → pia"
+   },
+   "idle": {
+    "kind": "sway",
+    "quirk": "glint"
+   },
+   "move": {
+    "kind": "skip",
+    "trail": null
+   },
+   "attack": {
+    "kind": "swipe",
+    "fx": "note"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": "spark"
+   },
+   "hurt": {
+    "kind": "padrao"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "flyloop",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.0,
+    "sh": 1,
+    "alt": 1,
+    "f": 0,
+    "q": 1
+   }
+  },
+  "192": {
+   "id": 192,
+   "nome": "Masked Shaman Owl",
+   "assinatura": "a coruja xamã",
+   "loco_txt": "anda",
+   "txt": {
+    "idle": "totem balança → máscara brilha → penas ondulam → respira",
+    "move": "passo ritual → totem marca o compasso → manto ondula → segue",
+    "attack": "ergue o totem → raio espiritual (smear) → máscara estoura em luz → baixa",
+    "special": "abre o manto, totem brilha → anéis espirituais → espíritos giram → fecha",
+    "hurt": "máscara trinca → silhueta → recua → remenda",
+    "faint": "totem cai → deita → máscara apaga → alma sobe",
+    "victory": "gira o totem → grito espiritual → pousa → pose"
+   },
+   "idle": {
+    "kind": "pulse",
+    "quirk": null
+   },
+   "move": {
+    "kind": "sway",
+    "trail": null
+   },
+   "attack": {
+    "kind": "padrao",
+    "fx": "spark"
+   },
+   "special": {
+    "kind": "spiral",
+    "fx": null
+   },
+   "hurt": {
+    "kind": "crumble"
+   },
+   "faint": {
+    "kind": "padrao",
+    "soul": null
+   },
+   "victory": {
+    "kind": "spin",
+    "trail": null
+   },
+   "p": {
+    "amp": 1.2,
+    "sh": 0,
+    "alt": 0,
+    "f": 1,
+    "q": 0
+   }
+  }
+ },
+ "pares": [
+  {
+   "par": 1,
+   "a": 1,
+   "b": 2,
+   "nomes": [
+    "Puffball Hamster",
+    "Chubby Battle Hamster"
+   ],
+   "ovo": "castanho-caramelo com barriga creme; as runas pulsam como bochechas que enchem.",
+   "eclosao": "a casca racha em cruz, uma bolinha de pelo rola para fora girando de lado e para de pé com um \"pof\".",
+   "evolucao": "o hamster infla até ficar redondo demais, o lenço vermelho brota do pescoço e o escudo dourado cai sobre o peito.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "luz",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 2,
+   "a": 3,
+   "b": 4,
+   "nomes": [
+    "Floppy-Eared Pup",
+    "Loyal Guard Hound"
+   ],
+   "ovo": "terroso com mancha bege, orelhas desenhadas em relevo.",
+   "eclosao": "uma orelha caída empurra a casca, depois a cabeça inteira; o filhote sacode a casca do pelo e late sem som.",
+   "evolucao": "o cãozinho cresce com o tranco de um latido grave; o cachecol e a medalha de guarda surgem em brilho.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "som",
+    "evolucao": "luz",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 3,
+   "a": 5,
+   "b": 6,
+   "nomes": [
+    "Round Chick",
+    "Rooster Knight"
+   ],
+   "ovo": "amarelo-manteiga com bico desenhado por baixo.",
+   "eclosao": "bicadas em ritmo crescente (tac, tac-tac, tactactac) até a tampa voar; o pintinho sai com um pedaço de casca na cabeça.",
+   "evolucao": "a crista cresce em chama vermelha, penas viram armadura e a cauda abre em leque.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "brota",
+    "evolucao": "armadura",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 4,
+   "a": 7,
+   "b": 8,
+   "nomes": [
+    "Fluffy Lamb",
+    "Storm Wool Ram"
+   ],
+   "ovo": "creme felpudo com cachos de lã desenhados; faíscas azuis aparecem nos últimos estados.",
+   "eclosao": "a lã fofa empurra a casca em bolhas e o carneirinho sai com um \"bééé\" mudo e tropeça.",
+   "evolucao": "os chifres crescem em espiral, relâmpagos dourados correm pela lã.",
+   "estilo": {
+    "ovo": "faisca",
+    "eclosao": "espirra",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 5,
+   "a": 9,
+   "b": 10,
+   "nomes": [
+    "Ember Salamander",
+    "Lava Salamander"
+   ],
+   "ovo": "laranja com veios de brasa que pulsam como a ponta da cauda.",
+   "eclosao": "o ovo esquenta até a casca ficar vermelha, derrete em rachaduras e a salamandra sai de barriga, com a cauda acesa por último.",
+   "evolucao": "a rocha negra cobre o dorso e a chama da cauda vira uma crista de lava.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "derrete",
+    "evolucao": "armadura",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 6,
+   "a": 11,
+   "b": 12,
+   "nomes": [
+    "Flame Fox Cub",
+    "Blazing Mane Fox"
+   ],
+   "ovo": "laranja-pôr-do-sol com uma ponta branca; um rabo de chama aparece e some pela casca.",
+   "eclosao": "uma orelha pontuda fura, depois o focinho, e a raposinha salta com a cauda acendendo.",
+   "evolucao": "a cauda se multiplica numa juba de fogo que corre pelo pescoço.",
+   "estilo": {
+    "ovo": "nevoa",
+    "eclosao": "fura",
+    "evolucao": "cresce",
+    "reveal": "pop"
+   }
+  },
+  {
+   "par": 7,
+   "a": 15,
+   "b": 16,
+   "nomes": [
+    "Candle Wisp",
+    "Torch Golem"
+   ],
+   "ovo": "creme de cera com pavio desenhado no topo; uma chama pequena acende na rachadura.",
+   "eclosao": "a chama sobe pelo pavio, derrete a casca como cera e a velinha flutua para fora.",
+   "evolucao": "a cera endurece em pedra escura e a chama cresce em tocha sobre o corpo.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "derrete",
+    "evolucao": "cresce",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 8,
+   "a": 17,
+   "b": 18,
+   "nomes": [
+    "Bubble Tadpole",
+    "Frog Warrior"
+   ],
+   "ovo": "azul de gelatina com bolhas presas que sobem.",
+   "eclosao": "o ovo estoura como bolha de sabão e o girino cai numa poça pulando.",
+   "evolucao": "o girino ganha pernas com um \"plop\", cresce e a capa azul se fecha no pescoço.",
+   "estilo": {
+    "ovo": "ondula",
+    "eclosao": "espirra",
+    "evolucao": "cresce",
+    "reveal": "pop"
+   }
+  },
+  {
+   "par": 9,
+   "a": 19,
+   "b": 20,
+   "nomes": [
+    "Baby Otter",
+    "Wave Rider Otter"
+   ],
+   "ovo": "creme com ondas azuis na casca que se movem.",
+   "eclosao": "uma onda varre a casca e a lontrinha sai boiando de barriga para cima.",
+   "evolucao": "a água sobe em espiral e veste a lontra com a capa de ondas.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "espirra",
+    "evolucao": "agua",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 10,
+   "a": 23,
+   "b": 24,
+   "nomes": [
+    "Baby Turtle",
+    "Shell Cannon Turtle"
+   ],
+   "ovo": "verde-oliva com padrão de casco em relevo.",
+   "eclosao": "o casquinho levanta como tampa e a tartaruga sai devagar, olhando para trás.",
+   "evolucao": "o casco cresce, brota o canhão de bronze e as ondas azuis se pintam nas laterais.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "agua",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 11,
+   "a": 25,
+   "b": 26,
+   "nomes": [
+    "Seedling Sprout",
+    "Walking Flower Bulb"
+   ],
+   "ovo": "verde-limão com uma folhinha no topo que cresce a cada estado.",
+   "eclosao": "a raiz fura primeiro a casca por baixo, o broto sobe e abre as duas folhas.",
+   "evolucao": "o botão se estufa e desabrocha em flor rosa.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "brota",
+    "evolucao": "armadura",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 12,
+   "a": 27,
+   "b": 28,
+   "nomes": [
+    "Leaf Caterpillar",
+    "Leaf Wing Moth"
+   ],
+   "ovo": "verde-oliva com nervuras de folha; um casulo de seda aparece no estado de rachar.",
+   "eclosao": "a lagarta sai primeiro; na evolução ela se enrola em casulo e as asas se desdobram.",
+   "evolucao": "o casulo balança, abre, e asas de folha secam ao vento.",
+   "estilo": {
+    "ovo": "folhas",
+    "eclosao": "brota",
+    "evolucao": "asas",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 13,
+   "a": 29,
+   "b": 30,
+   "nomes": [
+    "Mossy Bunny",
+    "Forest Stag Rabbit"
+   ],
+   "ovo": "areia-rosada com musgo na base.",
+   "eclosao": "duas orelhas furam a casca, balançam e o coelho sai com musgo na cabeça.",
+   "evolucao": "galhos de cervo brotam entre as orelhas e folhas nascem nos galhos.",
+   "estilo": {
+    "ovo": "folhas",
+    "eclosao": "fura",
+    "evolucao": "flora",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 14,
+   "a": 31,
+   "b": 32,
+   "nomes": [
+    "Mushroom Kid",
+    "Mushroom Elder"
+   ],
+   "ovo": "vermelho-cogumelo com pintas creme.",
+   "eclosao": "o chapéu empurra a casca pra cima e o cogumelinho sai de baixo dela.",
+   "evolucao": "barba branca cresce, o chapéu amplia e cobre os ombros de capa verde.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "fura",
+    "evolucao": "armadura",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 15,
+   "a": 37,
+   "b": 38,
+   "nomes": [
+    "Static Cloud Puff",
+    "Thunderhead Beast"
+   ],
+   "ovo": "areia-acinzentada com um raiozinho fino que pisca na casca.",
+   "eclosao": "a nuvem escapa em fumaça, a casca vira chuva, e a nuvem se junta com um estalo.",
+   "evolucao": "a nuvem escurece, ganha corpo de fera e trovões correm pelo dorso.",
+   "estilo": {
+    "ovo": "faisca",
+    "eclosao": "fura",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 16,
+   "a": 41,
+   "b": 42,
+   "nomes": [
+    "Snow Kitten",
+    "Frost Lynx"
+   ],
+   "ovo": "azul-acinzentado com cristais de gelo nos cantos.",
+   "eclosao": "a casca congela, rachando em estilhaços de gelo e a gatinha sai espirrando.",
+   "evolucao": "cristais azuis nascem nas orelhas e a pelagem ganha listras de geada.",
+   "estilo": {
+    "ovo": "geada",
+    "eclosao": "espirra",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 17,
+   "a": 43,
+   "b": 44,
+   "nomes": [
+    "Penguin Chick",
+    "Glacier Emperor Penguin"
+   ],
+   "ovo": "marrom-escuro com faixa branca.",
+   "eclosao": "bica por dentro, e o pinguinzinho sai escorregando de barriga.",
+   "evolucao": "coroa de cristais e capa azul-gelo surgem do chão em flocos.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 18,
+   "a": 47,
+   "b": 48,
+   "nomes": [
+    "Baby Yeti",
+    "Snow Yeti"
+   ],
+   "ovo": "lilás-azulado com tufos de pelo branco saindo das frestas.",
+   "eclosao": "a casca é empurrada por uma bola de pelo que rola para fora.",
+   "evolucao": "o pelo cresce, os chifres de gelo surgem e os braços engrossam.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 19,
+   "a": 57,
+   "b": 58,
+   "nomes": [
+    "Fluff Sparrow",
+    "Gale Hawk"
+   ],
+   "ovo": "marrom-ferrugem com penugem saindo pela rachadura; um redemoinho fino gira sobre ele.",
+   "eclosao": "o vento sopra a casca para longe e o pardal sai batendo as asas ainda molhadas.",
+   "evolucao": "as asas se estendem em ventania e o bico afia.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "asas",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 20,
+   "a": 63,
+   "b": 64,
+   "nomes": [
+    "Griffin Chick",
+    "Young Griffin"
+   ],
+   "ovo": "creme claro com penas desenhadas em relevo.",
+   "eclosao": "uma pata de leão e uma de águia furam a casca; o grifinho sai com um pio e um rugido ao mesmo tempo.",
+   "evolucao": "as asas crescem, o corpo estica, a cauda de leão ganha tufo.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "fura",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 21,
+   "a": 75,
+   "b": 76,
+   "nomes": [
+    "Poison Mushroom Sprite",
+    "Spore Cloud Fungus"
+   ],
+   "ovo": "creme com pintas roxas e um fio de névoa roxa.",
+   "eclosao": "um chapéu roxo empurra e a casca solta uma nuvem de esporos; o bichinho espirra ao sair.",
+   "evolucao": "o chapéu incha, solta uma nuvem permanente e surgem cogumelos menores ao redor.",
+   "estilo": {
+    "ovo": "nevoa",
+    "eclosao": "espirra",
+    "evolucao": "luz",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 22,
+   "a": 89,
+   "b": 90,
+   "nomes": [
+    "Bedsheet Ghost",
+    "Haunted Cloak Specter"
+   ],
+   "ovo": "marrom-arroxeado com um brilho fantasma que atravessa a casca.",
+   "eclosao": "o fantasma atravessa a casca sem quebrá-la; só depois ela racha sozinha.",
+   "evolucao": "o lençol escurece em capa roxa e um capuz se forma.",
+   "estilo": {
+    "ovo": "nevoa",
+    "eclosao": "fase",
+    "evolucao": "sombra",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 23,
+   "a": 91,
+   "b": 92,
+   "nomes": [
+    "Lantern Ghost",
+    "Wailing Lantern Spirit"
+   ],
+   "ovo": "vinho com uma luz lilás atrás da casca.",
+   "eclosao": "a luz da lanterna acende por dentro, a casca fica translúcida, estoura em brilho.",
+   "evolucao": "a lanterna ganha correntes e uma face lamuriosa surge no vidro.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "fase",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 24,
+   "a": 93,
+   "b": 94,
+   "nomes": [
+    "Pumpkin Sprite",
+    "Jack-o'-Lantern Spirit"
+   ],
+   "ovo": "laranja com sulcos de abóbora e uma videira.",
+   "eclosao": "a casca racha em gomos de abóbora e o broto sai rolando com a videira.",
+   "evolucao": "a face entalhada acende em fogo roxo.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "brota",
+    "evolucao": "fogo",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 25,
+   "a": 95,
+   "b": 96,
+   "nomes": [
+    "Skull Puppy",
+    "Bone Hound"
+   ],
+   "ovo": "areia com rachaduras em forma de ossinhos.",
+   "eclosao": "um focinho de osso sai primeiro, depois o resto monta peça por peça.",
+   "evolucao": "a chama roxa corre pelo esqueleto enquanto o corpo cresce.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "fura",
+    "evolucao": "fogo",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 26,
+   "a": 97,
+   "b": 98,
+   "nomes": [
+    "Shadow Kitten",
+    "Night Panther"
+   ],
+   "ovo": "roxo-escuro com luas crescentes douradas que acendem.",
+   "eclosao": "a casca vira sombra, dissolve, e a gatinha emerge de dentro do escuro.",
+   "evolucao": "as luas de ouro viram anéis ao redor do corpo.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "som",
+    "evolucao": "luz",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 27,
+   "a": 99,
+   "b": 100,
+   "nomes": [
+    "Small Crow",
+    "Raven Shade"
+   ],
+   "ovo": "roxo-profundo com uma pena escura saindo da rachadura.",
+   "eclosao": "um olho amarelo abre, a casca se fecha em asas e o corvinho salta.",
+   "evolucao": "a fumaça roxa nasce nas asas.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "espirra",
+    "evolucao": "asas",
+    "reveal": "pop"
+   }
+  },
+  {
+   "par": 28,
+   "a": 101,
+   "b": 102,
+   "nomes": [
+    "Little Imp",
+    "Horned Shadow Demon"
+   ],
+   "ovo": "vinho-escuro com pequenos chifres desenhados.",
+   "eclosao": "a casca se abre em chamas curtas e o diabinho sai fazendo careta.",
+   "evolucao": "os chifres crescem, as asas de morcego rasgam as costas.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 29,
+   "a": 103,
+   "b": 104,
+   "nomes": [
+    "Gloom Slime",
+    "Void Blob"
+   ],
+   "ovo": "roxo-berinjela com uma gosma escorrendo.",
+   "eclosao": "a casca derrete em gosma e a slime sai fazendo \"plop\".",
+   "evolucao": "o corpo se enche de pontos de luz como um céu vazio.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "derrete",
+    "evolucao": "luz",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 30,
+   "a": 105,
+   "b": 106,
+   "nomes": [
+    "Halo Puffball",
+    "Seraph Puff"
+   ],
+   "ovo": "pêssego-claro com um anel de luz que gira ao redor.",
+   "eclosao": "a casca vira penas, sobe em luz e a bolinha cai fofa.",
+   "evolucao": "a auréola acende, as asinhas crescem e uma estrela brilha no rabo.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "luz",
+    "evolucao": "cresce",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 31,
+   "a": 107,
+   "b": 108,
+   "nomes": [
+    "Glowing Fawn",
+    "Radiant Sun Stag"
+   ],
+   "ovo": "laranja-pêssego com pintinhas de luz.",
+   "eclosao": "os raios de luz saem pelas frestas, a casca derrete e o filhote se levanta de pernas bambas.",
+   "evolucao": "os chifres crescem em galhos dourados de sol.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "derrete",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 32,
+   "a": 109,
+   "b": 110,
+   "nomes": [
+    "Star Bunny",
+    "Celestial Moon Rabbit"
+   ],
+   "ovo": "creme-rosado com estrelinhas.",
+   "eclosao": "a casca racha em estrelas que sobem, e a coelha pula para fora com uma estrela no rabo.",
+   "evolucao": "uma lua crescente nasce nas costas e a capa roxa se abre.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "luz",
+    "evolucao": "luz",
+    "reveal": "pop"
+   }
+  },
+  {
+   "par": 33,
+   "a": 111,
+   "b": 112,
+   "nomes": [
+    "Glowing Owlet",
+    "Sun Owl"
+   ],
+   "ovo": "laranja-mel com um brilho dentro.",
+   "eclosao": "a casca emite luz, racha, e a corujinha sai de olhos fechados e os abre devagar.",
+   "evolucao": "as asas abrem em dois sóis e uma joia brilha no peito.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "luz",
+    "evolucao": "asas",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 34,
+   "a": 113,
+   "b": 114,
+   "nomes": [
+    "Pixie Sprout",
+    "Flower Fairy"
+   ],
+   "ovo": "creme com folhinha no topo e brilhos verdes.",
+   "eclosao": "o ovo abre como botão e a fadinha sai esticando as asas ainda enroladas.",
+   "evolucao": "uma flor rosa abre em volta dela como vestido.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "desdobra",
+    "evolucao": "flora",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 35,
+   "a": 115,
+   "b": 116,
+   "nomes": [
+    "Ribbon Kitten",
+    "Candy Cat"
+   ],
+   "ovo": "rosa-pêssego com laço desenhado.",
+   "eclosao": "o laço desfaz, a casca cai como papel de presente e a gatinha sai de dentro.",
+   "evolucao": "laços rosa se multiplicam e a cauda vira doce enrolado.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "desdobra",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 36,
+   "a": 121,
+   "b": 122,
+   "nomes": [
+    "Dragon Hatchling",
+    "Young Winged Dragon"
+   ],
+   "ovo": "vermelho-brasa com escamas em relevo.",
+   "eclosao": "rachaduras de fogo, a casca explode em brasas e o dragãozinho sai com a casca ainda na cintura.",
+   "evolucao": "a casca cai, as asas crescem e abrem.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "derrete",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 37,
+   "a": 123,
+   "b": 124,
+   "nomes": [
+    "Sea Serpent Hatchling",
+    "Sea Serpent"
+   ],
+   "ovo": "areia-rosada com ondinhas azuis.",
+   "eclosao": "a casca racha como gelo, a serpentinha sai com um respingo.",
+   "evolucao": "o corpo estica em longa serpente e a crista abre em leque dourado.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "gelo",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 38,
+   "a": 125,
+   "b": 126,
+   "nomes": [
+    "Baby Wyrm",
+    "Horned Drake"
+   ],
+   "ovo": "laranja-brasa com escamas pequenas.",
+   "eclosao": "o ovo esquenta, racha em linhas de fogo, e o filhote sai de barriga e se levanta.",
+   "evolucao": "chifres crescem, as asas surgem.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "derrete",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 39,
+   "a": 127,
+   "b": 128,
+   "nomes": [
+    "Feathered Dragon Chick",
+    "Feathered Sky Dragon"
+   ],
+   "ovo": "creme dourado com penas em relevo.",
+   "eclosao": "penas saem pelas frestas, o ovo se abre como flor e o filhote sai espanando.",
+   "evolucao": "as penas viram asas imensas e a cauda enrola.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "brota",
+    "evolucao": "asas",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 40,
+   "a": 139,
+   "b": 140,
+   "nomes": [
+    "Tiger Cub",
+    "Battle Tiger"
+   ],
+   "ovo": "laranja com listras escuras.",
+   "eclosao": "uma patada rasga a casca pelo lado e o filhote sai rugindo fino.",
+   "evolucao": "as listras ganham faixas vermelhas de guerra e as presas crescem.",
+   "estilo": {
+    "ovo": "folhas",
+    "eclosao": "fura",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 41,
+   "a": 141,
+   "b": 142,
+   "nomes": [
+    "Bear Cub",
+    "Armored War Bear"
+   ],
+   "ovo": "marrom-terra com garras desenhadas.",
+   "eclosao": "uma pata larga empurra a casca para cima; o ursinho sai coçando a cabeça.",
+   "evolucao": "placas de armadura vermelha-dourada se fecham sobre os ombros.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "armadura",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 42,
+   "a": 145,
+   "b": 146,
+   "nomes": [
+    "Drum-Belly Frog",
+    "War Drum Toad"
+   ],
+   "ovo": "creme com círculos de tambor.",
+   "eclosao": "o ovo bate como tambor (bum-bum) até estourar.",
+   "evolucao": "a barriga cresce em tambor de guerra e uma faixa vermelha amarra a testa.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "vento",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 43,
+   "a": 147,
+   "b": 148,
+   "nomes": [
+    "Bell Chick",
+    "Temple Bell Bird"
+   ],
+   "ovo": "amarelo-ouro com um sininho pendurado.",
+   "eclosao": "a casca tilinta, rachando em notas, e o pintinho sai com o sino tocando.",
+   "evolucao": "a crista cresce em chama e o sino vira grande e dourado.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "som",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 44,
+   "a": 149,
+   "b": 150,
+   "nomes": [
+    "Music Note Sprite",
+    "Orchestra Spirit"
+   ],
+   "ovo": "azul-pálido com notas musicais desenhadas.",
+   "eclosao": "a casca vira notas, sobe numa melodia, e o espírito toma forma dentro dela.",
+   "evolucao": "notas e pautas giram em volta e uma clave de sol surge na cabeça.",
+   "estilo": {
+    "ovo": "vibra",
+    "eclosao": "som",
+    "evolucao": "luz",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 45,
+   "a": 151,
+   "b": 152,
+   "nomes": [
+    "Echo Bat",
+    "Sonic Boom Bat"
+   ],
+   "ovo": "amarelo-areia com ondas de som em círculos.",
+   "eclosao": "a casca ecoa, racha em ondas, e o morcego sai de cabeça para baixo.",
+   "evolucao": "as orelhas viram parabólicas e as asas ganham listras.",
+   "estilo": {
+    "ovo": "vibra",
+    "eclosao": "espirra",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 46,
+   "a": 153,
+   "b": 154,
+   "nomes": [
+    "Sand Kitten",
+    "Dune Lynx"
+   ],
+   "ovo": "dourado-areia que escorre grãos.",
+   "eclosao": "o ovo se desfaz em areia, e a gatinha emerge sacudindo grãos.",
+   "evolucao": "uma capa vermelha com bordado dourado e tufos nas orelhas.",
+   "estilo": {
+    "ovo": "brilho",
+    "eclosao": "desmorona",
+    "evolucao": "luz",
+    "reveal": "rise"
+   }
+  },
+  {
+   "par": 47,
+   "a": 157,
+   "b": 158,
+   "nomes": [
+    "Cactus Pup",
+    "Cactus Guardian Dog"
+   ],
+   "ovo": "creme-amarelado com espinhos desenhados e uma florzinha.",
+   "eclosao": "a florzinha abre primeiro, depois o filhote sai com cuidado para não espetar.",
+   "evolucao": "espinhos crescem, a flor vira coroa rosa.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "brota",
+    "evolucao": "cresce",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 48,
+   "a": 181,
+   "b": 182,
+   "nomes": [
+    "Paper Crane",
+    "Origami Phoenix"
+   ],
+   "ovo": "rosa-papel com dobras de origami; ele se desdobra.",
+   "eclosao": "o ovo se desdobra em papel e a grua sai dobrada, abrindo as asas.",
+   "evolucao": "o papel se desdobra em fênix de chamas de papel.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "desdobra",
+    "evolucao": "fogo",
+    "reveal": "stay"
+   }
+  },
+  {
+   "par": 49,
+   "a": 191,
+   "b": 192,
+   "nomes": [
+    "Masked Owlet",
+    "Masked Shaman Owl"
+   ],
+   "ovo": "terracota com máscara desenhada.",
+   "eclosao": "a máscara aparece primeiro, a casca racha ao redor e a corujinha sai com ela no rosto.",
+   "evolucao": "penas se abrem em manto e uma varinha de totem aparece.",
+   "estilo": {
+    "ovo": "pulsa",
+    "eclosao": "fase",
+    "evolucao": "asas",
+    "reveal": "rise"
+   }
+  }
+ ]
+}

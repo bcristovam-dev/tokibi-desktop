@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 #include "bsp_display.h"
 #include "dock_receiver.h"
@@ -24,9 +25,17 @@ constexpr size_t kPaletteBytes = 4 * 16 * 2;
 constexpr int64_t kSecond = 1000000;
 constexpr int64_t kWorkUs = 25 * 60 * kSecond, kBreakUs = 5 * 60 * kSecond;
 constexpr int64_t kDockStaleUs = 120 * kSecond;
+constexpr int64_t kNoticeUs = 5000000;  ///< Quanto tempo a faixa de aviso fica na tela.
 constexpr uint32_t kBackground = 0x080C0E, kCard = 0x11191B, kBorder = 0x293733;
 constexpr uint32_t kInset = 0x0D1517, kText = 0xEFF1E5, kMuted = 0xA5B6B0;
 constexpr uint32_t kMint = 0x83E2B5, kGold = 0xDDC289, kActive = 0x214137;
+constexpr uint32_t kDenyFill = 0x2B1A1E, kDenyEdge = 0xD97A84;
+/// Tempo que o usuário segura "Permitir" para evitar toque acidental em um comando.
+constexpr int64_t kHoldUs = 600000;
+/// Reenvio da resposta se o PC ainda mostrar o pedido (um byte perdido entre logs e pacote).
+constexpr int64_t kPermRetryUs = 1500000;
+/// Janela usada só para desenhar a barra de tempo; o PC decide a expiração real.
+constexpr int64_t kPermBarUs = 85 * kSecond;
 
 /// Abas fixas para módulos embarcados e resumos vindos do Dock.
 enum class Page : uint8_t { Home, Focus, Desktop, Settings, Count };
@@ -62,6 +71,29 @@ struct Hub {
     lv_obj_t *brightness{};
     lv_obj_t *motion{};
     lv_obj_t *sprite{};
+    lv_obj_t *perm{};          ///< Tela cheia de permissão, sobre as quatro abas.
+    lv_obj_t *perm_count{};
+    lv_obj_t *perm_origin{};
+    lv_obj_t *perm_tool{};
+    lv_obj_t *perm_summary{};
+    lv_obj_t *perm_time{};
+    lv_obj_t *perm_hold{};
+    lv_obj_t *perm_hint{};
+    PermState perm_state{};    ///< Cópia local da fila publicada pela tarefa USB.
+    uint32_t perm_revision{UINT32_MAX};
+    uint64_t perm_drawn_id{};  ///< Pedido cujo texto já está nos rótulos.
+    uint64_t perm_sent_id{};   ///< Pedido já respondido, aguardando o PC encerrá-lo.
+    size_t perm_index{};
+    int64_t perm_hold_start_us{};
+    int64_t perm_sent_us{};
+    uint8_t perm_sent_tries{};
+    bool perm_sent_allow{};
+    bool perm_dismissed{};
+    lv_obj_t *perm_notice{};   ///< Faixa "Respondido no PC", acima de tudo, por alguns segundos.
+    lv_obj_t *perm_notice_title{};
+    lv_obj_t *perm_notice_text{};
+    uint32_t perm_notice_seq{};
+    int64_t perm_notice_until_us{};
     lv_img_dsc_t scene_image{};
     lv_img_dsc_t sprite_image{};
     FocusSession focus{};
@@ -468,6 +500,255 @@ void build_settings()
     lv_obj_add_state(hub.motion, LV_STATE_CHECKED);
 }
 
+/// Pedido exibido agora, com o índice limitado ao tamanho atual da fila.
+/// @return Ponteiro para a cópia local ou nulo quando não há pedido.
+const PermRequest *current_perm()
+{
+    if (!hub.perm_state.count) return nullptr;
+    if (hub.perm_index >= hub.perm_state.count) hub.perm_index = hub.perm_state.count - 1;
+    return &hub.perm_state.items[hub.perm_index];
+}
+
+/// Envia a decisão do usuário ao PC e trava novos envios para o mesmo pedido.
+/// @param[in] allow Verdadeiro para permitir uma vez, falso para negar.
+void perm_answer(bool allow)
+{
+    const auto *cur = current_perm();
+    if (!cur || hub.perm_sent_id == cur->id) return;
+    const bool sent = dock_send_permission_answer(cur->id, allow);
+    ESP_LOGI(kTag, "event=perm_answer id=%u allow=%d sent=%d", unsigned(cur->id), int(allow), int(sent));
+    if (!sent) {
+        lv_label_set_text(hub.perm_hint, "USB indisponivel. Responda no PC.");
+        return;
+    }
+    hub.perm_sent_id = cur->id;
+    hub.perm_sent_allow = allow;
+    hub.perm_sent_us = esp_timer_get_time();
+    hub.perm_sent_tries = 1;
+    lv_label_set_text(hub.perm_hint, allow ? "Permitido. Enviando ao PC..." : "Negado. Enviando ao PC...");
+}
+
+/// Toque em Negar: resposta imediata, sem exigir toque longo.
+void perm_deny_clicked(lv_event_t *event)
+{
+    (void)event;
+    perm_answer(false);
+}
+
+/// Início do toque em Permitir: começa a contar o tempo de segurar.
+void perm_allow_pressed(lv_event_t *event)
+{
+    (void)event;
+    hub.perm_hold_start_us = esp_timer_get_time();
+}
+
+/// Soltar (ou arrastar para fora) cancela a permissão antes de completar o tempo.
+void perm_allow_released(lv_event_t *event)
+{
+    (void)event;
+    hub.perm_hold_start_us = 0;
+    lv_bar_set_value(hub.perm_hold, 0, LV_ANIM_OFF);
+}
+
+/// Avança a barra de "segurar" e responde Permitir quando completa 0,6 s.
+/// @param[in] timer Handle do LVGL, dispensado nesta rotina.
+void perm_hold_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!hub.perm_hold_start_us) return;
+    const int64_t held = esp_timer_get_time() - hub.perm_hold_start_us;
+    lv_bar_set_value(hub.perm_hold, int(std::min<int64_t>(100, held * 100 / kHoldUs)), LV_ANIM_OFF);
+    if (held < kHoldUs) return;
+    hub.perm_hold_start_us = 0;
+    lv_bar_set_value(hub.perm_hold, 0, LV_ANIM_OFF);
+    perm_answer(true);
+}
+
+/// Navega entre os pedidos da fila (dado de usuário: -1 anterior, +1 próximo).
+/// @param[in] event Clique com o passo no contexto do LVGL.
+void perm_step(lv_event_t *event)
+{
+    const auto step = reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
+    const int next = int(hub.perm_index) + int(step);
+    if (next < 0 || next >= int(hub.perm_state.count)) return;
+    hub.perm_index = size_t(next);
+    hub.perm_drawn_id = 0;
+}
+
+/// Fecha a tela sem responder: o pedido continua valendo até o PC desistir e voltar ao diálogo normal.
+void perm_dismiss(lv_event_t *event)
+{
+    (void)event;
+    hub.perm_dismissed = true;
+}
+
+/// Fecha a faixa de aviso ao toque.
+void perm_notice_clicked(lv_event_t *event)
+{
+    (void)event;
+    hub.perm_notice_until_us = 0;
+    lv_obj_add_flag(hub.perm_notice, LV_OBJ_FLAG_HIDDEN);
+}
+
+/// Mostra a faixa quando o PC encerrou um pedido que o deck não respondeu (respondido no PC, expirado ou cancelado).
+/// @param[in] state Fila recebida; `notice_seq` só avança quando há aviso novo.
+/// @param[in] now Instante monotônico atual, em microssegundos.
+void show_perm_notice(const PermState &state, int64_t now)
+{
+    if (state.notice_seq == hub.perm_notice_seq) return;
+    hub.perm_notice_seq = state.notice_seq;
+    if (state.notice_kind == PermNotice::None) return;
+    const char *title = "Respondido no PC";
+    const char *hint = "Nao precisa responder aqui.";
+    if (state.notice_kind == PermNotice::Expired) {
+        title = "Pedido expirou";
+        hint = "Responda no PC.";
+    } else if (state.notice_kind == PermNotice::Cancelled) {
+        title = "Pedido encerrado pelo PC";
+        hint = "Veja o terminal.";
+    }
+    lv_label_set_text(hub.perm_notice_title, title);
+    lv_label_set_text_fmt(hub.perm_notice_text, "%s / %s. %s", state.notice_project, state.notice_tool, hint);
+    hub.perm_notice_until_us = now + kNoticeUs;
+    lv_obj_clear_flag(hub.perm_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(hub.perm_notice);
+    // Se o pedido encerrado estava aberto para resposta, não deixa o usuário tocar em algo já resolvido.
+    hub.perm_hold_start_us = 0;
+    lv_bar_set_value(hub.perm_hold, 0, LV_ANIM_OFF);
+}
+
+/// Cria a tela cheia de permissão (oculta até chegar um pedido). Fica por último para cobrir as abas.
+/// @param[in,out] root Tela principal do LVGL.
+void build_permission(lv_obj_t *root)
+{
+    hub.perm = lv_obj_create(root);
+    surface(hub.perm, kBackground, kBackground, 0);
+    bounds(hub.perm, 0, 0, 480, 320);
+    label(hub.perm, "Permissao pedida", 12, 14, 200, kGold, &lv_font_montserrat_20);
+    auto *prev = button(hub.perm, 226, 6, 44, 36);
+    button_label(prev, "<", 30);
+    lv_obj_add_event_cb(prev, perm_step, LV_EVENT_CLICKED, reinterpret_cast<void *>(intptr_t(-1)));
+    hub.perm_count = label(hub.perm, "1 de 1", 274, 15, 66, kMuted);
+    lv_obj_set_style_text_align(hub.perm_count, LV_TEXT_ALIGN_CENTER, 0);
+    auto *next = button(hub.perm, 344, 6, 44, 36);
+    button_label(next, ">", 30);
+    lv_obj_add_event_cb(next, perm_step, LV_EVENT_CLICKED, reinterpret_cast<void *>(intptr_t(1)));
+    auto *close = button(hub.perm, 424, 6, 44, 36);
+    button_label(close, "X", 30);
+    lv_obj_add_event_cb(close, perm_dismiss, LV_EVENT_CLICKED, nullptr);
+    auto *rule = lv_obj_create(hub.perm);
+    surface(rule, kBorder, kBorder, 0);
+    bounds(rule, 12, 46, 456, 1);
+
+    auto *panel = card(hub.perm, 12, 56, 456, 146);
+    hub.perm_origin = label(panel, "", 14, 8, 428, kMint);
+    hub.perm_tool = label(panel, "", 14, 32, 428, kText, &lv_font_montserrat_20);
+    hub.perm_summary = label(panel, "", 14, 64, 428);
+    lv_label_set_long_mode(hub.perm_summary, LV_LABEL_LONG_WRAP);
+    lv_obj_set_height(hub.perm_summary, 72);
+    hub.perm_time = lv_bar_create(hub.perm);
+    bounds(hub.perm_time, 12, 210, 456, 6);
+    lv_obj_set_style_bg_color(hub.perm_time, lv_color_hex(kBorder), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(hub.perm_time, lv_color_hex(kGold), LV_PART_INDICATOR);
+    lv_bar_set_range(hub.perm_time, 0, 100);
+
+    auto *deny = button(hub.perm, 12, 226, 150, 60);
+    surface(deny, kDenyFill, kDenyEdge, 1);
+    button_label(deny, "Negar", 130);
+    lv_obj_add_event_cb(deny, perm_deny_clicked, LV_EVENT_CLICKED, nullptr);
+
+    auto *allow = button(hub.perm, 174, 226, 294, 60);
+    surface(allow, kActive, kMint, 1);
+    auto *allow_text = label(allow, "Segure para permitir", 0, 10, 270, kMint);
+    lv_obj_set_style_text_align(allow_text, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(allow_text, LV_ALIGN_TOP_MID, 0, 10);
+    hub.perm_hold = lv_bar_create(allow);
+    bounds(hub.perm_hold, 14, 42, 264, 8);
+    lv_obj_clear_flag(hub.perm_hold, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(hub.perm_hold, lv_color_hex(kBorder), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(hub.perm_hold, lv_color_hex(kMint), LV_PART_INDICATOR);
+    lv_bar_set_range(hub.perm_hold, 0, 100);
+    lv_obj_add_event_cb(allow, perm_allow_pressed, LV_EVENT_PRESSED, nullptr);
+    lv_obj_add_event_cb(allow, perm_allow_released, LV_EVENT_RELEASED, nullptr);
+    lv_obj_add_event_cb(allow, perm_allow_released, LV_EVENT_PRESS_LOST, nullptr);
+
+    hub.perm_hint = label(hub.perm, "", 12, 296, 456, kMuted);
+    lv_obj_add_flag(hub.perm, LV_OBJ_FLAG_HIDDEN);
+    lv_timer_create(perm_hold_tick, 30, nullptr);
+
+    // Faixa de aviso no topo, acima da tela de permissão. Tocar nela a fecha.
+    hub.perm_notice = lv_obj_create(root);
+    surface(hub.perm_notice, kCard, kGold, 2);
+    bounds(hub.perm_notice, 0, 0, 480, 52);
+    lv_obj_add_event_cb(hub.perm_notice, perm_notice_clicked, LV_EVENT_CLICKED, nullptr);
+    hub.perm_notice_title = label(hub.perm_notice, "", 12, 4, 450, kGold, &lv_font_montserrat_20);
+    hub.perm_notice_text = label(hub.perm_notice, "", 12, 28, 450, kMuted);
+    lv_obj_add_flag(hub.perm_notice, LV_OBJ_FLAG_HIDDEN);
+}
+
+/// Sincroniza a tela de permissão com a fila vinda do PC: mostra, esconde, reenvia respostas e desenha o prazo.
+void refresh_permission()
+{
+    static PermState incoming;
+    const int64_t now = esp_timer_get_time();
+    if (latest_permission_state(incoming) && incoming.revision != hub.perm_revision) {
+        // Pedido novo reabre a tela mesmo que o usuário a tenha fechado antes.
+        if (incoming.count > hub.perm_state.count) hub.perm_dismissed = false;
+        hub.perm_state = incoming;
+        hub.perm_revision = incoming.revision;
+        show_perm_notice(incoming, now);
+    }
+    if (hub.perm_notice_until_us && now >= hub.perm_notice_until_us) {
+        hub.perm_notice_until_us = 0;
+        lv_obj_add_flag(hub.perm_notice, LV_OBJ_FLAG_HIDDEN);
+    }
+    // Descarta localmente os vencidos; o PC também envia o encerramento.
+    for (uint8_t i = 0; i < hub.perm_state.count;) {
+        if (hub.perm_state.items[i].deadline_us > now) {
+            ++i;
+            continue;
+        }
+        std::memmove(&hub.perm_state.items[i], &hub.perm_state.items[i + 1],
+                     sizeof(PermRequest) * (hub.perm_state.count - i - 1));
+        --hub.perm_state.count;
+    }
+    const auto *cur = current_perm();
+    if (hub.perm_sent_id) {
+        bool pending = false;
+        // O PC encerra o pedido ao receber a resposta; se ele ainda existe, reenvia algumas vezes.
+        for (uint8_t i = 0; i < hub.perm_state.count; ++i)
+            if (hub.perm_state.items[i].id == hub.perm_sent_id) pending = true;
+        if (!pending) {
+            hub.perm_sent_id = 0;
+            hub.perm_sent_tries = 0;
+            hub.perm_drawn_id = 0;
+        } else if (now - hub.perm_sent_us >= kPermRetryUs && hub.perm_sent_tries < 3) {
+            dock_send_permission_answer(hub.perm_sent_id, hub.perm_sent_allow);
+            hub.perm_sent_us = now;
+            ++hub.perm_sent_tries;
+        }
+    }
+    if (!cur || hub.perm_dismissed) {
+        if (!lv_obj_has_flag(hub.perm, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(hub.perm, LV_OBJ_FLAG_HIDDEN);
+            hub.perm_hold_start_us = 0;
+            hub.perm_drawn_id = 0;
+        }
+        return;
+    }
+    if (lv_obj_has_flag(hub.perm, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(hub.perm, LV_OBJ_FLAG_HIDDEN);
+    if (hub.perm_drawn_id != cur->id) {
+        hub.perm_drawn_id = cur->id;
+        lv_label_set_text_fmt(hub.perm_origin, "%s  /  %s", cur->provider, cur->project);
+        lv_label_set_text(hub.perm_tool, cur->tool);
+        lv_label_set_text(hub.perm_summary, cur->summary);
+        lv_label_set_text(hub.perm_hint, hub.perm_sent_id == cur->id ? "Enviando ao PC..." : "Expira e volta ao PC se ninguem responder.");
+    }
+    lv_label_set_text_fmt(hub.perm_count, "%u de %u", unsigned(hub.perm_index + 1), unsigned(hub.perm_state.count));
+    const int64_t left = cur->deadline_us - now;
+    lv_bar_set_value(hub.perm_time, int(std::clamp<int64_t>(left * 100 / kPermBarUs, 0, 100)), LV_ANIM_OFF);
+}
+
 /// Atualiza relógio local e estado USB sem bloquear o ciclo de renderização.
 /// @param[in] timer Handle do LVGL, dispensado nesta rotina.
 void refresh(lv_timer_t *timer)
@@ -475,6 +756,7 @@ void refresh(lv_timer_t *timer)
     (void)timer;
     refresh_focus(false);
     refresh_dock();
+    refresh_permission();
 }
 }
 
@@ -503,6 +785,7 @@ void open_gadgets_hub()
     build_focus();
     build_dock();
     build_settings();
+    build_permission(root);
     select_page(Page::Home);
     lv_timer_create(animate, kIdleFrameMs, nullptr);
     lv_timer_create(refresh, 200, nullptr);

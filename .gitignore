@@ -28,3 +28,37 @@ __pycache__/
 # SDKs e pacotes externos de firmware mantidos localmente fora do Git
 /firmware/esp-idf-v5.4.5/
 /firmware/3.5inch ESP32-S3 Display/
+
+# Artes de trabalho dos Guardiões (binários locais)
+/previews-pixel-arts/
+
+# Arte de pacotes comprados (Succubus e efeitos Bloodmoon): fica só local e no instalador, nunca no Git
+/apps/windows/frontend/public/pets/
+
+# Arte da Succubus convertida para a placa (arte comprada: nunca vai ao Git)
+/firmware/tokibi-gadgets-es3c35p/pet_pack/
+
+# Pack de emojis Joyquest (arte comprada) e o que é gerado a partir dele (tools/gen_emoji_joy.py): só local
+/assets/emojis/
+/firmware/tokibi-gadgets-es3c35p/main/pet_emoji_joy.inc
+
+# Retratos da Succubus (pack GandalfHardcore, arte comprada) e o que é gerado a partir deles (tools/gen_portraits.py): só local
+/assets/portraits/
+/firmware/tokibi-gadgets-es3c35p/main/pet_portraits.inc
+
+# Imp (Hell Asset Pack, arte comprada) e o que é gerado a partir dele (tools/gen_imp.py): só local
+/assets/imp/
+/firmware/tokibi-gadgets-es3c35p/main/pet_imp.inc
+
+# Packs comprados ou de terceiros inteiros (Creature & Pet Collection, Monster Tamer, Evolving Creatures, Bloodmoon, Zodiac Blink, frutas)
+# e as folhas geradas a partir deles (tools/pets/*): milhares de arquivos de arte, só local, nunca no Git
+/assets/pets/
+/assets/vfx/
+/assets/food/
+/assets/char/
+
+
+docs/*
+
+# Boot da Succubus (quadros montados com a arte comprada da Succubus): só local, gerado por tools/boot-succubus
+/firmware/tokibi-gadgets-es3c35p/main/tokibi_boot_succubus.tkb
