@@ -5,7 +5,6 @@ set(dependencies esp_bsp esp_timer esp_lcd esp_rom esp_driver_gpio esp_driver_us
 set(assets)
 if(TOKIBI_BOOT_ANIMATION)
     list(APPEND sources boot_scene.cpp)
-    list(APPEND assets tokibi_boot.tkb)
 endif()
 if(TOKIBI_HUB)
     list(APPEND sources dock_receiver.cpp)
@@ -20,6 +19,17 @@ if(TOKIBI_HUB)
     endif()
 endif()
 idf_component_register(SRCS ${sources} INCLUDE_DIRS "." PRIV_REQUIRES ${dependencies} EMBED_FILES ${assets})
+if(TOKIBI_BOOT_ANIMATION)
+    set(boot_package "${CMAKE_CURRENT_SOURCE_DIR}/tokibi_boot.tkb")
+    if(TOKIBI_BOOT_SUCCUBUS)
+        set(boot_package "${CMAKE_CURRENT_SOURCE_DIR}/tokibi_boot_succubus.tkb")
+        if(NOT EXISTS "${boot_package}" OR IS_DIRECTORY "${boot_package}")
+            message(FATAL_ERROR "TOKIBI_BOOT_SUCCUBUS exige main/tokibi_boot_succubus.tkb. Veja o README do firmware.")
+        endif()
+    endif()
+    # O decodificador usa os mesmos símbolos do linker com qualquer pacote selecionado.
+    target_add_binary_data(${COMPONENT_LIB} "${boot_package}" BINARY RENAME_TO tokibi_boot_tkb)
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     TOKIBI_FULL_FRAME=$<BOOL:${TOKIBI_FULL_FRAME}>
     TOKIBI_BOOT_ANIMATION=$<BOOL:${TOKIBI_BOOT_ANIMATION}>

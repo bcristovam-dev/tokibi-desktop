@@ -114,6 +114,8 @@ import {
   renderWebhooksSectionHtml,
   renderWidgetMapPreviewCardInnerHtml,
   renderWidgetMapSectionHtml,
+  renderWidgetMapDemoHistory,
+  filterWidgetMapItems,
   type GadgetsSectionsRenderState,
 } from "./gadgets-hub-sections.js";
 import {
@@ -123,14 +125,25 @@ import {
   renderWidgetDependenciesHtml,
   renderWidgetOptionsEditorHtml,
 } from "./gadgets-widget-options.js";
+import { advanceMapDemo, createMapDemo, runMapDemoAction } from "./widget-map-demo.js";
 
 /** Controlador retornado à moldura principal para alternar visibilidade e ciclo do ticker de animação. */
 export interface GadgetsHubModuleController {
-  /** Ativa ou suspende a superfície do módulo `Gadgets` quando o usuário navega pelas abas. */
-  setActive: (active: boolean) => void;
+  /** Seleciona a área do Hub visível no Painel ou suspende a sua atualização.
+   * @param surface Editor, Mapa, configurações ou `null` fora das áreas do Hub.
+   * @param destination Destino explícito na área de configurações.
+   */
+  setSurface: (surface: "pages" | "map" | "settings" | null, destination?: GadgetsSettingsDestination) => void;
 }
 
-type HubSectionId = "paginas" | "atalhos" | "regras" | "webhooks" | "geral" | "avancado" | "mapa";
+/** Destinos dos atalhos de configuração do Painel. */
+export type GadgetsSettingsDestination = "general" | "devices" | "pairing" | "shortcuts";
+const CONFIG_SECTIONS = [
+  ["geral", "Geral"], ["atalhos", "Atalhos"], ["regras", "Regras"],
+  ["webhooks", "Webhooks"], ["avancado", "Avançado"],
+] as const;
+type HubConfigSection = typeof CONFIG_SECTIONS[number][0];
+type HubSectionId = "paginas" | "mapa" | HubConfigSection;
 
 /** Calcula e aplica a variável CSS `--range-fill` para alinhar exatamente a trilha colorida ao botão do slider.
  * @param el Campo `<input type="range">` cujo preenchimento deve ser atualizado (entrada).
@@ -300,26 +313,37 @@ function makeEmptyFallbackSnapshot(): GadgetsHubSnapshot {
   };
 }
 
-/** Inicializa o módulo Tokibi Gadgets Hub na 11ª aba da moldura principal do Desktop.
- * @param initiallyActive Indica se `#tab-gadgets` inicia selecionada (entrada).
+/** Monta o editor, o catálogo e as configurações do Painel com um único rascunho.
  * @param announce Emissor acessível de mensagens curtas na janela principal (entrada).
- * @returns Controlador com `setActive(active)` mantendo ciclo limpo do ticker `115ms`.
+ * @param openPages Reabre o editor a partir de uma configuração.
+ * @param openShortcuts Abre a configuração de atalhos a partir da página Atalhos.
+ * @returns Controlador que troca o destino do mesmo painel e suspende a telemetria nas demais páginas.
  */
 export function setupGadgetsHubModule(
-  initiallyActive: boolean,
   announce: (message: string) => void,
+  openPages: () => void,
+  openShortcuts: () => void,
 ): GadgetsHubModuleController {
   const panelEl = document.querySelector<HTMLElement>("#gadgets-module-panel");
-  if (!panelEl) {
-    return { setActive: () => { } };
+  const editorHost = panelEl?.parentElement;
+  const mapHost = document.querySelector<HTMLElement>("#widgets-map-host");
+  const actions = document.querySelector<HTMLElement>("#panel-hub-actions");
+  const status = actions?.querySelector<HTMLElement>("#gh-status-msg");
+  const save = actions?.querySelector<HTMLButtonElement>("#gh-btn-save");
+  const discard = actions?.querySelector<HTMLButtonElement>("#gh-btn-revert");
+  if (!panelEl || !editorHost || !mapHost || !actions || !status || !save || !discard) {
+    return { setSurface: () => { } };
   }
   const panel: HTMLElement = panelEl;
+  const header = { actions, status, save, discard };
+  let surface: "pages" | "map" | "settings" | null = null;
 
-  let isActive = initiallyActive;
+  let isActive = false;
   let authoritativeSnapshot: GadgetsHubSnapshot = makeEmptyFallbackSnapshot();
   let workingSnapshot: GadgetsHubSnapshot = cloneHubData(authoritativeSnapshot);
   let dirty = false;
   let section: HubSectionId = "paginas";
+  let settingsSection: HubConfigSection = "geral";
   let activePageId = "home";
   let editorMode: "layout" | "preview" = "layout";
   let selectedWidgetId = "w2";
@@ -330,7 +354,6 @@ export function setupGadgetsHubModule(
   let templateSearch = "";
   let templateWave = "Todos";
   let pageOptionsOpen = false;
-  let hubMoreOpen = false;
   let statusText = "Pronto para editar.";
   let statusIsError = false;
   let cleanupPointerDrag: (() => void) | null = null;
@@ -344,8 +367,8 @@ export function setupGadgetsHubModule(
   let activeRangeDrag = false;
   let resizeObserver: ResizeObserver | null = null;
   let pagesDockObserver: ResizeObserver | null = null;
-  let mapPreviewObserver: ResizeObserver | null = null;
-  let pendingPanelReveal = initiallyActive;
+  let mapNextDemoAtMs = 0;
+  let pendingPanelReveal = false;
   let lastAnimatedSection: HubSectionId | null = null;
   let wasTemplateModalOpen = false;
   const motion = createTokibiMotionController("gadgets");
@@ -571,7 +594,8 @@ export function setupGadgetsHubModule(
     usbAutoReconnect: true,
     mapPreviewMode: "focus",
     mapPreviewSize: "default",
-    mapWaveComboOpen: false,
+    mapExpanded: true,
+    mapDemos: new Map(),
     mapDraftOptions: {},
     installingDepId: "",
     probingDeps: false,
@@ -620,15 +644,24 @@ export function setupGadgetsHubModule(
     return text;
   }
 
+  /** Atualiza as ações fixas do cabeçalho com o estado do rascunho e a última mensagem do Hub. */
+  function syncHeaderActions(): void {
+    header.actions.hidden = !isActive;
+    header.discard.disabled = !dirty;
+    header.status.hidden = !shouldShowHeaderStatus(statusText, statusIsError);
+    const message = formatHeaderStatusText(statusText, statusIsError);
+    if (header.status.textContent !== message) header.status.textContent = message;
+    header.status.classList.toggle("is-err", statusIsError);
+  }
+
+  /** Registra o resultado da operação e atualiza o cabeçalho, sem redesenhar o editor.
+   * @param text Mensagem a apresentar no cabeçalho.
+   * @param isError Indica se a mensagem representa uma falha.
+   */
   function setStatus(text: string, isError = false): void {
     statusText = text;
     statusIsError = isError;
-    const msgEl = panel.querySelector<HTMLElement>("#gh-status-msg");
-    if (msgEl) {
-      msgEl.hidden = !shouldShowHeaderStatus(text, isError);
-      msgEl.textContent = formatHeaderStatusText(text, isError);
-      msgEl.className = isError ? "gh-status-chip is-err" : "gh-status-chip";
-    }
+    syncHeaderActions();
   }
 
   function showPreviewToast(text: string): void {
@@ -644,48 +677,6 @@ export function setupGadgetsHubModule(
       const cur = panel.querySelector<HTMLElement>("#gh-lp-toast");
       if (cur) cur.hidden = true;
     }, 1900);
-  }
-
-  /** Ajusta a câmera e escala proporcional da prévia `780×360` dentro do painel lateral do Mapa (`Enquadrado`, `Tela 12×6` ou `ESP32-S3`). */
-  function syncMapPreviewScale(): void {
-    const screen = panel.querySelector<HTMLElement>("#gh-map-pv-screen");
-    const viewport = panel.querySelector<HTMLElement>("#gh-map-pv-viewport");
-    if (!screen || !viewport) return;
-    const cw = screen.clientWidth;
-    const ch = screen.clientHeight;
-    if (cw <= 0 || ch <= 0) return;
-
-    const mode = screen.dataset.pvMode || "focus";
-    const fitScale = Math.max(0.28, Math.min(cw / 780, ch / 360));
-    if (mode === "grid") {
-      const tx = Math.max(0, (cw - 780 * fitScale) / 2);
-      const ty = Math.max(0, (ch - 360 * fitScale) / 2);
-      viewport.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${fitScale.toFixed(4)})`;
-      return;
-    }
-
-    const col = Number(screen.dataset.pvCol) || 0;
-    const row = Number(screen.dataset.pvRow) || 0;
-    const w = Math.max(1, Number(screen.dataset.pvW) || 3);
-    const h = Math.max(1, Number(screen.dataset.pvH) || 2);
-    const cellW = (780 - 24 - 11 * 8) / 12;
-    const cellH = (360 - 24 - 5 * 8) / 6;
-    const boxX = 12 + col * (cellW + 8);
-    const boxY = 12 + row * (cellH + 8);
-    const boxW = w * cellW + (w - 1) * 8;
-    const boxH = h * cellH + (h - 1) * 8;
-    const cx = boxX + boxW / 2;
-    const cy = boxY + boxH / 2;
-
-    const focusScale = Math.min(cw / (boxW + 48), ch / (boxH + 40));
-    const scale = Math.max(fitScale, Math.min(1.42, focusScale));
-    const rawTx = cw / 2 - cx * scale;
-    const rawTy = ch / 2 - cy * scale;
-    const minTx = cw - 780 * scale;
-    const minTy = ch - 360 * scale;
-    const tx = minTx >= 0 ? minTx / 2 : Math.max(minTx, Math.min(0, rawTx));
-    const ty = minTy >= 0 ? minTy / 2 : Math.max(minTy, Math.min(0, rawTy));
-    viewport.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
   }
 
   function syncPreviewScale(): void {
@@ -781,7 +772,7 @@ export function setupGadgetsHubModule(
 
   /** Verifica se o usuário está editando algum campo ou com popover/modal aberto no painel. */
   function isUserInteractingInPanel(): boolean {
-    if (templateModalOpen || hubMoreOpen || sectionsUi.rulePresetsOpen || pageOptionsOpen || activeRangeDrag) {
+    if (templateModalOpen || sectionsUi.rulePresetsOpen || pageOptionsOpen || activeRangeDrag) {
       return true;
     }
     const activeEl = document.activeElement as HTMLElement | null;
@@ -854,6 +845,8 @@ export function setupGadgetsHubModule(
       if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag) {
         const wxPickerBusy = Boolean(previewUi.weatherPicker?.open || document.activeElement?.id === "gh-lp-wx-city-input");
         if (!wxPickerBusy) rerenderLivePreviewInPlace(false);
+      } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
+        rerenderMapPreviewInPlace();
       }
       // Em eventos em segundo plano (SMTC, clima, etc.), evita reconstruir o DOM inteiro e fechar selects/inputs.
       if (!configChanged || dirty || isUserInteractingInPanel()) {
@@ -871,7 +864,7 @@ export function setupGadgetsHubModule(
       setStatus("Sincronizado com o motor Rust.", false);
     } catch (err) {
       const code = stableNativeErrorCode(err);
-      setStatus(`Usando rascunho local (${code}).`, false);
+      setStatus(code ? `Usando rascunho local (${code}).` : "Usando rascunho local.", false);
     }
   }
 
@@ -1112,6 +1105,8 @@ export function setupGadgetsHubModule(
                   <button type="button" class="gh-seg-btn" id="gh-btn-mode-preview" aria-pressed="${editorMode === "preview"}">Pré-visualização</button>
                 </div>
                 <button type="button" class="gh-btn is-sm ${pageOptionsOpen ? "is-mint" : ""}" id="gh-btn-page-options" aria-expanded="${pageOptionsOpen}">⚙ Opções</button>
+                ${page.widgets.some((widget) => widget.type === "shortcuts")
+                  ? '<button type="button" class="gh-btn is-sm" id="gh-btn-open-shortcuts">Configurar atalhos</button>' : ""}
               </div>
             </div>
 
@@ -1308,6 +1303,16 @@ export function setupGadgetsHubModule(
   /** Renderiza todo o painel do Gadgets Hub com sub-abas superiores e preservação de rolagem interna. */
   function renderModule(): void {
     cancelActivePointerDrag();
+    if (section === "mapa") {
+      const catalog = filterWidgetMapItems(sectionsUi);
+      if (!catalog.some((item) => item.type === sectionsUi.mapSelectedType)) {
+        sectionsUi.mapSelectedType = catalog[0]?.type ?? "";
+        sectionsUi.mapPreviewSize = "default";
+        sectionsUi.mapExpanded = true;
+        sectionsUi.mapDetailsOpen = false;
+      }
+      prepareMapDemo();
+    }
     const prevPanelScroll = panel.scrollTop;
     const prevContentScroll = panel.querySelector<HTMLElement>(".gh-content")?.scrollTop ?? 0;
     const prevParentScroll = panel.parentElement?.scrollTop ?? 0;
@@ -1316,38 +1321,12 @@ export function setupGadgetsHubModule(
     const prevAdapterScroll = panel.querySelector<HTMLElement>("#gh-net-adapter-list")?.scrollTop ?? 0;
     const prevMapScroll = panel.querySelector<HTMLElement>(".gh-map-wrap")?.scrollTop ?? 0;
     panel.hidden = !isActive;
-    const showHeaderStatus = shouldShowHeaderStatus(statusText, statusIsError);
+    syncHeaderActions();
     panel.innerHTML = `
-      <header class="gh-hub-header">
-        <div class="gh-hub-top-row">
-          <nav class="gh-subnav" aria-label="Seções do Tokibi Gadgets Hub">
-            <button type="button" class="gh-nav-btn" data-gh-sec="paginas" aria-pressed="${section === "paginas"}"><span>Páginas</span><small>${workingSnapshot.config.pages.length}</small></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="atalhos" aria-pressed="${section === "atalhos"}"><span>Atalhos</span></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="regras" aria-pressed="${section === "regras"}"><span>Regras</span></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="webhooks" aria-pressed="${section === "webhooks"}"><span>Webhooks</span></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="geral" aria-pressed="${section === "geral"}"><span>Geral</span></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="avancado" aria-pressed="${section === "avancado"}"><span>Avançado</span></button>
-            <button type="button" class="gh-nav-btn" data-gh-sec="mapa" aria-pressed="${section === "mapa"}"><span>Mapa</span><small style="color:var(--gh-mint);">${GADGETS_WIDGET_CATALOG.length}</small></button>
-          </nav>
-
-          <div class="gh-controls-row gh-hub-actions">
-            <span id="gh-status-msg" class="gh-status-chip ${statusIsError ? "is-err" : ""}" ${showHeaderStatus ? "" : "hidden"}>${escapeHubHtml(formatHeaderStatusText(statusText, statusIsError))}</span>
-            <button type="button" class="gh-btn" id="gh-btn-revert" ${dirty ? "" : "disabled"}>Descartar</button>
-            <button type="button" class="gh-btn is-mint" id="gh-btn-save">Salvar</button>
-            <div class="gh-more-wrap">
-              <button type="button" class="gh-btn ${hubMoreOpen ? "is-mint" : ""}" id="gh-btn-hub-more" aria-expanded="${hubMoreOpen}" aria-label="Mais ações" title="Mais ações">⋯</button>
-              ${hubMoreOpen ? `
-                <div class="gh-more-menu" role="menu">
-                  <button type="button" class="gh-more-item" id="gh-btn-go-adv" role="menuitem">Exportar / Importar JSON</button>
-                  <button type="button" class="gh-more-item is-red" id="gh-btn-reset" role="menuitem">Restaurar fábrica</button>
-                </div>
-              ` : ""}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <div class="gh-body">
+      <div class="gh-body ${surface === "settings" ? "gh-settings-layout" : ""}">
+        ${surface === "settings" ? `<nav class="gh-subnav gh-settings-nav" aria-label="Configurações do Painel">
+          ${CONFIG_SECTIONS.map(([id, label]) => `<button type="button" class="gh-nav-btn" data-gh-sec="${id}" aria-pressed="${section === id}">${label}</button>`).join("")}
+        </nav>` : ""}
         <div class="gh-content">${renderSectionBody()}</div>
       </div>
       ${renderTemplateModalHtml()}
@@ -1372,7 +1351,7 @@ export function setupGadgetsHubModule(
         pendingPanelReveal = false;
         lastAnimatedSection = section;
         motion.animatePanelReveal({
-          header: panel.querySelector<HTMLElement>(".gh-hub-header"),
+          header: panel.querySelector<HTMLElement>(".gh-map-heading, .gh-settings-nav"),
           blocks: Array.from(panel.querySelectorAll<HTMLElement>(".gh-pages-dock, .gh-content .gh-card")),
         });
       } else if (lastAnimatedSection !== section) {
@@ -1405,40 +1384,16 @@ export function setupGadgetsHubModule(
   }
 
   function bindPanelEvents(): void {
+    panel.querySelector("#gh-btn-open-shortcuts")?.addEventListener("click", openShortcuts);
     panel.querySelectorAll<HTMLElement>("[data-gh-sec]").forEach((btn) =>
       btn.addEventListener("click", () => {
-        hubMoreOpen = false;
-        section = (btn.dataset.ghSec as HubSectionId) || "paginas";
+        const configSection = CONFIG_SECTIONS.find(([id]) => id === btn.dataset.ghSec);
+        if (!configSection) return;
+        section = settingsSection = configSection[0];
         renderModule();
+        panel.querySelector<HTMLButtonElement>(`[data-gh-sec="${settingsSection}"]`)?.focus({ preventScroll: true });
       }),
     );
-
-    panel.querySelector("#gh-btn-save")?.addEventListener("click", () => {
-      hubMoreOpen = false;
-      void persistCurrentConfig();
-    });
-    panel.querySelector("#gh-btn-revert")?.addEventListener("click", () => {
-      hubMoreOpen = false;
-      workingSnapshot = cloneHubData(authoritativeSnapshot);
-      dirty = false;
-      reconcileSelection();
-      setStatus("Alterações descartadas.", false);
-      renderModule();
-    });
-    panel.querySelector("#gh-btn-hub-more")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      hubMoreOpen = !hubMoreOpen;
-      renderModule();
-    });
-    panel.querySelector("#gh-btn-go-adv")?.addEventListener("click", () => {
-      hubMoreOpen = false;
-      section = "avancado";
-      renderModule();
-    });
-    panel.querySelector("#gh-btn-reset")?.addEventListener("click", () => {
-      hubMoreOpen = false;
-      void performFactoryReset();
-    });
 
     if (section === "paginas") bindPagesEvents();
     else if (section === "atalhos") bindShortcutsEvents();
@@ -1575,8 +1530,6 @@ export function setupGadgetsHubModule(
           pageNameInput.value = page.name || originalPageName;
         }
         dirty = true;
-        const revertBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-revert");
-        if (revertBtn) revertBtn.disabled = false;
         setStatus("Alterações pendentes", false);
         const pill = Array.from(panel.querySelectorAll<HTMLElement>("[data-gh-page]"))
           .find((el) => el.dataset.ghPage === page.id);
@@ -1911,8 +1864,6 @@ export function setupGadgetsHubModule(
             return;
           }
           setStatus("Alterações pendentes", false);
-          const revBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-revert");
-          if (revBtn) revBtn.disabled = false;
           if (editorMode === "preview") rerenderLivePreviewInPlace(false);
         });
       }
@@ -2928,11 +2879,10 @@ export function setupGadgetsHubModule(
         activePageId = targetId;
         void setGadgetsActivePage(activePageId).catch(() => { });
       }
-      section = "paginas";
       editorMode = "preview";
       previewUi.device = "android";
       reconcileSelection();
-      renderModule();
+      openPages();
     });
 
     const pingHostInp = panel.querySelector<HTMLInputElement>("#gh-inp-ping-host");
@@ -2996,8 +2946,6 @@ export function setupGadgetsHubModule(
           autoBtn.disabled = filtered.length === 0;
         }
         setStatus("Lista de adaptadores atualizada.", false);
-        const revertBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-revert");
-        if (revertBtn) revertBtn.disabled = false;
       }),
     );
 
@@ -3569,26 +3517,127 @@ export function setupGadgetsHubModule(
 
   let lastMapPreviewHtml = "";
 
-  /** Vincula observador de escala e controles de visualização/tamanho dentro do painel lateral do Mapa. */
+  /** Apresenta as leituras no host sem oferecer comandos do dispositivo dentro do visor do Mapa. */
+  function disableNativeMapControls(host: HTMLElement): void {
+    host.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
+      ".gh-map-native button, .gh-map-native input, .gh-map-native select",
+    ).forEach((control) => { control.disabled = true; });
+  }
+
+  /** Abre uma sessão efêmera somente para o widget selecionado quando o usuário ativa exemplos. */
+  function prepareMapDemo(): void {
+    const type = sectionsUi.mapSelectedType;
+    const demos = sectionsUi.mapDemos;
+    if (sectionsUi.mapDemoEnabled && type && demos && !demos.has(type)) demos.set(type, createMapDemo());
+  }
+
+  /** Avança o cenário escolhido e atualiza apenas o visor e seu histórico. */
+  function advanceSelectedMapDemo(): void {
+    const item = GADGETS_WIDGET_CATALOG.find((entry) => entry.type === sectionsUi.mapSelectedType);
+    const demo = item && sectionsUi.mapDemos?.get(item.type);
+    if (!item || !demo) return;
+    advanceMapDemo(item, demo);
+    mapNextDemoAtMs = performance.now() + 4800;
+    rerenderMapPreviewInPlace();
+  }
+
+  /** Atualiza a seleção type (identificador do catálogo) sem desmontar a lista. */
+  function selectMapWidget(type: string): void {
+    if (!type || sectionsUi.mapSelectedType === type) return;
+    sectionsUi.mapSelectedType = type;
+    sectionsUi.mapPreviewSize = "default";
+    sectionsUi.mapExpanded = true;
+    sectionsUi.mapDetailsOpen = false;
+    sectionsUi.depFeedback = null;
+    prepareMapDemo();
+    mapNextDemoAtMs = performance.now() + 4800;
+    panel.querySelectorAll<HTMLElement>("[data-gh-map-pick]").forEach((button) => {
+      const selected = button.dataset.ghMapPick === type;
+      button.setAttribute("aria-pressed", String(selected));
+      button.closest(".gh-map-catalog-row")?.classList.toggle("is-selected", selected);
+    });
+    rerenderMapPreviewCardInPlace();
+  }
+
+  /** Vincula os controles de modo, sessão de exemplo e opções no cartão atual. */
   function bindMapPreviewCardEvents(): void {
     const host = panel.querySelector<HTMLElement>("#gh-map-pv-host");
-    if (host) lastMapPreviewHtml = host.innerHTML;
-    const pvScreen = panel.querySelector<HTMLElement>("#gh-map-pv-screen");
-    syncMapPreviewScale();
-    mapPreviewObserver?.disconnect();
-    if (pvScreen && typeof ResizeObserver === "function") {
-      mapPreviewObserver = new ResizeObserver(syncMapPreviewScale);
-      mapPreviewObserver.observe(pvScreen);
+    if (host) {
+      lastMapPreviewHtml = host.innerHTML.trim();
+      disableNativeMapControls(host);
     }
-
-    panel.querySelectorAll<HTMLElement>("[data-gh-map-pv-mode]").forEach((btn) =>
+    /** Troca para mode (id da prévia) e devolve foco ao seletor após a renderização. */
+    const switchMode = (mode: "focus" | "grid" | "esp32"): void => {
+      if (sectionsUi.mapPreviewMode === mode) return;
+      sectionsUi.mapPreviewMode = mode;
+      sectionsUi.mapExpanded = true;
+      rerenderMapPreviewCardInPlace();
+      panel.querySelector<HTMLElement>(`.gh-map-pv-toolbar [data-gh-map-pv-mode="${mode}"]`)?.focus({ preventScroll: true });
+    };
+    panel.querySelectorAll<HTMLElement>(".gh-map-pv-toolbar [data-gh-map-pv-mode]").forEach((btn) =>
       btn.addEventListener("click", () => {
-        const nextMode = btn.dataset.ghMapPvMode as "focus" | "grid" | "esp32" | undefined;
-        if (!nextMode || sectionsUi.mapPreviewMode === nextMode) return;
-        sectionsUi.mapPreviewMode = nextMode;
+        const mode = btn.dataset.ghMapPvMode;
+        if (mode === "focus" || mode === "grid" || mode === "esp32") switchMode(mode);
+      }));
+
+    // A delegação fica no contêiner estável para preservar os controles ao chegar telemetria.
+    host?.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>("button");
+      if (!button) return;
+      if (button.hasAttribute("data-gh-map-fold")) {
+        sectionsUi.mapExpanded = sectionsUi.mapExpanded === false;
         rerenderMapPreviewCardInPlace();
-      }),
-    );
+        panel.querySelector<HTMLElement>("[data-gh-map-fold]")?.focus({ preventScroll: true });
+      } else if (button.dataset.ghMapPvMode === "grid") {
+        switchMode("grid");
+      } else if (sectionsUi.mapDemoEnabled && button.dataset.action) {
+        const item = GADGETS_WIDGET_CATALOG.find((entry) => entry.type === sectionsUi.mapSelectedType);
+        const demo = item && sectionsUi.mapDemos?.get(item.type);
+        if (!item || !demo) return;
+        const controls = Array.from(host.querySelectorAll("[data-action]"));
+        const index = controls.indexOf(button);
+        runMapDemoAction(item, demo, button.dataset.action);
+        mapNextDemoAtMs = performance.now() + 4800;
+        rerenderMapPreviewInPlace();
+        host.querySelectorAll<HTMLElement>("[data-action]")[index]?.focus({ preventScroll: true });
+      }
+    });
+    host?.addEventListener("input", (event) => {
+      const input = event.target;
+      if (!sectionsUi.mapDemoEnabled || !(input instanceof HTMLInputElement) || !input.dataset.fader) return;
+      const demo = sectionsUi.mapDemos?.get(sectionsUi.mapSelectedType);
+      if (!demo) return;
+      demo.faders.set(input.dataset.fader, input.valueAsNumber);
+      if (input.nextElementSibling instanceof HTMLOutputElement) input.nextElementSibling.value = `${input.value}%`;
+    });
+    panel.querySelectorAll<HTMLButtonElement>("[data-gh-map-source]").forEach((button) =>
+      button.addEventListener("click", () => {
+        const source = button.dataset.ghMapSource === "demo" ? "demo" : "hub";
+        sectionsUi.mapDemoEnabled = source === "demo";
+        prepareMapDemo();
+        mapNextDemoAtMs = performance.now() + 4800;
+        rerenderMapPreviewCardInPlace();
+        panel.querySelector<HTMLElement>(`[data-gh-map-source="${source}"]`)?.focus({ preventScroll: true });
+      }));
+    panel.querySelector<HTMLButtonElement>('[data-gh-map-demo="step"]')?.addEventListener("click", advanceSelectedMapDemo);
+    panel.querySelector<HTMLButtonElement>('[data-gh-map-demo="toggle"]')?.addEventListener("click", (event) => {
+      sectionsUi.mapDemoPlaying = !sectionsUi.mapDemoPlaying;
+      mapNextDemoAtMs = performance.now() + 4800;
+      (event.currentTarget as HTMLButtonElement).textContent = sectionsUi.mapDemoPlaying ? "Pausar" : "Reproduzir";
+    });
+    const rows = filterWidgetMapItems(sectionsUi);
+    const rowIndex = rows.findIndex((entry) => entry.type === sectionsUi.mapSelectedType);
+    panel.querySelectorAll<HTMLButtonElement>("[data-gh-map-step]").forEach((button) => {
+      const offset = Number(button.dataset.ghMapStep);
+      const item = rows[rowIndex + offset];
+      button.disabled = !item;
+      if (!item) return;
+      button.addEventListener("click", () => {
+        selectMapWidget(item.type);
+        panel.querySelector<HTMLButtonElement>(`[data-gh-map-step="${offset}"]:enabled`)?.focus({ preventScroll: true });
+        panel.querySelector<HTMLElement>(`[data-gh-map-pick="${item.type}"]`)?.scrollIntoView({ block: "nearest", container: "nearest" } as ScrollIntoViewOptions);
+      });
+    });
 
     panel.querySelectorAll<HTMLElement>("[data-gh-map-pv-size]").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -3596,6 +3645,7 @@ export function setupGadgetsHubModule(
         if (!nextSize || sectionsUi.mapPreviewSize === nextSize) return;
         sectionsUi.mapPreviewSize = nextSize;
         rerenderMapPreviewCardInPlace();
+        panel.querySelector<HTMLElement>(`[data-gh-map-pv-size="${nextSize}"]`)?.focus({ preventScroll: true });
       }),
     );
 
@@ -3615,6 +3665,11 @@ export function setupGadgetsHubModule(
       }),
     );
 
+    // A opção de abrir os detalhes pertence ao widget atual e sobrevive a atualizações de dependência.
+    panel.querySelector<HTMLDetailsElement>(".gh-map-options")?.addEventListener("toggle", (event) => {
+      const details = event.currentTarget as HTMLDetailsElement;
+      if (details.isConnected) sectionsUi.mapDetailsOpen = details.open;
+    });
     const optsPanel = panel.querySelector<HTMLElement>("#gh-map-pv-opts-panel");
     if (optsPanel) {
       const item = GADGETS_WIDGET_CATALOG.find((x) => x.type === sectionsUi.mapSelectedType) ?? GADGETS_WIDGET_CATALOG[0];
@@ -3757,6 +3812,7 @@ export function setupGadgetsHubModule(
     syncAllRangeFills(card);
   }
 
+  /** Conecta busca, filtros e ações da lista no Mapa de Widgets. */
   function bindMapEvents(): void {
     bindMapPreviewCardEvents();
 
@@ -3771,19 +3827,11 @@ export function setupGadgetsHubModule(
         nextInp.setSelectionRange(caret, caret);
       }
     });
-    panel.querySelector("#gh-btn-map-wave-combo")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      sectionsUi.mapWaveComboOpen = !sectionsUi.mapWaveComboOpen;
+    panel.querySelector<HTMLSelectElement>("#gh-inp-map-wave")?.addEventListener("change", (event) => {
+      sectionsUi.mapWaveFilter = (event.currentTarget as HTMLSelectElement).value;
       renderModule();
+      panel.querySelector<HTMLElement>("#gh-inp-map-wave")?.focus();
     });
-    panel.querySelectorAll<HTMLElement>("[data-gh-map-wave-opt]").forEach((opt) =>
-      opt.addEventListener("click", (e) => {
-        e.stopPropagation();
-        sectionsUi.mapWaveFilter = opt.dataset.ghMapWaveOpt || "Todas";
-        sectionsUi.mapWaveComboOpen = false;
-        renderModule();
-      }),
-    );
     panel.querySelectorAll<HTMLElement>("[data-gh-map-cat]").forEach((b) =>
       b.addEventListener("click", () => { sectionsUi.mapCategoryFilter = b.dataset.ghMapCat || "Todas"; renderModule(); }),
     );
@@ -3791,35 +3839,16 @@ export function setupGadgetsHubModule(
       sectionsUi.mapSearch = "";
       sectionsUi.mapWaveFilter = "Todas";
       sectionsUi.mapCategoryFilter = "Todas";
-      sectionsUi.mapWaveComboOpen = false;
       renderModule();
     });
-    panel.querySelectorAll<HTMLElement>("[data-gh-map-pick]").forEach((row) => {
-      const pick = () => {
-        const wt = row.dataset.ghMapPick || "";
-        if (!wt || sectionsUi.mapSelectedType === wt) return;
-        sectionsUi.mapSelectedType = wt;
-        sectionsUi.mapPreviewSize = "default";
-        sectionsUi.depFeedback = null;
-        panel.querySelectorAll<HTMLElement>("[data-gh-map-pick]").forEach((r) => {
-          const on = r.dataset.ghMapPick === wt;
-          r.classList.toggle("is-selected", on);
-          r.setAttribute("aria-selected", String(on));
-        });
-        rerenderMapPreviewCardInPlace();
-      };
-      row.addEventListener("click", (e) => {
-        if ((e.target as HTMLElement | null)?.closest("[data-gh-map-add]")) return;
-        pick();
-      });
-      row.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          pick();
+    panel.querySelectorAll<HTMLButtonElement>("[data-gh-map-pick]").forEach((button) =>
+      button.addEventListener("click", () => {
+        selectMapWidget(button.dataset.ghMapPick ?? "");
+        if (matchMedia("(max-width: 760px)").matches) {
+          panel.querySelector("#gh-map-preview-card")?.scrollIntoView({ block: "start" });
         }
-      });
-    });
-    panel.querySelectorAll<HTMLElement>(".gh-map-table [data-gh-map-add]").forEach((b) =>
+      }));
+    panel.querySelectorAll<HTMLElement>(".gh-map-list-card [data-gh-map-add]").forEach((b) =>
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         const page = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
@@ -3838,7 +3867,7 @@ export function setupGadgetsHubModule(
   function startTickerIfActive(): void {
     window.clearInterval(tickerId);
     tickerId = 0;
-    if (!isActive) return;
+    if (!isActive || document.hidden) return;
     tickerId = window.setInterval(() => {
       previewUi.tick = (previewUi.tick + 1) % 72;
       sectionsUi.tick = previewUi.tick;
@@ -3847,8 +3876,15 @@ export function setupGadgetsHubModule(
         const tr = GADGETS_DEMO_TRACKS[previewUi.media.trackIdx % GADGETS_DEMO_TRACKS.length];
         previewUi.media.posSec = (previewUi.media.posSec + 1) % Math.max(1, tr.durSec);
       }
+      if (section === "mapa" && sectionsUi.mapDemoEnabled && sectionsUi.mapDemoPlaying
+        && performance.now() >= mapNextDemoAtMs
+        && !document.activeElement?.closest("#gh-map-pv-host, #gh-map-demo-history")) {
+        advanceSelectedMapDemo();
+      }
     }, 115);
   }
+
+  document.addEventListener("visibilitychange", startTickerIfActive);
 
   // Atualiza continuamente o preenchimento visual `--range-fill` e o rótulo de brilho noturno ao arrastar qualquer slider.
   panel.addEventListener("input", (e) => {
@@ -3864,20 +3900,10 @@ export function setupGadgetsHubModule(
   // Fecha menus popovers abertos ao clicar fora deles dentro do painel do Hub.
   panel.addEventListener("click", (e) => {
     const target = e.target as HTMLElement | null;
-    let changed = false;
-    if (hubMoreOpen && !target?.closest(".gh-more-wrap")) {
-      hubMoreOpen = false;
-      changed = true;
-    }
     if (sectionsUi.rulePresetsOpen && !target?.closest(".gh-rule-new-wrap")) {
       sectionsUi.rulePresetsOpen = false;
-      changed = true;
+      renderModule();
     }
-    if (sectionsUi.mapWaveComboOpen && !target?.closest(".gh-wave-combo")) {
-      sectionsUi.mapWaveComboOpen = false;
-      changed = true;
-    }
-    if (changed) renderModule();
   });
 
   document.addEventListener("keydown", (e) => {
@@ -3885,10 +3911,8 @@ export function setupGadgetsHubModule(
     if (templateModalOpen) {
       templateModalOpen = false;
       renderModule();
-    } else if (hubMoreOpen || sectionsUi.rulePresetsOpen || sectionsUi.mapWaveComboOpen) {
-      hubMoreOpen = false;
+    } else if (sectionsUi.rulePresetsOpen) {
       sectionsUi.rulePresetsOpen = false;
-      sectionsUi.mapWaveComboOpen = false;
       renderModule();
     }
   });
@@ -3898,18 +3922,24 @@ export function setupGadgetsHubModule(
     if (!isActive || section !== "mapa") return;
     const host = panel.querySelector<HTMLElement>("#gh-map-pv-host");
     if (!host) return;
-    const item = GADGETS_WIDGET_CATALOG.find((x) => x.type === sectionsUi.mapSelectedType) ?? GADGETS_WIDGET_CATALOG[0];
+    const item = GADGETS_WIDGET_CATALOG.find((x) => x.type === sectionsUi.mapSelectedType);
     if (!item) return;
+    const demo = sectionsUi.mapDemoEnabled ? sectionsUi.mapDemos?.get(item.type) : undefined;
     const nextHtml = renderSingleWidgetPreviewHtml(workingSnapshot, item, previewUi, {
       mode: sectionsUi.mapPreviewMode || "focus",
       sizeMode: sectionsUi.mapPreviewSize || "default",
       previewOptions: sectionsUi.mapDraftOptions?.[item.type],
-    });
-    if (nextHtml === lastMapPreviewHtml) return;
-    lastMapPreviewHtml = nextHtml;
-    host.innerHTML = nextHtml;
-    syncMapPreviewScale();
-    syncAllRangeFills(host);
+      expanded: sectionsUi.mapExpanded,
+      demo,
+    }).trim();
+    if (nextHtml !== lastMapPreviewHtml) {
+      lastMapPreviewHtml = nextHtml;
+      host.innerHTML = nextHtml;
+      disableNativeMapControls(host);
+      syncAllRangeFills(host);
+    }
+    const history = demo && panel.querySelector<HTMLElement>("#gh-map-demo-history");
+    if (demo && history) history.innerHTML = renderWidgetMapDemoHistory(demo);
   }
 
   /** Re-renderiza apenas o visor `780×360` preservando scroll da lista de processos e foco opcional do picker de cidade. */
@@ -3972,7 +4002,7 @@ export function setupGadgetsHubModule(
     const wxPickerBusy = Boolean(previewUi.weatherPicker?.open || document.activeElement?.id === "gh-lp-wx-city-input");
     if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag && !wxPickerBusy) {
       rerenderLivePreviewInPlace(false);
-    } else if (isActive && section === "mapa" && !isUserInteractingInPanel()) {
+    } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
       rerenderMapPreviewInPlace();
     }
   }
@@ -4042,45 +4072,80 @@ export function setupGadgetsHubModule(
       }
     } else if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag && !wxPickerBusy) {
       rerenderLivePreviewInPlace(false);
+    } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
+      rerenderMapPreviewInPlace();
     }
   }
 
+  // Os botões do cabeçalho vivem na moldura; os ouvintes são montados uma vez.
+  header.save.addEventListener("click", () => { void persistCurrentConfig(); });
+  header.discard.addEventListener("click", () => {
+    workingSnapshot = cloneHubData(authoritativeSnapshot);
+    dirty = false;
+    reconcileSelection();
+    setStatus("Alterações descartadas.", false);
+    renderModule();
+  });
   renderModule();
   startTickerIfActive();
   void refreshFromBackend();
   void getWeatherState().then((wsnap) => applyWeatherSnapshotUpdate(wsnap)).catch(() => { });
-  if (initiallyActive) {
-    void setGadgetsTelemetryStreaming(true).then((snap) => applyAuthoritativeSnapshot(snap, true, true)).catch(() => { });
-  }
   void listenGadgetsHubState((next) => {
     applyAuthoritativeSnapshot(next, true, true);
-  });
+  }).catch(() => { });
   void listenGadgetsTelemetry((tick) => {
     applyTelemetryTickInPlace(tick);
-  });
+  }).catch(() => { });
   void listenWeatherState((wsnap) => {
     applyWeatherSnapshotUpdate(wsnap);
   }).catch(() => { });
 
   return {
-    setActive(active: boolean): void {
-      const wasInactive = !isActive;
-      isActive = active;
+    /** Reaproveita o painel e o rascunho ao navegar pelas áreas do Hub.
+     * @param next Área visível ou `null` para suspender o painel.
+     * @param destination Destino explícito na área de configurações.
+     */
+    setSurface(next, destination): void {
+      const explicitSettings = next === "settings" && destination !== undefined;
+      if (surface === next && !explicitSettings) return;
+      const wasActive = isActive;
+      if (explicitSettings) {
+        if (destination === "pairing") settingsSection = "webhooks";
+        else if (destination === "shortcuts") settingsSection = "atalhos";
+        else {
+          settingsSection = "geral";
+          sectionsUi.generalCategory = destination === "devices" ? "devices" : "appearance";
+        }
+      }
+      surface = next;
+      isActive = next !== null;
+      if (next) {
+        const host = next === "map" ? mapHost : editorHost;
+        if (panel.parentElement !== host) host.append(panel);
+        panel.dataset.surface = next;
+        section = next === "map" ? "mapa" : next === "settings" ? settingsSection : "paginas";
+        if (next === "map") mapNextDemoAtMs = performance.now() + 4800;
+      }
+      templateModalOpen = false;
       activeRangeDrag = false;
-      if (!active) cancelActivePointerDrag();
-      panel.hidden = !active;
-      startTickerIfActive();
+      cancelActivePointerDrag();
+      panel.hidden = !isActive;
+      if (wasActive !== isActive) {
+        startTickerIfActive();
+        const active = isActive;
+        void setGadgetsTelemetryStreaming(active).then((snap) => {
+          if (active && isActive) applyAuthoritativeSnapshot(snap, true, true);
+        }).catch(() => { });
+      }
       syncDeviceBridgeAutoProbeTimer();
-      void setGadgetsTelemetryStreaming(active).then((snap) => {
-        if (active) applyAuthoritativeSnapshot(snap, true, true);
-      }).catch(() => { });
-      if (active) {
-        if (wasInactive) {
+      if (isActive) {
+        if (!wasActive) {
           pendingPanelReveal = true;
         }
-        void refreshFromBackend();
+        if (!wasActive) void refreshFromBackend();
         renderModule();
       } else {
+        syncHeaderActions();
         pendingPanelReveal = false;
         lastAnimatedSection = null;
         wasTemplateModalOpen = false;

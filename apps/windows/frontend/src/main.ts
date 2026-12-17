@@ -6,12 +6,15 @@ import { allowsMotion, cancelMotion, playMotion, setMotionPreference } from "./i
 import { setupWallpaperControls, type WallpaperMonitor } from "./wallpaper-controls";
 import { createSceneMotion, isPaintedScene } from "./scene-motion.js";
 import { setupWallpaperGroups } from "./wallpaper-groups";
-import { setupNotchSettings, DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, type NotchPreferences } from "./notch-settings";
-import { setupAgentSettings } from "./agent-settings";
-import { setupGadgetsHubModule, type GadgetsHubModuleController } from "./components/gadgets-hub-module";
+import { setupNotchSettings, DEFAULT_NOTCH_PREFERENCES, parseNotchPreferences, taskbarNotchPreferences, type NotchPreferences } from "./settings/notch-settings";
+import { setupAgentSettings } from "./settings/agent-settings";
+import { setupSettingsNavigation } from "./settings/navigation";
+import { setupGadgetsHubModule, type GadgetsHubModuleController, type GadgetsSettingsDestination } from "./components/gadgets-hub-module";
 import { setupPetsModule, type PetsModuleController } from "./components/pets-module";
 import { setupDeckModule, type DeckModuleController } from "./components/deck-module";
 import { setupPetsXpSources } from "./components/pets-xp-sources";
+import { setupRoutinesAgent } from "./components/routines-agent";
+import { setupRoutinesModule } from "./components/routines-module";
 import "./styles.css";
 
 /** Contrato de apresentação fechado para cada ambiente desta prévia do Tokibi Desktop. */
@@ -44,6 +47,8 @@ interface AppModulePreferences {
   taskbarFormat: TaskbarFormatId;
   taskbarHeight: TaskbarHeightId;
   widgets: { music: boolean; focus: boolean; clock: boolean };
+  /** Succubus passeando em cima da barra de tarefas. */
+  taskbarPet: boolean;
   gadgets: { weather: boolean; calendar: boolean };
   notch: NotchPreferences;
 }
@@ -72,6 +77,7 @@ const DEFAULT_APP_MODULE_PREFERENCES: AppModulePreferences = {
   taskbarFormat: "enseada",
   taskbarHeight: "comfortable",
   widgets: { music: true, focus: true, clock: false },
+  taskbarPet: true,
   gadgets: { weather: false, calendar: false },
   notch: { ...DEFAULT_NOTCH_PREFERENCES },
 };
@@ -124,17 +130,102 @@ for (const preview of taskbarPreviews) {
 const taskbarPreviewWidgets = document.querySelectorAll<HTMLElement>("[data-preview-widget]");
 const taskbarSelectedStyle = requireElement<HTMLElement>("#taskbar-selected-style");
 const widgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-widget-option]"));
+const taskbarPetOption = document.querySelector<HTMLButtonElement>("[data-taskbar-pet]");
 const gadgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-gadget-option]"));
 const appModulePreferences = loadAppModulePreferences();
 const taskbarToggle = requireElement<HTMLButtonElement>("#desktop-taskbar-toggle");
 const taskbarNote = requireElement<HTMLElement>("#desktop-taskbar-note");
 let taskbarEnabled = false;
 let taskbarUpdate = Promise.resolve();
-let gadgetsHubController: GadgetsHubModuleController = { setActive: () => {} };
+let gadgetsHubController: GadgetsHubModuleController = { setSurface: () => {} };
 let petsController: PetsModuleController = { setActive: () => {} };
-let deckController: DeckModuleController = { setActive: () => {} };
+let deckController: DeckModuleController = { setActive: () => {}, setPetView: () => {} };
+let refreshRoutines = () => {};
 const settingsButton = requireElement<HTMLButtonElement>("#window-settings");
 const views = Array.from(viewport.querySelectorAll<HTMLElement>(".module-view"));
+
+const panelTab = requireElement<HTMLButtonElement>("#tab-panel");
+const panelHeading = requireElement<HTMLElement>("#panel-heading");
+const panelNav = requireElement<HTMLElement>("#panel-navigation");
+const panelSettings = requireElement<HTMLButtonElement>("#panel-open-settings");
+const panelBack = requireElement<HTMLButtonElement>("#panel-back");
+const panelHub = requireElement<HTMLElement>("#panel-hub");
+const panelEditorHost = requireElement<HTMLElement>("#panel-editor-host");
+const panelMapHost = requireElement<HTMLElement>("#widgets-map-host");
+const panelTaskbarWidgets = requireElement<HTMLElement>("#panel-taskbar-widgets");
+const panelPet = requireElement<HTMLElement>("#panel-pet");
+const panelPetsModule = requireElement<HTMLElement>("#pets-module-panel");
+const panelDevices = requireElement<HTMLElement>("#panel-devices");
+const panelAndroid = requireElement<HTMLElement>("#panel-android");
+const panelDeviceNav = requireElement<HTMLElement>("#panel-device-navigation");
+const panelDeckModule = requireElement<HTMLElement>("#deck-module-panel");
+const panelDeckHost = requireElement<HTMLElement>("#panel-deck-host");
+const panelDeckPetHost = requireElement<HTMLElement>("#panel-deck-pet-host");
+/** Áreas do Painel que podem ser abertas pelo menu ou pelos atalhos internos. */
+type PanelRoute = "pages" | "map" | "taskbar-widgets" | "pet" | "deck-pet" | "devices" | "android" | "settings";
+let panelRoute: PanelRoute = "pages";
+let panelReturnRoute: Exclude<PanelRoute, "settings"> = "pages";
+let panelReturnFocus: HTMLElement | null = null;
+
+/** Exibe a área ativa do Painel e preserva as instâncias do Hub e do Deck ao alternar a navegação.
+ * @param destination Destino explícito dos atalhos de configuração do Painel.
+ */
+function syncPanelRoute(destination?: GadgetsSettingsDestination): void {
+  const active = moduleNavigation.dataset.active === "panel";
+  const hub = panelRoute === "pages" || panelRoute === "map" || panelRoute === "settings" ? panelRoute : null;
+  const deckPet = panelRoute === "deck-pet";
+  const deck = panelRoute === "devices";
+  const android = panelRoute === "android";
+  const settings = panelRoute === "settings";
+  if (active) {
+    panelHeading.textContent = settings ? "Configurações do Painel" : "Painel";
+    panelNav.hidden = settings;
+    panelSettings.hidden = settings;
+    panelBack.hidden = !settings;
+    panelHub.hidden = hub === null;
+    panelEditorHost.hidden = hub === "map";
+    panelMapHost.hidden = hub !== "map";
+    panelTaskbarWidgets.hidden = panelRoute !== "taskbar-widgets";
+    panelPet.hidden = panelRoute !== "pet" && !deckPet;
+    panelPetsModule.hidden = panelRoute !== "pet";
+    panelDeckPetHost.hidden = !deckPet;
+    panelDevices.hidden = !deck && !android;
+    panelDeviceNav.hidden = !deck && !android;
+    panelAndroid.hidden = !android;
+    panelDeckHost.hidden = !deck;
+    const deckHost = deckPet ? panelDeckPetHost : panelDeckHost;
+    if (panelDeckModule.parentElement !== deckHost) deckHost.append(panelDeckModule);
+    deckController.setPetView(deckPet);
+    const panelSection = deckPet ? "pet" : android ? "devices" : panelRoute;
+    // Sincroniza o menu principal e os seletores internos de Pet e Dispositivos com a rota atual.
+    document.querySelectorAll<HTMLButtonElement>("[data-panel-route]").forEach((button) => {
+      const selected = button.dataset.panelRoute === (button.parentElement === panelNav ? panelSection : panelRoute);
+      if (selected) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
+  gadgetsHubController.setSurface(active ? hub : null, destination);
+  petsController.setActive(active && panelRoute === "pet");
+  deckController.setActive(active && (deckPet || deck));
+}
+
+/** Navega dentro da moldura do Painel e guarda a origem ao abrir as configurações.
+ * @param route Área que deve ficar visível.
+ * @param destination Destino específico quando a rota abre as configurações.
+ */
+function openPanel(route: PanelRoute, destination?: GadgetsSettingsDestination): void {
+  if (route === "settings" && panelRoute !== "settings") {
+    panelReturnRoute = panelRoute;
+    panelReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  panelRoute = route;
+  if (moduleNavigation.dataset.active === "panel") {
+    syncPanelRoute(destination);
+    viewport.scrollTop = 0;
+  } else {
+    showView("panel", panelTab, destination);
+  }
+}
 const legacyPreferences = readVisualPreferences(PREFERENCES_KEY) ?? DEFAULT_PREFERENCES;
 const previewPreferences = { ...legacyPreferences };
 const monitorPreferences = new Map<string, PreviewPreferences>();
@@ -424,6 +515,7 @@ function loadAppModulePreferences(): AppModulePreferences {
         focus: typeof widgets.focus === "boolean" ? widgets.focus : fallback.widgets.focus,
         clock: typeof widgets.clock === "boolean" ? widgets.clock : fallback.widgets.clock,
       },
+      taskbarPet: typeof value.taskbarPet === "boolean" ? value.taskbarPet : fallback.taskbarPet,
       gadgets: {
         weather: typeof gadgets.weather === "boolean" ? gadgets.weather : fallback.gadgets.weather,
         calendar: typeof gadgets.calendar === "boolean" ? gadgets.calendar : fallback.gadgets.calendar,
@@ -493,10 +585,11 @@ function syncAppModuleControls(): void {
     if (!isGadgetPreferenceKey(key)) continue;
     button.setAttribute("aria-pressed", String(appModulePreferences.gadgets[key]));
   }
+  taskbarPetOption?.setAttribute("aria-pressed", String(appModulePreferences.taskbarPet));
   if (taskbarEnabled) {
     taskbarUpdate = taskbarUpdate.then(async () => {
       if (taskbarEnabled) {
-        await invoke("taskbar_set", { enabled: true, activate: false, settings: appModulePreferences });
+        await invoke("taskbar_set", { enabled: true, activate: false, settings: { ...appModulePreferences, notch: taskbarNotchPreferences(appModulePreferences.notch) } });
       }
     }).catch(() => announce("Não foi possível atualizar a barra do Tokibi."));
   }
@@ -578,10 +671,22 @@ async function setupTaskbarWindow(): Promise<void> {
     updateToggle();
     announce(payload || "Não foi possível aplicar o visual preservando os controles do Windows.");
   });
+  // Mantém os destinos fixos do evento da barra. O atalho de widgets foca o título da seção no Painel.
   await listen<string>("taskbar-open-module", ({ payload }) => {
-    if (payload !== "widgets" && payload !== "taskbar" && payload !== "gadgets") return;
-    const tab = tabs.find(({ dataset }) => dataset.view === payload);
-    if (tab) selectView(tab);
+    if (payload === "widgets") {
+      openPanel("taskbar-widgets");
+      requireElement<HTMLElement>("#widgets-heading").focus();
+      return;
+    }
+    if (payload === "gadgets") {
+      openPanel("pages");
+      panelTab.focus();
+      return;
+    }
+    if (payload === "taskbar") {
+      const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
+      if (tab) selectView(tab);
+    }
   });
   taskbarEnabled = await invoke<boolean>("taskbar_status");
   updateToggle();
@@ -605,7 +710,7 @@ async function setupTaskbarWindow(): Promise<void> {
     const enabled = !taskbarEnabled;
     taskbarToggle.disabled = true;
     try {
-      await invoke("taskbar_set", { enabled, activate: enabled, settings: appModulePreferences });
+      await invoke("taskbar_set", { enabled, activate: enabled, settings: { ...appModulePreferences, notch: taskbarNotchPreferences(appModulePreferences.notch) } });
       taskbarEnabled = await invoke<boolean>("taskbar_status");
       updateToggle();
     } catch {
@@ -664,8 +769,9 @@ function restoreVisualPreferences(): void {
 /** Alterna a página sem desmontar a cena persistente desta janela.
  * @param viewId Identificador da página que será exibida.
  * @param activeTab Botão de navegação que representa a página, quando existir.
+ * @param destination Destino interno quando um atalho abre as configurações do Painel.
  */
-function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
+function showView(viewId: string, activeTab: HTMLButtonElement | null, destination?: GadgetsSettingsDestination): void {
   if (moduleNavigation.dataset.active === viewId) return;
   const wasTaskbar = scene.dataset.activeView === "taskbar";
   moduleNavigation.dataset.active = viewId;
@@ -689,9 +795,8 @@ function showView(viewId: string, activeTab: HTMLButtonElement | null): void {
       playMotion(view, { opacity: [0.72, 1], transform: ["translateY(6px)", "translateY(0)"] }, 0.26);
     }
   }
-  gadgetsHubController.setActive(viewId === "gadgets");
-  petsController.setActive(viewId === "pets");
-  deckController.setActive(viewId === "deck");
+  syncPanelRoute(destination);
+  if (viewId === "routines") refreshRoutines();
   if (isTaskbar) scene.dispatchEvent(new CustomEvent("tokibi-view-changed"));
   viewport.scrollTop = 0;
 }
@@ -795,12 +900,36 @@ taskbarHeightOptions.forEach((button) => button.addEventListener("click", () => 
   if (saveAppModulePreferences()) announce(`Altura ${label} salva nas preferências do Tokibi.`);
 }));
 document.querySelectorAll<HTMLButtonElement>("[data-go-page]").forEach((button) => {
+  // Leva o foco à navegação principal quando o atalho fecha a página de origem.
   button.addEventListener("click", () => {
     const target = button.dataset.goPage;
     if (!target) return;
     const targetTab = tabs.find(({ dataset }) => dataset.view === target);
-    if (targetTab) showView(target, targetTab);
+    if (!targetTab) return;
+    showView(target, targetTab);
+    targetTab.focus();
   });
+});
+document.querySelectorAll<HTMLButtonElement>("[data-panel-route]").forEach((button) => {
+  // Os botões do menu só abrem áreas conhecidas do Painel.
+  button.addEventListener("click", () => {
+    const route = button.dataset.panelRoute;
+    if (route === "pages" || route === "map" || route === "taskbar-widgets" || route === "pet" || route === "deck-pet" || route === "devices" || route === "android") {
+      openPanel(route);
+    }
+  });
+});
+document.querySelectorAll<HTMLButtonElement>("[data-panel-settings]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const target = button.dataset.panelSettings;
+    openPanel("settings", target === "devices" || target === "pairing" ? target : "general");
+    panelHeading.focus();
+  });
+});
+panelBack.addEventListener("click", () => {
+  openPanel(panelReturnRoute);
+  const previous = panelReturnFocus?.id ? document.getElementById(panelReturnFocus.id) : panelReturnFocus;
+  (previous?.getClientRects().length ? previous : panelSettings).focus();
 });
 widgetOptions.forEach((button) => button.addEventListener("click", () => {
   const key = button.dataset.widgetOption;
@@ -810,6 +939,11 @@ widgetOptions.forEach((button) => button.addEventListener("click", () => {
   const label = button.querySelector(".toggle-copy strong")?.textContent?.trim() ?? "Widget";
   if (saveAppModulePreferences()) announce(`${label} ${appModulePreferences.widgets[key] ? "ativado" : "desativado"} nas preferências do Tokibi.`);
 }));
+taskbarPetOption?.addEventListener("click", () => {
+  appModulePreferences.taskbarPet = !appModulePreferences.taskbarPet;
+  syncAppModuleControls();
+  if (saveAppModulePreferences()) announce(`Succubus na barra de tarefas ${appModulePreferences.taskbarPet ? "ativada" : "desativada"}.`);
+});
 gadgetOptions.forEach((button) => button.addEventListener("click", () => {
   const key = button.dataset.gadgetOption;
   if (!isGadgetPreferenceKey(key)) return;
@@ -871,8 +1005,51 @@ if (isTauri()) {
 }
 
 applyVisualPreferences(previewPreferences);
+setupSettingsNavigation(requireElement<HTMLElement>("#view-settings"));
 setupAgentSettings(announce);
-gadgetsHubController = setupGadgetsHubModule(moduleNavigation.dataset.active === "gadgets", announce);
+const routinesView = requireElement<HTMLElement>("#view-routines");
+const refreshRoutineList = setupRoutinesModule(routinesView, announce);
+const refreshRoutineAgent = setupRoutinesAgent(routinesView);
+/** Atualiza a data local e consulta o estado do agente ao entrar na tela Rotinas. */
+refreshRoutines = () => {
+  refreshRoutineList();
+  refreshRoutineAgent();
+};
+requireElement<HTMLButtonElement>("#routine-agent-settings").addEventListener("click", () => {
+  showView("settings", null);
+  const section = requireElement<HTMLButtonElement>("#settings-nav-agent");
+  section.click();
+  section.focus();
+});
+if (isTauri()) {
+  // Recebe a navegação do Notch na janela principal sem encaminhar dados da tarefa.
+  void listen("agent-open-routines", () => {
+    const tab = requireElement<HTMLButtonElement>("#tab-routines");
+    selectView(tab);
+    tab.focus();
+  }, { target: { kind: "WebviewWindow", label: "main" } }).catch(() => {
+    announce("O atalho do Notch para a tela Rotinas está indisponível.");
+  });
+}
+gadgetsHubController = setupGadgetsHubModule(
+  announce,
+  () => {
+    openPanel("pages");
+    panelNav.querySelector<HTMLButtonElement>('[data-panel-route="pages"]')?.focus();
+  },
+  () => {
+    openPanel("settings", "shortcuts");
+    panelHeading.focus();
+  },
+);
 petsController = setupPetsModule(announce);
-deckController = setupDeckModule(announce);
+// A configuração real da conexão mantém o rascunho compartilhado do Painel.
+deckController = setupDeckModule(
+  announce,
+  () => {
+    openPanel("settings", "devices");
+    panelHeading.focus();
+  },
+);
+syncPanelRoute();
 setupPetsXpSources(isTauri());

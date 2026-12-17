@@ -18,32 +18,26 @@
           <output id="window-dimensions" class="window-dimensions" aria-live="off"
             aria-label="Largura e altura da moldura" title="Largura × altura em pixels lógicos"></output>
           <div class="window-controls" data-tauri-drag-region="false" aria-label="Ajustes e controles da janela">
-            <button class="window-control window-control-settings" id="window-settings" type="button" aria-label="Ajustes" title="Ajustes" aria-controls="view-settings" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#settings"/></svg></button>
-            <button class="window-control" id="window-minimize" type="button" aria-label="Minimizar" title="Minimizar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#remove"/></svg></button>
-            <button class="window-control" id="window-maximize" type="button" aria-label="Maximizar" title="Maximizar" disabled><svg class="material-icon maximize-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#fullscreen"/></svg><svg class="material-icon restore-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#fullscreen-exit"/></svg></button>
-            <button class="window-control window-control-close" id="window-close" type="button" aria-label="Fechar" title="Fechar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#close"/></svg></button>
+            <button class="window-control window-control-settings" id="window-settings" type="button" aria-label="Ajustes" title="Ajustes" aria-controls="view-settings" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#settings"/></svg></button>
+            <button class="window-control" id="window-minimize" type="button" aria-label="Minimizar" title="Minimizar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#remove"/></svg></button>
+            <button class="window-control" id="window-maximize" type="button" aria-label="Maximizar" title="Maximizar" disabled><svg class="material-icon maximize-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#fullscreen"/></svg><svg class="material-icon restore-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#fullscreen-exit"/></svg></button>
+            <button class="window-control window-control-close" id="window-close" type="button" aria-label="Fechar" title="Fechar" disabled><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#close"/></svg></button>
           </div>
         </header>
 
         <nav class="module-nav" data-tauri-drag-region="deep" aria-label="Navegação principal">
           <div class="module-nav-track" data-active="worlds" aria-label="Módulos do Tokibi Desktop">
             <button class="module-tab is-active" type="button" id="tab-worlds" aria-current="page" aria-controls="view-worlds" data-view="worlds">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg></span><span>Ambientes</span>
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#collections"/></svg></span><span>Ambientes</span>
             </button>
             <button class="module-tab" type="button" id="tab-taskbar" aria-controls="view-taskbar" data-view="taskbar">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 15.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 20h10M8 8h2v3H8zm6 0h2v3h-2z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>Barra de Tarefas</span>
             </button>
-            <button class="module-tab" type="button" id="tab-widgets" aria-controls="view-widgets" data-view="widgets">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 16.75H20M16.75 13.5V20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span><span>Widgets</span>
+            <button class="module-tab" type="button" id="tab-panel" aria-controls="view-panel" data-view="panel">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Painel</span>
             </button>
-            <button class="module-tab" type="button" id="tab-gadgets" aria-controls="view-gadgets" data-view="gadgets">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="11" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 15.5h2M17 7.5h2a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 18.5h-2M17 11.5h3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span><span>Gadgets</span>
-            </button>
-            <button class="module-tab" type="button" id="tab-pets" aria-controls="view-pets" data-view="pets">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20.5s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.9a4.3 4.3 0 0 1 7.5 2.6c0 5.6-7.5 10-7.5 10z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>Pets</span>
-            </button>
-            <button class="module-tab" type="button" id="tab-deck" aria-controls="view-deck" data-view="deck">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3 3 15 3 18 0l-2 4H5zM12 3c3 3 4 5 4 7a4 4 0 0 1-8 0c0-2 1-4 4-7z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>ESP32 Deck</span>
+            <button class="module-tab" type="button" id="tab-routines" aria-controls="view-routines" data-view="routines">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#check"/></svg></span><span>Rotinas</span>
             </button>
             <button class="module-tab" type="button" id="tab-notch" aria-controls="view-notch" data-view="notch">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 4.5v2.8a1.7 1.7 0 0 0 1.7 1.7h3.6a1.7 1.7 0 0 0 1.7-1.7V4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Notch</span>
@@ -108,15 +102,15 @@
               </select>
             </label>
             <div class="scene-actions">
-              <button class="scene-button scene-wallpaper-toggle apply-button" id="wallpaper-apply" type="button" disabled aria-describedby="apply-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span id="wallpaper-apply-label">Ativar wallpaper</span><svg class="material-icon apply-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#lock"/></svg></button>
-              <button class="scene-button scene-mode-toggle" id="scene-mode" type="button" aria-controls="desktop-demo scene-options" aria-expanded="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg><span>Ver área de trabalho</span></button>
+              <button class="scene-button scene-wallpaper-toggle apply-button" id="wallpaper-apply" type="button" disabled aria-describedby="apply-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg><span id="wallpaper-apply-label">Ativar wallpaper</span><svg class="material-icon apply-lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#lock"/></svg></button>
+              <button class="scene-button scene-mode-toggle" id="scene-mode" type="button" aria-controls="desktop-demo scene-options" aria-expanded="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg><span>Ver área de trabalho</span></button>
               <span class="scene-wallpaper-note sr-only" id="apply-note" role="status">Ativação disponível no app Windows.</span>
               <details class="scene-options" id="scene-options" hidden>
                 <summary class="scene-button scene-options-trigger" aria-label="Opções da área de trabalho" title="Opções da área de trabalho"><span class="hamburger-icon" aria-hidden="true"></span></summary>
                 <div class="scene-options-panel">
-                  <button class="scene-button scene-wallpaper-pause" id="wallpaper-pause" type="button" hidden><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg><span id="wallpaper-pause-label">Pausar wallpaper</span></button>
-                  <button class="scene-button desktop-groups-trigger" id="wallpaper-groups-open" type="button" aria-haspopup="dialog" hidden><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#collections"/></svg>Grupos do desktop <span id="wallpaper-groups-count" hidden></span></button>
-                  <button class="scene-button scene-pause" id="scene-pause" type="button"><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#play-arrow"/></svg><span>Pausar prévia</span></button>
+                  <button class="scene-button scene-wallpaper-pause" id="wallpaper-pause" type="button" hidden><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#play-arrow"/></svg><span id="wallpaper-pause-label">Pausar wallpaper</span></button>
+                  <button class="scene-button desktop-groups-trigger" id="wallpaper-groups-open" type="button" aria-haspopup="dialog" hidden><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#collections"/></svg>Grupos do desktop <span id="wallpaper-groups-count" hidden></span></button>
+                  <button class="scene-button scene-pause" id="scene-pause" type="button"><svg class="material-icon pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#pause"/></svg><svg class="material-icon resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#play-arrow"/></svg><span>Pausar prévia</span></button>
                 </div>
               </details>
             </div>
@@ -194,10 +188,18 @@
           </section>
 
           <section class="module-view app-module-view" id="view-taskbar" role="region" aria-labelledby="tab-taskbar" hidden>
-            <div class="viewport-heading module-page-heading">
-              <div><h2>Barra de Tarefas</h2><p>Escolha o acabamento, o formato e a altura da barra.</p></div>
-              <button class="taskbar-route-link" id="desktop-taskbar-toggle" type="button" hidden>Aplicar visual do Tokibi</button>
-            </div>
+            <header class="viewport-heading module-page-heading">
+              <div><h2>Barra de Tarefas</h2></div>
+              <div class="taskbar-heading-actions">
+                <button class="taskbar-route-link" id="desktop-taskbar-toggle" type="button" hidden>Aplicar visual do Tokibi</button>
+                <button class="toggle-row module-option-row taskbar-pet-option" type="button" data-taskbar-pet aria-pressed="true" aria-describedby="taskbar-pet-hint">
+                  <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg>
+                  <span>Mostrar pet na barra</span>
+                  <span class="switch-track" aria-hidden="true"><i></i></span>
+                </button>
+                <span id="taskbar-pet-hint" class="sr-only">Disponível com o visual do Tokibi na barra inferior.</span>
+              </div>
+            </header>
 
             <section class="surface module-config-panel taskbar-options" aria-labelledby="taskbar-style-heading">
               <header class="taskbar-style-heading">
@@ -207,15 +209,15 @@
               <div class="taskbar-style-grid" role="group" aria-label="Estilos da barra de tarefas">
                 <button class="taskbar-style-option" type="button" data-taskbar-style="dark" aria-pressed="false">
                   <span class="taskbar-style-preview" data-style="dark" aria-hidden="true"></span>
-                  <span class="taskbar-style-copy"><strong>Dark</strong><small>Carvão fosco · contorno sutil</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                  <span class="taskbar-style-copy"><strong>Dark</strong><small>Carvão fosco · contorno sutil</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/icons/material-icons.svg#check"/></svg>Em uso</span></span>
                 </button>
                 <button class="taskbar-style-option" type="button" data-taskbar-style="glass" aria-pressed="true">
                   <span class="taskbar-style-preview" data-style="glass" aria-hidden="true"></span>
-                  <span class="taskbar-style-copy"><strong>Glass</strong><small>Vidro fumê · transparência leve</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                  <span class="taskbar-style-copy"><strong>Glass</strong><small>Vidro fumê · transparência leve</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/icons/material-icons.svg#check"/></svg>Em uso</span></span>
                 </button>
                 <button class="taskbar-style-option" type="button" data-taskbar-style="natal" aria-pressed="false">
                   <span class="taskbar-style-preview" data-style="natal" aria-hidden="true"></span>
-                  <span class="taskbar-style-copy"><strong>Natal</strong><small>Azul-noite · luzes quentes</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#check"/></svg>Em uso</span></span>
+                  <span class="taskbar-style-copy"><strong>Natal</strong><small>Azul-noite · luzes quentes</small><span class="taskbar-style-selected"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/icons/material-icons.svg#check"/></svg>Em uso</span></span>
                 </button>
               </div>
               <div class="taskbar-layout-controls" role="group" aria-label="Formato e altura da barra">
@@ -237,79 +239,157 @@
               </div>
             </section>
 
-            <aside class="taskbar-config-link">
-              <span class="taskbar-config-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M6 15.5h12M8 9v3m4-3v3m4-3v3"/></svg></span>
-              <div class="taskbar-config-copy"><strong>Widgets da barra são configurados na aba Widgets</strong><p>A barra exibe os itens que você habilitar. O visual e a disposição ficam aqui.</p></div>
-              <button class="taskbar-route-link" type="button" data-go-page="widgets">Configurar widgets →</button>
-            </aside>
-
             <section class="surface module-config-panel taskbar-windows-panel" aria-labelledby="taskbar-windows-heading">
               <header class="taskbar-windows-header">
                 <h3 id="taskbar-windows-heading">
-                  <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./icons/material-icons.svg#desktop-windows"/></svg>
+                  <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg>
                   Preferências do Windows
                 </h3>
-                <a class="taskbar-route-link" href="ms-settings:taskbar">Abrir configurações do Windows</a>
               </header>
               <p class="taskbar-windows-status" id="taskbar-windows-status" role="status">Disponível no aplicativo Windows.</p>
-              <dl class="taskbar-windows-grid" id="taskbar-windows-preferences" hidden>
-                <div><dt>Posição da barra</dt><dd id="taskbar-windows-position"></dd></div>
-                <div><dt>Alinhamento dos ícones</dt><dd id="taskbar-windows-alignment"></dd></div>
-                <div><dt>Tamanho dos ícones</dt><dd id="taskbar-windows-size"></dd></div>
-                <div><dt>Ocultação automática</dt><dd id="taskbar-windows-auto-hide"></dd></div>
-                <div><dt>Aplicativos nos monitores</dt><dd id="taskbar-windows-monitors"></dd></div>
-                <div><dt>Agrupamento na barra principal</dt><dd id="taskbar-windows-primary"></dd></div>
-                <div><dt>Agrupamento nas outras barras</dt><dd id="taskbar-windows-secondary"></dd></div>
-              </dl>
+              <div class="taskbar-windows-groups" id="taskbar-windows-preferences" hidden>
+                <div class="taskbar-windows-group">
+                  <h4>Barra e ícones</h4>
+                  <dl>
+                    <div><dt>Posição da barra</dt><dd id="taskbar-windows-position"></dd></div>
+                    <div><dt>Alinhamento dos ícones</dt><dd id="taskbar-windows-alignment"></dd></div>
+                    <div><dt>Tamanho dos ícones</dt><dd id="taskbar-windows-size"></dd></div>
+                    <div><dt>Ocultação automática</dt><dd id="taskbar-windows-auto-hide"></dd></div>
+                  </dl>
+                </div>
+                <div class="taskbar-windows-group">
+                  <h4>Monitores e agrupamento</h4>
+                  <dl>
+                    <div><dt>Aplicativos nos monitores</dt><dd id="taskbar-windows-monitors"></dd></div>
+                    <div><dt>Agrupamento na barra principal</dt><dd id="taskbar-windows-primary"></dd></div>
+                    <div><dt>Agrupamento nas outras barras</dt><dd id="taskbar-windows-secondary"></dd></div>
+                  </dl>
+                </div>
+              </div>
+              <footer class="taskbar-windows-footer">
+                <p class="module-scope-note" id="desktop-taskbar-note">O visual do Tokibi usa essas preferências.</p>
+                <a class="taskbar-route-link" href="ms-settings:taskbar">Abrir configurações do Windows</a>
+              </footer>
             </section>
-
-            <p class="module-scope-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span id="desktop-taskbar-note">A barra do Tokibi pode ser ativada no aplicativo Windows.</span></p>
           </section>
 
-          <section class="module-view app-module-view" id="view-widgets" role="region" aria-labelledby="tab-widgets" hidden>
-            <div class="viewport-heading module-page-heading">
-              <div><h2>Widgets</h2><p>Configure os widgets integrados à barra de tarefas e ao resumo rápido do Tokibi Desktop.</p></div>
-              <span class="state-pill state-pill-active">Preferências salvas no app</span>
-            </div>
-
-            <div class="module-config-grid">
-              <section class="surface module-config-panel" aria-labelledby="widgets-heading">
-                <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
-                  <div><h3 id="widgets-heading">Widgets da barra</h3><p>Atalhos de informação e controles compactos na barra do Windows.</p></div>
-                </header>
-                <div class="module-option-list" role="group" aria-label="Widgets da barra">
-                  <button class="toggle-row module-option-row" type="button" data-widget-option="music" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="6" cy="18" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="17" cy="16" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Música</strong><small>Faixa e controles de reprodução.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
-                  <button class="toggle-row module-option-row" type="button" data-widget-option="focus" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4l2 1M9 2h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Foco</strong><small>Temporizador e ciclos de concentração.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
-                  <button class="toggle-row module-option-row" type="button" data-widget-option="clock" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Relógio</strong><small>Hora e data em um espaço compacto.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+          <section class="module-view app-module-view" id="view-panel" role="region" aria-labelledby="tab-panel" hidden>
+            <header class="viewport-heading panel-heading">
+              <h2 id="panel-heading" tabindex="-1">Painel</h2>
+              <div class="panel-heading-actions">
+                <div class="panel-heading-actions" id="panel-hub-actions" hidden>
+                  <span id="gh-status-msg" class="state-pill gh-status-chip" role="status" hidden></span>
+                  <button class="settings-action" id="gh-btn-revert" type="button" disabled>Descartar</button>
+                  <button class="settings-action settings-action-primary" id="gh-btn-save" type="button">Salvar</button>
                 </div>
+                <button class="settings-action" id="panel-open-settings" type="button" data-panel-settings="general">Configurar Painel</button>
+                <button class="settings-action" id="panel-back" type="button" hidden>← Voltar ao Painel</button>
+              </div>
+            </header>
+            <nav class="panel-navigation" id="panel-navigation" aria-label="Áreas do Painel">
+              <button type="button" data-panel-route="pages" aria-controls="panel-hub" aria-current="page">Páginas</button>
+              <button type="button" data-panel-route="map" aria-controls="widgets-map-host">Abrir catálogo</button>
+              <button type="button" data-panel-route="taskbar-widgets" aria-controls="panel-taskbar-widgets">Widgets da barra</button>
+              <button type="button" data-panel-route="pet" aria-controls="panel-pet">Pet</button>
+              <button type="button" data-panel-route="devices" aria-controls="panel-devices">Dispositivos</button>
+              <div class="panel-device-navigation" id="panel-device-navigation" role="group" aria-label="Dispositivos" hidden>
+                <button type="button" data-panel-route="devices" aria-controls="panel-deck-host">ESP32 Deck</button>
+                <button type="button" data-panel-route="android" aria-controls="panel-android">Android</button>
+              </div>
+            </nav>
+            <div id="panel-hub">
+              <div id="panel-editor-host">
+                <div id="gadgets-module-panel" class="gadgets-module-panel" aria-label="Editor de páginas e configurações"></div>
+              </div>
+              <div id="widgets-map-host" hidden></div>
+            </div>
+            <section class="surface module-config-panel" id="panel-taskbar-widgets" aria-labelledby="widgets-heading" hidden>
+              <header class="settings-panel-heading">
+                <div><h3 id="widgets-heading" tabindex="-1">Widgets da barra</h3><p>Escolha o que aparece na barra de tarefas com o visual do Tokibi ativo.</p></div>
+              </header>
+              <div class="module-option-list" role="group" aria-labelledby="widgets-heading">
+                <button class="toggle-row module-option-row" type="button" data-widget-option="music" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="6" cy="18" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="17" cy="16" rx="3" ry="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Música</strong><small>Faixa e controles de reprodução.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                <button class="toggle-row module-option-row" type="button" data-widget-option="focus" aria-pressed="true"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4l2 1M9 2h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Foco</strong><small>Temporizador e ciclos de concentração.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+                <button class="toggle-row module-option-row" type="button" data-widget-option="clock" aria-pressed="false"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span class="toggle-copy"><strong>Relógio</strong><small>Hora e data em um espaço compacto.</small></span><span class="switch-track" aria-hidden="true"><i></i></span></button>
+              </div>
+            </section>
+            <section id="panel-pet" aria-label="Pet" hidden>
+              <nav class="widgets-subnav" aria-label="Experiências do Pet">
+                <button type="button" data-panel-route="pet" aria-controls="pets-module-panel" aria-current="page">Pet do Desktop</button>
+                <button type="button" data-panel-route="deck-pet" aria-controls="panel-deck-pet-host">Pet do Deck</button>
+              </nav>
+              <div id="pets-module-panel" class="pets-module-panel" aria-label="Pet do Desktop"></div>
+              <div id="panel-deck-pet-host" hidden></div>
+            </section>
+            <section id="panel-devices" aria-label="Dispositivos" hidden>
+              <section id="panel-android" aria-labelledby="panel-android-heading" hidden>
+                <article class="surface module-config-panel">
+                  <header class="settings-panel-heading">
+                    <div><h3 id="panel-android-heading">Tokibi para Android</h3><p>Instale o app e conecte seu celular para acessar as páginas do Painel.</p></div>
+                  </header>
+                  <div class="panel-device-actions">
+                    <button class="settings-action settings-action-primary" id="panel-android-connection" type="button" data-panel-settings="devices">APK e conexão USB</button>
+                    <button class="settings-action" id="panel-android-pairing" type="button" data-panel-settings="pairing">Parear por QR</button>
+                  </div>
+                </article>
+              </section>
+              <div id="panel-deck-host">
+                <div id="deck-module-panel" class="deck-module-panel" aria-label="ESP32 Deck"></div>
+              </div>
+            </section>
+          </section>
+
+          <section class="module-view app-module-view" id="view-routines" role="region" aria-labelledby="tab-routines" hidden>
+            <header class="viewport-heading routine-heading"><h2>Rotinas</h2></header>
+            <div class="routine-workspace">
+              <section class="surface module-config-panel routine-card" aria-labelledby="routine-list-heading">
+                <header class="routine-card-heading">
+                  <div><h3 id="routine-list-heading">Minhas tarefas</h3><p id="routine-count" aria-live="polite"></p></div>
+                  <label class="routine-date-label">Dia <input id="routine-date" type="date" required></label>
+                </header>
+                <form class="routine-add" id="routine-add-form">
+                  <label class="sr-only" for="routine-title">Nova tarefa</label>
+                  <input id="routine-title" type="text" placeholder="Adicionar tarefa…" required maxlength="160">
+                  <button class="settings-action settings-action-primary" type="submit">Adicionar</button>
+                </form>
+                <ul class="routine-tasks" id="routine-tasks"></ul>
+                <p class="settings-note" id="routine-empty">Nenhuma tarefa para este dia.</p>
+                <template id="routine-task-template">
+                  <li class="routine-task">
+                    <input class="routine-task-check" type="checkbox">
+                    <input class="routine-task-title" type="text" required maxlength="160" aria-label="Editar título da tarefa">
+                    <button class="settings-action routine-task-assist" type="button">Usar no assistente</button>
+                    <button class="settings-action routine-task-remove" type="button">Remover</button>
+                  </li>
+                </template>
               </section>
 
-              <section class="surface module-config-panel" aria-labelledby="widgets-gadgets-shortcut-heading">
-                <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="11" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 15.5h2M17 7.5h2a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 18.5h-2M17 11.5h3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg></span>
-                  <div><h3 id="widgets-gadgets-shortcut-heading">Dispositivos e Gadgets</h3><p>O configurador completo para Android 12×6 e ESP32-S3 agora tem tela própria.</p></div>
+              <section class="surface module-config-panel routine-card" aria-labelledby="routine-agent-heading">
+                <header class="routine-card-heading">
+                  <div><h3 id="routine-agent-heading">Windows-Use</h3><p id="routine-agent-provider" role="status">Consultando configuração…</p></div>
+                  <button class="settings-action" id="routine-agent-settings" type="button">Configurar agente</button>
                 </header>
-                <p class="settings-note">Monte páginas 12×6, gerencie atalhos, regras automáticas, webhooks LAN, conexão Wi-Fi / USB ADB e mapa com 132 widgets na aba <strong>Gadgets</strong>.</p>
-                <div class="module-option-list">
-                  <button class="taskbar-route-link" type="button" data-go-page="gadgets">Abrir módulo Gadgets →</button>
-                </div>
+                <form id="routine-agent-form" class="routine-agent-form">
+                  <label for="routine-agent-prompt">O que você quer fazer?</label>
+                  <textarea id="routine-agent-prompt" rows="4" maxlength="2000" required placeholder="Ex.: Ajude a ordenar minhas prioridades para hoje"></textarea>
+                  <div class="routine-agent-actions">
+                    <label for="routine-agent-mode">Modo</label>
+                    <select id="routine-agent-mode"><option value="chat">Chat</option><option value="tasks">Tarefa no Windows</option></select>
+                    <button class="settings-action settings-action-primary" id="routine-agent-send" type="submit" disabled>Enviar</button>
+                    <button class="settings-action" id="routine-agent-stop" type="button" hidden>Parar</button>
+                  </div>
+                </form>
+                <p class="settings-note" id="routine-agent-status" role="status"></p>
+                <div class="routine-agent-output" id="routine-agent-answer" role="status" hidden></div>
+                <section class="routine-agent-output" id="routine-agent-approval" aria-label="Aprovação de passo" hidden>
+                  <p id="routine-agent-preview"></p>
+                  <div class="routine-agent-actions">
+                    <button class="settings-action" id="routine-approval-deny" type="button">Negar</button>
+                    <button class="settings-action settings-action-primary" id="routine-approval-allow" type="button">Permitir passo</button>
+                  </div>
+                </section>
               </section>
             </div>
-
-            <p class="module-scope-note"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg><span>As opções acima controlam os widgets do shell na barra de tarefas do Tokibi Desktop.</span></p>
-          </section>
-
-          <section class="module-view app-module-view gadgets-view-shell" id="view-gadgets" role="region" aria-labelledby="tab-gadgets" hidden>
-            <div id="gadgets-module-panel" class="gadgets-module-panel" aria-label="Módulo Tokibi Gadgets Hub"></div>
-          </section>
-
-          <section class="module-view app-module-view" id="view-pets" role="region" aria-labelledby="tab-pets" hidden>
-            <div id="pets-module-panel" class="pets-module-panel" aria-label="Módulo Pets"></div>
-          </section>
-
-          <section class="module-view app-module-view" id="view-deck" role="region" aria-labelledby="tab-deck" hidden>
-            <div id="deck-module-panel" class="deck-module-panel" aria-label="Módulo ESP32 Deck"></div>
           </section>
 
           <section class="module-view app-module-view" id="view-notch" role="region" aria-labelledby="tab-notch" hidden>
@@ -355,13 +435,52 @@
                 </figcaption>
               </figure>
 
-              <div class="notch-rail">
-                <form class="notch-form" id="notch-preferences" aria-label="Configurações do Notch">
-                  <header class="notch-form-heading"><h3>Ajustes dos painéis</h3></header>
-                  <section class="notch-card" aria-labelledby="notch-top-heading">
+              <form class="notch-form" id="notch-preferences" aria-labelledby="notch-form-heading">
+                <h3 id="notch-form-heading">Configurar Notch</h3>
+                <div class="notch-surface-selector" role="group" aria-label="Notch a configurar">
+                  <button class="settings-action" type="button" data-notch-surface="top" aria-pressed="true">
+                    <span class="notch-surface-icon" data-position="top" aria-hidden="true"></span>Top Notch
+                  </button>
+                  <button class="settings-action" type="button" data-notch-surface="bottom" aria-pressed="false">
+                    <span class="notch-surface-icon" data-position="bottom" aria-hidden="true"></span>Taskbar Notch
+                  </button>
+                </div>
+                <div class="notch-section-selector" role="group" aria-label="Seção de configuração">
+                  <button class="settings-action" type="button" aria-controls="notch-settings-tabs" aria-pressed="true">Abas</button>
+                  <button class="settings-action" type="button" aria-controls="notch-settings-widgets" aria-pressed="false">Widgets do Painel</button>
+                  <button class="settings-action" type="button" aria-controls="notch-settings-behavior" aria-pressed="false">Comportamento</button>
+                </div>
+
+                <section class="notch-card" id="notch-settings-tabs" aria-labelledby="notch-tabs-heading">
+                  <div class="notch-section-head">
+                    <h4 id="notch-tabs-heading">Editar abas</h4>
+                    <button class="notch-action" type="button" id="notch-page-new">+ Nova aba</button>
+                  </div>
+                  <label class="notch-field">
+                    <span>Aba inicial</span>
+                    <select id="notch-initial-module"></select>
+                  </label>
+                  <ol id="notch-tab-list" class="notch-tab-list" aria-label="Ordem e visibilidade das abas"></ol>
+                  <small class="notch-tabs-hint">Use as setas para ordenar. Mantenha pelo menos uma aba visível.</small>
+                </section>
+
+                <section class="notch-card" id="notch-settings-widgets" aria-label="Widgets do Painel" hidden>
+                  <div class="notch-section-head">
+                    <h4>Cartões da aba Widgets</h4>
+                    <div class="notch-section-actions">
+                      <button class="settings-action" type="button" id="notch-preview-widgets">Ver na prévia</button>
+                      <button class="notch-action" type="button" id="notch-widget-open-catalog" aria-haspopup="dialog">Abrir catálogo</button>
+                    </div>
+                  </div>
+                  <p class="notch-tabs-hint" id="notch-widget-empty">Nenhum widget neste Notch.</p>
+                  <ol id="notch-widget-list" class="notch-tab-list" aria-label="Ordem dos widgets"></ol>
+                </section>
+
+                <section class="notch-card" id="notch-settings-behavior" aria-label="Comportamento" hidden>
+                  <div class="notch-surface-fields" data-notch-surface-fields="top">
                     <div class="notch-card-head">
                       <span class="notch-surface-icon" data-position="top" aria-hidden="true"></span>
-                      <div><h3 id="notch-top-heading">Top Notch</h3></div>
+                      <div><h4><label for="notch-top-enabled">Mostrar Top Notch</label></h4></div>
                       <input class="notch-switch" role="switch" id="notch-top-enabled" aria-label="Mostrar Top Notch" type="checkbox" checked />
                     </div>
                     <label class="notch-field">Estado inicial
@@ -372,12 +491,12 @@
                         <option value="open">Painel aberto</option>
                       </select>
                     </label>
-                  </section>
+                  </div>
 
-                  <section class="notch-card" aria-labelledby="notch-bottom-heading">
+                  <div class="notch-surface-fields" data-notch-surface-fields="bottom" hidden>
                     <div class="notch-card-head">
                       <span class="notch-surface-icon" data-position="bottom" aria-hidden="true"></span>
-                      <div><h3 id="notch-bottom-heading">Notch da barra de tarefas</h3><small>Disponível com o visual Tokibi ativo</small></div>
+                      <div><h4><label for="notch-bottom-enabled">Mostrar Taskbar Notch</label></h4><small>Disponível com o visual Tokibi ativo</small></div>
                       <input class="notch-switch" role="switch" id="notch-bottom-enabled" aria-label="Mostrar atalho do notch na barra" type="checkbox" checked />
                     </div>
                     <label class="notch-field">Abrir painel
@@ -394,25 +513,99 @@
                       </select>
                       <small id="notch-bottom-position-hint">Em Enseada e Obsidiana, o widget volta à lateral se faltar espaço entre os ícones. Os botões + e × ficam fixos.</small>
                     </label>
-                  </section>
+                  </div>
+                </section>
 
-                  <section class="notch-card notch-shared" aria-labelledby="notch-shared-heading">
-                    <div class="notch-card-head">
-                      <span class="notch-surface-icon" aria-hidden="true">▦</span>
-                      <div><h3 id="notch-shared-heading">Módulo inicial</h3><small>Compartilhado pelos dois notches</small></div>
+                <div class="notch-form-foot"><output id="notch-status" aria-live="polite"></output><button class="notch-reset" type="reset">Restaurar padrões</button></div>
+              </form>
+
+              <dialog class="notch-widget-catalog" id="notch-widget-catalog" aria-labelledby="notch-widget-catalog-title">
+                  <header class="notch-widget-catalog-head">
+                    <div>
+                      <h3 id="notch-widget-catalog-title">Widgets do Painel</h3>
+                      <p>Marque em quais Notches cada widget deve aparecer.</p>
                     </div>
-                    <label class="notch-field">
-                      <span class="sr-only">Módulo inicial</span>
-                      <select id="notch-initial-module"></select>
-                    </label>
-                    <label class="notch-field" style="flex-direction:row;align-items:center;justify-content:space-between;gap:10px;margin-top:4px;">
-                      <span>Mostrar jogo da Steam quando não houver mídia</span>
-                      <input class="notch-switch" role="switch" id="notch-show-steam" aria-label="Mostrar jogo da Steam na cápsula de mídia" type="checkbox" checked />
-                    </label>
-                  </section>
+                    <button class="settings-action" type="button" id="notch-widget-close-catalog" aria-label="Fechar catálogo">×</button>
+                  </header>
+                  <div class="notch-catalog-tools">
+                    <input type="search" id="notch-widget-search" aria-label="Buscar widgets do catálogo" placeholder="Buscar widgets…" autocomplete="off">
+                    <div class="notch-catalog-filters" id="notch-widget-filters" role="group" aria-label="Grupos de widgets"></div>
+                  </div>
+                  <div id="notch-widget-catalog-list" class="notch-widget-catalog-list"></div>
+                </dialog>
 
-                  <div class="notch-form-foot"><output id="notch-status" aria-live="polite"></output><button class="notch-reset" type="reset">Restaurar padrões</button></div>
-                </form>
+                <dialog class="notch-widget-catalog notch-page-editor" id="notch-page-editor" aria-labelledby="notch-page-title">
+                  <form id="notch-page-form">
+                    <header class="notch-widget-catalog-head">
+                      <div>
+                        <h3 id="notch-page-title">Nova aba</h3>
+                        <p id="notch-page-surface"></p>
+                      </div>
+                      <button class="settings-action" type="button" data-notch-page-close aria-label="Fechar editor de aba">×</button>
+                    </header>
+                    <div class="notch-page-identity">
+                      <label class="notch-field"><span>Nome da aba</span><input id="notch-page-name" type="text" maxlength="40" required></label>
+                      <div class="notch-field">
+                        <span id="notch-page-icon-label">Ícone da aba</span>
+                        <button class="settings-action notch-page-icon-trigger" type="button" id="notch-page-icon-trigger"
+                          aria-labelledby="notch-page-icon-label notch-page-icon-name" aria-controls="notch-page-icon-picker" aria-expanded="false">
+                          <span id="notch-page-icon-graphic" aria-hidden="true"></span><span id="notch-page-icon-name">Painel</span>
+                          <span aria-hidden="true" class="notch-page-icon-chevron"></span>
+                        </button>
+                      </div>
+                      <div class="notch-page-icon-picker" id="notch-page-icon-picker" hidden>
+                        <input type="search" id="notch-page-icon-search" aria-label="Buscar ícones Material" placeholder="Buscar ícones…" autocomplete="off">
+                        <div class="notch-page-icon-options" id="notch-page-icon-options" role="group" aria-label="Ícones Material"></div>
+                        <p id="notch-page-icon-empty" class="notch-tabs-hint" role="status" hidden>Nenhum ícone encontrado.</p>
+                      </div>
+                    </div>
+                    <div class="notch-page-workspace">
+                      <section class="notch-page-workarea" aria-label="Composição da aba">
+                        <div class="notch-page-grid-heading">
+                          <strong>Grade 12×6</strong>
+                          <small>Arraste o cartão para mover. Use o canto inferior para redimensionar.</small>
+                        </div>
+                        <div class="notch-page-grid" id="notch-page-grid" aria-label="Grade de widgets"></div>
+                        <fieldset class="notch-page-fields" id="notch-page-fields" hidden>
+                          <legend id="notch-page-selected">Widget selecionado</legend>
+                          <label>Coluna<input type="number" min="1" step="1" data-notch-page-field="col"></label>
+                          <label>Linha<input type="number" min="1" step="1" data-notch-page-field="row"></label>
+                          <label>Largura<input type="number" min="1" step="1" data-notch-page-field="w"></label>
+                          <label>Altura<input type="number" min="1" step="1" data-notch-page-field="h"></label>
+                          <button class="settings-action" type="button" id="notch-page-remove-widget">Remover widget</button>
+                        </fieldset>
+                      </section>
+                      <aside class="notch-page-catalog" aria-label="Adicionar widgets">
+                        <strong>Adicionar widgets</strong>
+                        <input id="notch-page-search" type="search" placeholder="Buscar widgets…" aria-label="Buscar widgets para a aba">
+                        <div id="notch-page-catalog-list"></div>
+                      </aside>
+                    </div>
+                    <output id="notch-page-status" aria-live="polite"></output>
+                    <div class="notch-page-actions">
+                      <button class="settings-action" type="button" id="notch-page-ask-delete" hidden>Excluir aba</button>
+                      <div class="notch-page-confirm" id="notch-page-confirm" hidden>
+                        <span>Excluir esta aba e sua composição?</span>
+                        <button class="settings-action" type="button" id="notch-page-keep">Manter aba</button>
+                        <button class="settings-action" type="button" id="notch-page-delete">Excluir aba</button>
+                      </div>
+                      <button class="settings-action" type="button" data-notch-page-close>Cancelar</button>
+                      <button class="notch-action" type="submit">Salvar aba</button>
+                    </div>
+                  </form>
+                </dialog>
+
+              <div class="notch-shared">
+                <section class="notch-card" aria-labelledby="notch-shared-heading">
+                  <div class="notch-card-head">
+                    <span class="notch-surface-icon" aria-hidden="true">♫</span>
+                    <div><h3 id="notch-shared-heading">Mídia compartilhada</h3></div>
+                  </div>
+                  <label class="notch-media-option">
+                    <span>Mostrar jogo da Steam quando não houver mídia</span>
+                    <input class="notch-switch" role="switch" id="notch-show-steam" form="notch-preferences" type="checkbox" checked />
+                  </label>
+                </section>
 
                 <section class="notch-browser-panel" id="notch-browser" aria-labelledby="notch-browser-heading" hidden>
                   <header class="notch-browser-head">
@@ -471,15 +664,18 @@
           </section>
 
           <section class="module-view" id="view-settings" role="region" aria-label="Ajustes" tabindex="0" hidden>
-            <div class="viewport-heading settings-heading">
-              <div class="settings-heading-copy"><h2>Ajustes</h2><p>Configure o ambiente, o wallpaper e as preferências do Tokibi Desktop.</p></div>
-              <span class="state-pill state-pill-active">Salvo automaticamente</span>
-            </div>
+            <header class="viewport-heading"><h2>Ajustes</h2></header>
+            <nav class="segmented-control settings-navigation" aria-label="Áreas de Ajustes">
+              <button class="segment-option" id="settings-nav-worlds" type="button" aria-controls="settings-worlds" aria-current="page">Ambientes</button>
+              <button class="segment-option" id="settings-nav-notch" type="button" aria-controls="settings-notch">Notch</button>
+              <button class="segment-option" id="settings-nav-agent" type="button" aria-controls="settings-agent">Agente Windows-Use</button>
+              <button class="segment-option" id="settings-nav-privacy" type="button" aria-controls="settings-privacy">Dados e privacidade</button>
+            </nav>
 
-            <div class="settings-top-grid">
+            <section class="settings-layout" id="settings-worlds" aria-labelledby="settings-nav-worlds">
               <section class="surface settings-panel settings-theme-controls" aria-labelledby="theme-controls-heading">
                 <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#tune"/></svg></span>
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#tune"/></svg></span>
                   <div class="world-panel-heading-copy">
                     <h3 id="theme-controls-heading">Configurar tema</h3>
                     <p id="theme-controls-title">Enseada do Sonho</p>
@@ -488,24 +684,24 @@
                 </header>
                 <div class="control-list">
                   <label class="control-block" for="icon-clearance">
-                    <span class="control-label"><span><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#fullscreen"/></svg>Margem dos ícones</span><output id="icon-clearance-value" for="icon-clearance">16 px</output></span>
+                    <span class="control-label"><span><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#fullscreen"/></svg>Margem dos ícones</span><output id="icon-clearance-value" for="icon-clearance">16 px</output></span>
                     <input id="icon-clearance" type="range" min="8" max="40" step="1" value="16" aria-describedby="icon-clearance-detail" />
                     <span class="control-detail" id="icon-clearance-detail">Espaço entre a paisagem e os ícones.</span>
                   </label>
                   <label class="control-block" for="light-level">
-                    <span class="control-label"><span><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#brightness-6"/></svg>Intensidade visual</span><output id="light-output" for="light-level">76%</output></span>
+                    <span class="control-label"><span><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#brightness-6"/></svg>Intensidade visual</span><output id="light-output" for="light-level">76%</output></span>
                     <input id="light-level" type="range" min="30" max="100" step="1" value="76" />
                     <span class="range-ends"><span>Suave</span><span>Envolvente</span></span>
                   </label>
                   <button class="toggle-row" id="motion-toggle" type="button" aria-pressed="false">
-                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#pause"/></svg><span class="toggle-copy"><strong>Reduzir movimento</strong><small>Suaviza as animações do Tokibi.</small></span><span class="switch-track" aria-hidden="true"><i></i></span>
+                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#pause"/></svg><span class="toggle-copy"><strong>Reduzir movimento</strong><small>Suaviza as animações do Tokibi.</small></span><span class="switch-track" aria-hidden="true"><i></i></span>
                   </button>
                 </div>
               </section>
 
               <article class="surface settings-panel settings-status-card" aria-labelledby="settings-monitor-heading">
                 <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg></span>
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg></span>
                   <div><h3 id="settings-monitor-heading">Wallpaper e monitor</h3><p id="performance-monitor-note">Ative o wallpaper para ver os dados do monitor.</p></div>
                 </header>
                 <div class="settings-status-badges"><span class="state-pill" id="wallpaper-state">Prévia local</span><span class="state-pill" id="wallpaper-monitor">Monitor principal</span></div>
@@ -520,7 +716,7 @@
 
               <section class="surface settings-panel" aria-labelledby="settings-preview-heading">
                 <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg></span>
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg></span>
                   <div><h3 id="settings-preview-heading">Restauração</h3><p>Reponha ícones ou ajustes visuais.</p></div>
                 </header>
                 <div class="settings-action-list">
@@ -534,52 +730,53 @@
                   </div>
                 </div>
               </section>
+            </section>
 
-              <section class="surface settings-panel" aria-labelledby="settings-data-heading">
+            <section class="settings-layout" id="settings-notch" aria-labelledby="settings-nav-notch" hidden>
+              <article class="surface settings-panel" aria-labelledby="settings-shortcut-heading">
                 <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#save"/></svg></span>
-                  <div><h3 id="settings-data-heading">Dados e privacidade</h3><p>Suas escolhas ficam neste dispositivo.</p></div>
-                </header>
-                <dl class="settings-facts">
-                  <div><dt>Preferências</dt><dd>Salvas localmente</dd></div>
-                  <div><dt>Conta e sincronização</dt><dd>Não utilizadas</dd></div>
-                </dl>
-                <p class="settings-note">O Tokibi não lê nomes nem conteúdo dos arquivos para montar a paisagem.</p>
-              </section>
-            </div>
-
-            <div class="settings-agent-layout">
-              <section class="surface settings-panel settings-agent-card" aria-labelledby="settings-agent-heading">
-                <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#tune"/></svg></span>
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#tune"/></svg></span>
                   <div class="world-panel-heading-copy">
-                    <h3 id="settings-agent-heading">Agente Windows-Use</h3>
-                    <p>Provedor, assinatura, cofre do Windows e atalho global do Notch.</p>
+                    <h3 id="settings-shortcut-heading">Atalho do Notch</h3>
+                    <p>Escolha a combinação global para abrir o painel pelo teclado.</p>
+                  </div>
+                </header>
+                <div class="agent-field">
+                  <span class="agent-field-label" id="agent-hotkey-label">Combinação de teclas</span>
+                  <div class="agent-model-control" id="agent-hotkey-picker">
+                    <button
+                      class="model-picker-trigger"
+                      id="agent-hotkey-trigger"
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded="false"
+                      aria-labelledby="agent-hotkey-label agent-hotkey-trigger-name"
+                    >
+                      <span class="model-picker-brand" id="agent-hotkey-trigger-icon" aria-hidden="true"></span>
+                      <span class="model-picker-trigger-copy">
+                        <strong id="agent-hotkey-trigger-name">Alt + Space</strong>
+                        <small id="agent-hotkey-trigger-tag">Recomendado</small>
+                      </span>
+                      <span class="model-picker-caret" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polyline points="6 9 12 15 18 9"/></svg></span>
+                    </button>
+                    <div class="model-picker-popover agent-combo-popover" id="agent-hotkey-popover" hidden role="listbox" aria-labelledby="agent-hotkey-label"></div>
+                  </div>
+                </div>
+                <div><button class="settings-action" type="button" data-go-page="notch">Abrir aba Notch</button></div>
+              </article>
+            </section>
+
+            <section class="settings-agent-layout" id="settings-agent" aria-labelledby="settings-nav-agent" hidden>
+              <section class="surface settings-panel" aria-labelledby="settings-agent-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#tune"/></svg></span>
+                  <div class="world-panel-heading-copy">
+                    <h3 id="settings-agent-heading">Conexão do agente</h3>
+                    <p>Provedor, assinatura e cofre do Windows.</p>
                   </div>
                   <span class="state-pill settings-heading-pill" id="agent-sidecar-badge">Verificando…</span>
                 </header>
                 <div class="agent-form-grid">
-                  <div class="agent-field">
-                    <span class="agent-field-label" id="agent-hotkey-label">Atalho global do Notch</span>
-                    <div class="agent-model-control" id="agent-hotkey-picker">
-                      <button
-                        class="model-picker-trigger"
-                        id="agent-hotkey-trigger"
-                        type="button"
-                        aria-haspopup="listbox"
-                        aria-expanded="false"
-                        aria-labelledby="agent-hotkey-label agent-hotkey-trigger-name"
-                      >
-                        <span class="model-picker-brand" id="agent-hotkey-trigger-icon" aria-hidden="true"></span>
-                        <span class="model-picker-trigger-copy">
-                          <strong id="agent-hotkey-trigger-name">Alt + Space</strong>
-                          <small id="agent-hotkey-trigger-tag">Recomendado</small>
-                        </span>
-                        <span class="model-picker-caret" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><polyline points="6 9 12 15 18 9"/></svg></span>
-                      </button>
-                      <div class="model-picker-popover agent-combo-popover" id="agent-hotkey-popover" hidden role="listbox" aria-labelledby="agent-hotkey-label"></div>
-                    </div>
-                  </div>
                   <div class="agent-field">
                     <span class="agent-field-label" id="agent-auth-mode-label">Modo de acesso</span>
                     <div class="agent-model-control" id="agent-auth-mode-picker">
@@ -665,9 +862,9 @@
                 </div>
               </section>
 
-              <section class="surface settings-panel settings-memory-card" aria-labelledby="settings-memory-heading">
+              <section class="surface settings-panel" aria-labelledby="settings-memory-heading">
                 <header class="settings-panel-heading">
-                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#save"/></svg></span>
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#save"/></svg></span>
                   <div class="world-panel-heading-copy">
                     <h3 id="settings-memory-heading">O que o Tokibi aprendeu</h3>
                     <p>Memória local transparente da sua rotina.</p>
@@ -676,12 +873,12 @@
                 </header>
                 <div class="control-list">
                   <button class="toggle-row" id="agent-learning-toggle" type="button" aria-pressed="true">
-                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#tune"/></svg>
+                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#tune"/></svg>
                     <span class="toggle-copy"><strong>Aprender padrões da rotina</strong><small>Adapta as 3 sugestões do Notch ao longo dos dias.</small></span>
                     <span class="switch-track" aria-hidden="true"><i></i></span>
                   </button>
                   <button class="toggle-row" id="agent-app-capture-toggle" type="button" aria-pressed="false">
-                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#desktop-windows"/></svg>
+                    <svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#desktop-windows"/></svg>
                     <span class="toggle-copy"><strong>Ler nome do app em foco (opt-in)</strong><small>Lê apenas o processo ativo (ex.: Code.exe), nunca a tela.</small></span>
                     <span class="switch-track" aria-hidden="true"><i></i></span>
                   </button>
@@ -692,14 +889,21 @@
                 </form>
                 <ul class="agent-facts-list" id="agent-facts-list"></ul>
               </section>
-            </div>
+            </section>
 
-            <aside class="settings-about" aria-labelledby="settings-about-heading">
-              <header class="settings-panel-heading">
-                <span class="brand-mark" aria-hidden="true"></span>
-                <div><h3 id="settings-about-heading">Tokibi Desktop</h3><p>Ambientes customizados para Windows.</p></div>
-              </header>
-            </aside>
+            <section class="settings-layout" id="settings-privacy" aria-labelledby="settings-nav-privacy" hidden>
+              <article class="surface settings-panel" aria-labelledby="settings-data-heading">
+                <header class="settings-panel-heading">
+                  <span class="icon-tile"><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#save"/></svg></span>
+                  <div><h3 id="settings-data-heading">Dados do wallpaper</h3></div>
+                </header>
+                <dl class="settings-facts">
+                  <div><dt>Preferências</dt><dd>Salvas localmente</dd></div>
+                  <div><dt>Conta e sincronização</dt><dd>Não utilizadas</dd></div>
+                </dl>
+                <p class="settings-note">O Tokibi não lê nomes nem conteúdo dos arquivos para montar a paisagem.</p>
+              </article>
+            </section>
           </section>
         </div>
       </main>
@@ -720,7 +924,7 @@
         <form method="dialog">
           <header class="wallpaper-groups-heading">
             <h2 id="wallpaper-groups-heading">Grupos do desktop</h2>
-            <button class="wallpaper-group-action" type="submit" id="wallpaper-groups-close" aria-label="Fechar grupos" autofocus><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./icons/material-icons.svg#close"/></svg></button>
+            <button class="wallpaper-group-action" type="submit" id="wallpaper-groups-close" aria-label="Fechar grupos" autofocus><svg class="material-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#close"/></svg></button>
           </header>
         </form>
         <p id="wallpaper-groups-empty" role="status"></p>

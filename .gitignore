@@ -13,6 +13,16 @@ Desktop.ini
 target/*
 
 previews/*
+!/previews/tokibi-widget-map/
+!/previews/painel-tokibi/
+/previews/painel-tokibi/*
+!/previews/painel-tokibi/painel-tokibi-preview.html
+# Fontes carregadas pelo Vite em top-notch-content.ts.
+!/previews/tokibi-notch/
+/previews/tokibi-notch/*
+!/previews/tokibi-notch/tokibi-top-notch-preview.html
+!/previews/tokibi-notch/tokibi-notch-calendar.css
+!/previews/tokibi-notch/tokibi-weather-icons.js
 
 # Artefatos e caches locais do build Mobile/Android, Rust crates e Python
 /crates/*/target/
@@ -59,6 +69,10 @@ __pycache__/
 
 
 docs/*
+!/docs/reorganizacao-do-tokibi.md
 
 # Boot da Succubus (quadros montados com a arte comprada da Succubus): só local, gerado por tools/boot-succubus
 /firmware/tokibi-gadgets-es3c35p/main/tokibi_boot_succubus.tkb
+
+# Capturas e vídeos do README (mostram a arte comprada da Succubus): só local, nunca no Git
+/media/

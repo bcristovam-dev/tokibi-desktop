@@ -1,3 +1,255 @@
+## 2026-12-16
+
+### Seleção livre da aparência da Succubus
+
+- Removi a restrição por nível na seleção dos cartões em `pets-module.ts` e na leitura do save em `pets-state.ts`. A Diaba Vermelha e as demais formas podem ser escolhidas desde o ovo. **Seguir evolução** restaura a aparência do progresso atual.
+- **Conferido.** TypeScript, build Vite e Edge com barra simulada. Selecionei a Diaba Vermelha nos níveis 0 e 30, confirmei o desenho no Painel e na barra, o retorno ao ovo, a persistência e a preservação do XP. `git diff --check` passou.
+
+### Troca direta de forma da Succubus
+
+- Em **Evoluções**, os cartões desbloqueados escolhem a aparência da Succubus com um clique. A preferência `appearanceLevel` fica em `pets-state.ts` e vale no Painel e na barra. **Seguir evolução** volta à aparência do nível atual. A troca preserva nível e XP. Saves antigos continuam no modo automático.
+- **Conferido.** TypeScript, build Vite, `git diff --check` e Edge em cinco larguras. O teste conferiu escolha da forma, bloqueio por nível, retorno à evolução, persistência após recarregar, preservação de XP e a forma desenhada na barra com IPC simulado.
+
+### Pet do Desktop e forma na barra de tarefas
+
+- `pets-module.ts` e `pets-module.css` distribuem a prévia e o XP ao lado das evoluções em janelas largas, com os testes de progresso e animação numa seção recolhível. A lista de formas destaca a atual e os atalhos que gravam nível ficam no seletor da seção de testes.
+- `taskbar-pet.ts` usa o nível do Desktop para desenhar a forma da Succubus e continua lendo sono e corações do Deck para as reações da patrulha. `pets-state.ts` aproveita o progresso anterior da barra apenas quando falta um save do Desktop, usando a mesma curva do Deck para calcular nível e fração de XP.
+- **Conferido.** TypeScript, build Vite, `git diff --check` e Edge em 440, 760, 960, 1280 e 1680 px. A barra com IPC simulado trocou de forma seguindo o Desktop com um nível diferente gravado no Deck. Conferi importação, retorno ao ovo, XP, troca de aba e persistência após recarregar. A janela nativa da barra fica pendente de conferência visual.
+
+### Retomada da integração do OpenBot com o Deck
+
+- Bryan confirmou que o ESP32-S3 físico já recebe os dados em **Do PC**. Corrigi `docs/reorganizacao-do-tokibi.md` para registrar a confirmação e priorizar a detecção de agentes do OpenBot no Desktop antes de validar a exibição deles no Deck.
+- **Conferido.** O leitor consulta a API local para pedidos pendentes e os hooks alimentam presença e atividade. O quadro resultante é usado no Lago e no pacote serial. A inspeção encontrou o marcador de leitura habilitada e o endereço salvo do OpenBot, com a porta configurada sem servidor escutando. Falta validar uma sessão real. `git diff --check` passou.
+
+### Revisão das pendências da reorganização
+
+- Atualizei `docs/reorganizacao-do-tokibi.md` com o caminho atual de conexão, a validação pendente nas janelas nativas e nos dispositivos, a sequência para levar as páginas ao Deck e a área Pet ao Mobile, e as fontes de build que ainda precisam entrar no Git.
+- **Conferido.** `npm run check`, `npm run mobile:check` e `git diff --check`. O Windows listou a COM3 e a Barra do Tokibi em execução. O ADB não listou um aparelho. O emissor compacto continua limitado a seis widgets da página ativa. A rodada consultou o estado dos dispositivos, sem enviar quadros, instalar APK ou alterar preferências.
+
+### Carregamento dos ícones Material
+
+- Movi o sprite para `apps/windows/frontend/src/icons/`. O Vite gera a URL usada na moldura do app e no seletor de ícones e incorpora o SVG como texto no documento compartilhado pelos dois Notches. Mantive os símbolos, a licença e a política de isolamento do iframe.
+- **Conferido.** O Vite respondeu com HTTP 200 para as importações de texto e URL, sem o aviso de `public`. O build passou com TypeScript, um único sprite SVG, 32 referências válidas no HTML, símbolos e política de isolamento no bundle e a licença no pacote. `git diff --check` passou.
+
+### Inicialização do Tauri em desenvolvimento
+
+- `apps/windows/package.json` usa `scripts/run-vite.mjs` para carregar a configuração do Vite diretamente no `dev` e no `build`. Se o resolvedor nativo retornar `EPERM` ou `EACCES` no Windows, o script verifica e usa o resolvedor padrão do Node nesse processo. Documentei a passagem do Vite para o Cargo em `apps/windows/README.md`.
+- **Conferido.** Sintaxe do script, build de produção com TypeScript e as duas entradas HTML, e `git diff --check`. Na sessão original, o Vite respondeu na porta 1430 após cerca de dois minutos e o Cargo lançou o Tokibi cinco minutos e meio depois. No teste isolado com o script novo, o Vite sinalizou prontidão em 267 ms com cache aquecido e respondeu com HTTP 200 nas rotas verificadas. O tempo da primeira inicialização com o script novo e cache frio fica pendente de medição.
+
+### Prévia e gerenciamento da Placa no ESP32 Deck
+
+- **Placa** abre na **Prévia do visor**, com o seletor de telas junto ao visor, um cartão de ajustes e um único acesso **Gerenciar placa**. A escala usa o espaço disponível e o tamanho da moldura do formato selecionado.
+- **Gerenciar placa** reúne Conexão, Rede, Atualizações e OpenBot. Conexão mantém o atalho para o formulário real e agrupa as placas e o cadastro de exemplo. **Voltar ao visor** conserva a tela e os ajustes selecionados.
+- **Conferido.** TypeScript, build Vite das duas entradas e `git diff --check`. No Edge, conferi cinco larguras e quatro formatos do visor, seleção de tela, brilho, gestos, cadastro de exemplo, Rede, Atualizações, montagem do OpenBot e retorno com foco ao sair do formulário de conexão. Usei IPC simulado. A comunicação com a placa física fica pendente.
+
+### Hierarquia da navegação no ESP32 Deck
+
+- Passei **ESP32 Deck** e **Android** para o submenu lateral de **Dispositivos**. No Deck, **Lago**, **Sessões**, **Placa** e **Ajustes da prévia** têm acesso direto pela mesma faixa. O cuidado do Pet fica em **Painel → Pet → Pet do Deck**.
+- O Lago abre na cena. A lista vazia fica em um único cartão com **Ver exemplo**. A ficha, a galeria e as filas aparecem conforme a lista de agentes. A prévia menor do visor saiu do Lago. A conexão, o visor e as opções do dispositivo ficam em **Placa**. O diagnóstico de hooks fica nos ajustes.
+- **Conferido.** TypeScript, build Vite das duas entradas e `git diff --check`. No Edge, conferi cinco larguras, estados vazio, ativo, com pedido e concluído, modo de exemplo, navegação, retorno com foco, atalhos USB e QR, pausa do Deck no Android e acesso ao Pet. Usei IPC simulado. Conexões físicas ficam pendentes.
+
+### Organização de Dispositivos no Painel
+
+- Troquei os cartões do topo por um seletor **ESP32 Deck** e **Android**. O Deck abre com a ação **Configurar conexão e envio** no cabeçalho. O Android reúne os atalhos do APK, do USB e do QR. Ao voltar de Configurações, o Painel recupera a área e o foco do botão de origem.
+- No Deck, os contadores ficam acima do Lago e da fila. A largura da área do Deck define quando a fila fica ao lado da cena ou abaixo dela, antes da galeria. A ficha do agente aparece quando há um agente na lista. `main.ts` mantém a instância do Deck ao passar pelo Pet e pausa a consulta de agentes enquanto a área Android está ativa.
+- **Conferido.** TypeScript, build Vite das duas entradas e `git diff --check`. No Edge, conferi cinco larguras, estados com e sem agente, posição da fila, atalhos, retorno com foco, pausa da leitura e acesso ao Pet pela mesma instância. A validação usou IPC simulado. O pareamento e a conexão com dispositivos físicos ficam pendentes.
+
+### Ícones Material nas abas personalizadas do Notch
+
+- Coloquei **Ícone da aba** ao lado de **Nome da aba**, com busca por nome em português ou identificador Material, prévia da escolha e 23 opções do sprite local. A escolha fica no rascunho até salvar e aparece na lista de abas e nos dois Notches.
+- Acrescentei `NotchPage.icon` ao armazenamento e ao contrato Rust existente. O campo usa Painel em abas antigas ou com identificadores desconhecidos. `top-notch-content.ts` incorpora apenas os símbolos oferecidos pelo editor no iframe opaco. Os SVGs adicionados vêm da biblioteca Google Material Icons Outlined e usam a licença Apache 2.0 já incluída no pacote.
+- **Conferido.** TypeScript, build Vite, `cargo check --offline --locked`, cinco testes isolados do contrato Rust e `git diff --check`. No Edge, conferi os 23 símbolos, busca sem acentos, teclado, cancelamento, edição, persistência por superfície, símbolo padrão e o desenho efetivo nos dois iframes. A conferência visual nas janelas nativas fica pendente.
+
+### Organização da tela Barra de tarefas
+
+- Coloquei **Mostrar pet na barra** junto de **Aplicar visual do Tokibi**. Em janelas largas, **Preferências do Windows** fica ao lado do acabamento. O resumo agrupa **Barra e ícones** e **Monitores e agrupamento** e mantém o atalho para a página de configurações do sistema.
+- Movi Música, Foco e Relógio para **Painel → Widgets da barra**, com as mesmas preferências salvas. O evento enviado pelo botão **+** da barra abre e foca essa seção em `main.ts`. O catálogo usado nas páginas do Painel conserva seu fluxo.
+- **Conferido.** TypeScript, build Vite das duas entradas e `git diff --check`. No Edge, conferi o layout de 440 a 2560 px, acabamento, formato e altura da prévia, persistência do Pet e dos widgets, atalho para o Painel e recuperação de falha na leitura das preferências com IPC simulado. A interface nativa fica pendente de conferência visual.
+
+### Organização dos cartões da tela Notch
+
+- Reorganizei `index.html` e `notch-settings.css` para equilibrar a prévia com **Configurar Notch**. Um único seletor alterna Top Notch e Taskbar Notch nas seções **Abas**, **Widgets do Painel** e **Comportamento**. A mídia compartilhada e a integração com o navegador ficam abaixo da prévia. Em janelas estreitas, a configuração vem entre a prévia e a mídia.
+- `notch-settings.ts` usa o mesmo destino nos três grupos e mantém a edição pelo catálogo com dois destinos por item. O formulário continua gravando as preferências existentes por superfície.
+- **Conferido.** TypeScript, build Vite das duas entradas e `git diff --check`. No Edge, conferi o layout em 440, 760, 960, 1280 e 2560 px, a troca de destino entre seções, o catálogo, a ordem dos widgets, a prévia, a criação de uma aba no perfil selecionado e o controle de mídia compartilhada com restauração de padrões. A interface nativa fica pendente de conferência visual.
+
+### Abas personalizadas nos Notches
+
+- Adicionei **Notch → Editar abas → Nova aba**. Cada superfície tem suas próprias páginas e pode usar uma delas como inicial. O editor salva nome e composição como rascunho confirmado, com inclusão de widgets repetidos, arraste, redimensionamento, campos em células e verificação de colisões. As abas personalizadas usam os mesmos controles de ordem e visibilidade das integradas.
+- `notch-pages.ts` e `notch-page-editor.ts` reaproveitam a geometria 12×6 do Painel. Os atalhos, páginas do Android e cartões da aba Widgets continuam usando seus caminhos existentes. O Core e o documento isolado validam as páginas e posições. O renderer compartilha os cartões e aplica a grade no Notch selecionado.
+- **Conferido.** TypeScript do Desktop e do Mobile, build Vite das duas entradas, `cargo check --offline --locked`, quatro testes isolados do contrato Rust, testes do modelo TypeScript e `git diff --check`. Na interface compilada no Edge, conferi perfis independentes, criação, repetição de widgets, arraste, redimensionamento pela alça, rejeição de colisões, ordem, aba inicial, visibilidade, cancelamento, renomeação, exclusão, persistência após recarregar e a prévia Android 12×6. A execução nas duas janelas nativas fica pendente.
+
+## 2026-12-15
+
+### Distribuição do conteúdo dos cartões dos Notches
+
+- Reorganizei os 13 cartões em `notch-widget-cards.js` e `notch-widgets.css`. Os títulos ficam alinhados no topo. O relógio agrupa hora e segundos, o clima aproxima a temperatura da ilustração, a mídia reúne capa, faixa e controles, e os cartões de métricas reservam espaço para o gráfico. Sol e lua identifica os horários do nascer e do pôr do sol. Rede separa recebimento de envio.
+- **Conferido.** TypeScript do Desktop, sintaxe do renderer, build Vite das duas entradas e `git diff --check`. Conferi os 13 cartões nas duas prévias do Edge, em largura normal e com 168 px por cartão, com textos longos e estados sem dados. A conferência foi feita com dados de teste na interface compilada.
+
+### Fundo preto nos cartões dos Notches
+
+- Apliquei um fundo preto comum e bordas neutras aos cartões do Top Notch e do Taskbar Notch em `notch-widgets.css`. Os destaques de cor ficam nos títulos, nos ponteiros, nas ilustrações, nas capas e nos gráficos.
+- **Conferido.** Build Vite das duas entradas, `git diff --check` e as duas prévias no Edge. O teste inspecionou o fundo computado dos cartões e conferiu a presença de acentos distintos, ilustrações e gráficos com dados de teste.
+
+### Catálogo por destino e cartões ilustrados dos Notches
+
+- Em **Notch → Widgets do Painel → Abrir catálogo**, troquei o seletor por uma lista com busca e filtros **Tempo**, **Clima & Céu**, **Mídia** e **Computador**. Cada item tem seleção independente para Top Notch e Taskbar Notch. A ordem por superfície fica no cartão Widgets do Painel e usa os perfis já existentes.
+- Redesenhei os 13 cartões compactos em `notch-widget-cards.js` e `notch-widgets.css`. Relógios e calendário recebem composições próprias. Clima e Previsão usam as ilustrações também usadas pelo Calendário do Notch. Sol e lua mostra a trajetória solar na hora local da previsão. Tocando agora usa a capa validada da sessão, e os gráficos usam até 16 leituras em memória. O Android continua em **Painel → Páginas**, com a grade 12×6.
+- **Conferido.** TypeScript do Desktop e do Mobile, build Vite das duas entradas, sintaxe dos scripts e `git diff --check`. No Edge, conferi os filtros, a busca sem acentos, a saída por Escape com retorno do foco, os dois destinos, a ordem e a reabertura. As prévias usaram dados de teste para conferir ilustrações, posição do sol, capa e traçados de CPU/RAM, além da pausa fora do Notch e da prévia Android 12×6. As janelas nativas ainda precisam de conferência com esta versão.
+
+### Widgets do Painel no Top Notch e no Taskbar Notch
+
+- Adicionei **Notch → Editar abas → Widgets do Painel**. O editor oferece 13 escolhas compactas do catálogo, com composição ordenada e persistida por superfície. O primeiro cartão libera a aba **Widgets**, que também pode ser escolhida como inicial. Ao remover o último, o Notch seleciona uma aba disponível. A prévia acompanha a escolha e permanece visível ao lado do formulário em janelas largas.
+- Os cartões em `notch-widget-cards.js` compartilham o documento do Notch e usam relógio local, os canais de mídia e clima e a projeção numérica do cache de telemetria em `top_notch_widget_metrics`. As atualizações param ao recolher ou sair da aba. O editor do Painel, o contrato de páginas do Hub e o app Android conservam a grade 12×6.
+- **Conferido.** TypeScript do Desktop e do Mobile, build Vite das duas entradas, `cargo check --offline --locked`, três testes Rust em bancada isolada, sintaxe do script dos cartões e `git diff --check`. No Edge, conferi a seleção das 13 opções sem duplicatas, ordem independente, reabertura, aba inicial, remoção do último cartão, ocultação, pausa fora da aba, navegação inferior em uma linha, renderização de mídia, clima e métricas com dados de teste e o acesso à prévia Android 12×6. A execução nas duas janelas nativas e em um aparelho Android fica pendente.
+
+### Abas configuráveis do Top Notch e do Taskbar Notch
+
+- Em **Notch → Editar abas**, cada superfície salva a própria ordem, visibilidade e aba inicial. A preferência inicial antiga serve de ponto de partida para os dois perfis. O editor mantém ao menos uma aba visível e os atalhos e pedidos do agente ainda abrem Rotinas diretamente.
+- `settings/notch-tabs.ts` normaliza os perfis persistidos. `settings/notch-settings.ts`, `top-notch.ts` e `taskbar-notch.ts` encaminham a seleção de cada superfície ao HTML compartilhado. `top_notch.rs` e `taskbar.rs` validam as preferências no Core. O ajuste de posição da prévia inferior mantém a centralização durante a animação. Atualizei o mapa de reorganização, a documentação de segurança e o changelog 0.1.0.
+- **Conferido.** TypeScript, build Vite das duas entradas, `cargo check --offline --locked` e `git diff --check`. No Edge, testei migração, ordem e visibilidade independentes, reabertura, aba mínima, abertura direta de Rotinas e restauração dos padrões nas duas prévias. Os dois testes Rust passaram em bancada isolada. O executável de testes do Tauri compilou e retornou `0xc0000139` ao iniciar. A execução nas janelas nativas fica pendente.
+
+### Catálogo e ações no cabeçalho do Painel
+
+- Passei **Abrir catálogo** para o menu do Painel. **Descartar**, **Salvar** e o estado do rascunho ficam no cabeçalho, junto de **Configurar Painel**. O editor, o Mapa e as configurações usam as mesmas ações. Removi a faixa acima da lista de páginas e atualizei o mockup.
+- **Conferido:** TypeScript, build Vite, renderer compilado no Edge com IPC simulado e mockup via `file://`. Verifiquei a abertura do catálogo pelo menu, o rascunho compartilhado, as ações no cabeçalho, seu recolhimento em Pet e Dispositivos, a captura do renderer e o `git diff --check`.
+
+### Navegação lateral do Painel
+
+- Coloquei Páginas, Pet e Dispositivos na coluna esquerda do Painel no app e no mockup. A área selecionada fica à direita. Em janelas estreitas, as opções passam para cima do conteúdo. As configurações usam a largura do módulo com sua própria navegação.
+- **Conferido:** build Vite e navegação no Edge no renderer compilado e no mockup. Verifiquei a posição das três seções em 760, 960 e 1366 px no app, o espaço das Configurações e as larguras de 320 a 1366 px no mockup. Conferi a captura e o `git diff --check`.
+
+### Painel unificado no Tokibi Desktop
+
+- A janela principal passou a usar **Painel → Páginas, Pet e Dispositivos**. Mantive o editor 12×6, as prévias, o Mapa e o catálogo de 133 itens no mesmo controlador do Hub. **Configurar Painel** abre Geral, Atalhos, Regras, Webhooks e Avançado na moldura do módulo. O rascunho acompanha a navegação e os controles continuam usando o contrato de `hub-config-v1.json`.
+- Agrupei os acessos ao Android, à conexão da placa e ao ESP32 Deck em **Dispositivos**. **Pet** dá acesso às duas experiências existentes e reaproveita a mesma instância do Deck. Os controles Música, Foco e Relógio, inclusive o atalho da janela nativa da barra, passaram a apontar para **Barra de tarefas → Widgets da barra**.
+- **Conferido:** `npm.cmd run check`, build Vite das duas entradas e renderer compilado no Edge com IPC simulado. Verifiquei a moldura e as rotas, o catálogo de 133 itens, a grade, as duas prévias, a conservação do rascunho entre páginas, catálogo e configurações, o envio de Salvar ao comando existente, Descartar, o atalho de edição de atalhos, Pet, Deck, Android, a seção de widgets da barra e a ausência de rolagem horizontal da janela em 760, 960 e 1366 px. Conferi as capturas e o `git diff --check`. A execução com IPC nativo, dispositivo Android e placa física fica para validação integrada.
+
+### Acesso local às configurações do Painel
+
+- Mudei o acesso do preview para o botão **Configurar Painel**, no cabeçalho do módulo ao lado das ações da página. A tela de configurações mantém **Painel** ativo na moldura e devolve o foco ao botão de origem ao voltar. Atualizei o mapa da reorganização e o índice de prévias.
+- **Conferido:** no Edge via `file://`, o botão abre **Geral** a partir de Páginas, Pet e Dispositivos, com retorno à seção anterior e foco no controle de origem. Conferi as cinco larguras do preview, a nova captura e o `git diff --check`.
+
+### Configurações do Painel no mockup
+
+- Estendi o preview existente do Painel com a engrenagem **Configurações** e as áreas **Geral**, **Atalhos**, **Regras**, **Webhooks** e **Avançado**. A página Atalhos continua no editor e oferece acesso à configuração. A gravação do rótulo de exemplo aparece na página e a volta da engrenagem recupera a seção de origem.
+- Atualizei o mapa de reorganização e o índice de prévias com a distribuição proposta dos controles. As configurações e as ações de teste são dados da sessão do mockup.
+- **Conferido:** navegação entre as cinco áreas no Edge via `file://`, salvar e descartar, edição do atalho e seu retorno à página, validação de JSON, notificação simulada e fluxo anterior do Painel. Conferi as larguras de 320, 390, 760, 900 e 1366 px e o `git diff --check`.
+
+### Mockup do Painel para Mobile e ESP32 Deck
+
+- Criei `previews/painel-tokibi/painel-tokibi-preview.html` com uma entrada **Painel** e três áreas internas, **Páginas**, **Pet** e **Dispositivos**. O catálogo edita a mesma página de exemplo nos dois visores. A prévia do Deck alterna entre o layout proposto e o resumo atual de **Do PC**. As ações de cuidado atualizam o mesmo Pet de exemplo e o estado acompanha a troca de visor.
+- Atualizei o mapa de reorganização com o destino de Widgets, Gadgets, Pets, ESP32 Deck e Widgets da barra, a capacidade atual do Android e da ES3C35P e as etapas para compartilhar páginas e progresso do Pet. Atualizei o índice local de prévias e abri uma exceção no Git para o HTML do mockup.
+- **Conferido:** no Edge via `file://`, busca, criação de página, inclusão, remoção, ordem, salvar e descartar o rascunho, os seis cartões do resumo, proporção 480×320 do visor do Deck, ações locais do Pet e troca de seção e visor. Conferi a cena local, as capturas, 320, 390, 760, 900 e 1366 px, os links da proposta e o `git diff --check`. Esta entrega registra e simula a proposta de interface.
+
+### Seleção do boot da ES3C35P
+
+- Restaurei o pacote original de 48 quadros a partir da cópia conferida com o blob de `fe8842d`. O CMake seleciona esse pacote quando a animação está ligada. A opção `TOKIBI_BOOT_SUCCUBUS=ON` seleciona o arquivo local de 80 quadros, com erro de configuração se faltar o pacote ou se a animação estiver desligada.
+- O empacotador da Succubus usa o exportador deste checkout por padrão e recusa o caminho do pacote original. Registrei o fluxo no README da ES3C35P, no inventário de ferramentas, no mapa de reorganização, no glossário, na revisão de segurança, no roteiro e no changelog 0.1.0.
+- **Conferido:** build ESP-IDF 5.4.5 do Deck com o original, depois com a Succubus e novamente com o original na mesma pasta. Cada binário continha somente os bytes do pacote selecionado. Conferi a estrutura e a descompactação de todos os quadros dos dois pacotes, as mensagens das duas configurações inválidas, a proteção do caminho no empacotador, as referências e o `git diff --check`. A execução na placa ficou pendente.
+
+### Inventário dos exportadores de arte do Windows e da ES3C35P
+
+- Documentei em `tools/README.md` as fontes e saídas que o Desktop carrega, os binários embutidos no firmware, os packs locais da partição pet e as bancadas de revisão. Atualizei o mapa de reorganização e o README da ES3C35P com os dados atuais do boot e da partição.
+- O `tokibi_boot.tkb` embutido pelo build, no checkout e no `HEAD`, tem os mesmos bytes da variante local da Succubus, com 80 quadros. No checkout irmão `tokibi-dock-ai`, localizei os insumos do boot original e do Hub e confirmei que o binário original coincide com o blob de `fe8842d`. A seleção da variante padrão e os termos de distribuição ficaram pendentes.
+- **Conferido:** perfis e arquivos do CMake, consumidores no frontend, exclusões do Git, cabeçalhos e tamanhos dos binários, hashes das variantes de boot e as 32 entradas do Bloodmoon no pacote, no manifesto e nos atlas PNG. Validei os links locais novos e `git diff --check`. A rodada foi documental e não incluiu exportação, build nem gravação em placa.
+
+### Validação de integração e fontes do Notch no Git
+
+- Compilei o receptor C++ do firmware em bancada no Windows com MSVC e cJSON e rodei os pacotes sintéticos do Core Rust. O receptor leu página, agentes e pedidos e devolveu as duas decisões esperadas. A COM3 foi identificada como Espressif, mas o Windows negou a abertura para leitura passiva. A inspeção da janela nativa do Tokibi não recebeu aprovação da ferramenta.
+- Conferi a assinatura v2 do APK Android 0.1.7 e comparei os dois APKs locais e os 18 arquivos de frontend com o Mobile embutido no Desktop. Os APKs são idênticos e os arquivos de frontend coincidem nas três cópias. O ADB não encontrou um aparelho.
+- Corrigi o `.gitignore` para incluir somente as três fontes do Top Notch importadas pelo Vite. A compilação com os arquivos elegíveis ao Git falhou antes, pela ausência das fontes, e passou depois na cópia de validação. O HTML e os recursos foram preservados. O índice agora identifica os planos e fichas locais, e corrigi os caminhos dos três cenários no README Windows.
+- **Conferido:** `npm run check`, build Vite das duas entradas na cópia, teste de protocolo Rust/C++ em bancada, assinatura e conteúdo do APK, regras de exclusão do Git e `git diff --check`. O teste em placa e aparelho reais e os cliques nas janelas nativas seguem pendentes.
+
+### Revisão de Gadgets, ESP32 Deck, Pets e Notches
+
+- Mapeei em `docs/reorganizacao-do-tokibi.md` o caminho do rascunho de Gadgets e Widgets até o Hub salvo, o APK/web mobile e o visor ESP32-S3. O mapa registra a página ativa em memória, a página inicial gravada e quais formatos o firmware da ES3C35P renderiza.
+- Separei no Deck os controles de prévia da conexão real e adicionei **Abrir dispositivos em Gadgets**, que abre **Geral → Dispositivos** com o mesmo painel e rascunho. Em Gadgets, a escolha de formato passou a indicar que **Estado compacto** atende o visor da ES3C35P e que a seleção vale para o envio manual.
+- Identifiquei os estados de Pets, Deck, placa e as leituras da barra, além das preferências compartilhadas pelos dois Notches. Em `deck-pet.ts`, **Próxima fase** conserva o XP da Succubus na última forma. Os testes que afetam o progresso salvo agora estão identificados no Deck. Atualizei o glossário e o changelog 0.1.0.
+- **Conferido:** TypeScript Windows e mobile, bundle final Vite, 81 testes do `tokibi-core`, links do mapa e `git diff --check`. Com estado simulado, verifiquei o alvo Dispositivos, a preservação do painel e do rascunho e o avanço de fase com proteção do último nível. O funcionamento com APK, placa física e janelas nativas fica pendente de teste integrado.
+
+### Tela Rotinas e acesso pelo Notch
+
+- Adicionei **Rotinas** à janela principal. A agenda local permite selecionar o dia, adicionar, editar, concluir e remover tarefas. **Usar no assistente** preenche um rascunho. O envio exige ação explícita na tela do Windows-Use.
+- A tela mostra a configuração do provedor, permite alternar entre Chat e Tarefa no Windows e acompanha execução, aprovação e cancelamento pelos comandos existentes do agente. **Configurar agente** abre a seção correspondente em Ajustes.
+- Top Notch e Taskbar Notch abrem a nova tela pelo atalho **Abrir Rotinas no Tokibi**. Atualizei o mapa, o glossário, a documentação de segurança e o changelog 0.1.0. Os módulos principais ficam em `apps/windows/frontend/src/components/routines-module.ts` e `routines-agent.ts`.
+- **Conferido:** `npm.cmd run check`, build do Vite com o contorno de `realpath` na unidade H:, `cargo check --offline --locked` numa cópia de validação em C: com a mesma versão do Tauri, navegação e capabilities no código, links locais e `git diff --check`. Com elementos e IPC simulados, conferi datas, edição, reabertura, conclusão, remoção, falha de gravação, preenchimento do rascunho, envio, aprovação, cancelamento e origem do atalho. O sidecar real e o clique no atalho nas janelas nativas ficaram pendentes de teste.
+
+### Pet na barra e mapa das superfícies conectadas
+
+- Em `apps/windows/frontend/index.html`, movi **Mostrar pet na barra** de Widgets da barra para **Barra de tarefas → Pet**. O interruptor segue ligado à preferência `taskbarPet`. Registrei o novo endereço no changelog 0.1.0.
+- Em `docs/reorganizacao-do-tokibi.md`, documentei Gadgets como editor do painel mobile e origem das páginas compatíveis enviadas ao ESP32-S3. A revisão conjunta agora inclui Widgets, Pets, Barra de tarefas, Top Notch e Taskbar Notch junto ao Deck e Gadgets, com atenção aos controles de placa e às simulações.
+- **Conferido:** `npm.cmd run check`, bundle final do Vite com o contorno de `realpath` na unidade H:, presença de um único interruptor Pet na Barra de tarefas, as três opções de Widgets da barra e os links locais do mapa. A checagem foi feita no código e no bundle. O comportamento na barra nativa fica pendente de teste.
+
+### Primeira rodada de reorganização do Tokibi
+
+- Cadastrei `skills/tokibi-reorganizacao/SKILL.md` no `AGENTS.md` para as próximas reformulações. O mapa em `docs/reorganizacao-do-tokibi.md` registra as responsabilidades das pastas, o destino dos controles e a revisão pendente de Gadgets, ESP32 Deck e do acervo local. Corrigi os links do índice de documentação e incluí o mapa no README.
+- Dividi a engrenagem em Ambientes, Notch, Agente Windows-Use e Dados e privacidade. O atalho global foi movido para Ajustes → Notch, com link para a aba Notch. Removi o rodapé repetido de apresentação e o selo geral de salvamento. A navegação alterna os painéis montados e os controles continuam ligados às preferências existentes.
+- Reuni os controladores em `apps/windows/frontend/src/settings/`, atualizei os imports das janelas e registrei a mudança no glossário e no changelog 0.1.0.
+- **Conferido:** `npm.cmd run check`, bundle final do Vite com o contorno de `realpath` na unidade H:, validador da skill, links locais do mapa/índice e as quatro rotas do controlador em Node com elementos simulados. Conferi também a unicidade dos IDs e as relações entre botões e painéis no HTML. O Edge headless não iniciou a sessão de teste neste ambiente. A janela instalada e o registro nativo do atalho seguem sem verificação nesta rodada.
+
+## 2026-12-14
+
+### Mapa de widgets — revisão de proporções
+
+- Centralizei o mostrador analógico e a legenda como um conjunto. O diâmetro acompanha o espaço útil do cartão e, na grade, o mostrador continua aparecendo quando há espaço para os dois. No cenário conferido a 1280 px, o SVG do Relógio analógico em Enquadrado passou de 118 para 159 px.
+- Ajustei o medidor em anel, os relógios mundiais e os controles de mídia do Mapa. A altura do cartão define quantas linhas aparecem nas listas da Steam. O Botão grande quebra o aviso de configuração e as barras de Progresso do tempo mantêm os rótulos dentro da área em alturas menores.
+- **Conferido:** `npm.cmd run check` e build Vite com o contorno de `realpath` na unidade H:. No Edge, examinei 5.320 renderizações em janelas de 320, 390, 900 e 1280 px, nos três modos e nas duas fontes da prévia. A verificação final de limites não sinalizou texto fora dos cartões. A evidência geométrica e as capturas ficam em `target/tokibi-widget-map/`.
+
+### Mapa de widgets — integração no aplicativo
+
+- Movi o Mapa para **Widgets → Mapa de widgets**, ao lado de **Widgets da barra**. Em Gadgets, o atalho **Abrir catálogo** leva ao Mapa. O controlador compartilhado conserva a página ativa, os rascunhos, a validação de espaço e o fluxo de salvar/descartar.
+- O frontend usa o catálogo oficial, a cápsula do Notch sobre a Enseada, a grade 12×6 e o visor 480×320. Os três modos usam fundos sólidos, onze tons por função e resumos nas células menores. **Dados do Hub** usa as leituras e amostras dos renderizadores existentes. **Eventos de exemplo** oferece a composição aprovada, a reprodução local e o histórico dos últimos eventos.
+- Atualizei o changelog da versão 0.1.0 em desenvolvimento. A operação continua pelos mesmos comandos nomeados do Hub e o modo de exemplo fica em memória.
+- **Conferido:** `npm.cmd run check` passou. O Vite compilou com o contorno local de `realpath` na unidade H: e manteve o aviso de tamanho de bundle. No Edge com o renderer compilado, conferi 1.330 combinações de widget, modo, tamanho e fonte, navegação, filtros, opções, inserção no rascunho de Gadgets e reprodução de eventos, sem exceções JavaScript. Usei o visor simulado para ESP32-S3 e o rascunho local do navegador para a inserção. As capturas estão em `target/tokibi-widget-map/`.
+
+### Mapa de widgets — cartões com fundo sólido
+
+- A prévia usa grafite sólido nos cartões, miniaturas, resumos da grade e blocos da Home. Os realces continuam nas bordas, leituras, gráficos e controles. Conferi os fundos renderizados dos 133 widgets nos três modos no Edge e inspecionei as capturas de OBS e Cotas de IA.
+
+### Mapa de widgets — cores por função
+
+- Atribuí 11 tons aos 133 widgets em `previews/tokibi-widget-map/`. O realce acompanha o widget dentro da cápsula do Notch, na grade 12×6, no visor ESP32-S3, na miniatura e na Home simulada. Os controles do Mapa usam a paleta da interface do Tokibi.
+- O player usa violeta, relógios e clima usam azuis, a gravação do OBS usa coral e a leitura de áudio usa verde-água. Onde há séries paralelas, anéis de cota, medidores e canais de áudio podem usar cores diferentes com rótulos próprios.
+- Conferi no Edge a correspondência dos tons de todo o catálogo com os três modos, a prévia em 390 px, o estado de gravação, a Home e o contraste dos acentos sobre os fundos usados nos cartões. Inspecionei as capturas do OBS, do player, do calendário e de cotas no visor compacto.
+
+### Mapa de widgets — legibilidade e eventos simulados
+
+- Em `previews/tokibi-widget-map/`, revisei a tipografia e a distribuição das leituras, listas, gráficos e controles. As células pequenas da grade passam a usar um resumo com espaço próprio. Usei as capturas de referência para as hierarquias do Relógio, do Calendário e de Sol e Lua.
+- A faixa **Eventos de exemplo** reproduz automaticamente atualizações locais do widget selecionado, com pausa, avanço manual e histórico das três últimas ocorrências. As leituras usam um relógio de demonstração em comum entre visores. Os eventos cobrem, entre outros, cenas e gravação do OBS, faixa e pausa do player, calendário, clima, métricas e sessões de IA. A reprodução fica suspensa fora da aba visível do Mapa.
+- Conferi no Edge 665 combinações de widget, modo e tamanho em cada largura de 320, 390, 900 e 1280 px. A inspeção geométrica não encontrou elementos examinados fora dos cartões após os ajustes. Conferi também o avanço manual, a reprodução automática, o histórico, o calendário, o player, o OBS e a Home simulada. As capturas ficam em `target/tokibi-widget-map/`.
+
+## 2026-12-13
+
+### Mapa de widgets — revisão com o design do Notch
+
+- Em `previews/tokibi-widget-map/`, refiz a moldura, a navegação e os 133 cartões com os tons, segmentos e superfícies do Notch do Tokibi. A bancada destaca a prévia à esquerda, com categorias no topo e catálogo à direita.
+- O modo Enquadrado usa a cápsula expansível com cantos côncavos sobre a Enseada do Sonho. A grade 12×6 destaca os eixos ocupados e o visor ESP32-S3 usa a mesma linguagem visual com controles maiores. OBS ganhou indicação de gravação e medidor de áudio no padrão Notch. O player usa progresso dourado e ações circulares.
+- Conferi a arte da Enseada contra a usada na prévia do Notch e inspecionei as capturas atualizadas. No Edge, exercitei a cápsula compacta e aberta, o OBS, a pausa do player, a ocupação da grade, os filtros e a Home. As 665 renderizações terminaram sem exceções JavaScript. Larguras conferidas em 320, 390, 900 e 1280 px.
+
+### Mapa de widgets — mockup navegável
+
+- Em `previews/tokibi-widget-map/`, o Mapa entra em **Widgets**, ao lado de **Widgets da barra**. **Gadgets** apresenta um atalho para o novo endereço. A entrega é uma proposta HTML local.
+- O mockup usa os 133 registros do catálogo, com composições por função, dados de exemplo, miniaturas, busca sem distinção de acentos e filtros por categoria e onda. Inclui prévias **Enquadrado**, **Tela 12×6** e **ESP32-S3**, tamanhos padrão/mínimo, detalhes de dependências e montagem simulada da página Home com verificação de espaço.
+- Conferi a abertura direta do HTML e os fluxos de navegação, busca, filtros, controles do OBS e adição/remoção no Edge headless. Renderizei 665 combinações de widget, modo e tamanho sem exceções JavaScript. O modo ESP32-S3 mostrou 130 prévias e indicou os três widgets catalogados como ideais para a tela 12×6. Conferi o layout em 320, 390, 900 e 1280 px e inspecionei as capturas.
+
+### 2026-12-11 - Regra persistente de changelog por versão
+- Atualizei `AGENTS.md`, `docs/openbot-prompt-mestre.md` e `CHANGELOG.md` para exigir uma entrada do changelog na mesma entrega de cada mudança funcional do app, sempre associada à versão vigente nos manifestos.
+- Versão vigente conferida: `0.1.0` nos dois manifestos Windows. A seção atual ficou como `[0.1.0] - Em desenvolvimento`; versões e datas de publicação só entram quando confirmadas.
+- **Conferido:** instruções e changelog relidos após a edição. Não rodei build/testes porque a tarefa foi somente documental.
+
+### 2026-12-11 - CHANGELOG inicial para acompanhar releases
+- Criado `CHANGELOG.md` com seção “Em desenvolvimento”, resumo e instrução para registrar cada versão com data de publicação. O app Windows está configurado como `0.1.0`, mas não encontrei tag de release; não atribuí versões nem datas retroativas.
+- O registro inicial inclui os hooks Codex opt-in, a estimativa de atividade recente do OpenBot e as mudanças recentes da Succubus no Deck/barra, usando o histórico disponível.
+- **Conferido:** `CHANGELOG.md` foi relido após a gravação; o diário foi atualizado sem alterar seu conteúdo anterior. Não rodei build/testes por ser uma mudança documental.
+
+### 2026-12-11 - Atividade recente de agentes OpenBot no ESP32 Deck
+- **Leitor local** (`apps/windows/src-tauri/src/platform/windows/openbot_adapter.rs`): consulta somente nomes de pastas e metadados `modified` dos `.jsonl` em `~/.claude/projects`; nunca abre conteúdo. O vínculo usa o sufixo `-<ID do agente>`. Limites: janela de 45 s, até 1.024 pastas e 64 arquivos por pasta, com prazo cooperativo de 300 ms por rodada (uma chamada de filesystem pode excedê-lo). O leitor não persiste nem registra nome, caminho ou data; mantém só um booleano. Prioridade: pedido pendente (`Wait`) > atividade recente (`Work`) > parado (`Idle`). É estimativa, não prova de trabalho ou conclusão.
+- **Deck**: `agent_deck.rs` aceita `Work` como “atividade recente”; a faixa e `docs/seguranca/gadgets-hub.md` qualificam a falta de vínculo como resultado observado. Não há filtro explícito por provedor. No scan real relatado, 1/3 agentes estava ativo; Codex sem pasta vinculada permaneceu em “esperando/parado” nessa observação. Barcos e hooks foram preservados. A placa já entende `work`, sem firmware novo. Também mudou `apps/windows/frontend/src/components/deck-module.ts`.
+- **Revisão**: Katrynne aprovou com ressalva de precisão. Após Nora conferir a correção no arquivo final, Katrynne manteve a aprovação; ela declarou que não releu o texto final.
+- **Checks reexecutados por Katrynne**: `cargo test --manifest-path crates/tokibi-core/Cargo.toml` (76/76), `cargo check --manifest-path apps/windows/src-tauri/Cargo.toml`, `npm run check` e `npm run build` passaram. O build reportou duas imagens do lago não resolvidas e chunks acima de 500 kB.
+- **Relatos de Trevisan não reexecutados na revisão**: 11 testes isolados do leitor passaram; o scan real levou ~0,5 ms e marcou 1/3 ativo. Após corrigir o texto, Trevisan reexecutou somente `cargo check` e `npm run check`.
+- **Não validado**: janela real do app, placa física, leitor ligado com o app rodando e binário de testes de `src-tauri` (não abriu neste PC).
+
 ### ESP32 Deck: navegação em duas camadas limpas
 - Grupos (Agentes/Companions/Placa/Ajustes) viraram texto com sublinhado dourado, sem caixa; o status ficou numa etiqueta à direita.
 - O chip do agente e o contador do canto direito saíram (a aba Agentes e o painel da página já mostram); sobrou só o botão de exemplo.
@@ -788,3 +1040,35 @@ Registro cronológico persistente das alterações diárias da aplicação (mais
 - **Imp, o mascote da Succubus (app e placa)**: o Imp do Hell Asset Pack (folha 640x320, quadros de 64x64; uso as tiras de voo, zombar e alerta, 20 quadros, 21 cores) voa ao lado dela. Escolhas do Bryan: papel "voa por perto"; avisa dos agentes, ajuda no Brincar, reage ao toque, provoca e conversa; app e placa. Comportamento: paira do lado do centro da tela (segue com suavização, vagueia um pouco, olha para onde voa e, parado, para ela); dormindo fica baixo, escurecido e do lado oposto aos Zzz; agente esperando/erro: asas abertas e balão fixo que abre a Enseada ao tocar (saiu o aviso do balão dela); Brincar: voa até cada chama nova, comemora acertos, "Dourada!", comenta o resultado, e fica no canto direito para não cobrir o painel de pontos; toque: zomba e fala (5 seguidos rendem bronca); fala espontânea a cada 20-50 s sem pisar nas dela (ela espera por ele e ele por ela). Tamanho: 3x como a Succubus (o Imp tem metade da altura dela). Arte comprada, fora do Git: original em `assets/imp/`, gerado por `tools/gen_imp.py` (`public/pets/imp.png` e `main/pet_imp.inc`, ambos ignorados); sem o `.inc` a placa compila sem o Imp. Conferido: render do host da placa (normal, toque, alerta, jogo, fim, sono; no máximo 14 textos de 40), toque no aviso devolve "abrir agentes", 16 falas em 10 min simulados, `g++ -Wall -Wextra` limpo (c++17 e c++23 com `-Werror=format-truncation`), compila sem os `.inc`, `pet_screen.cpp` compila, `tsc` estrito e Chromium (normal, toque, alerta, jogo, fim, sono) sem erros de página. Não validado: tempo de resposta na placa real (o Imp acrescenta ~1000 retângulos por quadro) e o visual no aparelho.
 - **XP da brincadeira não aparecia na barra**: o Brincar/comer/dormir davam 300 a ~1500 XP fixos, mas um nível ~16 pede ~109 mil, então a barra quase não andava (e a reserva de cuidados, 3000 +7/min, acabava em 3 jogos, aí vinha "+0 XP"). Agora a reserva continua em "pontos de cuidado" (anti-fazenda), mas o XP real escala com o nível: pontos × (XP do nível ÷ 20000), mínimo 1 (nível 15, 15 pontos: +5480 XP, ~6% do nível). Sem reserva o balão diz "Sem XP: cansada/descansando". Placa (`care_gain`) e app (`careGain`) iguais. Conferido: teste de host (6 jogos seguidos: 6%, 6%, 3%, 0...), `g++` c++17/c++23 limpo, `tsc` estrito e Chromium (tokens subiram ao fim do jogo, sem erros).
 - **Curva de XP mais suave**: cada nível pedia 18% a mais que o anterior (nível 40 = ~31 milhões de XP). Bryan escolheu ~8 milhões: agora são 14% (`need(L) = 50000 · 1.14^(L-1)`, app e placa iguais). Referências: nível 10 = 163 mil, 20 = 603 mil, 30 = 2,2 milhões, 40 = 8,3 milhões. O XP guardado não muda, só o nível calculado (quem estava no 16 passa para o 20). `need()` na placa agora satura em 4 bilhões (antes o `1.18^98` estourava os 32 bits). Conferido: tabela de níveis, teste de host, `g++` c++17/c++23, `tsc` e Chromium sem erros.
+
+### 2026-12-11 - Pet 5: Succubus única entre o app e a placa
+- Rust: `crates/tokibi-core/src/deck_pet.rs` (pacote 0x07 PC→placa com o estado do pet; leitor do 0x11 placa→PC: `feed`, `play`, `sleep`, `wake`, `pet`, `game` e `hello`). Ligado ao envio USB (`push_esp32_frame` e envio automático) e à thread de leitura serial; comando `deck_pet_exchange` (permitido em `desktop.toml`, registrado em `wallpaper.rs`).
+- App (`deck-app.ts`/`deck-pet.ts`): ponte a cada 0,7 s mesmo com a aba fechada; o pet continua contando tempo (`idleStep`) e aplica o que a placa pede (`fromBoard`).
+- Placa: manda `hello` a cada 3 s enquanto anda sozinha; só se liga ao PC quando ele tem pelo menos o mesmo XP (vale a Succubus de mais XP); o Brincar é jogado na placa e só os pontos vão ao PC (`game`); sem 0x07 por 15 s ela volta a andar sozinha.
+
+### 2026-12-11 - Pet 6: Succubus em cima da barra de tarefas
+- `frontend/src/taskbar-pet.ts` (novo): a Succubus anda em cima da barra do Windows (parado, andar, correr, chicote, vitória, saborear, descanso; dorme e fica fraca como no app). A forma vem do XP salvo pelo ESP32 Deck (`tokibi.deck.pet`); no ovo ela não aparece. Só a barra principal, e só com a barra na borda de baixo.
+- Recorte clicável: só o trecho que ela percorre no passo atual entra no recorte da janela (`taskbar_layout`); fora dele o clique atravessa.
+- Chave **Succubus na barra** na tela da barra de tarefas (Widgets), salva em `taskbarPet` (padrão ligada); o Rust aceita o campo (`Settings.taskbar_pet`, padrão `true`).
+
+### 2026-12-11 - Pet 7: ataques e auras do Bloodmoon na patrulha da Succubus
+- Efeitos do Bloodmoon Grimoire FX Pack (NogitsuneGurl) na Succubus da barra: `frontend/src/taskbar-pet-fx.ts` (novo) carrega `public/pets/succubus/bloodmoon/manifest.json` e uma folha por efeito (4 camadas: ground, behind, front, glow aditivo) e desenha com espelhamento. Arte comprada, **fora do Git**: a pasta é gerada localmente por `python tools/pets/export_bloodmoon_taskbar_fx.py` (lê as duas prévias `succubus-bloodmoon-acoes-preview.html` e `...-auras-preview.html`; 20 efeitos). Sem a pasta ela só anda e posa, como antes.
+- `taskbar-pet.ts`: novos passos na patrulha. Chicote com golpe no alvo à frente (Crimson Claw Slash, Phantom Fang Bite, Brimstone Nova, Bone Spear Eruption, Reaper Scythe Sweep), especial com projétil que voa e explode (Hellfire Bolt, Blood Orb, Spectral Skull) ou Bat Swarm Burst, vitória (Rose Petal Tempest, Crimson Lotus Bloom, Sanguine Chalice Overflow), em chamas (Hellfire Pillar, Boiling Blood) e uma pose com aura por alguns segundos (Nightwing Orbit, Sanguine Vortex, Sanguine Blade Ring + Eye of the Abyss). Liberados por forma: Diaba Morena (nível 20) só golpe, vitória e aura; Roxa (30) ganha o especial; Vermelha (40) ganha tudo. Humana e Humana Diaba continuam sem efeitos. O golpe cai no quadro 5 da animação; o canvas ficou mais alto (108 px nativos) e o recorte clicável só sobe até onde o efeito vai enquanto ele toca.
+- Conferido: `tsc` estrito e Chromium com cada passo forçado (golpe, especial, vitória, aura, chamas): efeitos aparecem no lugar, espelhados para o lado dela, recorte muda por passo, sem erros de página. Não validado: dentro da janela real da barra do Windows.
+
+### 2026-12-11 - Correção: aba ESP32 Deck em branco
+- Causa: a ponte do Pet 5 em `deck-app.ts` usa `isTauri()` e `invoke()`, mas o arquivo não importava `@tauri-apps/api/core` (o `// @ts-nocheck` escondeu o erro); no app dava `ReferenceError` ao montar a aba. Import adicionado.
+
+### 2026-12-11 - Efeitos próprios para cada forma da Succubus e passeio só no trecho dos ícones
+- Os efeitos do Bloodmoon agora existem para as 5 formas, cada uma com seu tema (`FORM_FX` em `taskbar-pet.ts`): Humana (pétalas, velas e lanternas; só golpe leve, sem especial por falta da animação), Humana Diaba vampira (presas, morcegos, Vampiric Aura, Nightwing Orbit), Morena magia de sangue (orbes, Crimson Shield, Blood Rain, Blood Ritual Circle), Roxa necromante (lanças de osso, ceifa, caveira espectral, Soul Wisps, Death Curse, névoa do túmulo, lápides) e Vermelha inferno (Brimstone Nova, Hellfire Bolt, Hellfire Pillar, Infernal Brand, Eye of the Abyss, Cackling Imp Swarm). O exportador (`tools/pets/export_bloodmoon_taskbar_fx.py`) passou de 20 para 32 efeitos; rodar de novo para gerar os novos (arte local, fora do Git).
+- A Succubus não anda mais pela barra inteira: `taskbar-window.ts` passa o trecho dos ícones (do primeiro ao último grupo do Explorer, sem a bandeja) e `taskbar-pet.ts` limita o passeio a ele, com folga nas pontas. Se os ícones mudam de lugar, ela escolhe um passo novo dentro do trecho.
+- Conferido: `tsc` estrito; Chromium com cada forma × cada ação (golpe, especial, vitória, aura, chamas), sem erros; 40 s de passeio com trecho de 400 a 800 px: ela ficou entre 456 e 717, dentro do limite.
+
+### 2026-12-11 - Barra: janela recortada só no que ela desenha e Succubus menor
+- `taskbar-pet.ts`: escala 1 (antes 2), então a Succubus fica com ~60 px de altura. A região clicável deixou de ser um retângulo grande: a cada quadro o canvas é lido (alfa) e viram caixas coladas na Succubus e em cada efeito (`rects()` no lugar de `rect()`); o resto da janela deixa o mouse passar. `taskbar-window.ts` repassa todas as caixas ao Core (até 64). Não validado na janela real do Windows.
+
+### 2026-12-11 - Ações e efeitos por forma também na placa ESP32 (aba do deck e firmware)
+- Tabela de efeitos por forma (`FORM_FX`) movida para `taskbar-pet-fx.ts` e usada pela barra e pela aba ESP32 Deck do app (`deck-pet.ts`). Na aba, a patrulha ganhou golpe com efeito, especial com projétil, vitória, em chamas e aura; o alvo fica a 0,64 da distância da barra (a camada do pet tem 192 px) e ela vira para o lado com espaço.
+- Placa: novo pacote **TKFX1** (`tools/export_bloodmoon_board.py` lê as folhas já geradas em `public/pets/succubus/bloodmoon/` e escreve `firmware/.../pet_pack/bloodmoon.tkfx`, ~0,55 MB, fora do Git). Cada efeito vira 3 camadas indexadas (embaixo = ground+behind, em cima = front, brilho aditivo = glow) com paleta de 255 cores por camada, quadros recortados e zlib por efeito. Fica na partição `pet` em 0x500000 (flash em 0x810000, `tools/flash_pet_pack.ps1` já grava os dois); o firmware abre um efeito na PSRAM só quando toca (cache de 4, `FxPack` em `pet_core.cpp`, inflate com tinfl em `pet_screen.cpp`).
+- `pet_core.cpp`: 5 novos tipos de passo na patrulha (golpe, especial, vitória, chamas, aura; só entram se a forma tem o efeito no pacote), clipe `Especial` (linhas 24 e 25), efeitos desenhados a 2,5x (embaixo antes dela, em cima e brilho depois). Sem o `.tkfx` na flash ela patrulha como antes.
+- Conferido: `g++ -std=c++23 -Wall -Wextra` limpo; teste no PC (zlib) renderizando as 5 formas com cada passo, efeitos no lugar e espelhados; na aba do deck, Chromium com forma × passo, sem erros. **Não validado**: compilação com `idf.py`, flash e desenho na placa real (tempo para abrir o efeito maior, ~660 KB, no ESP32-S3).

@@ -24,6 +24,7 @@ use tokibi_core::agent_approval::{
     approval_broker, encode_permission_clear, encode_permission_request, BrokerEvent, DeckAnswerReader,
 };
 use tokibi_core::agent_deck::deck_board;
+use tokibi_core::deck_pet::{deck_pet, PetEventReader};
 use tokibi_core::esp32_rgb565::build_esp32_wire_packet;
 use tokibi_core::gadgets_hub::{
     lookup_widget_dependency_spec, sanitize_adb_executable_path, sanitize_adb_serial,
@@ -719,6 +720,10 @@ impl GadgetsDeviceBridgeHandle {
         // O deck só entende o estado em JSON; nele segue também o quadro de agentes (pacote 0x06).
         if fmt.trim().eq_ignore_ascii_case("state_json") {
             packet.extend(deck_board().encode_packet(current_unix_epoch_seconds()));
+            // Com o app mandando o estado do pet, segue também o pacote 0x07 (a placa passa ao modo conectado).
+            if let Some(pet) = deck_pet().encode_packet() {
+                packet.extend(pet);
+            }
         }
         let packet_bytes = u32::try_from(packet.len()).unwrap_or(u32::MAX);
 
@@ -1887,6 +1892,7 @@ impl DeckSerialLink {
 fn deck_link_read_loop(handle: &SharedSerialHandle, stop: &AtomicBool, alive: &AtomicBool) {
     use windows::Win32::Storage::FileSystem::ReadFile;
     let mut reader = DeckAnswerReader::new();
+    let mut pet_reader = PetEventReader::new();
     let mut buf = [0u8; 256];
     while !stop.load(Ordering::SeqCst) {
         let mut read = 0u32;
@@ -1899,6 +1905,10 @@ fn deck_link_read_loop(handle: &SharedSerialHandle, stop: &AtomicBool, alive: &A
             for answer in reader.feed(&buf[..read as usize]) {
                 // Resposta de pedido já expirado ou cancelado é ignorada pelo broker.
                 let _ = approval_broker().answer(answer.id, answer.decision);
+            }
+            // Toques e `hello` do pet (pacote 0x11): ficam na fila até o app buscar.
+            for event in pet_reader.feed(&buf[..read as usize]) {
+                deck_pet().push_event(event);
             }
         }
     }

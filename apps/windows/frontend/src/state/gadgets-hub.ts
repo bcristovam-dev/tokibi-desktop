@@ -1442,12 +1442,16 @@ export function reorderArrayItem<T>(items: T[], fromIdx: number, toIdx: number):
  * @param page Página destino (entrada).
  * @param prefW Largura preferida em células (entrada).
  * @param prefH Altura preferida em células (entrada).
+ * @param minW Menor largura que ainda comporta o widget (entrada).
+ * @param minH Menor altura que ainda comporta o widget (entrada).
  * @returns Primeiro retângulo disponível sem colisão ou `null` se toda a grade estiver tomada.
  */
 export function findFreeGridSlot(
   page: { widgets: ReadonlyArray<{ id: string; col: number; row: number; w: number; h: number }> },
   prefW: number,
   prefH: number,
+  minW = 1,
+  minH = 1,
 ): { col: number; row: number; w: number; h: number } | null {
   const candidates: Array<[number, number]> = [
     [prefW, prefH],
@@ -1458,11 +1462,13 @@ export function findFreeGridSlot(
     [Math.min(prefW, 3), 1],
     [2, 1],
     [1, 1],
+    [minW, minH],
   ];
   // Tenta tamanhos decrescentes do topo esquerdo ao canto inferior direito até encontrar vaga livre.
   for (let c = 0; c < candidates.length; c += 1) {
     const cw = Math.max(1, Math.min(GADGETS_GRID_COLS, candidates[c][0]));
     const ch = Math.max(1, Math.min(GADGETS_GRID_ROWS, candidates[c][1]));
+    if (cw < minW || ch < minH) continue;
     for (let row = 0; row <= GADGETS_GRID_ROWS - ch; row += 1) {
       for (let col = 0; col <= GADGETS_GRID_COLS - cw; col += 1) {
         const rect = { col, row, w: cw, h: ch };

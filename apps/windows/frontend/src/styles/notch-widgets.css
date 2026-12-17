@@ -1,0 +1,361 @@
+.notch-catalog-widgets:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr));
+  align-content: start;
+  gap: 10px;
+  max-height: 450px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #696478 transparent;
+  padding: 2px 4px 5px;
+}
+
+html[data-taskbar-panel] .notch-catalog-widgets:not([hidden]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: 418px;
+}
+
+html[data-taskbar-panel] .notch-catalog-widgets > :only-child { grid-column: 1 / -1; }
+
+.notch-widget-card {
+  --widget-color: #f5cb8a;
+  --widget-surface: #101012;
+  container: notch-widget / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #ffffff16;
+  border-radius: 16px;
+  background: var(--widget-surface);
+  color: #f7f6f3;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.notch-widget-card[hidden], .notch-widget-card [hidden] { display: none; }
+.notch-widget-card :is(h3, p, dl, dd) { margin: 0; overflow-wrap: anywhere; }
+.notch-widget-title { color: var(--widget-color); font-size: 12px; line-height: 1.3; font-weight: 700; }
+.notch-widget-body, .notch-widget-copy, .notch-widget-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.notch-widget-body {
+  flex: 1;
+  align-content: center;
+  align-items: center;
+  gap: 8px;
+}
+.notch-widget-copy { gap: 4px; }
+.notch-widget-footer { gap: 6px; }
+.notch-widget-footer:not(:has(> :not([hidden]):not(p:empty))) { display: none; }
+.notch-widget-value {
+  font-size: clamp(24px, 17cqi, 38px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.03;
+  letter-spacing: -.047em;
+  overflow-wrap: anywhere;
+}
+.notch-widget-detail, .notch-widget-extra { color: #d0d4df; font-size: 11px; line-height: 1.4; white-space: pre-line; }
+.notch-widget-card :is(.notch-widget-value, .notch-widget-detail, .notch-widget-extra, .notch-widget-forecast):empty { display: none; }
+.notch-widget-action {
+  justify-self: start;
+  align-self: center;
+  min-height: 25px;
+  margin-top: 2px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--widget-color) 45%, transparent);
+  border-radius: 12px;
+  background: #ffffff0a;
+  color: #fff5e8;
+  font-size: 11px;
+  cursor: pointer;
+}
+.notch-widget-action:focus-visible { outline: 2px solid var(--widget-color); outline-offset: 2px; }
+.notch-widget-track, .notch-widget-forecast-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--widget-color) 0 var(--fill, 0%), #ffffff22 var(--fill, 0%) 100%);
+}
+.notch-widget-readout, .notch-widget-media-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  color: #d0d4df;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Relógios usam o horário em destaque, com superfícies próprias para o mostrador e os fusos. */
+.notch-widget-card[data-widget="clock"] {
+  position: relative;
+  min-height: 136px;
+}
+.notch-widget-card[data-widget="clock"][data-night] { --widget-color: #c9b8ff; }
+.notch-widget-card[data-widget="clock"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 132px;
+  height: 132px;
+  inset: -39px -12px auto auto;
+  border: 1px solid color-mix(in srgb, var(--widget-color) 32%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 15px #ffffff0a, 0 0 0 31px #ffffff06;
+}
+.notch-widget-time { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; }
+.notch-widget-card[data-widget="clock"] .notch-widget-value { font-size: clamp(34px, 24cqi, 58px); }
+.notch-widget-seconds {
+  color: var(--widget-color);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.notch-widget-card[data-widget="analog"] {
+  --widget-color: #f1ce99;
+}
+.notch-widget-card[data-widget="analog"] .notch-widget-value { font-size: clamp(18px, 13cqi, 29px); }
+.notch-widget-card:is([data-widget="analog"], [data-widget="progress"]) .notch-widget-body,
+.notch-widget-card[data-widget="weather"] .notch-widget-body:has(.notch-widget-weather-icon:not(:empty)) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .56fr);
+}
+.notch-widget-dial {
+  position: relative;
+  justify-self: end;
+  width: min(100%, 91px);
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, var(--widget-color) 62%, #241e20);
+  border-radius: 50%;
+  background: repeating-conic-gradient(from -1deg, #cfba96 0 2deg, #19191b 2deg 30deg);
+  box-shadow: inset 0 0 0 3px var(--widget-surface), 0 5px 14px #0007;
+}
+.notch-widget-dial::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f6d6a1 0 3px, var(--widget-surface) 4px);
+}
+.notch-widget-dial i {
+  position: absolute;
+  bottom: 50%;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 37%;
+  background: #f9e6c4;
+  border-radius: 2px;
+  transform: rotate(var(--angle));
+  transform-origin: bottom;
+}
+.notch-widget-dial i:first-child { height: 27%; width: 3px; }
+.notch-widget-dial i:last-child { width: 1px; background: #f29f73; }
+.notch-widget-card[data-widget="worldclock"] { --widget-color: #b6bdff; }
+.notch-widget-zones {
+  display: grid;
+  font-size: 12px;
+}
+.notch-widget-zone { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 5px 0; }
+.notch-widget-zone + .notch-widget-zone { border-top: 1px solid #ffffff13; }
+.notch-widget-zones dt { color: #d1d4e6; }
+.notch-widget-zones dd { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* Calendário e progresso têm escalas próprias em vez de repetir o cartão numérico. */
+.notch-widget-card[data-widget="calendar"] { --widget-color: #ffa5af; }
+.notch-widget-card[data-widget="calendar"] .notch-widget-value { font-size: clamp(17px, 10cqi, 22px); }
+.notch-widget-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; font-size: 11px; text-align: center; }
+.notch-widget-month span { padding: 2px 0; border-radius: 5px; color: #f3e6e9; }
+.notch-widget-month span[data-today] { color: #2b121a; background: var(--widget-color); font-weight: 750; }
+.notch-widget-month span[data-weekday] { color: #d0a3ac; font-size: clamp(8px, 5cqi, 10px); }
+.notch-widget-card[data-widget="progress"] {
+  --widget-color: #86eed2;
+}
+.notch-widget-progress-ring {
+  justify-self: end;
+  width: min(100%, 70px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--widget-surface) 76%, transparent 77%),
+    conic-gradient(var(--widget-color) var(--fill, 0%), #ffffff22 var(--fill, 0%));
+}
+
+/* A família de clima usa a arte do Tokibi e dá espaço para trajetórias e previsões. */
+.notch-widget-card[data-widget="weather"] {
+  --widget-color: #b4ddff;
+}
+.notch-widget-card[data-widget="weather"][data-night] { --widget-color: #c1ccff; }
+.notch-widget-card[data-widget="weather"]:has(.notch-widget-weather-icon:not(:empty)) .notch-widget-value { font-size: clamp(28px, 21cqi, 45px); }
+.notch-widget-card[data-widget="weather"] .notch-widget-value { font-size: clamp(20px, 12cqi, 25px); }
+.notch-widget-weather-icon {
+  justify-self: end;
+  width: min(100%, 96px);
+  aspect-ratio: 1;
+}
+.notch-widget-weather-icon:empty { display: none; }
+.notch-widget-weather-icon svg, .notch-widget-forecast-icon svg { width: 100%; height: 100%; display: block; }
+.notch-widget-card[data-widget="forecast"] { --widget-color: #9dddf7; }
+.notch-widget-card[data-widget="forecast"] .notch-widget-value { font-size: clamp(17px, 11cqi, 23px); letter-spacing: -.025em; }
+.notch-widget-forecast { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.notch-widget-forecast-day {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px 2px;
+  border-radius: 7px;
+  background: #ffffff0a;
+  font-size: 10px;
+}
+.notch-widget-forecast-day > span:first-child { color: #c4d8e8; }
+.notch-widget-forecast-icon { display: block; width: 29px; height: 29px; }
+.notch-widget-forecast-bar { width: 75%; height: 3px; }
+.notch-widget-forecast-readings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 4px;
+  max-width: 100%;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.notch-widget-forecast-low { color: #a7b9cc; }
+
+.notch-widget-card[data-widget="sun"] { --widget-color: #ffd099; }
+.notch-widget-card[data-widget="sun"][data-night] { --widget-color: #d5c6fd; }
+.notch-widget-card[data-widget="sun"] .notch-widget-value { font-size: clamp(17px, 11cqi, 23px); }
+.notch-widget-solar {
+  position: relative;
+  height: clamp(38px, 23cqi, 54px);
+  overflow: hidden;
+  border-bottom: 1px solid #ffffff42;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at 40% 105%, color-mix(in srgb, var(--widget-color) 24%, transparent), transparent 72%);
+}
+.notch-widget-solar::before {
+  content: "";
+  position: absolute;
+  inset: 18% 8% -62%;
+  border: 1px dashed #ffdeb97f;
+  border-radius: 50%;
+}
+.notch-widget-solar i { position: absolute; border-radius: 50%; }
+.notch-widget-sun {
+  width: 13px;
+  height: 13px;
+  left: var(--solar-x, 8%);
+  bottom: var(--solar-y, 10%);
+  transform: translate(-50%, 50%);
+  background: #ffe6ac;
+  box-shadow: 0 0 16px #ffbd74c9;
+}
+.notch-widget-moon {
+  width: 21px;
+  height: 21px;
+  right: 20%;
+  top: 13%;
+  box-shadow: inset 5px -4px 0 #e0d5ff, -3px 3px 13px #bdadfc54;
+}
+.notch-widget-solar:not([data-night]) .notch-widget-moon, .notch-widget-solar[data-night] .notch-widget-sun { display: none; }
+.notch-widget-solar-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.notch-widget-solar-times div:last-child { text-align: end; }
+.notch-widget-solar-times dt { color: #d0d4df; font-size: 10px; }
+.notch-widget-solar-times dd { margin-top: 2px; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* Mídia reutiliza a capa da sessão e limita o tamanho do título ao recorte. */
+.notch-widget-card[data-widget="media"] {
+  --widget-color: #fbc2a8;
+}
+.notch-widget-card[data-widget="media"] .notch-widget-body:has(.notch-widget-cover:not([hidden])) {
+  grid-template-columns: minmax(0, .42fr) minmax(0, 1fr);
+}
+.notch-widget-card[data-widget="media"] .notch-widget-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: clamp(16px, 10cqi, 22px);
+  line-height: 1.18;
+  letter-spacing: -.022em;
+}
+.notch-widget-card[data-widget="media"] .notch-widget-detail:not(:empty) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.notch-widget-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 84px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid #ffffff25;
+  border-radius: 12px;
+  background: repeating-radial-gradient(circle, #18181a 0 3px, #28282b 4px 5px);
+  color: #ffe0b0;
+  font-size: 26px;
+  box-shadow: 0 5px 14px #0006;
+}
+.notch-widget-cover img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.notch-widget-media-controls .notch-widget-action { margin-inline-start: auto; }
+
+.notch-widget-card[data-widget="stat-cpu"] { --widget-color: #67e3b7; }
+.notch-widget-card[data-widget="stat-gpu"] { --widget-color: #c1ee86; }
+.notch-widget-card[data-widget="stat-ram"] { --widget-color: #b7acff; }
+.notch-widget-card[data-widget="stat-network"] { --widget-color: #f7c470; }
+.notch-widget-card[data-widget="stat-network"] .notch-widget-body:has(.notch-widget-transmit:not([hidden])) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.notch-widget-card[data-widget="stat-network"] .notch-widget-value { font-size: clamp(14px, 9cqi, 22px); }
+.notch-widget-transmit { padding-inline-start: 8px; border-inline-start: 1px solid #ffffff1c; }
+.notch-widget-chart {
+  width: 100%;
+  height: clamp(30px, 18cqi, 49px);
+  border-bottom: 1px solid #ffffff27;
+  background: repeating-linear-gradient(0deg, #ffffff0c 0 1px, transparent 1px 11px);
+}
+
+@container notch-widget (max-width: 165px) {
+  .notch-widget-forecast { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 430px) {
+  html[data-taskbar-panel] .notch-catalog-widgets:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* As abas personalizadas reproduzem as posições e medidas gravadas na grade 12×6. */
+html .notch-catalog-widgets[data-page-grid]:not([hidden]),
+html[data-taskbar-panel] .notch-catalog-widgets[data-page-grid]:not([hidden]) {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(6, 54px);
+  gap: 6px;
+}
+.notch-catalog-widgets[data-page-grid] .notch-widget-card {
+  min-height: 0;
+  gap: 4px;
+  padding: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.notch-catalog-widgets[data-page-grid] .notch-widget-body { flex: 1 0 auto; }
+.notch-catalog-widgets[data-page-grid] .notch-widget-chart { height: clamp(20px, 12cqi, 42px); }
+.notch-catalog-widgets [data-widget-rows="2"] .notch-widget-value { font-size: clamp(17px, 13cqi, 26px); }
+.notch-catalog-widgets [data-widget-rows="2"][data-widget="clock"] .notch-widget-value { font-size: clamp(26px, 20cqi, 42px); }
+.notch-catalog-widgets [data-widget-rows="2"] .notch-widget-chart { height: 23px; }
+.notch-catalog-widgets [data-widget-rows="2"] .notch-widget-dial { width: min(100%, 63px); }
+.notch-catalog-widgets [data-widget-rows="2"] .notch-widget-progress-ring { width: min(100%, 47px); }
+.notch-widget-page-empty { grid-area: 1 / 1 / -1 / -1; align-self: center; text-align: center; color: #d0d4df; font-size: 13px; }
+
+html[data-top-overlay]:not([data-taskbar-panel]) .dynamic-notch[data-state="open"][data-widget-page] { --surface-width: 820px; }
+.dynamic-notch[data-state="open"] .module-nav[data-custom-pages] {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.module-nav[data-custom-pages] .nav-tab { flex: none; }
+.module-nav .notch-custom-tab .nav-label { display: block; max-width: 88px; overflow: hidden; opacity: 1; white-space: nowrap; text-overflow: ellipsis; }
+.module-nav .notch-custom-tab { padding-inline: 7px; }
+.module-nav .notch-custom-tab .notch-custom-tab-icon { fill: currentColor; stroke: none; flex: none; }

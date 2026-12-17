@@ -34,15 +34,17 @@ npm run build
 
 `npm run tauri:dev` compila o helper com o SDK .NET e inicia Vite/Tauri. Na tela **Ambientes**, escolha um cenário e use **Ativar no desktop**. A interface confirma a ativação quando a cena está pronta e a janela do host foi encaixada no desktop.
 
+Quando o terminal mostra `VITE … ready`, o servidor da interface já está pronto. Em seguida, o Tauri compila o aplicativo com Cargo. `npm run dev` e `npm run build` carregam a configuração do Vite diretamente e recorrem ao resolvedor padrão de caminhos do Node se a API nativa do Windows recusar a unidade do projeto.
+
 ### Executar junto com o Tokibi Dock
 
 No modo de desenvolvimento, o Desktop usa `http://127.0.0.1:1430` e o Dock usa `http://127.0.0.1:1420`. Se o Desktop ainda estiver aberto por uma sessão antiga iniciada na porta `1420`, encerre essa sessão e execute `npm run tauri:dev` de novo em cada projeto. Os instaladores usam os arquivos embarcados e não dependem dessas portas.
 
-Escolha **Santuário das Águas Azuis** para ver o primeiro cenário pintado de cima. Os reflexos da água continuam em ciclos independentes. **Reduzir movimento** conserva a pintura estática. Consulte a [ficha do cenário](../../docs/cenario-santuario-das-aguas-azuis.md) para os limites de renderização e a origem da arte.
+Escolha **Santuário das Águas Azuis** para ver o primeiro cenário pintado de cima. Os reflexos da água continuam em ciclos independentes. **Reduzir movimento** conserva a pintura estática. A ficha no acervo local descreve os limites de renderização e a origem da arte. [Santuário das Águas Azuis](../../docs/outros/cenario-santuario-das-aguas-azuis.md)
 
-O Santuário e o [Claustro do Eclipse](../../docs/cenario-claustro-do-eclipse.md) oferecem arte até QHD (2560 × 1440) no monitor principal. Até 1920 × 1080, o wallpaper usa o arquivo menor. A resolução do canvas de animação tem o mesmo limite nas duas opções.
+O Santuário e o Claustro do Eclipse oferecem arte até QHD (2560 × 1440) no monitor principal. Até 1920 × 1080, o wallpaper usa o arquivo menor. A resolução do canvas de animação tem o mesmo limite nas duas opções. [Ficha local do Claustro do Eclipse](../../docs/outros/cenario-claustro-do-eclipse.md)
 
-A [Enseada do Sonho](../../docs/plano-cenario-enseada-do-sonho.md) também oferece arte até QHD. A canoa deriva e balança, com sombra e ondas na popa. **Reduzir movimento** mostra a pintura estática.
+A Enseada do Sonho também oferece arte até QHD. A canoa deriva e balança, com sombra e ondas na popa. **Reduzir movimento** mostra a pintura estática. [Ficha local da Enseada do Sonho](../../docs/outros/plano-cenario-enseada-do-sonho.md)
 
 Na Enseada, os grupos de ícones acompanham o contorno do terreno em terra firme e formam nuvens sobre a água. Abra **Ver área de trabalho** para experimentar na prévia.
 

@@ -1133,3 +1133,20 @@ Registre ao final do arquivo uma entrada resumida quando precisar transferir con
 
 - A coluna lateral recebeu uma cápsula quadrada com destaque ao abrir, atalhos agrupados abaixo e versões compactas dos widgets opcionais. O painel mantém a âncora no atalho e abre para dentro da tela, com uma folga de 4 px.
 - TypeScript, Vite e o build Windows passaram. O renderer foi conferido no Edge com geometria de 48 px para as duas bordas. A conferência no Explorer esbarrou na falha de medição dos botões nativos antes de carregar o widget.
+
+## 2026-12-14 — Mapa de widgets no Desktop
+
+- **Widgets → Mapa de widgets** abre o catálogo de 133 itens. O atalho **Abrir catálogo** em Gadgets usa o mesmo painel, com rascunho e página ativa compartilhados. **Eventos de exemplo** é uma fonte local distinta das leituras do Hub.
+- O renderer foi compilado e conferido no Edge nos três modos. A execução do aplicativo com o backend e o uso de uma placa física ficam para validação no Windows.
+- A revisão de proporções ajustou o relógio analógico, os medidores e as listas densas do Mapa. A inspeção geométrica do renderer compilado cobriu as duas fontes em quatro larguras de janela.
+
+## 2026-12-15 — Widgets nos Notches
+
+- **Notch → Editar abas → Widgets do Painel** salva os cartões compatíveis separadamente para o Top Notch e o Taskbar Notch. **Ver na prévia** abre a composição. O Android segue em **Painel → Páginas**, com a grade 12×6.
+- A prévia no Edge, os checks do Desktop e Mobile e a compilação do Tauri passaram. Falta conferir as janelas nativas do Windows com o app recompilado. Os arquivos e o roteiro conferido estão no [diário](dev_diary.md).
+
+## 2026-12-16 — Abas personalizadas do Notch
+
+- **Notch → Editar abas → Nova aba** abre a grade 12×6 na superfície selecionada. Salvar aplica a composição e abre sua prévia. A escolha da aba inicial e a ordem continuam na lista **Editar abas**.
+- O contrato de abas personalizadas é passado pelos comandos nativos existentes. As páginas Android continuam usando a configuração do Hub. As verificações da rodada estão no [diário](dev_diary.md#2026-12-16).
+- O campo **Ícone da aba** usa o catálogo Material local em `notch-page-icons.ts`. A escolha acompanha a página nos dois Notches. Abas antigas recebem o símbolo Painel.

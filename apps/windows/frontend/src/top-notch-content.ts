@@ -2,6 +2,13 @@ import dockPreview from "../../../../previews/tokibi-notch/tokibi-top-notch-prev
 import calendarStyles from "../../../../previews/tokibi-notch/tokibi-notch-calendar.css?raw";
 import weatherIcons from "../../../../previews/tokibi-notch/tokibi-weather-icons.js?raw";
 import motionRuntimeScript from "../../node_modules/motion/dist/motion.js?raw";
+import widgetStyles from "./styles/notch-widgets.css?raw";
+import widgetCards from "./notch-widget-cards.js?raw";
+import materialIcons from "./icons/material-icons.svg?raw";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { notchWidgetLabel, parseNotchWidgets, type NotchWidgetId } from "./settings/notch-widgets";
+import type { NotchPage } from "./settings/notch-pages";
+import { isNotchPageIcon } from "./settings/notch-page-icons";
 
 import taskbarPanelStyles from "./styles/taskbar-notch-panel.css?raw";
 
@@ -23,11 +30,21 @@ export function parseTopNotchPresentation(value: unknown): TopNotchPresentation 
   return value === "auto" || value === "compact" || value === "hover" || value === "open" ? value : undefined;
 }
 
+// Incorpora os símbolos compilados no documento opaco, onde o sprite externo não pode ser carregado.
+const pageIconSymbols = [...materialIcons.matchAll(/<symbol id="([a-z0-9-]+)"[\s\S]*?<\/symbol>/g)]
+  .filter(([, id]) => isNotchPageIcon(id))
+  .map(([markup, id]) => markup.replace(`id="${id}"`, `id="notch-material-${id}"`))
+  .join("");
+
 /** Documento compartilhado pela bancada e pela janela, sem acesso às APIs do Tokibi. */
 export const TOP_NOTCH_DOCUMENT = dockPreview
   // A página avulsa lê os arquivos vizinhos. O iframe opaco recebe os mesmos recursos no documento.
   .replace('<link rel="stylesheet" href="./tokibi-notch-calendar.css">', () => `<style>${calendarStyles}</style>`)
   .replace('<script src="./tokibi-weather-icons.js"></script>', () => `<script>${motionRuntimeScript}</script><script>${weatherIcons}</script>`)
+  .replace('<link rel="stylesheet" href="../../apps/windows/frontend/src/styles/notch-widgets.css">', () => `<style>${widgetStyles}</style>`)
+  .replace('<script src="../../apps/windows/frontend/src/notch-widget-cards.js"></script>', () => `<script>${widgetCards}</script>`)
+  .replace('<!-- Símbolos Material incorporados pelo Tokibi. -->', () =>
+    `<svg id="notch-page-icons" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">${pageIconSymbols}</svg>`)
   .replace('<html lang="pt-BR">', '<html lang="pt-BR" data-top-overlay>')
   .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`);
 
@@ -43,10 +60,27 @@ interface TopNotchConfiguration {
   enabled: boolean;
   presentation: TopNotchPresentation;
   module: string;
+  tabs?: readonly string[];
+  widgets?: readonly NotchWidgetId[];
+  pages?: readonly NotchPage[];
+  widgetUpdates?: boolean;
+  focusModule?: string;
 }
 
 /** A visibilidade acompanha toda mensagem, mesmo quando apenas o estado ou módulo muda. */
 type TopNotchChanges = Pick<TopNotchConfiguration, "enabled"> & Partial<TopNotchConfiguration>;
+
+let metricsRead: Promise<unknown> | undefined;
+let metricsReadAt = 0;
+
+/** Compartilha uma leitura curta do Core entre os recortes da mesma bancada. */
+function readWidgetMetrics(): Promise<unknown> {
+  if (!metricsRead || Date.now() - metricsReadAt >= 4_000) {
+    metricsReadAt = Date.now();
+    metricsRead = invoke("top_notch_widget_metrics").catch(() => null);
+  }
+  return metricsRead;
+}
 
 /**
  * Aceita apenas a geometria associada à configuração atual do recorte.
@@ -69,18 +103,19 @@ function readTopNotchLayout(event: MessageEvent, frame: HTMLIFrameElement, revis
  * Mantém um único documento para aplicar estados em tempo real e retém a seleção até o recorte estar pronto.
  * @param frame Iframe isolado pertencente à bancada ou à janela nativa.
  * @param onLayout Callback que recebe apenas medidas da configuração mais recente.
- * @param liveMedia Configuração das janelas nativas. Reenvia a mídia e permite adaptar o documento à borda inferior.
+ * @param liveMedia Configuração da janela. Reenvia mídia, adapta o painel inferior e pode instalar o atalho para Rotinas.
  * @returns Função para aplicar uma seleção completa ou enviar apenas os campos alterados.
  */
 export function mountTopNotchFrame(
   frame: HTMLIFrameElement,
   onLayout: (layout: TopNotchLayout) => void,
-  liveMedia?: { onReady: () => void; taskbar?: boolean },
+  liveMedia?: { onReady: () => void; taskbar?: boolean; routinesShortcut?: boolean },
 ) {
   let ready = false;
   let loaded = false;
   let revision = 0;
   let configuration: TopNotchConfiguration | undefined;
+  let nextMetricsReadAt = 0;
 
   /** Sincroniza a última seleção após o carregamento e o sinal de prontidão do iframe. */
   function syncFrame(): void {
@@ -94,7 +129,12 @@ export function mountTopNotchFrame(
    * @param selection Campos que o documento deve aplicar em tempo real.
    */
   function send(selection: TopNotchChanges): void {
-    frame.contentWindow?.postMessage({ type: "tokibi-top-notch-config", revision: ++revision, ...selection }, "*");
+    const widgets = selection.widgets?.map((id) => ({ id, label: notchWidgetLabel(id) }));
+    const pages = selection.pages?.map((page) => ({
+      ...page,
+      widgets: page.widgets.map((placement) => ({ ...placement, label: notchWidgetLabel(placement.widget) })),
+    }));
+    frame.contentWindow?.postMessage({ type: "tokibi-top-notch-config", revision: ++revision, ...selection, widgets, pages }, "*");
   }
 
   // Aguarda tanto o listener do recorte quanto o fim da navegação para enviar ao documento correto.
@@ -109,15 +149,45 @@ export function mountTopNotchFrame(
       syncFrame();
       return;
     }
+    if (event.data?.type === "tokibi-notch-widget-metrics-request" && isTauri() &&
+        Date.now() >= nextMetricsReadAt && configuration?.enabled && configuration.widgetUpdates !== false &&
+        document.visibilityState === "visible" &&
+        (configuration.tabs?.includes("widgets") && configuration.widgets?.some((id) => id.startsWith("stat-")) ||
+          configuration.pages?.some((page) => configuration?.tabs?.includes(page.id) &&
+            page.widgets.some(({ widget }) => widget.startsWith("stat-"))))) {
+      nextMetricsReadAt = Date.now() + 4_000;
+      void readWidgetMetrics().then((payload) => {
+        if (configuration?.enabled && configuration.widgetUpdates !== false && document.visibilityState === "visible") {
+          frame.contentWindow?.postMessage({ type: "tokibi-notch-widget-metrics", payload }, "*");
+        }
+      });
+      return;
+    }
     const layout = readTopNotchLayout(event, frame, revision);
     if (layout && configuration?.enabled) onLayout(layout);
   });
-  const document = liveMedia
+  let markup = liveMedia
     ? TOP_NOTCH_DOCUMENT.replace("data-top-overlay>", liveMedia.taskbar
       ? "data-top-overlay data-live-media data-taskbar-panel>"
       : "data-top-overlay data-live-media>")
     : TOP_NOTCH_DOCUMENT;
-  frame.srcdoc = liveMedia?.taskbar ? document.replace("</head>", `<style>
+  if (liveMedia?.routinesShortcut) {
+    markup = markup.replace("</body>", `<script>
+      // O Notch delega apenas a abertura da página Rotinas à janela hospedeira.
+      const routinesPanel = document.querySelector("#panel-routines");
+      if (routinesPanel) {
+        const shortcut = document.createElement("button");
+        shortcut.type = "button";
+        shortcut.className = "routines-pinned-chip";
+        shortcut.textContent = "Abrir Rotinas no Tokibi";
+        shortcut.addEventListener("click", () => {
+          window.parent.postMessage({ type: "tokibi-agent-open-routines" }, "*");
+        });
+        routinesPanel.append(shortcut);
+      }
+    </script></body>`);
+  }
+  frame.srcdoc = liveMedia?.taskbar ? markup.replace("</head>", `<style>
     :root { --taskbar-notch-content-width: ${TASKBAR_NOTCH_CONTENT_WIDTH}px; }
     ${taskbarPanelStyles}
   </style></head>`).replace("</body>", `
@@ -142,7 +212,7 @@ export function mountTopNotchFrame(
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && !event.defaultPrevented) dismissTaskbarNotch();
       });
-    </script></body>`) : document;
+    </script></body>`) : markup;
 
   /**
    * Guarda a seleção completa para a inicialização e envia só a alteração se o recorte já responde.
@@ -150,7 +220,7 @@ export function mountTopNotchFrame(
    * @param changes Alterações a aplicar ao documento atual, incluindo enabled quando houver mudança de visibilidade.
    */
   return function update(selection: TopNotchConfiguration, changes: TopNotchChanges = selection): void {
-    configuration = selection;
+    configuration = { ...selection, widgets: parseNotchWidgets(selection.widgets) };
     if (loaded && ready) send(changes);
   };
 }

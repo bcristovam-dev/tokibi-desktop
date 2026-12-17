@@ -14,6 +14,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "miniz.h"
 #include "pet_core.h"
 
 extern const uint8_t pet_lago_0_start[] asm("_binary_pet_lago_0_rgb565_start");
@@ -28,6 +29,7 @@ constexpr int kSrcW = 160, kSrcH = 107;           ///< Cenário em arte original
 constexpr uint32_t kGoldLight = 0xF3D58A;
 constexpr uint32_t kPetPartitionSubtype = 0x40;
 constexpr size_t kMaxMap = 6u * 1024 * 1024;
+constexpr size_t kFxOffset = 0x500000;   ///< Onde tools/flash_pet_pack.ps1 grava o bloodmoon.tkfx dentro da partição (depois do pacote da Succubus).
 constexpr uint32_t kTickMs = 66;   ///< ~15 quadros por segundo; o quadro inteiro é pesado.
 
 struct Ui {
@@ -41,6 +43,8 @@ struct Ui {
     bool ok{}, visible{};
     uint32_t revision{UINT32_MAX};
     uint32_t last_energy_ms{};
+    uint32_t last_hello_ms{};   ///< Último "hello" enviado ao PC (a cada 3 s enquanto a placa anda sozinha).
+    bool linked{};              ///< Ligada ao PC: o estado é dele (ele tem pelo menos o mesmo XP que a placa).
     int64_t cost_us{};
     int cost_n{};
     void (*go_lake)(){};
@@ -124,6 +128,20 @@ const lv_font_t *font_for(int size)
     return size >= 28 ? &lv_font_montserrat_28 : size >= 20 ? &lv_font_montserrat_20 : &lv_font_montserrat_14;
 }
 
+/// Abre um bloco zlib dos efeitos (o tinfl é grande demais para a pilha, então fica na RAM interna só durante a chamada).
+bool fx_inflate(const uint8_t *src, size_t n, uint8_t *dst, size_t cap)
+{
+    auto *dec = static_cast<tinfl_decompressor *>(heap_caps_calloc(1, sizeof(tinfl_decompressor), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (!dec) return false;
+    tinfl_init(dec);
+    size_t in = n, out = cap;
+    const auto status = tinfl_decompress(dec, src, &in, dst, dst, &out, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+    heap_caps_free(dec);
+    return status == TINFL_STATUS_DONE && in == n && out == cap;
+}
+void *fx_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
+void fx_free(void *p) { heap_caps_free(p); }
+
 /// Mapeia a partição "pet" no espaço de endereços e abre o pacote da Succubus.
 bool open_pack()
 {
@@ -144,6 +162,9 @@ bool open_pack()
         ESP_LOGW(kTag, "event=pack_invalid");   // pacote antigo (sem as linhas de Ações) ou corrompido
         return false;
     }
+    // Efeitos do Bloodmoon (opcionais): sem o bloodmoon.tkfx na flash ela patrulha só com as animações.
+    if (size > kFxOffset) ui.pet.set_fx(static_cast<const uint8_t *>(ptr) + kFxOffset, size - kFxOffset, fx_inflate, fx_alloc, fx_free);
+    ESP_LOGI(kTag, "event=fx_pack ok=%d", ui.pet.fx_ok() ? 1 : 0);
     return true;
 }
 
@@ -159,7 +180,7 @@ void send(pet::Command c)
 {
     switch (c) {
     case pet::Command::Feed: dock_send_pet_command("feed", ui.pet.command_arg()); break;
-    case pet::Command::Play: dock_send_pet_command("play"); break;
+    case pet::Command::Play: break;   // o Brincar é jogado aqui; só o fim dele ("game") vai ao PC
     case pet::Command::Sleep: dock_send_pet_command("sleep"); break;
     case pet::Command::Wake: dock_send_pet_command("wake"); break;
     case pet::Command::Pet: dock_send_pet_command("pet"); break;
@@ -210,17 +231,34 @@ void sync_labels()
 
 void tick(lv_timer_t *)
 {
-    if (!ui.ok || !ui.visible) return;
+    if (!ui.ok) return;
     const uint32_t now = lv_tick_get();
     // Estáticos: a pilha da tarefa do LVGL é pequena e estas estruturas são grandes.
     static PetState remote;
     static DockSnapshot snap;
     static AgentsState agents;
     remote = PetState{};
+    // Uma só Succubus: com o PC mandando o estado, vale a de mais XP. Se a da placa tem mais, ela não se liga e avisa o PC
+    // ("hello"); o app adota o estado dela e passa a mandar o mesmo XP, aí sim ela se liga. Roda também fora desta página.
+    const bool raw_remote = latest_pet_state(remote);
+    if (!raw_remote) {
+        ui.linked = false;
+        ui.revision = UINT32_MAX;   // ao religar, o estado do PC é aplicado de novo
+    } else if (!ui.linked && remote.tokens >= ui.pet.state().tokens) {
+        ui.linked = true;
+    }
+    if (!ui.linked && now - ui.last_hello_ms >= 3000) {
+        ui.last_hello_ms = now;
+        const pet::State &own = ui.pet.state();
+        dock_send_pet_hello(own.tokens, own.hearts, own.joy, own.energy, own.coins, own.sleep);
+    }
+    if (!ui.visible) return;
     snap = DockSnapshot{};
     const bool have_snap = latest_dock_snapshot(snap);
-    const bool have_remote = latest_pet_state(remote);
+    const bool have_remote = ui.linked;
     ui.pet.set_remote(have_remote);
+    int game_score = 0;
+    if (ui.pet.take_game_report(game_score)) dock_send_pet_command("game", game_score);
     if (have_remote) {
         if (remote.revision != ui.revision) {
             ui.revision = remote.revision;

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Mapa de widgets · Tokibi Desktop</title>
+  <link rel="stylesheet" href="widget-map.css">
+  <script src="catalog.js" defer></script>
+  <script src="widget-designs.js" defer></script>
+  <script src="widget-signals.js" defer></script>
+  <script src="widget-map.js" defer></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">T</span><span>Tokibi <small>DESKTOP</small></span></div>
+      <nav aria-label="Módulos do Tokibi" class="appnav">
+        <button data-view="widgets" aria-current="page"><span aria-hidden="true">▦</span> Widgets</button>
+        <button data-view="gadgets"><span aria-hidden="true">▯</span> Gadgets</button>
+      </nav>
+      <button class="about-open" type="button" id="open-about" aria-label="Sobre a prévia"><span aria-hidden="true">ⓘ</span><b>Sobre a prévia</b></button>
+    </div>
+  </header>
+  <main class="page">
+    <div id="widget-view">
+      <nav class="sections" aria-label="Áreas de Widgets">
+        <button data-view="widgets" aria-current="page">Mapa de widgets</button>
+        <button data-view="taskbar">Widgets da barra</button>
+      </nav>
+      <div id="map-view">
+        <header class="page-title">
+          <div><h1>Mapa de widgets</h1><p>Compare os formatos e monte sua página Home.</p></div>
+          <button class="collection" type="button" data-view="collection"><span aria-hidden="true">▤</span> Minha página <output id="collection-count">0</output></button>
+        </header>
+        <nav class="category-panel" aria-label="Categorias do mapa"><div id="categories"></div></nav>
+        <div class="studio">
+          <section class="catalog-panel" aria-label="Catálogo de widgets">
+            <div class="catalog-tools">
+              <div class="catalog-title"><h2>Catálogo</h2><span id="results" role="status"></span></div>
+              <label class="search"><span aria-hidden="true"></span><input type="search" id="search" placeholder="Buscar widgets…" aria-label="Buscar widgets"><kbd title="Atalho de busca">/</kbd></label>
+              <label class="filter"><span class="sr-only">Onda de desenvolvimento</span><select id="wave"><option value="">Todas as ondas</option><option>Onda 1</option><option>Onda 2</option><option>Onda 3</option><option>Opt-in</option></select></label>
+            </div>
+            <div id="catalog-list" class="catalog-list"></div>
+          </section>
+          <section id="inspector" class="inspector" aria-label="Pré-visualização do widget"></section>
+        </div>
+      </div>
+      <section id="taskbar-view" class="secondary-view" hidden>
+        <header class="page-title"><div><h1>Widgets da barra</h1><p>Escolha os controles compactos da barra de tarefas.</p></div></header>
+        <div class="secondary-list">
+          <label><span><b>Música</b><small>Faixa e controles de reprodução</small></span><input type="checkbox" checked></label>
+          <label><span><b>Foco</b><small>Ciclos de concentração</small></span><input type="checkbox" checked></label>
+          <label><span><b>Relógio</b><small>Hora e data</small></span><input type="checkbox"></label>
+          <label><span><b>Succubus na barra</b><small>Companion na barra de tarefas</small></span><input type="checkbox" checked></label>
+        </div>
+      </section>
+    </div>
+    <section id="gadgets-view" class="secondary-view" hidden>
+      <header class="page-title"><div><h1>Gadgets</h1><p>Organize as páginas e conexões dos seus painéis.</p></div></header>
+      <div class="gadget-areas"><span>Páginas</span><span>Atalhos</span><span>Regras</span><span>Webhooks</span><span>Geral</span><span>Avançado</span></div>
+      <div class="route-card"><div><h2>Procura o catálogo?</h2><p>O Mapa agora fica no módulo Widgets.</p></div><button class="primary" data-view="widgets">Abrir Mapa de widgets <span aria-hidden="true">↗</span></button></div>
+    </section>
+  </main>
+  <dialog id="about" aria-labelledby="about-title">
+    <form method="dialog" class="dialog-head"><h2 id="about-title">Sobre a prévia</h2><button class="icon-button" aria-label="Fechar">×</button></form>
+    <p>Abra <code>widget-map-preview.html</code> no navegador a partir do repositório. Atualizado em 14 de dezembro de 2026.</p>
+    <ol class="flow" aria-label="Fluxo proposto"><li>Widgets</li><li>Mapa de widgets</li><li>Escolher widget</li><li>Comparar os formatos</li><li>Adicionar à página</li></ol>
+    <p>As dimensões, categorias e compatibilidade vêm do catálogo real. Os eventos de exemplo são gerados neste navegador. Use Pausar ou Próximo evento para acompanhar a reação do widget.</p>
+    <details><summary>Origem no Tokibi Desktop</summary><ul><li><code>apps/windows/frontend/index.html</code></li><li><code>apps/windows/frontend/src/state/gadgets-hub-catalog.ts</code></li><li><code>apps/windows/frontend/src/components/gadgets-hub-sections.ts</code></li><li><code>apps/windows/frontend/src/components/gadgets-hub-live-preview.ts</code></li><li><code>apps/windows/frontend/src/styles/frame.css</code></li><li><code>apps/windows/frontend/src/styles/notch-settings.css</code></li><li><code>apps/windows/frontend/src/styles/taskbar-notch-panel.css</code></li></ul></details>
+  </dialog>
+  <dialog id="collection" aria-labelledby="collection-title">
+    <form method="dialog" class="dialog-head"><h2 id="collection-title">Minha página · Home</h2><button class="icon-button" aria-label="Fechar">×</button></form>
+    <div id="collection-content"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+  <noscript>Ative o JavaScript do navegador para visualizar o mapa interativo.</noscript>
+</body>
+</html>

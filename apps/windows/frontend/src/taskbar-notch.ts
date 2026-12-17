@@ -3,14 +3,18 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { animate } from "motion";
 import { isTokibiMotionReduced } from "./components/tokibi-motion";
-import { DEFAULT_NOTCH_PREFERENCES, type NotchPreferences } from "./notch-settings";
+import { DEFAULT_NOTCH_PREFERENCES, taskbarNotchPreferences, type TaskbarNotchPreferences } from "./settings/notch-settings";
+import { notchPanelId, parseVisibleNotchTabs } from "./settings/notch-tabs";
+import { parseNotchWidgets } from "./settings/notch-widgets";
+import { parseNotchPages } from "./settings/notch-pages";
 import { mountTopNotchFrame, TASKBAR_NOTCH_FRAME_WIDTH } from "./top-notch-content";
 import { createTaskbarCapsule, parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "./notch-media";
 import { setupTopNotchWeather } from "./top-notch-weather";
 import { setupTopNotchAgent } from "./top-notch-agent";
 
 /** Ajustes do Notch que a janela principal aplica à barra. */
-type Preferences = Pick<NotchPreferences, "bottomEnabled" | "bottomMode" | "bottomPosition" | "initialModule">;
+type Preferences = TaskbarNotchPreferences;
+const DEFAULT_BOTTOM_PREFERENCES = taskbarNotchPreferences(DEFAULT_NOTCH_PREFERENCES);
 
 /**
  * Acopla o resumo de mídia do Windows ao mesmo painel usado pelo Top Notch.
@@ -38,7 +42,7 @@ export function mountTaskbarNotch(
   frame.hidden = true;
   host.append(frame);
 
-  let preferences: Preferences = DEFAULT_NOTCH_PREFERENCES;
+  let preferences: Preferences = DEFAULT_BOTTOM_PREFERENCES;
   let media: TopNotchMediaSnapshot | undefined;
   let started = false;
   let pinned = false;
@@ -144,7 +148,7 @@ export function mountTaskbarNotch(
     positionPanel();
     queueLayout();
     queueSettledLayout();
-  }, { onReady: sendMedia, taskbar: true });
+  }, { onReady: sendMedia, taskbar: true, routinesShortcut: true });
   setupTopNotchWeather(frame, () => panelOpen);
   setupTopNotchAgent(frame, {
     enabled: () => preferences.bottomEnabled,
@@ -166,11 +170,17 @@ export function mountTaskbarNotch(
 
   /** Aplica visibilidade e módulo inicial, inclusive quando a primeira abertura ocorre após a configuração. */
   function configure(): void {
-    const { initialModule } = preferences;
+    const widgets = parseNotchWidgets(preferences.widgets);
+    const pages = parseNotchPages(preferences.pages);
+    const tabs = parseVisibleNotchTabs(preferences.visibleTabs, widgets.length > 0, pages);
+    const initialModule = tabs.includes(preferences.initialModule) ? preferences.initialModule : tabs[0];
     const selection = {
       enabled: panelOpen,
       presentation: "open" as const,
-      module: initialModule === "developer" ? "dev" : initialModule,
+      module: notchPanelId(initialModule),
+      tabs: tabs.map(notchPanelId),
+      widgets,
+      pages,
     };
     // O painel compartilhado aplica o módulo apenas quando a preferência muda.
     configurePanel(selection);
@@ -348,7 +358,7 @@ export function mountTaskbarNotch(
      */
     sync(next: Preferences | undefined, gapWidth: number, width: number, splitRange?: [number, number]): void {
       const previous = preferences;
-      preferences = next ?? DEFAULT_NOTCH_PREFERENCES;
+      preferences = next ?? DEFAULT_BOTTOM_PREFERENCES;
       viewportWidth = width;
       const lateral = host.dataset.edge === "left" || host.dataset.edge === "right";
       const splitAvailable = Boolean(splitRange && splitRange[1] - splitRange[0] >= 172);
@@ -375,7 +385,10 @@ export function mountTaskbarNotch(
         started = true;
         configure();
         void startMedia();
-      } else if (previous.initialModule !== preferences.initialModule) {
+      } else if (previous.initialModule !== preferences.initialModule ||
+                 previous.visibleTabs?.join("|") !== preferences.visibleTabs?.join("|") ||
+                 previous.widgets?.join("|") !== preferences.widgets?.join("|") ||
+                 JSON.stringify(previous.pages) !== JSON.stringify(preferences.pages)) {
         configure();
       }
       if (started && !previous.bottomEnabled && preferences.bottomEnabled) void refreshMedia();

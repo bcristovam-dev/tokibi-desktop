@@ -47,6 +47,8 @@ QueueHandle_t perm_inbox;
 QueueHandle_t agents_inbox;
 QueueHandle_t pet_inbox;
 PetState pet_state{};  ///< Último estado do pet aceito; só a tarefa USB escreve.
+std::atomic<int64_t> pet_rx_us{0};  ///< Quando o último pacote 0x07 chegou (mesmo repetido); o PC reenvia a cada ~1,5 s.
+constexpr int64_t kPetLinkTimeoutUs = 15'000'000;  ///< Sem 0x07 por este tempo, o PC sumiu e a placa volta a andar sozinha.
 AgentsState agents_state{};  ///< Último quadro de agentes aceito; só a tarefa USB escreve.
 PermState perm{};  ///< Fila local mantida somente pela tarefa USB; a tela recebe cópias.
 std::atomic<DockReceiverState> state{DockReceiverState::Starting};
@@ -295,6 +297,7 @@ bool publish_pet(const cJSON *root)
     next.ai = static_cast<uint8_t>(bounded_int(root, "a", 0, 3, 0));
     next.scene = static_cast<uint8_t>(bounded_int(root, "s", 0, 2, 0));
     next.sleep = static_cast<uint8_t>(bounded_int(root, "z", 0, 1, 0));
+    pet_rx_us.store(esp_timer_get_time());
     next.revision = pet_state.revision;
     if (pet_state.revision != 0 && std::memcmp(&next, &pet_state, sizeof(next)) == 0) return true;
     next.revision = pet_state.revision + 1;
@@ -480,7 +483,8 @@ bool latest_agents_state(AgentsState &state)
 /// @param[out] state Recebe uma cópia completa do estado em caso de sucesso.
 bool latest_pet_state(PetState &state)
 {
-    return pet_inbox && xQueuePeek(pet_inbox, &state, 0) == pdPASS;
+    if (!pet_inbox || esp_timer_get_time() - pet_rx_us.load() > kPetLinkTimeoutUs) return false;
+    return xQueuePeek(pet_inbox, &state, 0) == pdPASS;
 }
 
 /// Envia a decisão ao PC. O mesmo pacote pode ser reenviado: o PC ignora respostas repetidas.
@@ -510,16 +514,12 @@ bool dock_send_permission_answer(uint64_t id, bool allow)
     return usb_serial_jtag_write_bytes(packet, total, pdMS_TO_TICKS(100)) == total;
 }
 
-/// Envia ao PC um toque no pet. O PC é quem decide o resultado e devolve o estado novo (pacote 0x07).
-/// @param[in] command Texto curto ASCII: feed, play, sleep, wake ou pet.
-bool dock_send_pet_command(const char *command, int arg)
+/// Monta e envia um pacote TKB1 tipo 0x11 (placa -> PC) com o JSON dado.
+/// @param[in] wait Quanto esperar o driver USB; 0 não bloqueia (usado no `hello`, que vai mesmo sem PC ligado).
+static bool send_pet_payload(const char *payload, int length, TickType_t wait)
 {
-    if (state.load() != DockReceiverState::Ready || !command) return false;
-    char payload[48];
-    const int length = arg >= 0 ? std::snprintf(payload, sizeof(payload), "{\"cmd\":\"%.12s\",\"arg\":%d}", command, arg % 100)
-                                : std::snprintf(payload, sizeof(payload), "{\"cmd\":\"%.12s\"}", command);
-    if (length <= 0 || length >= int(sizeof(payload))) return false;
-    uint8_t packet[kHeaderSize + sizeof(payload)];
+    if (state.load() != DockReceiverState::Ready || length <= 0 || length > 120) return false;
+    uint8_t packet[kHeaderSize + 120];
     std::memcpy(packet, kMagic, 4);
     packet[4] = 0x11;
     packet[5] = 480 & 0xff, packet[6] = 480 >> 8;
@@ -533,5 +533,29 @@ bool dock_send_pet_command(const char *command, int arg)
     }
     std::memcpy(packet + kHeaderSize, payload, size);
     const int total = static_cast<int>(kHeaderSize + size);
-    return usb_serial_jtag_write_bytes(packet, total, pdMS_TO_TICKS(100)) == total;
+    return usb_serial_jtag_write_bytes(packet, total, wait) == total;
+}
+
+/// Envia ao PC um toque no pet (ou o fim do Brincar). O PC é quem decide o resultado e devolve o estado novo (pacote 0x07).
+/// @param[in] command Texto curto ASCII: feed, play, sleep, wake, pet ou game.
+/// @param[in] arg Índice da comida em "feed", pontos em "game"; negativo = sem argumento.
+bool dock_send_pet_command(const char *command, int arg)
+{
+    if (!command) return false;
+    char payload[48];
+    const int length = arg >= 0 ? std::snprintf(payload, sizeof(payload), "{\"cmd\":\"%.12s\",\"arg\":%d}", command, arg % 100000)
+                                : std::snprintf(payload, sizeof(payload), "{\"cmd\":\"%.12s\"}", command);
+    if (length <= 0 || length >= int(sizeof(payload))) return false;
+    return send_pet_payload(payload, length, pdMS_TO_TICKS(100));
+}
+
+/// Avisa o PC do estado da Succubus da placa enquanto ela anda sozinha, para o app decidir qual vale (a de mais XP).
+bool dock_send_pet_hello(uint32_t tokens, uint8_t hearts, uint8_t joy, uint8_t energy, uint16_t coins, bool sleep)
+{
+    char payload[96];
+    const int length = std::snprintf(payload, sizeof(payload),
+                                     "{\"cmd\":\"hello\",\"t\":%" PRIu32 ",\"h\":%u,\"j\":%u,\"e\":%u,\"c\":%u,\"z\":%u}", tokens,
+                                     unsigned(hearts), unsigned(joy), unsigned(energy), unsigned(coins), sleep ? 1u : 0u);
+    if (length <= 0 || length >= int(sizeof(payload))) return false;
+    return send_pet_payload(payload, length, 0);
 }

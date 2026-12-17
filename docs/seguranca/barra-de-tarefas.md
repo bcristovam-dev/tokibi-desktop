@@ -2,6 +2,8 @@
 
 O Tokibi não altera as preferências do Explorer. A página Barra de Tarefas consulta borda, alinhamento, tamanho dos ícones, ocultação automática, agrupamento e distribuição por monitores, atualizando o resumo enquanto fica aberta. A geometria dos botões nativos é medida novamente pelo auxiliar, portanto mudanças que o Explorer aplica aos ícones e às barras complementares também atualizam o recorte Tokibi. A página oferece ainda um atalho para `ms-settings:taskbar`.
 
+O botão **+** da barra envia o destino fixo `widgets` para a janela principal, que abre **Painel → Widgets da barra**. A seção edita as preferências do Tokibi pela operação existente `taskbar_set`. A leitura das preferências do Windows permanece no comando `taskbar_windows_preferences_command`.
+
 O painel Tokibi acompanha as quatro bordas do Explorer. Os recortes nas laterais seguem o eixo vertical dos ícones, com o Notch abrindo para dentro da tela. Com a ocultação automática ativa, cada superfície acompanha a visibilidade da ilha nativa. A região externa original fica disponível para o Windows detectar o mouse na borda e o auxiliar mede novamente os ícones ao revelar a barra.
 
 Se a leitura dos controles nativos falhar, a janela customizada é encerrada e o auxiliar restaura as regiões do Explorer. O evento informa a falha à janela principal, que volta a oferecer a ação de ativar ou restaurar a barra.

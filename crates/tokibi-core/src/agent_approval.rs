@@ -36,7 +36,7 @@ pub const PERMISSION_SUMMARY_MAX_CHARS: usize = 110;
 /// Limite de bytes do JSON de resposta aceito vindo do deck.
 const MAX_ANSWER_PAYLOAD: usize = 256;
 /// Tamanho do cabeçalho `TKB1` (`magic` 4 + tipo 1 + largura 2 + altura 2 + traje 1 + página 1 + tamanho 4 + CRC 4).
-const TKB1_HEADER_BYTES: usize = 19;
+pub(crate) const TKB1_HEADER_BYTES: usize = 19;
 /// Teto do buffer de reassembly do leitor de respostas do deck.
 const ANSWER_READER_MAX_BUFFER: usize = 8 * 1024;
 
@@ -714,7 +714,7 @@ impl DeckAnswerReader {
     }
 }
 
-fn find_magic(buf: &[u8]) -> Option<usize> {
+pub(crate) fn find_magic(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == ESP32_WIRE_MAGIC)
 }
 
@@ -726,7 +726,7 @@ fn parse_answer_payload(payload: &[u8]) -> Option<DeckAnswer> {
     Some(DeckAnswer { id, decision })
 }
 
-fn parse_u64_field(text: &str, key: &str) -> Option<u64> {
+pub(crate) fn parse_u64_field(text: &str, key: &str) -> Option<u64> {
     let needle = format!("\"{key}\":");
     let start = text.find(&needle)? + needle.len();
     let digits: String = text[start..]
@@ -740,7 +740,7 @@ fn parse_u64_field(text: &str, key: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-fn parse_str_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn parse_str_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\":\"");
     let start = text.find(&needle)? + needle.len();
     let end = text[start..].find('"')?;

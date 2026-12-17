@@ -115,11 +115,14 @@ bool dock_send_permission_answer(uint64_t id, bool allow);
 
 /// Copia o estado do pet sem aguardar USB.
 /// @param[out] state Objeto mutável do chamador preenchido no sucesso.
-/// @return Verdadeiro quando o PC já enviou pelo menos um estado.
+/// @return Verdadeiro quando o PC enviou um estado nos últimos ~15 s (depois disso o PC sumiu).
 bool latest_pet_state(PetState &state);
 
 /// Envia ao PC o toque do usuário no pet (pacote TKB1 tipo 0x11).
-/// @param[in] command "feed", "play", "sleep", "wake" ou "pet".
-/// @param[in] arg Argumento opcional (índice da comida em "feed"); negativo = sem argumento.
+/// @param[in] command "feed", "play", "sleep", "wake", "pet" ou "game" (fim do Brincar).
+/// @param[in] arg Argumento opcional (índice da comida em "feed", pontos em "game"); negativo = sem argumento.
 /// @return Verdadeiro quando os bytes foram aceitos pelo driver USB.
 bool dock_send_pet_command(const char *command, int arg = -1);
+
+/// Avisa o PC do estado da Succubus da placa (pacote 0x11 "hello"), sem bloquear. O app mantém a de mais XP.
+bool dock_send_pet_hello(uint32_t tokens, uint8_t hearts, uint8_t joy, uint8_t energy, uint16_t coins, bool sleep);

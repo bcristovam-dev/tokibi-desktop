@@ -81,13 +81,14 @@ constexpr Seg kDescanso[] = {{RDescanso, 5, 160, nullptr}};
 constexpr Seg kChamas[] = {{RChamasA, 8, 80, nullptr}, {RChamasB, 3, 100, nullptr}};
 constexpr Seg kDerruba[] = {{uint8_t(pidx(19)), 8, 70, nullptr}, {uint8_t(pidx(20)), 8, 70, nullptr}, {uint8_t(pidx(21)), 1, 70, nullptr}};
 constexpr Seg kChute[] = {{uint8_t(pidx(26)), 8, 70, nullptr}, {uint8_t(pidx(27)), 2, 70, nullptr}};
+constexpr Seg kEspecial[] = {{uint8_t(pidx(24)), 8, 70, nullptr}, {uint8_t(pidx(25)), 6, 70, nullptr}};
 
 // Mesma ordem do enum Clip em pet_core.h (RowClip é montado na hora, a partir do catálogo).
 constexpr ClipDef kDefs[] = {
     {kParado, 1, false, -1},  {kAndar, 1, false, -1},   {kCorrer, 1, false, -1}, {kChicote, 2, false, -1},
     {kDano, 1, false, -1},    {kVitoria, 1, false, -1}, {kSaborear, 1, false, -1}, {kDormir, 3, false, 2},
     {kAcordar, 2, true, -1},  {kFraca, 2, true, -1},    {kDescanso, 1, false, -1}, {kChamas, 2, false, -1},
-    {kDerruba, 3, false, -1}, {kChute, 2, false, -1},   {kParado, 1, false, -1},
+    {kDerruba, 3, false, -1}, {kChute, 2, false, -1},   {kEspecial, 2, false, -1}, {kParado, 1, false, -1},
 };
 
 // Patrulha: trecho do cais (grade 160) e velocidades em px por ms (as da versão do PC).
@@ -105,9 +106,33 @@ inline bool backward(int drow) { return drow == 7 || drow == 8; }
 inline uint32_t row_dur(int drow, int cycles = 1) { const Cat &c = kCat[pidx(drow)]; return uint32_t(c.fr) * c.ms * uint32_t(cycles); }
 
 struct PKind { uint8_t w; int8_t rows[3]; };   // peso e linhas exigidas (-1 = nenhuma)
-constexpr PKind kKinds[13] = {
+constexpr int kNumKinds = 18;                   // 0 a 12 só animação; 13 a 17 com efeito do Bloodmoon (golpe, especial, vitória, chamas, aura)
+constexpr PKind kKinds[kNumKinds] = {
     {3, {0, -1, -1}},  {4, {5, -1, -1}},  {2, {17, -1, -1}}, {2, {8, -1, -1}}, {3, {6, -1, -1}}, {1, {18, -1, -1}}, {1, {7, -1, -1}},
     {1, {9, -1, -1}},  {1, {14, -1, -1}}, {2, {2, -1, -1}},  {1, {3, 23, 4}},  {1, {26, -1, -1}}, {1, {28, -1, -1}},
+    {3, {15, 16, -1}}, {2, {24, 25, -1}}, {1, {1, -1, -1}}, {1, {12, 13, -1}}, {2, {0, -1, -1}},
+};
+
+// Efeitos do Bloodmoon por forma (o mesmo tema da barra de tarefas, taskbar-pet-fx.ts): 0 Humana delicada, 1 Humana Diaba vampira,
+// 2 Morena magia de sangue, 3 Roxa necromante, 4 Vermelha inferno. Listas terminadas em nullptr. Alcances na camada de 192 px.
+struct SpecialDef { const char *shot, *hit; uint8_t reach; float pico; };
+struct FormFx { const char *hits[4]; SpecialDef sp[4]; const char *cel[4]; const char *burn[3]; const char *aura[4][3]; };
+constexpr uint8_t kHitReach = 41, kShotReach = 70;
+constexpr int kShotFrom = 26, kShotRise = 44, kApexFrame = 5;
+constexpr uint32_t kShotMs = 380;
+constexpr SpecialDef kOrb{"Blood Orb", "Blood Orb Impact", kShotReach, .08f}, kBats{nullptr, "Bat Swarm Burst", kHitReach, .4f};
+constexpr FormFx kFormFx[5] = {
+    {{"Crimson Claw Slash"}, {}, {"Rose Petal Tempest"}, {}, {{"Candlelit Requiem"}, {"Phantom Lantern Orbit"}}},
+    {{"Phantom Fang Bite", "Crimson Claw Slash"}, {kBats}, {"Rose Petal Tempest", "Crimson Lotus Bloom"}, {"Boiling Blood"},
+     {{"Vampiric Aura"}, {"Nightwing Orbit"}}},
+    {{"Crimson Claw Slash", "Brimstone Nova"}, {kOrb}, {"Crimson Lotus Bloom", "Sanguine Chalice Overflow"}, {"Boiling Blood"},
+     {{"Crimson Shield"}, {"Blood Rain"}, {"Blood Ritual Circle"}}},
+    {{"Bone Spear Eruption", "Reaper Scythe Sweep", "Phantom Fang Bite"}, {{"Spectral Skull", "Spectral Skull Impact", kShotReach, .08f}},
+     {"Tombstone Ring Rise", "Crimson Lotus Bloom"}, {"Grave Mist Engulf"},
+     {{"Soul Wisps"}, {"Phantom Lantern Orbit"}, {"Death Curse"}, {"Sanguine Vortex"}}},
+    {{"Brimstone Nova", "Reaper Scythe Sweep", "Crimson Claw Slash"}, {{"Hellfire Bolt", "Brimstone Nova", kShotReach, .08f}, kOrb, kBats},
+     {"Sanguine Chalice Overflow", "Crimson Lotus Bloom", "Rose Petal Tempest"}, {"Hellfire Pillar", "Boiling Blood"},
+     {{"Sanguine Blade Ring", "Eye of the Abyss"}, {"Infernal Brand"}, {"Cackling Imp Swarm"}}},
 };
 
 enum Cat2 : uint8_t { CParado, CAndar, CCorrer, CProv, CChicote, CAr, CChute, CChao, CDormir, CComer, CTrab, CErro };
@@ -474,6 +499,85 @@ bool Pack::open(const uint8_t *data, size_t size)
     return true;
 }
 
+// ------------------------------------------------------------------ pacote de efeitos
+
+bool FxPack::open(const uint8_t *data, size_t size, FxInflate inflate, FxAlloc alloc, FxFree release)
+{
+    d_ = nullptr;
+    if (!data || !inflate || !alloc || !release || size < 12 || std::memcmp(data, "TKFX1\0\0\0", 8) != 0) return false;
+    const int n = data[8] | data[9] << 8;
+    if (n < 1 || size < 12u + 48u * n) return false;
+    for (int i = 0; i < n; ++i) {
+        const uint8_t *e = data + 12 + 48 * i;
+        if (uint64_t(le32(e + 28)) + le32(e + 32) > size) return false;   // deslocamento + tamanho gravado
+    }
+    d_ = data;
+    n_ = size;
+    count_ = n;
+    inflate_ = inflate;
+    alloc_ = alloc;
+    free_ = release;
+    return true;
+}
+
+int FxPack::find(const char *name) const
+{
+    if (!d_) return -1;
+    for (int i = 0; i < count_; ++i)
+        if (std::strncmp(reinterpret_cast<const char *>(entry(i)), name, 28) == 0) return i;
+    return -1;
+}
+
+uint32_t FxPack::duration(int idx) const { return d_ && idx >= 0 && idx < count_ ? le32(entry(idx) + 40) : 0; }
+bool FxPack::loops(int idx) const { return d_ && idx >= 0 && idx < count_ && entry(idx)[45] != 0; }
+int FxPack::frames(int idx) const { return d_ && idx >= 0 && idx < count_ ? entry(idx)[44] : 0; }
+
+const uint8_t *FxPack::blob(int idx)
+{
+    if (!d_ || idx < 0 || idx >= count_) return nullptr;
+    ++tick_;
+    for (Slot &s : slot_)
+        if (s.idx == idx && s.buf) { s.use = tick_; return s.buf; }
+    const uint8_t *e = entry(idx);
+    const uint32_t off = le32(e + 28), packed = le32(e + 32), raw = le32(e + 32 + 4);
+    if (raw < 2u * e[44] + 1536u + 24u * e[44]) return nullptr;
+    // Espaço livre ou o efeito menos usado ultimamente.
+    Slot *use = nullptr;
+    for (Slot &s : slot_) if (!s.buf) { use = &s; break; }
+    if (!use) {
+        use = &slot_[0];
+        for (Slot &s : slot_) if (s.use < use->use) use = &s;
+        free_(use->buf);
+        use->buf = nullptr;
+        use->idx = -1;
+    }
+    uint8_t *buf = static_cast<uint8_t *>(alloc_(raw));
+    if (!buf) return nullptr;
+    bool ok;
+    if (packed == raw) { std::memcpy(buf, d_ + off, raw); ok = true; }
+    else ok = inflate_(d_ + off, packed, buf, raw);
+    if (!ok) { free_(buf); return nullptr; }
+    use->idx = idx;
+    use->buf = buf;
+    use->use = tick_;
+    return buf;
+}
+
+int FxPack::frame_at(const uint8_t *b, int idx, uint32_t t, bool loop) const
+{
+    const int n = frames(idx);
+    const uint32_t total = duration(idx);
+    if (!b || n < 1 || total == 0) return -1;
+    if (t >= total && !loop) return -1;
+    uint32_t left = t % total;
+    for (int i = 0; i < n; ++i) {
+        const uint32_t ms = b[2 * i] | b[2 * i + 1] << 8;
+        if (left < ms) return i;
+        left -= ms;
+    }
+    return n - 1;
+}
+
 Frame Pack::frame(int form, int row, int col) const
 {
     Frame f{};
@@ -682,6 +786,7 @@ int Pet::chat_cat() const
     switch (clip_) {
     case Derruba: return CChao;
     case Chute: return CChute;
+    case Especial: return CChicote;
     case Andar: return CAndar;
     case Correr: return CCorrer;
     case Chicote: return ai_now() == 1 ? CTrab : CChicote;
@@ -940,12 +1045,34 @@ void Pet::draw_imp(uint16_t *fb)
 
 // ------------------------------------------------------------------ patrulha
 
+bool Pet::fx_kind_ok(int kind) const
+{
+    if (!fxp_.ok() || stage_ < 1) return false;
+    const FormFx &F = kFormFx[std::clamp(stage_ - 1, 0, 4)];
+    auto any = [&](const char *const *list, int cap) {
+        for (int i = 0; i < cap && list[i]; ++i) if (fxp_.find(list[i]) >= 0) return true;
+        return false;
+    };
+    switch (kind) {
+    case 13: return any(F.hits, 4);
+    case 14:
+        for (const SpecialDef &s : F.sp) if (s.hit && fxp_.find(s.hit) >= 0 && (!s.shot || fxp_.find(s.shot) >= 0)) return true;
+        return false;
+    case 15: return any(F.cel, 4);
+    case 16: return any(F.burn, 3);
+    case 17:
+        for (int i = 0; i < 4; ++i) if (any(F.aura[i], 3)) return true;
+        return false;
+    default: return true;
+    }
+}
+
 /// Sorteia e monta a próxima rotina do cais (a da prévia da barra de tarefas; passos em `pat_`).
 void Pet::patrol_build()
 {
-    int w[13], tot = 0;
-    for (int k = 0; k < 13; ++k) {
-        bool ok = !(k == pat_last_ && k != 1);   // não repete a mesma, exceto andar
+    int w[kNumKinds], tot = 0;
+    for (int k = 0; k < kNumKinds; ++k) {
+        bool ok = !(k == pat_last_ && k != 1) && (k < 13 || fx_kind_ok(k));   // não repete a mesma, exceto andar
         for (int r : kKinds[k].rows) if (r >= 0 && !row_ok(r)) ok = false;
         w[k] = ok ? kKinds[k].w : 0;
         tot += w[k];
@@ -953,11 +1080,12 @@ void Pet::patrol_build()
     int kind = 0;
     if (tot > 0) {
         int x = int(rnd() % uint32_t(tot));
-        for (int k = 0; k < 13; ++k) if ((x -= w[k]) < 0) { kind = k; break; }
+        for (int k = 0; k < kNumKinds; ++k) if ((x -= w[k]) < 0) { kind = k; break; }
     }
     pat_last_ = kind;
     Patrol &P = pat_;
     P.n = 0;
+    P.nfx = 0;
     float x = px_;
     int d = dir_;
     auto room = [&](float dist, bool back) {
@@ -1000,6 +1128,67 @@ void Pet::patrol_build()
     }
     case 11: add({Chute, 0, 0, int8_t(d), row_dur(26) + row_dur(27), 0, x, x, 0.f}); break;
     case 12: hold(28, 5); break;
+    case 13: case 14: case 15: case 16: case 17: {   // com efeito do Bloodmoon, da forma atual
+        const FormFx &F = kFormFx[std::clamp(stage_ - 1, 0, 4)];
+        // Sorteia entre os nomes que o pacote tem; devolve o índice do efeito (ou -1).
+        auto pick = [&](const char *const *list, int cap) {
+            int cand[4], n = 0;
+            for (int i = 0; i < cap && list[i]; ++i) { const int id = fxp_.find(list[i]); if (id >= 0) cand[n++] = id; }
+            return n ? cand[rnd() % uint32_t(n)] : -1;
+        };
+        // Vira para o lado com espaço para o alvo (a camada tem 192 px; os pés ficam em x*1,2).
+        auto face_for = [&](int reach) {
+            const float feet = x * 3.f / 2.5f;
+            const bool r = feet + float(reach) + 20.f <= 192.f, l = feet - float(reach) - 20.f >= 0.f;
+            if (r && l) return (rnd() & 1) ? 1 : -1;
+            return r ? 1 : l ? -1 : (feet < 96.f ? 1 : -1);
+        };
+        auto part = [&](int idx, uint8_t k, bool loop, int reach, uint32_t start, uint32_t dur) {
+            if (P.nfx < 3) P.fx[P.nfx++] = {int16_t(idx), k, loop, int16_t(reach), start, dur};
+        };
+        if (kind == 13) {
+            const int id = pick(F.hits, 4);
+            d = face_for(kHitReach);
+            const uint32_t dur = fxp_.duration(id), clip_len = row_dur(15) + row_dur(16), apex = 70u * kApexFrame;
+            const uint32_t start = apex > dur / 5 ? apex - dur / 5 : 0;
+            add({Chicote, 0, 0, int8_t(d), std::max(clip_len, start + dur) + 250, 0, x, x, 0.f, clip_len});
+            part(id, 0, false, kHitReach, start, dur);
+        } else if (kind == 14) {
+            const SpecialDef *cand[4];
+            int n = 0;
+            for (const SpecialDef &s : F.sp)
+                if (s.hit && fxp_.find(s.hit) >= 0 && (!s.shot || fxp_.find(s.shot) >= 0)) cand[n++] = &s;
+            const SpecialDef &sp = *cand[rnd() % uint32_t(n)];
+            d = face_for(sp.reach);
+            const uint32_t clip_len = row_dur(24) + row_dur(25), apex = 70u * kApexFrame;
+            uint32_t hit_from = apex;
+            if (sp.shot) { part(fxp_.find(sp.shot), 2, true, sp.reach, apex, kShotMs); hit_from = apex + kShotMs; }
+            const int hit = fxp_.find(sp.hit);
+            const uint32_t dur = fxp_.duration(hit), back = uint32_t(sp.pico * float(dur));
+            const uint32_t start = hit_from > back ? hit_from - back : 0;
+            part(hit, 0, false, sp.reach, start, dur);
+            add({Especial, 0, 0, int8_t(d), std::max(clip_len, start + dur) + 250, 0, x, x, 0.f, clip_len});
+        } else if (kind == 15) {
+            const int id = pick(F.cel, 4);
+            const uint32_t dur = fxp_.duration(id);
+            add({Vitoria, 0, 0, int8_t(d), dur + 150, 0, x, x, 0.f});
+            part(id, 1, false, 0, 0, dur);
+        } else if (kind == 16) {
+            const int id = pick(F.burn, 3);
+            const uint32_t dur = fxp_.duration(id);
+            add({Chamas, 0, 0, int8_t(d), dur + 200, 0, x, x, 0.f});
+            part(id, 1, true, 0, 0, dur);
+        } else {
+            int sets[4], n = 0;
+            for (int i = 0; i < 4; ++i)
+                for (int j = 0; j < 3 && F.aura[i][j]; ++j) if (fxp_.find(F.aura[i][j]) >= 0) { sets[n++] = i; break; }
+            const int s = sets[rnd() % uint32_t(n)];
+            const uint32_t ms = 4500 + rnd() % 2500;
+            add({Parado, 0, 0, int8_t(d), ms, 0, x, x, 0.f});
+            for (int j = 0; j < 3 && F.aura[s][j]; ++j) { const int id = fxp_.find(F.aura[s][j]); if (id >= 0) part(id, 1, true, 0, 0, ms); }
+        }
+        break;
+    }
     }
     dir_ = d;
     P.t0 = now_;
@@ -1030,7 +1219,8 @@ void Pet::patrol_step(Clip &clip, int &row, float &lift)
     case 4: lift = s->alt * (1.f - p * p); break;
     default: break;
     }
-    if (s->clip == RowClip) { clip = RowClip; row = s->row; }
+    if (s->one && lt >= s->one) { clip = Parado; row = -1; }   // golpe ou especial já tocou: fica parada até o efeito acabar
+    else if (s->clip == RowClip) { clip = RowClip; row = s->row; }
     else { clip = Clip(s->clip); row = -1; }
 }
 
@@ -1085,6 +1275,17 @@ void Pet::end_game()
     const int sc = game_.score;
     if (stats_.games < 65535) ++stats_.games;
     stats_.best = uint16_t(std::max<int>(stats_.best, std::min(sc, 65535)));
+    if (remote_) {   // com o PC ligado os prêmios (moedas, alegria, XP) são dele: a placa só avisa os pontos
+        report_score_ = sc;
+        char b[28];
+        std::snprintf(b, sizeof b, "%d pontos!", sc);
+        talk(b, 2800, 1);
+        imp_say(sc < 8 ? "So isso? Ate eu faria melhor." : sc < 25 ? "Nada mal, humano." : "A patroa vai se orgulhar!", 2800);
+        act_ = ActVictory;
+        act_until_ = now_ + 1400;
+        dirty_ = true;
+        return;
+    }
     st_.coins = uint16_t(std::min(999, st_.coins + sc / 4));
     st_.joy = uint8_t(std::min(100, st_.joy + std::min(40, sc * 3)));
     st_.energy = uint8_t(st_.energy >= 12 ? st_.energy - 12 : 0);
@@ -1209,8 +1410,9 @@ Command Pet::do_play()
     if (st_.hearts == 0) { talk("Alimente antes...", 2000); return Command::None; }
     if (st_.energy < 12) { talk("To com sono...", 2000); return Command::None; }
     if (game_.on) return Command::None;
-    if (!remote_) {   // sozinha: mini-jogo "pegue as chamas" (10 s), igual ao do app
-        st_.sleep = false;
+    if (remote_ && st_.sleep) { talk("Acorda ela antes...", 2000); return Command::None; }   // o sono é do PC
+    {   // mini-jogo "pegue as chamas" (12 s), igual ao do app; com o PC ligado só os pontos vão para ele
+        if (!remote_) st_.sleep = false;
         manual_ = -1;
         game_ = {};
         game_.on = true;
@@ -1221,16 +1423,6 @@ Command Pet::do_play()
         bubble_[0] = 0;
         return Command::Play;
     }
-    if (!remote_) {
-        st_.sleep = false;
-        st_.joy = uint8_t(std::min(100, st_.joy + 15));
-        st_.energy = uint8_t(st_.energy - 12);
-    }
-    manual_ = -1;
-    act_ = ActPlay;
-    act_until_ = now_ + 1500;
-    talk("Que divertido!", 2000);
-    return Command::Play;
 }
 
 Command Pet::do_sleep()
@@ -1378,6 +1570,73 @@ void Pet::draw_pet(uint16_t *fb)
             for (int y = y0; y < y1; ++y)
                 for (int x = x0; x < x1; ++x) fb[y * kW + x] = c;
         }
+    }
+}
+
+void Pet::blit_fx(uint16_t *fb, const uint8_t *blob, int frames, int frame, int layer, int ax, int ay, bool flip)
+{
+    const uint8_t *pal = blob + 2 * frames + layer * 512;
+    const uint8_t *e = blob + 2 * frames + 1536 + (layer * frames + frame) * 8;
+    const uint32_t off = le32(e);
+    const int w = e[4], h = e[5], ox = static_cast<int8_t>(e[6]), oy = static_cast<int8_t>(e[7]);
+    if (!off || !w || !h) return;
+    uint16_t lut[256];
+    for (int i = 1; i < 256; ++i) { const uint16_t v = uint16_t(pal[2 * i] | pal[2 * i + 1] << 8); lut[i] = swap_ ? swap16(v) : v; }
+    const Gfx g{fb, swap_};
+    for (int j = 0; j < h; ++j) {
+        const int ly = ay + oy + j;
+        const int y0 = std::max(0, ly * 5 / 2), y1 = std::min(kH, (ly + 1) * 5 / 2);
+        if (y1 <= y0) continue;
+        const uint8_t *row = blob + off + j * w;
+        for (int i = 0; i < w; ++i) {
+            const uint8_t idx = row[i];
+            if (!idx) continue;
+            const int lx = ax + (flip ? -(ox + i) - 1 : ox + i);
+            const int x0 = std::max(0, lx * 5 / 2), x1 = std::min(kW, (lx + 1) * 5 / 2);
+            if (x1 <= x0) continue;
+            if (layer < 2) {
+                for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) fb[y * kW + x] = lut[idx];
+            } else {   // brilho: soma luz (cor premultiplicada), saturando em cada canal
+                const int sr = (pal[2 * idx + 1] >> 3) & 31, sg = ((pal[2 * idx + 1] & 7) << 3 | pal[2 * idx] >> 5) & 63, sb = pal[2 * idx] & 31;
+                for (int y = y0; y < y1; ++y)
+                    for (int x = x0; x < x1; ++x) {
+                        const uint16_t p = g.nat(fb[y * kW + x]);
+                        const int r = std::min(31, ((p >> 11) & 31) + sr), gg = std::min(63, ((p >> 5) & 63) + sg), b = std::min(31, (p & 31) + sb);
+                        fb[y * kW + x] = g.st(uint16_t(r << 11 | gg << 5 | b));
+                    }
+            }
+        }
+    }
+}
+
+/// Efeitos do passo da patrulha em curso: `under` = camada de baixo (antes dela); senão a de cima e o brilho (depois).
+void Pet::draw_fx(uint16_t *fb, bool under)
+{
+    if (!pat_on_ || pat_.nfx == 0 || !fxp_.ok() || stage_ < 1) return;
+    const uint32_t t = now_ - pat_.t0;
+    if (t >= pat_.total) return;
+    const int dirn = face_ > 0 ? 1 : -1, feet = static_cast<int>(std::lround(px_ * 3.f / 2.5f));
+    for (int p = 0; p < pat_.nfx; ++p) {
+        const FxPart &f = pat_.fx[p];
+        const int64_t pt = int64_t(t) - int64_t(f.start);
+        if (pt < 0) continue;
+        int ax = feet, ay = kFeetLy;
+        bool flip = face_ > 0;
+        if (f.kind == 2) {   // projétil: sai de perto dela e voa até o alvo
+            if (uint32_t(pt) >= f.dur) continue;
+            ax = feet + dirn * static_cast<int>(std::lround(kShotFrom + float(f.reach - kShotFrom) * float(pt) / float(f.dur)));
+            ay = kFeetLy - kShotRise;
+            flip = face_ <= 0;
+        } else if (f.kind == 0) {
+            ax = feet + dirn * f.reach;
+        }
+        const uint8_t *b = fxp_.blob(f.idx);
+        if (!b) continue;
+        const int frame = fxp_.frame_at(b, f.idx, uint32_t(pt), f.kind == 2 ? true : f.loop);
+        if (frame < 0) continue;
+        const int n = fxp_.frames(f.idx);
+        if (under) blit_fx(fb, b, n, frame, 0, ax, ay, flip);
+        else { blit_fx(fb, b, n, frame, 1, ax, ay, flip); blit_fx(fb, b, n, frame, 2, ax, ay, flip); }
     }
 }
 
@@ -1735,7 +1994,14 @@ void Pet::draw_ui(uint16_t *fb)
             else std::snprintf(buf, sizeof buf, "inicio");
             add_label(x + 36, 232, 70, 14, 1, MUTE, buf);
         }
-        std::snprintf(buf, sizeof buf, "%u XP - faltam %u", unsigned(st_.tokens), unsigned(hi > st_.tokens ? hi - st_.tokens : 0));
+        static const char *kNext[6] = {"Ovo", "Humana", "H. Diaba", "Morena", "D. Roxa", "D. Verm."};
+        if (st < 5) {
+            const uint32_t goal = need(kStageLevels[st + 1]);
+            std::snprintf(buf, sizeof buf, "faltam %u XP p/ %s (nv %d)", unsigned(goal > st_.tokens ? goal - st_.tokens : 0),
+                          kNext[st + 1], kStageLevels[st + 1]);
+        } else {
+            std::snprintf(buf, sizeof buf, "%u XP - forma final", unsigned(st_.tokens));
+        }
         add_label(240, 248, 440, 14, 1, IV, buf);
         if (st_.streak > 0) {
             std::snprintf(buf, sizeof buf, "Sequencia: %u dia(s)", unsigned(st_.streak));
@@ -1801,7 +2067,9 @@ void Pet::render(uint16_t *fb)
         draw_egg(fb, 240, 214, 9, (phase_ / 90) % 12 < 2, false);
     } else {
         draw_shadow(fb);
+        draw_fx(fb, true);
         draw_pet(fb);
+        draw_fx(fb, false);
     }
     draw_food_flight(fb);
     draw_ui(fb);

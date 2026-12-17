@@ -5,6 +5,10 @@
  * `public/pets/succubus/` (pasta ignorada pelo Git), igual à aba Pets. Sem os arquivos, o quadro fica sem o pet.
  * O laço de desenho só roda enquanto a aba está ativa (`PetDeck.setActive`).
  */
+import { drawFx, FORM_FX, fxDuration, fxFrame, HIT_REACH, loadFxLibrary, SHOT_REACH, type FxLibrary, type FxRow } from "../taskbar-pet-fx";
+import { deckPetXpForLevel } from "./pets-progress";
+import { DECK_PET_STORAGE_KEY } from "./pets-state";
+
 /** Cria o pet (canvas 480x320) e devolve a API usada pela aba. */
 export function createPetDeck() {
 /* ===================== Palco da Succubus (de apps/windows/frontend/src/components/pets-*.ts, compilado) ===================== */
@@ -1082,11 +1086,24 @@ const b0=B.getContext('2d'), bf=BF.getContext('2d'), pl=PL.getContext('2d');
 let b=b0; [b0,bf,pl,g].forEach(x=>{x.imageSmoothingEnabled=false});
 const FEET_Y=84;                                  // linha dos pés no chão do cenário (252 px na tela)
 const ps=new PetStage(null,assets,undefined,{target:pl,width:192,height:128,feetX:96,feetY:101});
-const setFX=x=>ps.setFeetX(x*3/PETK);          // coluna dos pés da grade do cenário (160) para a da Succubus (192)
+const setFX=x=>ps.setFeetX(x*3/PETK);
+// Efeitos do Bloodmoon por forma (golpe, especial, vitória, chamas e auras): mesma tabela da barra de tarefas, em outra escala.
+// A camada do pet tem 192 px de largura, então o alvo fica mais perto dela que na barra (0,64 do alcance de lá).
+let fxLib:FxLibrary|null=null;
+// Só carrega quando a aba aparece pela primeira vez: são 32 folhas grandes e o app não deve pagar isso ao abrir.
+let fxAsked=false;
+const fxLoad=()=>{if(fxAsked)return;fxAsked=true;loadFxLibrary().then(l=>{fxLib=l}).catch(()=>{})};
+const FX_K=.64, FX_SHOT_FROM=26, FX_SHOT_RISE=44, FX_SHOT_MS=380, FX_APEX=5;
+const fxForm=()=>FORM_FX[Math.max(0,(shown<0?stageOf(levelOf(S.tokens)):shown)-1)]||null;
+const fxHas=n=>!!fxLib&&!!fxLib.meta[n];
+const fxPresent=list=>list.filter(fxHas);
+/** Efeitos do passo atual da patrulha (ou null): peças {name,kind,start,dur,loop,reach}. */
+let patCur=null;
+          // coluna dos pés da grade do cenário (160) para a da Succubus (192)
 
 // Fases do pet: [nome, nível mínimo]. O ovo é o nível 0; as demais seguem PET_LEVELS (1, 10, 20, 30 e 40).
 const STAGES=[['Ovo',0],...PET_LEVELS.map(l=>[l.name,l.level])];
-const need=L=>Math.ceil(50000*Math.pow(1.14,L-1));          // XP total do nível L (tokens, companhia, cuidados, mini-jogo e sequência diária)
+const need=deckPetXpForLevel;                               // XP total do nível L (tokens, companhia, cuidados, mini-jogo e sequência diária)
 const levelOf=n=>{let L=0;while(n>=need(L+1))L++;return L};
 const stageOf=L=>STAGES.reduce((a,s,i)=>L>=s[1]?i:a,0);
 const LAST=STAGES.length-1;
@@ -1176,7 +1193,7 @@ function streakCheck(){
 try{S.streak=JSON.parse(localStorage.getItem('tokibi.deck.streak')||'{}').streak|0}catch(e){S.streak=0}
 setTimeout(streakCheck,1500);
 /* Persistência: o estado dela (XP, corações, moedas, energia, sono e acumuladores) fica no localStorage do app e volta ao abrir. */
-const SAVE_KEY='tokibi.deck.pet';
+const SAVE_KEY=DECK_PET_STORAGE_KEY;
 function loadSaved(){
   try{
     const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(!d||d.v!==1)return;
@@ -1293,9 +1310,14 @@ const PX0=36,PX1=116;                       // trecho do cais onde ela passeia (
 const cdur=(id,cycles=1)=>PET_CLIPS.find(k=>k.id===id).rows.reduce((t,r)=>t+r.frames*r.ms,0)*cycles;
 let pat=null,patLast='',face=1,mdir=1,lastId='parado',lastLift=0;
 const PESOS=[['parado',3,[0]],['andar',4,[5]],['andarchic',2,[17]],['andarprov',2,[8]],['correr',3,[6]],['correrchic',1,[18]],['recuar',1,[7]],
-  ['pose',1,[9]],['alerta',1,[14]],['pular',2,[2]],['voo',1,[3,23,4]],['chute',1,[26]],['chao',1,[28]]];
+  ['pose',1,[9]],['alerta',1,[14]],['pular',2,[2]],['voo',1,[3,23,4]],['chute',1,[26]],['chao',1,[28]],
+  ['golpe',3,[15,16]],['especial',2,[24,25]],['vitoria',1,[1]],['chamas',1,[12,13]],['aura',2,[0]]];
+/** Os passos com efeito só valem se a forma tem efeitos do tipo e a biblioteca carregou. */
+const fxKindOk=k=>{const f=fxForm();if(!f||!fxLib)return k!=='golpe'&&k!=='especial'&&k!=='vitoria'&&k!=='chamas'&&k!=='aura';
+  switch(k){case 'golpe':return fxPresent(f.hits).length>0;case 'especial':return f.specials.some(s=>fxHas(s.hit)&&(!s.shot||fxHas(s.shot)));
+    case 'vitoria':return fxPresent(f.celebrate).length>0;case 'chamas':return fxPresent(f.burn).length>0;case 'aura':return f.auras.some(a=>fxPresent(a).length>0);default:return true}};
 function patPick(){
-  const ok=PESOS.filter(p=>p[2].every(rowOk)&&(p[0]===patLast?p[0]==='andar':true));
+  const ok=PESOS.filter(p=>p[2].every(rowOk)&&fxKindOk(p[0])&&(p[0]===patLast?p[0]==='andar':true));
   let x=Math.random()*ok.reduce((t,p)=>t+p[1],0);
   for(const p of ok){if((x-=p[1])<0)return p[0]}
   return 'parado';
@@ -1323,6 +1345,33 @@ function patBuild(kind){
       steps.push({clip:'r4',dur:cdur('r4')+60,x0:x,x1:x,face:d,fall:28});
       steps.push({clip:'derruba',dur:cdur('derruba'),x0:x,x1:x,face:d});break}
     case 'chute':hold('chute',1);break;
+    case 'golpe':case 'especial':case 'vitoria':case 'chamas':case 'aura':{
+      const f=fxForm(),pick=l=>l[Math.floor(Math.random()*l.length)];
+      // Vira para o lado com espaço para o alvo (a camada tem 192 px; os pés ficam em x*1,2).
+      const face=reach=>{const feet=x*3/PETK,r=feet+reach+20<=192,l=feet-reach-20>=0;return r&&l?(Math.random()<.5?1:-1):r?1:l?-1:(feet<96?1:-1)};
+      const one=(id,ms,fx,extra)=>{steps.push({clip:id,dur:ms,x0:x,x1:x,face:d,fx,clipMs:extra&&extra.clipMs||0,loopClip:!!(extra&&extra.loopClip)})};
+      if(kind==='golpe'){
+        const name=pick(fxPresent(f.hits)),dur=fxDuration(fxLib.meta[name]),clipLen=cdur('chicote'),reach=Math.round(HIT_REACH*FX_K);
+        d=face(reach);const start=Math.max(0,PET_CLIPS.find(k=>k.id==='chicote').rows[0].ms*FX_APEX-.2*dur);
+        one('chicote',Math.max(clipLen,start+dur)+250,[{name,kind:'alvo',start,dur,loop:false,reach}],{clipMs:clipLen});
+      }else if(kind==='especial'){
+        const combo=pick(f.specials.filter(s=>fxHas(s.hit)&&(!s.shot||fxHas(s.shot)))),clipLen=cdur('especial'),reach=Math.round(combo.reach*FX_K);
+        d=face(reach);const apex=PET_CLIPS.find(k=>k.id==='especial').rows[0].ms*FX_APEX,parts=[];let hitFrom=apex;
+        if(combo.shot){parts.push({name:combo.shot,kind:'proj',start:apex,dur:FX_SHOT_MS,loop:true,reach});hitFrom=apex+FX_SHOT_MS}
+        const dur=fxDuration(fxLib.meta[combo.hit]),start=Math.max(0,hitFrom-combo.pico*dur);
+        parts.push({name:combo.hit,kind:'alvo',start,dur,loop:false,reach});
+        one('especial',Math.max(clipLen,start+dur)+250,parts,{clipMs:clipLen});
+      }else if(kind==='vitoria'){
+        const name=pick(fxPresent(f.celebrate)),dur=fxDuration(fxLib.meta[name]);
+        one('vitoria',dur+150,[{name,kind:'ela',start:0,dur,loop:false,reach:0}],{loopClip:true});
+      }else if(kind==='chamas'){
+        const name=pick(fxPresent(f.burn)),dur=fxDuration(fxLib.meta[name]);
+        one('chamas',dur+200,[{name,kind:'ela',start:0,dur,loop:true,reach:0}],{loopClip:true});
+      }else{
+        const names=pick(f.auras.map(a=>fxPresent(a)).filter(a=>a.length>0)),ms=4500+Math.random()*2500;
+        one('parado',ms,names.map(name=>({name,kind:'ela',start:0,dur:ms,loop:true,reach:0})),{loopClip:true});
+      }
+      break}
   }
   dir=d;
   return {steps,t0:now,total:steps.reduce((t,q)=>t+q.dur,0)};
@@ -1340,7 +1389,26 @@ function patrol(){
   else if(s.hover)lift=s.hover+Math.sin(lt/260)*4;
   else if(s.fall)lift=s.fall*(1-p*p);
   // de costas (prévia): olha para s.face e anda para o lado oposto; x0→x1 já aponta para o lado oposto
+  patCur=s.fx&&s.fx.length?{s,lt}:null;
+  // golpes e especiais tocam uma vez; depois ela fica parada enquanto o efeito acaba
+  if(s.clipMs&&!s.loopClip&&lt>=s.clipMs)return ['parado',lift];
   return [s.clip,lift];
+}
+/** Desenha as camadas dos efeitos do passo atual na camada do pet (pés dela em px*1,2, linha 101). */
+function fxDraw(rows){
+  if(!patCur||!fxLib)return;
+  const {s,lt}=patCur,dirn=s.face>0?1:-1,fx0=px*3/PETK,fy=101;
+  for(const part of s.fx){
+    const meta=fxLib.meta[part.name];if(!meta)continue;
+    const t=lt-part.start;
+    if(part.kind==='proj'){
+      if(t<0||t>=part.dur)continue;
+      const k=t/part.dur;
+      drawFx(pl,fxLib,part.name,fxFrame(meta,t,true),rows,fx0+dirn*(FX_SHOT_FROM+(part.reach-FX_SHOT_FROM)*k),fy-FX_SHOT_RISE,s.face<=0);
+      continue;
+    }
+    drawFx(pl,fxLib,part.name,fxFrame(meta,t,part.loop),rows,part.kind==='alvo'?fx0+dirn*part.reach:fx0,fy,s.face>0);
+  }
 }
 function pet(dt){
   const st=shown<0?stageOf(levelOf(S.tokens)):shown;
@@ -1353,7 +1421,7 @@ function pet(dt){
   let id='parado',lift=0;
   if(!busy){[id,lift]=patrol()}
   else{
-    pat=null;face=dir;
+    pat=null;patCur=null;face=dir;
     if(busy&&!game)tx=food?80:px;
     const mover=man!==null&&SPEED['r'+man];
     if(mover){if(px>=PX1)mdir=-1;else if(px<=PX0)mdir=1;tx=mdir>0?PX1:PX0}   // vai e volta no cais
@@ -1373,7 +1441,7 @@ function pet(dt){
   lastId=id;lastLift=lift;
   if(now>=chatAt){if(chatAt>0&&!S.panel&&!food&&!game&&!act&&!(bubble&&now<bubble.until)&&S.hearts>0&&S.ai!=='ask')dizer(chatCat(id));chatAt=now+8000+Math.random()*16000}
   shadow(px,HALF);
-  ps.tick(dt);ps.draw();
+  ps.tick(dt);fxDraw(['ground','behind']);ps.draw();fxDraw(['front','glow']);
 }
 
 /* ---------- cenas de nascimento e evolução (4 s cada; o nascimento dura 3,2 s) ---------- */
@@ -1608,7 +1676,7 @@ function ui(){
   }
   if(S.panel==='evo'){
     zone(0,0,480,320,()=>S.panel=null,'fechar');
-    panel(10,56,460,204,false,'rgba(8,14,10,.97)');text('Caminho da Evolução',240,76,18,GL,'center',true);if(S.streak)text('Sequência: '+S.streak+' dia(s)',24,76,11,GL);text('✕',452,76,15,MUTE);
+    panel(10,56,460,204,false,'rgba(8,14,10,.97)');text('Caminho da Evolução',240,76,18,GL,'center',true);if(S.streak)text('Sequência: '+S.streak+' dia(s)',24,76,11,GL,'left');text('✕',452,76,15,MUTE);
     STAGES.forEach(([n,lv],i)=>{const x=18+i*74,cur=i===st,seen=i<=st;
       panel(x,92,72,114,cur,'rgba(22,40,29,.9)');
       g.save();if(!seen)g.filter='brightness(0) invert(.22)';
@@ -1620,7 +1688,8 @@ function ui(){
       if(n.length>14)text('(Morena)',x+36,191,8.5,seen?IV:MUTE,'center',true);
       text(lv?'nível '+lv:'início',x+36,n.length>14?200:193,9.5,MUTE);
       gem(x+36,n.length>14?214:210,5,seen)});
-    text(S.tokens.toLocaleString('pt-BR')+' XP  ·  faltam '+(hi-S.tokens).toLocaleString('pt-BR')+' para o nível '+(L+1),240,235,11.5);
+    const nxt=st<LAST?STAGES[st+1]:null;
+    text(S.tokens.toLocaleString('pt-BR')+' XP  ·  '+(nxt?'faltam '+(need(nxt[1])-S.tokens).toLocaleString('pt-BR')+' para '+nxt[0]+' (nível '+nxt[1]+')':'forma final'),240,235,11.5);
     text('toque para fechar',240,250,9.5,MUTE);
   }
   if(S.panel==='perfil'){
@@ -1744,7 +1813,8 @@ c.addEventListener('keydown',e=>{if(evo){skipEvo();return}({1:()=>toggle('food')
 const SIM={
   tokens:()=>addTokens(20000),
   fed:()=>{S.hearts=Math.max(0,S.hearts-1);S.joy=Math.max(0,S.joy-20);say('12 horas sem uso: o pet perdeu 1 coração.')},
-  next:()=>{const st=stageOf(levelOf(S.tokens));if(st===LAST){S.tokens=0;S.sleep=false;bubble=act=pending=null;say('Voltou ao ovo.');return}addTokens(need(STAGES[st+1][1])-S.tokens)},
+  // O atalho só avança fases; na última, conserva o XP e o estado sincronizados com a placa.
+  next:()=>{const st=stageOf(levelOf(S.tokens));if(st===LAST){say('A Succubus já está na última forma.');return}addTokens(need(STAGES[st+1][1])-S.tokens)},
   replay:()=>{const st=stageOf(levelOf(S.tokens));if(st)startEvo(st-1,st);else say('Ainda é um ovo.')},
   sky:()=>{S.scene=(S.scene+1)%3;say(['Luar','Entardecer','Alvorada'][S.scene])}
 };
@@ -1779,7 +1849,58 @@ function loop(time){
   ui();
   if(on)requestAnimationFrame(loop);
 }
-window.PetDeck.setActive=v=>{if(v&&!on){on=true;last=0;requestAnimationFrame(loop)}else if(!v)on=false};
+window.PetDeck.setActive=v=>{if(v)fxLoad();if(v&&!on){on=true;last=0;requestAnimationFrame(loop)}else if(!v)on=false};
+
+/* ---------- ponte com a placa (ESP32 Deck conectado): o app manda no estado e a placa mostra e pede ---------- */
+const sceneNow=()=>{const h=new Date().getHours();return h>=19||h<5?0:h>=17?1:2};
+/** Estado que vai à placa (inteiros, já dentro das faixas dela). */
+window.PetDeck.bridgeState=()=>({tokens:Math.max(0,Math.min(4e9,Math.floor(S.tokens))),hearts:Math.max(0,Math.min(4,S.hearts|0)),joy:Math.max(0,Math.min(100,Math.round(S.joy))),
+  energy:Math.max(0,Math.min(100,Math.round(S.energy))),coins:Math.max(0,Math.min(999,S.coins|0)),ai:S.ai==='ask'?2:S.ai==='error'?3:S.ai==='work'?1:0,scene:sceneNow(),sleep:!!S.sleep});
+/** Com a aba parada (sem desenho) o tempo dela continua: energia no sono, companhia, moedas e a reserva de cuidados. */
+let idleAt=0;
+window.PetDeck.idleStep=()=>{
+  const t=Date.now(),dt=idleAt?Math.min(5000,t-idleAt):0;idleAt=t;
+  if(on||!dt)return;
+  if(S.sleep)S.energy=Math.min(100,S.energy+dt*.006);
+  care=Math.min(6000,care+dt*7/60000);
+  if(!S.sleep&&(isEgg()||S.hearts>0)){compMs+=dt;coinMs+=dt;
+    if(compMs>=60000){compMs-=60000;S.stats.min++;xpUp(20);streakCheck()}
+    if(coinMs>=900000){coinMs-=900000;S.coins=Math.min(999,S.coins+1)}}
+  persist();
+};
+/** Aplica o que a placa pediu. Devolve verdadeiro se o estado mudou (o app então reenvia na hora). */
+window.PetDeck.fromBoard=e=>{
+  if(evo||!e)return false;
+  const h=e.board;
+  switch(e.cmd){
+  case 'hello': // a placa ainda sozinha: vale a Succubus de mais XP
+    if(h&&h.tokens>S.tokens){S.tokens=h.tokens;S.hearts=h.hearts;S.joy=h.joy;S.energy=h.energy;S.coins=h.coins;S.sleep=!!h.sleep;sleepFrom=S.energy;persist(true);return true}
+    return false;
+  case 'feed':{
+    const f=FOODS[e.arg|0];
+    if(!f||isEgg()||S.hearts>=4||S.coins<f.cost)return false;
+    S.coins-=f.cost;S.stats.meals++;S.sleep=false;S.manual=null;S.hearts=Math.min(4,S.hearts+f.hearts);S.joy=Math.min(100,S.joy+8);careGain(300+150*f.hearts);return true}
+  case 'play':
+    if(isEgg()||S.hearts===0||S.energy<12)return false;
+    S.sleep=false;S.joy=Math.min(100,S.joy+15);S.energy-=12;S.stats.games++;careGain(500);return true;
+  case 'game':{ // fim do Brincar na placa: ela joga e o app dá os prêmios
+    const sc=Math.max(0,Math.min(999,e.arg|0));
+    S.stats.games++;S.stats.best=Math.max(S.stats.best,sc);S.coins=Math.min(999,S.coins+Math.floor(sc/4));S.joy=Math.min(100,S.joy+Math.min(40,sc*3));
+    S.energy=S.energy>=12?S.energy-12:0;careGain(300+60*sc);return true}
+  case 'sleep':
+    if(isEgg())return false;
+    S.sleep=true;S.manual=null;sleepFrom=S.energy;return true;
+  case 'wake':
+    if(!S.sleep)return false;
+    S.sleep=false;setTimeout(wakeBonus,0);return true;
+  case 'pet':
+    if(isEgg()){careGain(10);return true}
+    if(S.hearts===0)return false;
+    if(S.sleep){S.sleep=false;setTimeout(wakeBonus,0);return true}
+    S.joy=Math.min(100,S.joy+4);careGain(10);return true;
+  }
+  return false;
+};
 
 })();
 return window.PetDeck;

@@ -12,11 +12,19 @@
 .module-view[hidden] { display: none; }
 .viewport-heading h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.035em; }
 .app-module-view { width: 100%; max-width: none; gap: 16px; }
-#view-taskbar { grid-template-columns: minmax(0, 1fr); align-content: start; }
-#view-taskbar > .module-page-heading, #view-taskbar > .module-scope-note { grid-column: 1 / -1; }
+#view-taskbar {
+  max-width: 1680px;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr) clamp(330px, 34%, 460px);
+  align-items: start;
+}
+#view-taskbar > .module-page-heading { grid-column: 1 / -1; align-items: center; }
 .module-page-heading { display: flex; min-width: 0; align-items: end; justify-content: space-between; gap: 14px; }
 .module-page-heading > div { display: grid; min-width: 0; gap: 4px; }
 .module-page-heading p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+#view-taskbar .taskbar-heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.taskbar-heading-actions .taskbar-route-link { margin: 0; min-height: 36px; max-width: 100%; white-space: normal; }
+.toggle-row.module-option-row.taskbar-pet-option { width: auto; min-height: 36px; padding: 5px 10px; gap: 8px; border-radius: 8px; font-size: 12px; }
 .module-config-panel { display: grid; align-content: start; gap: 14px; min-width: 0; padding: clamp(14px, 1.7vw, 20px); }
 .taskbar-style-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .taskbar-style-option { display: grid; min-width: 0; align-content: start; gap: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 13px; background: var(--frame); color: var(--text); cursor: pointer; text-align: left; transition: border-color 150ms ease, background-color 150ms ease; }
@@ -31,11 +39,11 @@
 .taskbar-config-copy p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
 .taskbar-route-link { min-height: 34px; flex: none; padding: 0 11px; border: 1px solid #685338; border-radius: 8px; background: #241d15; color: #e7c58e; cursor: pointer; font-size: 11px; white-space: nowrap; }
 .taskbar-route-link:hover, .taskbar-route-link:focus-visible { border-color: var(--accent); background: #302416; }
-.taskbar-windows-panel { container-type: inline-size; gap: 16px; }
-.taskbar-windows-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; }
+.taskbar-windows-panel { container-type: inline-size; gap: 12px; }
 .taskbar-windows-header h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 650; }
 .taskbar-windows-header .material-icon { width: 19px; height: 19px; flex: none; color: var(--muted); }
-.taskbar-windows-header .taskbar-route-link {
+.taskbar-windows-footer { display: grid; justify-items: start; gap: 8px; }
+.taskbar-windows-footer .taskbar-route-link {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -46,34 +54,38 @@
   text-decoration: none;
   white-space: normal;
 }
-.taskbar-windows-grid:not([hidden]) {
+.taskbar-windows-groups:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
+  gap: 10px;
 }
-.taskbar-windows-grid > div {
-  display: grid;
-  grid-column: span 3;
-  align-content: start;
-  gap: 6px;
+.taskbar-windows-group {
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px 11px 4px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--frame);
 }
-.taskbar-windows-grid > div:nth-child(n + 5) { grid-column: span 4; }
-.taskbar-windows-grid dt, .taskbar-windows-status { color: var(--muted); font-size: 12px; }
-.taskbar-windows-status { margin: 0; }
-.taskbar-windows-grid dd { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.taskbar-windows-grid dd[data-enabled="true"] { color: var(--accent); }
-@container (max-width: 620px) {
-  .taskbar-windows-grid > div:nth-child(n) { grid-column: span 6; }
-  .taskbar-windows-grid > div:last-child { grid-column: 1 / -1; }
+.taskbar-windows-group h4 { margin: 0; font-size: 12px; }
+.taskbar-windows-group dl { margin: 5px 0 0; }
+.taskbar-windows-group dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
 }
-@container (max-width: 320px) {
-  .taskbar-windows-grid > div:nth-child(n) { grid-column: 1 / -1; }
+.taskbar-windows-group dt, .taskbar-windows-status { color: var(--muted); font-size: 12px; }
+.taskbar-windows-status { margin: 0; }
+.taskbar-windows-group dd { margin: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; text-align: end; }
+.taskbar-windows-group dd[data-enabled="true"] { color: var(--accent); }
+@container (min-width: 580px) {
+  .taskbar-windows-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .taskbar-windows-footer { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+@container (max-width: 260px) {
+  .taskbar-windows-group dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .taskbar-windows-group dd { text-align: start; }
 }
 .taskbar-style-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
 .taskbar-style-heading > div { display: grid; min-width: 0; gap: 4px; }
@@ -94,7 +106,7 @@
 .segmented-control { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--frame); }
 .segment-option { min-height: 31px; flex: 1 1 auto; padding: 0 11px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; white-space: nowrap; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
 .segment-option:hover { color: var(--text); }
-.segment-option[aria-pressed="true"] { border-color: #4b4030; background: linear-gradient(180deg, #24201a, #191714); color: #f4dfbd; box-shadow: inset 0 1px rgb(255 255 255 / 5%); }
+.segment-option:is([aria-pressed="true"], [aria-current="page"]) { border-color: #4b4030; background: linear-gradient(180deg, #24201a, #191714); color: #f4dfbd; box-shadow: inset 0 1px rgb(255 255 255 / 5%); }
 .module-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 .module-option-list { display: grid; gap: 7px; }
 .toggle-row.module-option-row { min-height: 57px; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--frame); transition: border-color 150ms ease, background-color 150ms ease; }
@@ -106,9 +118,8 @@
 .module-scope-note { display: flex; max-width: 900px; align-items: flex-start; gap: 8px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .module-scope-note .material-icon { width: 15px; height: 15px; color: var(--accent); }
 #view-settings { width: 100%; max-width: none; gap: 16px; }
-.settings-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; }
-.settings-heading-copy { display: grid; gap: 4px; }
-.settings-heading-copy p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+#view-settings > [hidden] { display: none; }
+.settings-navigation .segment-option { min-height: 36px; font-size: 12px; }
 .surface {
   min-width: 0;
   border: 1px solid rgba(255, 255, 255, .075);
@@ -330,7 +341,6 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
 .performance-action:enabled:hover { border-color: var(--accent); color: var(--accent); }
 .performance-action:disabled { color: var(--muted); }
 
-.settings-top-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 .settings-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 .settings-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: clamp(14px, 1.25vw, 18px); }
 .settings-panel-heading { display: flex; min-width: 0; align-items: center; gap: 11px; }
@@ -339,7 +349,6 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
 .settings-panel-heading p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 .settings-heading-pill { margin-inline-start: auto; }
 .settings-agent-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, .85fr); align-items: stretch; gap: 12px; }
-.settings-agent-card, .settings-memory-card { display: flex; flex-direction: column; gap: 12px; }
 .settings-theme-controls { justify-content: flex-start; }
 .settings-theme-controls .control-list,
 .settings-action-list,
@@ -406,13 +415,10 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
 .settings-facts dt { color: var(--muted); font-size: 11.5px; }
 .settings-facts dd { margin: 0; color: var(--text); font-size: 12px; text-align: right; }
 .settings-note { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
-.settings-about { grid-column: 1 / -1; padding: 14px 4px 0; border-top: 1px solid var(--line); }
-.settings-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.settings-tags span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 10px; }
 .settings-reset-dialog p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .agent-form-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: 12px;
 }
@@ -811,11 +817,6 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   text-align: center;
 }
 
-@media (max-width: 1400px) {
-  #view-taskbar { grid-template-columns: minmax(0, 1fr); }
-  #view-taskbar > .module-page-heading, #view-taskbar > .module-scope-note { grid-column: auto; }
-}
-
 @media (max-height: 760px) {
   .world-layout { --world-panel-padding: 10px; }
   .world-catalog, .world-controls { gap: 8px; }
@@ -828,18 +829,19 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
 }
 
 /* As colunas respondem à área de conteúdo, já descontadas moldura e rolagem. */
+@container module-content (max-width: 1050px) {
+  #view-taskbar { grid-template-columns: minmax(0, 1fr); }
+}
 @container module-content (max-width: 1380px) {
-  .settings-top-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agent-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container module-content (max-width: 980px) {
-  .taskbar-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .module-page-heading, .settings-heading { flex-wrap: wrap; align-items: start; }
+  .module-page-heading { flex-wrap: wrap; align-items: start; }
   .settings-agent-layout { grid-template-columns: minmax(0, 1fr); }
   .agent-hooks-list { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 }
 @container module-content (max-width: 660px) {
-  .world-layout, .status-grid, .settings-layout, .settings-top-grid, .settings-agent-layout, .agent-form-grid, .agent-hooks-list, .module-config-grid { grid-template-columns: minmax(0, 1fr); }
+  .world-layout, .status-grid, .settings-layout, .settings-agent-layout, .agent-form-grid, .agent-hooks-list, .module-config-grid { grid-template-columns: minmax(0, 1fr); }
   .taskbar-style-grid { grid-template-columns: minmax(0, 1fr); }
   .taskbar-layout-controls { grid-template-columns: minmax(0, 1fr); }
   #view-taskbar .segment-control-block:last-child { justify-self: stretch; }
@@ -848,8 +850,8 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   .taskbar-route-link { margin-inline-start: 47px; }
   .segmented-control { width: 100%; }
   .world-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .settings-heading, .module-page-heading { align-items: start; flex-direction: column; }
-  .settings-about { grid-column: auto; }
+  .module-page-heading { align-items: start; flex-direction: column; }
+  #view-taskbar > .module-page-heading { align-items: start; }
 }
 
 @container module-content (max-width: 400px) {
@@ -857,17 +859,106 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   .settings-action-row { flex-wrap: wrap; }
 }
 
-/* A aba Gadgets ocupa toda a altura útil abaixo das abas, evitando barra de rolagem dupla. */
-.main-frame:has(.desktop-scene[data-active-view="gadgets"]) {
+/* O Painel usa a altura útil da moldura e a rolagem do conteúdo principal. */
+.main-frame:has(.desktop-scene[data-active-view="panel"]) {
   grid-template-rows: 52px 52px minmax(0, 1fr);
 }
-.desktop-scene[data-active-view="gadgets"] {
+.desktop-scene[data-active-view="panel"] {
   display: none;
 }
-#view-gadgets {
+#view-panel {
   min-height: 0;
 }
-#view-gadgets > .gadgets-module-panel {
+#view-panel [hidden] { display: none; }
+#view-panel .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+}
+.panel-heading-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.panel-heading-actions .settings-action:disabled { opacity: .45; cursor: default; }
+.gh-status-chip {
+  max-width: min(100%, 280px);
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gh-status-chip.is-err {
+  color: #ff9da6;
+  background: rgba(232, 74, 88, 0.12);
+  border-color: rgba(232, 74, 88, 0.35);
+}
+.panel-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: start;
+  align-content: start;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.panel-navigation button {
+  min-height: 36px;
+  padding: 6px 11px;
+  color: var(--muted);
+  text-align: start;
+  font: inherit;
+  font-size: 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.panel-navigation button:hover { color: var(--text); background: var(--surface-raised); }
+.panel-navigation button[aria-current] { color: var(--accent); background: var(--accent-soft); border-color: #6e5638; }
+/* Configurações ocupam a largura do módulo quando a navegação de uso está recolhida. */
+@container module-content (min-width: 850px) {
+  #view-panel:has(> #panel-navigation:not([hidden])) {
+    grid-template-columns: clamp(128px, 13vw, 160px) minmax(0, 1fr);
+  }
+  #view-panel > .panel-heading { grid-column: 1 / -1; }
+  #panel-navigation { grid-column: 1; display: grid; }
+}
+#panel-hub, #panel-editor-host, #panel-deck-host, #panel-deck-pet-host { min-width: 0; }
+#panel-pet, #panel-devices { display: grid; min-width: 0; gap: 12px; }
+#panel-devices { align-content: start; }
+.panel-device-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: start;
+  gap: 3px;
+  margin-inline: 11px 2px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--line);
+}
+.panel-device-navigation button { min-height: 32px; }
+.panel-navigation > [aria-controls="panel-devices"][aria-current] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-weight: 650;
+}
+@container module-content (min-width: 850px) {
+  .panel-device-navigation { display: grid; }
+}
+#panel-android { max-width: 720px; }
+.panel-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#panel-taskbar-widgets { width: 100%; max-width: 720px; }
+#panel-deck-pet-host .islandwrap { display: none; }
+#panel-editor-host > .gadgets-module-panel {
   height: auto;
   overflow: visible;
   padding-right: 0;

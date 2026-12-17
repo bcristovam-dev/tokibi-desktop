@@ -19,6 +19,14 @@
 }
 .taskbar-live > .taskbar-preview::before,
 .taskbar-live > .taskbar-preview::after { display: none; }
+/* Succubus em cima da barra: os pés ficam na borda superior; só o trecho que ela percorre entra no recorte. */
+.taskbar-pet:not([hidden]) {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--native-height, 48px) + 2px);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
 .taskbar-native-chrome {
   position: absolute;
   bottom: 0;

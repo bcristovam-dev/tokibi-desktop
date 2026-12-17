@@ -19,6 +19,7 @@ import {
   resolveWidgetDependenciesForType,
 } from "../state/gadgets-hub-catalog.js";
 import { formatWeatherTempValue, type WeatherCityCandidate } from "../state/weather.js";
+import { createMapDemo, mapExampleTitle, widgetTone } from "./widget-map-demo.js";
 import {
   renderWidgetDependenciesHtml,
   renderWidgetOptionsEditorHtml,
@@ -29,7 +30,6 @@ import {
   renderCompanionSpriteHtml,
   renderShortcutIconSvg,
   renderSingleWidgetPreviewHtml,
-  waveBadgeClass,
   type GadgetsLivePreviewUiState,
 } from "./gadgets-hub-live-preview.js";
 
@@ -46,6 +46,16 @@ export interface GadgetsSectionsRenderState {
   mapWaveFilter: string;
   mapCategoryFilter: string;
   mapSelectedType: string;
+  /** Alterna entre os dados do Hub e o cenário de exemplo por widget. */
+  mapDemoEnabled?: boolean;
+  /** Reproduz os eventos de exemplo enquanto o Mapa está visível. */
+  mapDemoPlaying?: boolean;
+  /** Preserva o estado da cápsula entre eventos e mudanças no cartão. */
+  mapExpanded?: boolean;
+  /** Preserva a abertura dos requisitos e opções ao atualizar o widget selecionado. */
+  mapDetailsOpen?: boolean;
+  /** Sessões efêmeras isoladas por identificador do catálogo. */
+  mapDemos?: Map<string, ReturnType<typeof createMapDemo>>;
   advancedJsonErr: string;
   qrTicket: GadgetsQrPairingTicket | null;
   qrMode: "android" | "web";
@@ -64,8 +74,6 @@ export interface GadgetsSectionsRenderState {
   mapPreviewMode?: "focus" | "grid" | "esp32";
   /** Dimensão usada na prévia lateral do Mapa (`"default"` recomendado ou `"min"` compacto). */
   mapPreviewSize?: "default" | "min";
-  /** Controla abertura do menu customizado de filtro por onda no cabeçalho do Mapa. */
-  mapWaveComboOpen?: boolean;
   /** Rascunho de opções editadas no painel lateral do Mapa por tipo de widget (`widgetType -> opções`). */
   mapDraftOptions?: Record<string, Record<string, string>>;
   /** ID da dependência atualmente em instalação via `winget`, quando ativa. */
@@ -1373,7 +1381,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
               <div class="gh-gen-card-head">
                 <div>
                   <strong style="font-size:14px;">Bridge ESP32-S3 (480×320)</strong>
-                  <div class="gh-sc-hint">Envio de quadros via Serial USB (COM) ou Wi-Fi LAN.</div>
+                  <div class="gh-sc-hint">Para a ES3C35P com firmware Tokibi, escolha Serial USB (COM) e, no envio manual, Estado compacto. O envio automático usa Estado compacto pela COM escolhida.</div>
                 </div>
                 <span class="gh-wave-pill ${snapshot.deviceBridges.esp32LastSyncStatus === "sent" ? "is-w1" : (snapshot.deviceBridges.esp32LastSyncStatus === "idle" ? "is-w2" : "is-w3")}" id="gh-esp32-status-pill">
                   ${escapeHubHtml(
@@ -1396,10 +1404,10 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                     </select>
                   </label>
                   <label class="gh-sc-field">
-                    <span class="gh-sc-label">Formato do quadro</span>
+                    <span class="gh-sc-label">Formato do envio manual</span>
                     <select class="gh-input" id="gh-sel-esp32-fmt">
-                      <option value="rgb565_full" ${g.connection.esp32FrameFormat === "rgb565_full" ? "selected" : ""}>RGB565 (480×320)</option>
-                      <option value="state_json" ${g.connection.esp32FrameFormat === "state_json" ? "selected" : ""}>Estado compacto</option>
+                      <option value="rgb565_full" ${g.connection.esp32FrameFormat === "rgb565_full" ? "selected" : ""}>RGB565 (receptor compatível)</option>
+                      <option value="state_json" ${g.connection.esp32FrameFormat === "state_json" ? "selected" : ""}>Estado compacto (ESP32 Deck)</option>
                     </select>
                   </label>
                 </div>
@@ -1647,51 +1655,66 @@ export function renderWidgetMapPreviewCardInnerHtml(
     h: effH,
     options: draftOpts,
   };
+  const demo = ui.mapDemoEnabled ? ui.mapDemos?.get(selectedItem.type) : undefined;
+  const dependencies = renderWidgetDependenciesHtml(selectedItem.type, snapshot, {
+    installingId: ui.installingDepId,
+    probing: ui.probingDeps,
+    feedback: ui.depFeedback,
+  });
 
   return `
-    <div class="gh-map-pv-head">
-      <div class="gh-map-card-id">
-        <strong style="font-size:14.5px;">${escapeHubHtml(selectedItem.name)}</strong>
-        <code class="gh-map-type-tag">${escapeHubHtml(selectedItem.type)}</code>
-      </div>
-      <span class="gh-map-size-pill" title="Padrão ${selectedItem.w}×${selectedItem.h} · Mínimo ${selectedItem.minW}×${selectedItem.minH}">${effW}×${effH}</span>
-    </div>
-
     <div class="gh-map-pv-toolbar">
+      <strong>Prévia do widget</strong>
       <div class="gh-seg-group is-compact" role="group" aria-label="Modo de visualização">
         <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="focus" aria-pressed="${pvMode === "focus"}">Enquadrado</button>
         <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="grid" aria-pressed="${pvMode === "grid"}">Tela 12×6</button>
         <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="esp32" aria-pressed="${pvMode === "esp32"}">ESP32-S3</button>
       </div>
-      ${hasMinVariant ? `
-        <div class="gh-seg-group is-compact" role="group" aria-label="Tamanho da prévia">
-          <button type="button" class="gh-seg-btn" data-gh-map-pv-size="default" aria-pressed="${pvSize === "default"}">Padrão ${selectedItem.w}×${selectedItem.h}</button>
-          <button type="button" class="gh-seg-btn" data-gh-map-pv-size="min" aria-pressed="${pvSize === "min"}">Mín. ${selectedItem.minW}×${selectedItem.minH}</button>
-        </div>
-      ` : `<span class="gh-map-fixed-pill">Tamanho fixo ${selectedItem.w}×${selectedItem.h}</span>`}
     </div>
 
     <div id="gh-map-pv-host">
-      ${renderSingleWidgetPreviewHtml(snapshot, selectedItem, previewUi, { mode: pvMode, sizeMode: pvSize, previewOptions: draftOpts })}
+      ${renderSingleWidgetPreviewHtml(snapshot, selectedItem, previewUi, { mode: pvMode, sizeMode: pvSize, previewOptions: draftOpts, expanded: ui.mapExpanded, demo })}
     </div>
 
     <div class="gh-map-pv-caption">
       <span>${pvMode === "esp32"
         ? `Simulação 3,5″ (480×320) · ${escapeHubHtml(selectedItem.espFit)}`
         : `Ocupa ${cellsUsed} de 72 células (${screenPct}% da tela 12×6)`}</span>
-      <span>${pvMode === "focus" ? "Zoom fiel no widget" : (pvMode === "grid" ? "Proporção real da tela" : "Visor compacto")}</span>
+      <span>${pvMode === "focus" ? (ui.mapExpanded === false ? "Notch compacto" : "Notch aberto") : (pvMode === "grid" ? "12 colunas × 6 linhas" : "Visor compacto")}</span>
     </div>
 
-    <div class="gh-map-pv-meta">
-      <p class="gh-map-card-desc">${escapeHubHtml(selectedItem.desc)}</p>
-      <div class="gh-map-pv-badges">
-        <span class="gh-map-cat-tag">${escapeHubHtml(selectedItem.cat)}</span>
-        <span class="gh-wave-pill ${waveBadgeClass(selectedItem.wave)}">${escapeHubHtml(selectedItem.wave)}</span>
+    <section class="gh-map-feed" aria-label="Fonte dos dados da prévia">
+      <div class="gh-map-feed-controls">
+        <div class="gh-seg-group is-compact" role="group" aria-label="Fonte dos dados">
+          <button type="button" class="gh-seg-btn" data-gh-map-source="hub" aria-pressed="${!ui.mapDemoEnabled}">Dados do Hub</button>
+          <button type="button" class="gh-seg-btn" data-gh-map-source="demo" aria-pressed="${Boolean(ui.mapDemoEnabled)}">Eventos de exemplo</button>
+        </div>
+        ${demo ? `<div class="gh-map-feed-buttons">
+          <button type="button" class="gh-btn is-sm" data-gh-map-demo="toggle">${ui.mapDemoPlaying ? "Pausar" : "Reproduzir"}</button>
+          <button type="button" class="gh-btn is-sm" data-gh-map-demo="step">Próximo evento ›</button>
+        </div>` : ""}
       </div>
+      <div id="gh-map-demo-history">${demo ? renderWidgetMapDemoHistory(demo) : '<small class="gh-sc-hint">Leituras do Hub e amostras visuais de conectores.</small>'}</div>
+    </section>
+
+    <div class="gh-map-pv-meta">
+      <div class="gh-map-pv-head">
+        <div class="gh-map-card-id"><span class="gh-map-emblem" data-tone="${widgetTone(selectedItem)}" aria-hidden="true">${getWidgetSvgIcon(selectedItem.type)}</span>
+          <div><strong>${escapeHubHtml(selectedItem.name)}</strong><small>${escapeHubHtml(selectedItem.cat)} · ${escapeHubHtml(shortWaveLabel(selectedItem.wave))}</small></div>
+        </div>
+        <div class="gh-map-step" aria-label="Navegar pelo catálogo">
+          <button class="gh-btn is-sm" type="button" data-gh-map-step="-1" aria-label="Widget anterior">‹</button>
+          <button class="gh-btn is-sm" type="button" data-gh-map-step="1" aria-label="Próximo widget">›</button>
+        </div>
+      </div>
+      <p class="gh-map-card-desc">${escapeHubHtml(selectedItem.desc)}</p>
       <div class="gh-map-specs">
         <div class="gh-map-spec-item">
-          <span class="gh-map-spec-lbl">Dimensões (Padrão / Mín.)</span>
-          <span class="gh-map-spec-val"><code>${selectedItem.w}×${selectedItem.h}</code> / <code>${selectedItem.minW}×${selectedItem.minH}</code></span>
+          <span class="gh-map-spec-lbl">Tamanho na grade</span>
+          ${hasMinVariant ? `<div class="gh-seg-group is-compact" role="group" aria-label="Tamanho na grade">
+            <button type="button" class="gh-seg-btn" data-gh-map-pv-size="default" aria-pressed="${pvSize === "default"}">Padrão ${selectedItem.w}×${selectedItem.h}</button>
+            <button type="button" class="gh-seg-btn" data-gh-map-pv-size="min" aria-pressed="${pvSize === "min"}">Mín. ${selectedItem.minW}×${selectedItem.minH}</button>
+          </div>` : `<span class="gh-map-spec-val">${effW}×${effH}</span>`}
         </div>
         <div class="gh-map-spec-item">
           <span class="gh-map-spec-lbl">Compatibilidade ESP32-S3</span>
@@ -1704,13 +1727,10 @@ export function renderWidgetMapPreviewCardInnerHtml(
       </div>
     </div>
 
-    ${renderWidgetDependenciesHtml(selectedItem.type, snapshot, {
-      installingId: ui.installingDepId,
-      probing: ui.probingDeps,
-      feedback: ui.depFeedback,
-    })}
-
-    ${selectedItem.options.length > 0 ? `
+    ${dependencies || selectedItem.options.length ? `<details class="gh-map-options"${ui.mapDetailsOpen ? " open" : ""}>
+      <summary>${dependencies ? "Requisitos e detalhes" : "Configurações do widget"}${selectedItem.options.length ? ` · ${selectedItem.options.length} opções` : ""}</summary>
+      ${dependencies}
+      ${selectedItem.options.length > 0 ? `
       <div id="gh-map-pv-opts-panel" class="gh-map-pv-opts-panel">
         <div class="gh-map-pv-opts-head">
           <span>Configurações do widget <strong>(${selectedItem.options.length})</strong></span>
@@ -1721,6 +1741,7 @@ export function renderWidgetMapPreviewCardInnerHtml(
         </div>
       </div>
     ` : ""}
+    </details>` : ""}
 
     <button type="button" class="gh-btn is-mint gh-map-add-cta" data-gh-map-add="${escapeHubHtml(selectedItem.type)}" data-gh-map-add-w="${effW}" data-gh-map-add-h="${effH}">
       ${activePageName ? `+ Adicionar em "${escapeHubHtml(activePageName)}" (${effW}×${effH})` : `+ Adicionar na página ativa (${effW}×${effH})`}
@@ -1728,12 +1749,32 @@ export function renderWidgetMapPreviewCardInnerHtml(
   `;
 }
 
-/** Renderiza o inventário completo dos `132` widgets em lista detalhada com painel lateral de pré-visualização ao vivo.
- * @param ui Estado atual de busca, filtros e widget selecionado (entrada).
- * @param snapshot Snapshot completo atual do Hub para alimentar a prévia ao vivo (entrada).
- * @param previewUi Estado efêmero de mídia/animação da prévia (entrada).
- * @param activePageName Nome da página ativa no editor para o botão `+ Add` (entrada opcional).
- * @returns HTML completo da seção `Mapa Widgets`.
+/** Mostra os três eventos em demo (sessão fictícia do widget) sem expor valores do Hub. */
+export function renderWidgetMapDemoHistory(demo: ReturnType<typeof createMapDemo>): string {
+  const [latest, ...previous] = demo.events;
+  if (!latest) return '<small class="gh-sc-hint">Aguardando o primeiro evento de exemplo.</small>';
+  const line = (event: typeof latest) => `<time>${escapeHubHtml(event.time)}</time> <span>${escapeHubHtml(event.label)}</span>`;
+  return `<div class="gh-map-feed-event">${line(latest)}</div>${previous.length ? `<details>
+    <summary>Eventos anteriores</summary><ul>${previous.map((event) => `<li>${line(event)}</li>`).join("")}</ul>
+  </details>` : ""}`;
+}
+
+/** Normaliza text (consulta ou metadados) para busca sem distinção de acentos. */
+function mapSearchKey(text: string): string {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+/** Retorna o catálogo filtrado pelas escolhas em ui, na mesma ordem usada ao navegar pelo inspetor. */
+export function filterWidgetMapItems(ui: GadgetsSectionsRenderState) {
+  const query = mapSearchKey(ui.mapSearch.trim());
+  return GADGETS_WIDGET_CATALOG.filter((item) =>
+    (ui.mapWaveFilter === "Todas" || ui.mapWaveFilter === item.wave)
+    && (ui.mapCategoryFilter === "Todas" || ui.mapCategoryFilter === item.cat)
+    && (!query || mapSearchKey(`${item.type} ${item.name} ${item.desc} ${item.source}`).includes(query)));
+}
+
+/** Renderiza catálogo e prévia em Widgets. ui contém os filtros e o rascunho de opções;
+ * snapshot e previewUi fornecem leituras e controles de prévia; activePageName indica o destino de inserção.
  */
 export function renderWidgetMapSectionHtml(
   ui: GadgetsSectionsRenderState,
@@ -1741,194 +1782,55 @@ export function renderWidgetMapSectionHtml(
   previewUi: GadgetsLivePreviewUiState,
   activePageName = "",
 ): string {
-  const mq = ui.mapSearch.trim().toLowerCase();
-  const waves = ["Todas", "Onda 1 · Base Tokibi", "Onda 2 · Telemetria & Deck Windows", "Onda 3 · Integração Externa", "Onda 3 · Opt-in Segurança"];
-  const cats = ["Todas", "Tempo", "Pessoal", "Clima & Céu", "Computador", "Web & Dados", "IA & Código", "Layout", "Control Deck"];
-
-  const waveFiltered = GADGETS_WIDGET_CATALOG.filter((item) => {
-    const wOk = ui.mapWaveFilter === "Todas" || item.wave === ui.mapWaveFilter;
-    const qOk = !mq || `${item.type} ${item.name} ${item.desc} ${item.source} ${item.cat}`.toLowerCase().includes(mq);
-    return wOk && qOk;
-  });
-
-  const waveCounts: Record<string, number> = { Todas: 0 };
-  // Contabiliza quantos widgets correspondem à busca atual em cada onda para exibir no combo-box.
-  for (let i = 0; i < GADGETS_WIDGET_CATALOG.length; i += 1) {
-    const item = GADGETS_WIDGET_CATALOG[i];
-    const qOk = !mq || `${item.type} ${item.name} ${item.desc} ${item.source} ${item.cat}`.toLowerCase().includes(mq);
-    if (!qOk) continue;
-    waveCounts.Todas += 1;
-    waveCounts[item.wave] = (waveCounts[item.wave] || 0) + 1;
-  }
-
-  const catCounts: Record<string, number> = { Todas: waveFiltered.length };
-  // Contabiliza itens visíveis por categoria respeitando a onda e busca atuais.
-  for (let i = 0; i < waveFiltered.length; i += 1) {
-    const c = waveFiltered[i].cat;
-    catCounts[c] = (catCounts[c] || 0) + 1;
-  }
-
-  const rows = waveFiltered.filter((item) => ui.mapCategoryFilter === "Todas" || item.cat === ui.mapCategoryFilter);
-  const selectedItem = rows.find((item) => item.type === ui.mapSelectedType)
-    ?? GADGETS_WIDGET_CATALOG.find((item) => item.type === ui.mapSelectedType)
-    ?? rows[0]
-    ?? GADGETS_WIDGET_CATALOG[0];
-  const cardUi: GadgetsSectionsRenderState = selectedItem
-    ? { ...ui, mapSelectedType: selectedItem.type }
-    : ui;
-
-  const hasActiveFilter = Boolean(mq || ui.mapWaveFilter !== "Todas" || ui.mapCategoryFilter !== "Todas");
-  const comboOpen = Boolean(ui.mapWaveComboOpen);
-  const activeWaveLabel = ui.mapWaveFilter === "Todas" ? "Todas as ondas" : ui.mapWaveFilter;
-  const waveTone = (w: string): string => {
-    if (w === "Todas") return "is-all";
-    if (w.includes("Opt-in")) return "is-optin";
-    return waveBadgeClass(w);
-  };
-
+  const rows = filterWidgetMapItems(ui);
+  const cats = ["Todas", ...new Set(GADGETS_WIDGET_CATALOG.map((item) => item.cat))];
+  const waves = ["Todas", ...new Set(GADGETS_WIDGET_CATALOG.map((item) => item.wave))];
+  const hasFilters = Boolean(ui.mapSearch || ui.mapWaveFilter !== "Todas" || ui.mapCategoryFilter !== "Todas");
+  const selected = rows.find((item) => item.type === ui.mapSelectedType) ?? rows[0];
   return `
-    <div class="gh-card gh-map-header-card">
-      <div class="gh-map-header-top">
-        <div class="gh-map-title-block">
-          <div class="gh-rules-title-line">
-            <strong style="font-size:15.5px;">Mapa de Widgets</strong>
-            <span class="gh-rules-count-pill">Mostrando ${rows.length} de ${GADGETS_WIDGET_CATALOG.length}</span>
-            ${hasActiveFilter ? `<button type="button" class="gh-map-reset-btn" id="gh-btn-map-reset">Limpar filtros</button>` : ""}
-          </div>
-          <div class="gh-sc-hint" style="margin-top:3px;">
-            Selecione um item para inspecionar no visor lateral${activePageName ? ` ou inserir em <strong>${escapeHubHtml(activePageName)}</strong>` : ""}.
-          </div>
-        </div>
-        <div class="gh-map-filters-row">
-          <label class="gh-map-search-wrap" aria-label="Buscar widgets no catálogo">
-            <svg class="gh-map-search-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.8"></circle>
-              <path d="M10.7 10.7L14 14"></path>
-            </svg>
-            <input type="search" class="gh-input gh-map-search-input" id="gh-inp-map-search" value="${escapeHubHtml(ui.mapSearch)}" placeholder="Filtrar ${GADGETS_WIDGET_CATALOG.length} widgets..." />
-          </label>
-          <div class="gh-wave-combo ${comboOpen ? "is-open" : ""}" id="gh-map-wave-combo">
-            <button type="button" class="gh-wave-combo-trigger" id="gh-btn-map-wave-combo" aria-haspopup="listbox" aria-expanded="${comboOpen}" aria-label="Filtrar por onda">
-              <span class="gh-wave-dot ${waveTone(ui.mapWaveFilter)}" aria-hidden="true"></span>
-              <span class="gh-wave-combo-label">${escapeHubHtml(activeWaveLabel)}</span>
-              <span class="gh-wave-combo-cnt">${waveCounts[ui.mapWaveFilter] ?? rows.length}</span>
-              <svg class="gh-wave-combo-chev" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 6l4 4 4-4"></path>
-              </svg>
-            </button>
-            ${comboOpen ? `
-              <div class="gh-wave-combo-menu" role="listbox" aria-label="Selecionar onda do catálogo">
-                ${waves.map((w) => {
-                  const isSel = ui.mapWaveFilter === w;
-                  const lbl = w === "Todas" ? "Todas as ondas" : w;
-                  return `
-                    <button type="button" role="option" class="gh-wave-combo-opt" data-gh-map-wave-opt="${escapeHubHtml(w)}" aria-selected="${isSel}">
-                      <span class="gh-wave-dot ${waveTone(w)}" aria-hidden="true"></span>
-                      <span class="gh-wave-combo-opt-txt">${escapeHubHtml(lbl)}</span>
-                      <span class="gh-wave-combo-cnt">${waveCounts[w] ?? 0}</span>
-                      <span class="gh-wave-combo-chk" aria-hidden="true">${isSel ? "✓" : ""}</span>
-                    </button>
-                  `;
-                }).join("")}
-              </div>
-            ` : ""}
-          </div>
-        </div>
-      </div>
-      <div class="gh-map-cats-bar">
-        <div class="gh-cat-chips">
-          ${cats.map((c) => `
-            <button type="button" class="gh-cat-chip" data-gh-map-cat="${escapeHubHtml(c)}" aria-pressed="${ui.mapCategoryFilter === c}">
-              <span>${escapeHubHtml(c)}</span>
-              <span class="gh-cat-count">${catCounts[c] || 0}</span>
-            </button>
-          `).join("")}
-        </div>
-      </div>
-    </div>
-
+    <header class="gh-map-heading"><div><h2>Mapa de widgets</h2>
+      <p>Compare os formatos e monte sua página.</p></div>
+      ${activePageName ? `<span class="gh-map-destination">Página ativa <b>${escapeHubHtml(activePageName)}</b></span>` : ""}
+    </header>
+    <nav class="gh-cat-chips" aria-label="Categorias de widgets">
+      ${cats.map((category) => {
+        const count = category === "Todas" ? GADGETS_WIDGET_CATALOG.length
+          : GADGETS_WIDGET_CATALOG.filter((item) => item.cat === category).length;
+        return `<button type="button" class="gh-cat-chip" data-gh-map-cat="${escapeHubHtml(category)}" aria-pressed="${ui.mapCategoryFilter === category}">
+          <span>${escapeHubHtml(category === "Todas" ? "Todos" : category)}</span><span class="gh-cat-count">${count}</span>
+        </button>`;
+      }).join("")}
+    </nav>
     <div class="gh-map-workspace">
-      <div class="gh-card gh-map-list-card">
-        <div class="gh-map-wrap">
-          <table class="gh-map-table">
-            <colgroup>
-              <col class="gh-map-col-widget" />
-              <col class="gh-map-col-cat" />
-              <col class="gh-map-col-size" />
-              <col class="gh-map-col-wave" />
-              <col class="gh-map-col-esp" />
-              <col class="gh-map-col-act" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Widget</th>
-                <th>Categoria</th>
-                <th>Grade</th>
-                <th>Onda</th>
-                <th>ESP32-S3</th>
-                <th>Ação</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows.length === 0 ? `
-                <tr><td colspan="6" style="text-align:center; padding:24px;" class="gh-sc-hint">Nenhum widget encontrado com os filtros atuais.</td></tr>
-              ` : rows.map((item) => {
-                const isSel = selectedItem?.type === item.type;
-                const wCls = waveBadgeClass(item.wave);
-                const isEspOk = item.espFit.toLowerCase().includes("compacto");
-                const deps = resolveWidgetDependenciesForType(item.type, snapshot.widgetDependencies || []);
-                const missingReq = deps.some((d) => d.required && !d.installed);
-                const allReqReady = deps.some((d) => d.required) && !missingReq;
-                const depBadge = deps.length === 0
-                  ? ""
-                  : missingReq
-                    ? `<span class="gh-map-dep-pill is-missing" title="Requer instalação de pacote/app externo">Requer dep.</span>`
-                    : allReqReady
-                      ? `<span class="gh-map-dep-pill is-ok" title="Dependência externa detectada no Windows">Pronto</span>`
-                      : `<span class="gh-map-dep-pill is-opt" title="Aceita CLIs/apps opcionais (${deps.map((d) => d.name).join(", ")})">Opcional</span>`;
-                return `
-                  <tr class="gh-map-row ${isSel ? "is-selected" : ""}" data-gh-map-pick="${escapeHubHtml(item.type)}" tabindex="0" aria-selected="${isSel}">
-                    <td>
-                      <div class="gh-map-row-main">
-                        <span class="gh-map-row-ico ${wCls}" aria-hidden="true">${getWidgetSvgIcon(item.type)}</span>
-                        <div class="gh-map-row-info">
-                          <div class="gh-map-row-name">
-                            <strong>${escapeHubHtml(item.name)}</strong>
-                            <code class="gh-map-type-tag">${escapeHubHtml(item.type)}</code>
-                            ${item.options.length > 0 ? `<span class="gh-map-opt-dot" title="${item.options.length} opções configuráveis">${item.options.length} opç.</span>` : ""}
-                            ${depBadge}
-                          </div>
-                          <small class="gh-map-row-desc" title="${escapeHubHtml(item.desc)}">${escapeHubHtml(item.desc)}</small>
-                        </div>
-                      </div>
-                    </td>
-                    <td><span class="gh-map-cat-pill">${escapeHubHtml(item.cat)}</span></td>
-                    <td>
-                      <div class="gh-map-size-cell">
-                        <strong>${item.w}×${item.h}</strong>
-                        <small>mín. ${item.minW}×${item.minH}</small>
-                      </div>
-                    </td>
-                    <td title="${escapeHubHtml(`${item.wave} · Origem: ${item.source.replace(/`([^`]+)`/g, "$1")}`)}">
-                      <span class="gh-wave-pill ${wCls}">${escapeHubHtml(shortWaveLabel(item.wave))}</span>
-                    </td>
-                    <td title="${escapeHubHtml(item.espFit)}">
-                      <span class="gh-map-esp-pill ${isEspOk ? "is-ok" : "is-android"}">${isEspOk ? "Compacto OK" : "Android 12×6"}</span>
-                    </td>
-                    <td>
-                      <button type="button" class="gh-btn is-sm is-mint gh-map-row-add-btn" data-gh-map-add="${escapeHubHtml(item.type)}">+ Add</button>
-                    </td>
-                  </tr>
-                `;
-              }).join("")}
-            </tbody>
-          </table>
+      <section class="gh-card gh-map-list-card" aria-label="Catálogo de widgets">
+        <div class="gh-map-catalog-head">
+          <div class="gh-map-catalog-title"><strong>Catálogo</strong><span>${rows.length} de ${GADGETS_WIDGET_CATALOG.length} widgets</span></div>
+          <input type="search" class="gh-input" id="gh-inp-map-search" value="${escapeHubHtml(ui.mapSearch)}" placeholder="Buscar widgets…" aria-label="Buscar widgets">
+          <select class="gh-input" id="gh-inp-map-wave" aria-label="Onda de desenvolvimento">
+            ${waves.map((wave) => `<option value="${escapeHubHtml(wave)}" ${wave === ui.mapWaveFilter ? "selected" : ""}>${wave === "Todas" ? "Todas as ondas" : escapeHubHtml(shortWaveLabel(wave))}</option>`).join("")}
+          </select>
+          ${hasFilters ? '<button type="button" class="gh-map-reset-btn" id="gh-btn-map-reset">Limpar filtros</button>' : ""}
         </div>
-      </div>
-
-      <aside class="gh-card gh-map-preview-card" id="gh-map-preview-card" aria-label="Pré-visualização do widget selecionado">
-        ${renderWidgetMapPreviewCardInnerHtml(cardUi, snapshot, previewUi, activePageName)}
-      </aside>
+        <div class="gh-map-wrap">
+          ${rows.map((item) => {
+            const current = item.type === selected?.type;
+            const deps = resolveWidgetDependenciesForType(item.type, snapshot.widgetDependencies || []);
+            const missing = deps.some((dependency) => dependency.required && !dependency.installed);
+            const meta = `${item.cat} · ${item.w}×${item.h}`;
+            return `<div class="gh-map-catalog-row ${current ? "is-selected" : ""}">
+              <button class="gh-map-pick" type="button" data-gh-map-pick="${escapeHubHtml(item.type)}" aria-pressed="${current}">
+                <span class="gh-map-thumb" data-tone="${widgetTone(item)}" aria-hidden="true">${getWidgetSvgIcon(item.type)}<small>${escapeHubHtml(mapExampleTitle(item))}</small></span>
+                <span class="gh-map-pick-copy"><strong>${escapeHubHtml(item.name)}</strong><small>${escapeHubHtml(meta)}${missing ? " · Requer dependência" : ""}</small></span>
+              </button>
+              <button type="button" class="gh-btn is-sm gh-map-row-add-btn" data-gh-map-add="${escapeHubHtml(item.type)}" title="Adicionar ${escapeHubHtml(item.name)}" aria-label="Adicionar ${escapeHubHtml(item.name)}">+</button>
+            </div>`;
+          }).join("") || '<p class="gh-map-empty">Nenhum widget encontrado com os filtros atuais.</p>'}
+        </div>
+      </section>
+      <section class="gh-card gh-map-preview-card" id="gh-map-preview-card" aria-label="Pré-visualização do widget selecionado">
+        ${selected ? renderWidgetMapPreviewCardInnerHtml({ ...ui, mapSelectedType: selected.type }, snapshot, previewUi, activePageName)
+          : '<p class="gh-map-empty">Selecione um widget no catálogo para abrir a prévia.</p>'}
+      </section>
     </div>
   `;
 }

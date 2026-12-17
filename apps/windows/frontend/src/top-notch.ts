@@ -2,30 +2,35 @@ import { parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mountTopNotchFrame, parseTopNotchPresentation, type TopNotchPresentation } from "./top-notch-content";
-import type { NotchModuleId } from "./notch-settings";
+import { isKnownNotchTab, notchPanelId, parseVisibleNotchTabs, type NotchTabId } from "./settings/notch-tabs";
 import { setupTopNotchWeather } from "./top-notch-weather";
 import { setupTopNotchAgent } from "./top-notch-agent";
+import { parseNotchWidgets, type NotchWidgetId } from "./settings/notch-widgets";
+import { parseNotchPages, type NotchPage } from "./settings/notch-pages";
 
 /** Preferências de apresentação recomendadas pela aba Notch. */
 interface TopNotchSettings {
   enabled: boolean;
   presentation: TopNotchPresentation;
-  initialModule: NotchModuleId;
+  initialModule: NotchTabId;
+  visibleTabs: NotchTabId[];
+  widgets: NotchWidgetId[];
+  pages: NotchPage[];
+  requestedModule?: "routines";
 }
 
 
 const frame = document.querySelector<HTMLIFrameElement>("#top-notch-content")!;
-const moduleIds = new Set<unknown>(["music", "calendar", "developer", "skills", "ritual", "focus", "routines"]);
 let currentSettings: TopNotchSettings | undefined;
 let appliedSettings: TopNotchSettings | undefined;
 let currentMedia: TopNotchMediaSnapshot | undefined;
 let pendingLayout: { width: number; height: number } | undefined;
 let applyingLayout = false;
-const updateTopNotch = mountTopNotchFrame(frame, receiveLayout, { onReady: sendCurrentMedia });
+const updateTopNotch = mountTopNotchFrame(frame, receiveLayout, { onReady: sendCurrentMedia, routinesShortcut: true });
 setupTopNotchWeather(frame, () => currentSettings?.enabled === true);
 setupTopNotchAgent(frame, () => currentSettings?.enabled === true, () => {
   if (!currentSettings) return;
-  currentSettings = { ...currentSettings, enabled: true, presentation: "open", initialModule: "routines" };
+  currentSettings = { ...currentSettings, enabled: true, presentation: "open", requestedModule: "routines" };
   applySettings();
 });
 
@@ -62,23 +67,35 @@ function parseSettings(raw: unknown): TopNotchSettings | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const value = raw as Record<string, unknown>;
   const presentation = parseTopNotchPresentation(value.presentation);
-  if (typeof value.enabled !== "boolean" || !presentation || !moduleIds.has(value.initialModule)) return;
-  return { enabled: value.enabled, presentation, initialModule: value.initialModule as NotchModuleId };
+  const pages = parseNotchPages(value.pages);
+  if (typeof value.enabled !== "boolean" || !presentation || !isKnownNotchTab(value.initialModule, pages)) return;
+  const widgets = parseNotchWidgets(value.widgets);
+  const visibleTabs = parseVisibleNotchTabs(value.visibleTabs, widgets.length > 0, pages);
+  const initialModule = visibleTabs.includes(value.initialModule) ? value.initialModule : visibleTabs[0];
+  return {
+    enabled: value.enabled, presentation, initialModule, visibleTabs, widgets, pages,
+    requestedModule: value.requestedModule === "routines" ? "routines" : undefined,
+  };
 }
 
 /** Envia mudanças ao recorte, reaplicando a apresentação salva ao ligar o Top Notch. */
 function applySettings(): void {
   if (!currentSettings) return;
-  const { enabled, presentation, initialModule } = currentSettings;
+  const { enabled, presentation, initialModule, visibleTabs, requestedModule, widgets, pages } = currentSettings;
   pendingLayout = undefined;
   const starting = enabled && !appliedSettings?.enabled;
-  const module = initialModule === "developer" ? "dev" : initialModule;
+  const module = notchPanelId(initialModule);
+  const tabs = visibleTabs.map(notchPanelId);
   updateTopNotch(
-    { enabled, presentation, module },
+    { enabled, presentation, module, tabs, widgets, pages, focusModule: requestedModule },
     {
       enabled,
       presentation: starting || presentation !== appliedSettings?.presentation ? presentation : undefined,
       module: starting || initialModule !== appliedSettings?.initialModule ? module : undefined,
+      tabs: starting || visibleTabs.join("|") !== appliedSettings?.visibleTabs.join("|") ? tabs : undefined,
+      widgets: starting || widgets.join("|") !== appliedSettings?.widgets.join("|") ? widgets : undefined,
+      pages: starting || JSON.stringify(pages) !== JSON.stringify(appliedSettings?.pages) ? pages : undefined,
+      focusModule: requestedModule,
     },
   );
   appliedSettings = currentSettings;

@@ -24,6 +24,7 @@ commands.allow = [
   "top_notch_set",
   "top_notch_preview_active",
   "top_notch_weather",
+  "top_notch_widget_metrics",
   "top_notch_media_control",
   "top_notch_media_snapshot",
   "top_notch_browser_pair",
@@ -36,12 +37,12 @@ commands.allow = [
 [[permission]]
 identifier = "allow-taskbar-notch-data"
 description = "O Notch da barra consulta mídia e clima e opera os controles da sessão atual."
-commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot"]
+commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_widget_metrics"]
 
 [[permission]]
 identifier = "allow-top-notch-surface"
 description = "A janela do Top Notch consulta preferências, informa dimensões limitadas e controla a sessão de mídia atual."
-commands.allow = ["top_notch_settings", "top_notch_layout", "top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_agent_focus"]
+commands.allow = ["top_notch_settings", "top_notch_layout", "top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_agent_focus", "top_notch_widget_metrics"]
 
 [[permission]]
 identifier = "allow-agent-controls"
@@ -63,6 +64,11 @@ commands.allow = [
 ]
 
 [[permission]]
+identifier = "allow-routines-workspace"
+description = "A tela Rotinas usa os comandos existentes de executar, aprovar e interromper uma tarefa."
+commands.allow = ["agent_run", "agent_cancel", "agent_confirm_step"]
+
+[[permission]]
 identifier = "allow-agent-surface"
 description = "O Top Notch e o Notch da barra consultam sugestões em cache e acionam ou cancelam tarefas."
 commands.allow = [
@@ -75,6 +81,7 @@ commands.allow = [
   "agent_run",
   "agent_cancel",
   "agent_confirm_step",
+  "agent_open_routines",
   "top_notch_agent_focus",
 ]
 
@@ -95,6 +102,17 @@ description = "A janela principal configura páginas 12x6, atalhos, regras, webh
 commands.allow = [
   "get_gadgets_hub_state",
   "get_deck_agents",
+  "set_openbot_adapter",
+  "get_openbot_hooks_status",
+  "preview_openbot_hooks_install",
+  "install_openbot_hooks",
+  "uninstall_openbot_hooks",
+  "get_openbot_codex_hooks_status",
+  "preview_openbot_codex_hooks_install",
+  "install_openbot_codex_hooks",
+  "uninstall_openbot_codex_hooks",
+  "set_openbot_agents_root",
+  "deck_pet_exchange",
   "get_gadgets_media_playback_state",
   "save_gadgets_hub_config",
   "reset_gadgets_hub_config",

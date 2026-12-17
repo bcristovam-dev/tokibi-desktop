@@ -64,7 +64,7 @@ const PERMISSION_CLEAR_GRACE: Duration = Duration::from_secs(3);
 /// Teto estrito lido de stdin quando invocado como hook CLI (`32 KiB`).
 const MAX_HOOK_STDIN_BYTES: usize = 32_768;
 /// Limite defensivo para leitura de arquivos de configuração JSON (`2 MiB`).
-const MAX_HOOK_CONFIG_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_HOOK_CONFIG_BYTES: usize = 2 * 1024 * 1024;
 /// Limite para leitura segura do `~/.claude.json` (`16 MiB`).
 const MAX_CLAUDE_ROOT_JSON_BYTES: usize = 16 * 1024 * 1024;
 /// Intervalo mínimo entre leituras completas de disco local em segundos (`15 s`).
@@ -549,7 +549,15 @@ impl AiTelemetryHandle {
             event_kind.trim().to_ascii_lowercase().as_str(),
             "" | "ping" | "status" | "statusline"
         ) {
-            deck_board().on_event(&provider, &session_id, &project_label, &event_kind, now_epoch);
+            // Sessão de agente do OpenBot: o nome da pasta é `agent-<id>`; usa o nome amigável se o leitor o conhece.
+            let deck_project = crate::openbot_adapter::friendly_name_for_project(&project_label)
+                .unwrap_or_else(|| project_label.clone());
+            if crate::openbot_adapter::is_agent_folder_label(&project_label) {
+                // Agente do OpenBot: sessão persistente. Fica ONLINE até o SessionEnd, sem prazos.
+                deck_board().on_presence_event(&provider, &session_id, &deck_project, &event_kind, now_epoch);
+            } else {
+                deck_board().on_event(&provider, &session_id, &deck_project, &event_kind, now_epoch);
+            }
         }
 
         let (state, state_label) = classify_hook_event_state(&event_kind);
@@ -788,6 +796,25 @@ pub fn try_run_agent_hook_cli_from_args() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     let mut provider: Option<String> = None;
     let mut is_statusline = false;
+
+    // Dry-run da conversão: lê o `stdin` do hook e só IMPRIME o JSON que seria enviado. Não usa rede, não
+    // grava log e não toca no quadro; serve para conferir offline o que um evento vira (sem prompt nem caminho).
+    if let Some(i) = args.iter().position(|a| a == "--agent-hook-dry-run") {
+        let prov = args
+            .get(i + 1)
+            .map(|s| sanitize_plain_text(s, 24).to_ascii_lowercase())
+            .unwrap_or_else(|| "claude".to_owned());
+        let mut raw_buf = Vec::new();
+        let _ = std::io::stdin()
+            .lock()
+            .take(MAX_HOOK_STDIN_BYTES as u64)
+            .read_to_end(&mut raw_buf);
+        println!(
+            "{}",
+            build_sanitized_hook_http_json(&prov, false, &String::from_utf8_lossy(&raw_buf))
+        );
+        return Some(0);
+    }
 
     // Procura as flags oficiais de relé opt-in preservando comportamento normal do binário quando ausentes.
     let mut idx = 1usize;
@@ -2808,12 +2835,47 @@ pub fn inspect_hooks_json_counts(raw_json: &str) -> (u16, u16) {
     (tokibi_count, foreign_count)
 }
 
+/// Monta a linha de comando do hook para o PowerShell, usada no campo `commandWindows` do Codex.
+///
+/// O Codex executa hooks no Windows com `powershell -Command`, onde um caminho entre aspas sem o operador
+/// de chamada `&` é erro de sintaxe: o hook sai com código 1 antes de o Tokibi abrir.
+///
+/// # Parâmetros
+/// - `exe_path`: caminho do executável do Tokibi (entrada). Vai entre aspas simples, para o PowerShell não
+///   expandir `$` nem crase; cada aspa simples (inclusive as tipográficas, que ele trata igual) é duplicada.
+/// - `provider`: nome do CLI já validado pela lista fechada do instalador (entrada).
+fn powershell_hook_command(exe_path: &str, provider: &str) -> String {
+    let mut quoted = String::with_capacity(exe_path.len());
+    // Percorre o caminho e duplica cada caractere que fecharia a string; termina no fim do caminho.
+    for c in exe_path.chars() {
+        quoted.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            quoted.push(c);
+        }
+    }
+    format!("& '{quoted}' {TOKIBI_HOOK_COMMAND_MARKER} {provider}")
+}
+
 /// Gera o JSON mesclado e o preview de diff para instalação opt-in sem sobrescrever hooks de terceiros.
 pub fn build_hook_install_plan(
     provider: &str,
     existing_json: Option<&str>,
     exe_path: &str,
     config_path_masked: &str,
+) -> Result<(String, GadgetsAiHookPreviewV1), &'static str> {
+    build_hook_install_plan_filtered(provider, existing_json, exe_path, config_path_masked, &[])
+}
+
+/// Igual a [`build_hook_install_plan`], mas pula os eventos listados em `skip_events`.
+///
+/// Usado na instalação nas pastas de agentes do OpenBot, que NÃO leva `PermissionRequest`:
+/// esse hook é bloqueante (espera até ~85 s) e atrasaria o fluxo de permissão do próprio OpenBot.
+pub fn build_hook_install_plan_filtered(
+    provider: &str,
+    existing_json: Option<&str>,
+    exe_path: &str,
+    config_path_masked: &str,
+    skip_events: &[&str],
 ) -> Result<(String, GadgetsAiHookPreviewV1), &'static str> {
     let clean_provider = match provider.trim().to_ascii_lowercase().as_str() {
         "claude" | "codex" | "antigravity" => provider.trim().to_ascii_lowercase(),
@@ -2862,11 +2924,21 @@ pub fn build_hook_install_plan(
 
     let mut events_added = Vec::with_capacity(events.len() + 1);
     for ev in events {
+        if skip_events.contains(ev) {
+            continue;
+        }
         events_added.push((*ev).to_owned());
         let cmd = format!("\"{exe_trimmed}\" {TOKIBI_HOOK_COMMAND_MARKER} {clean_provider}");
         let mut entry_obj = Map::new();
         entry_obj.insert("type".to_owned(), json!("command"));
         entry_obj.insert("command".to_owned(), json!(cmd));
+        // Só o Codex lê `commandWindows` (no Windows ele substitui `command`); os outros CLIs ficam como antes.
+        if clean_provider == "codex" {
+            entry_obj.insert(
+                "commandWindows".to_owned(),
+                json!(powershell_hook_command(exe_trimmed, &clean_provider)),
+            );
+        }
         let is_permission_hook = *ev == "PermissionRequest";
         entry_obj.insert(
             "timeout".to_owned(),
@@ -3665,7 +3737,7 @@ fn read_head_and_tail_text(path: &Path, head_bytes: usize, tail_bytes: usize) ->
     Ok(combined)
 }
 
-fn read_optional_config_string(path: &Path, max_bytes: usize) -> Result<Option<String>, &'static str> {
+pub(crate) fn read_optional_config_string(path: &Path, max_bytes: usize) -> Result<Option<String>, &'static str> {
     match File::open(path) {
         Ok(f) => {
             let meta = f.metadata().map_err(|_| "ai_hook_read_failed")?;
@@ -3683,7 +3755,7 @@ fn read_optional_config_string(path: &Path, max_bytes: usize) -> Result<Option<S
     }
 }
 
-fn create_backup_file(target: &Path, contents: &[u8]) -> Result<(), &'static str> {
+pub(crate) fn create_backup_file(target: &Path, contents: &[u8]) -> Result<(), &'static str> {
     let name = target
         .file_name()
         .and_then(|s| s.to_str())
@@ -3692,7 +3764,7 @@ fn create_backup_file(target: &Path, contents: &[u8]) -> Result<(), &'static str
     atomic_write_bytes(&bak_path, contents).map_err(|_| "ai_hook_backup_failed")
 }
 
-fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let name = target
         .file_name()
         .and_then(|s| s.to_str())
@@ -3787,6 +3859,42 @@ mod tests {
     }
 
     #[test]
+    fn hook_do_codex_ganha_command_windows_para_powershell_e_os_outros_nao_mudam() {
+        let exe = r"C:\Pasta com Espaço\O'Brien\tokibi-desktop.exe";
+        let esperado_windows = r"& 'C:\Pasta com Espaço\O''Brien\tokibi-desktop.exe' --agent-hook codex";
+        // Instalação antiga (sem `commandWindows`): deve ser substituída, não duplicada.
+        let antigo = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:\\x\\tokibi-desktop.exe\" --agent-hook codex","timeout":3}]}]}}"#;
+        let (codex, _) = build_hook_install_plan("codex", Some(antigo), exe, "~/.codex/hooks.json")
+            .expect("plano do Codex");
+        let raiz: Value = serde_json::from_str(&codex).expect("JSON válido");
+        // Percorre todos os eventos do Codex; cada um tem exatamente um grupo do Tokibi.
+        for evento in CODEX_HOOK_EVENTS {
+            let grupos = raiz["hooks"][*evento].as_array().expect("evento instalado");
+            assert_eq!(grupos.len(), 1, "{evento}");
+            let hook = &grupos[0]["hooks"][0];
+            assert_eq!(hook["commandWindows"], json!(esperado_windows), "{evento}");
+            assert_eq!(hook["command"], json!(format!("\"{exe}\" --agent-hook codex")), "{evento}");
+        }
+
+        let (limpo, removidos) = build_hook_remove_plan("codex", &codex).expect("remoção");
+        assert_eq!(usize::from(removidos), CODEX_HOOK_EVENTS.len());
+        assert!(!limpo.contains("commandWindows"));
+
+        // Claude e Antigravity não ganham o campo novo.
+        for outro in ["claude", "antigravity"] {
+            let (json_outro, _) = build_hook_install_plan(outro, None, exe, "~/hooks.json")
+                .expect("plano de outro provedor");
+            assert!(!json_outro.contains("commandWindows"), "{outro}");
+        }
+
+        // A aspa tipográfica também fecha string no PowerShell, então precisa ser duplicada.
+        assert_eq!(
+            powershell_hook_command("C:\\a\u{2019}b\\t.exe", "codex"),
+            "& 'C:\\a\u{2019}\u{2019}b\\t.exe' --agent-hook codex"
+        );
+    }
+
+    #[test]
     fn hook_install_rejeita_json_invalido_e_sanitiza_stdin_sem_vazar_prompt() {
         assert_eq!(
             build_hook_install_plan("codex", Some("{corrompido"), "tokibi.exe", "~/.codex/hooks.json")
@@ -3803,6 +3911,32 @@ mod tests {
         let safe_http = build_sanitized_hook_http_json("claude", false, raw_hook);
         assert!(!safe_http.contains("SEGREDO"));
         assert!(!safe_http.contains("bryan"));
+    }
+
+    #[test]
+    fn eventos_do_codex_viram_so_provedor_evento_sessao_e_pasta_do_agente() {
+        // Formato do Codex 0.174 (cwd + session_id + hook_event_name); os extras são conteúdo que NÃO pode sair.
+        let cwd = r"C:\\Users\\bryan\\OpenBot\\Agents\\agent-bb1134b1-d3a8-420b-9666-00204700b1e7";
+        let sessao = "019e0000-aaaa-bbbb-cccc-000000000001";
+        for (evento, extra) in [
+            ("SessionStart", r#","source":"startup","model":"gpt-x""#),
+            ("UserPromptSubmit", r#","prompt":"SEGREDO-NO-PROMPT","turn_id":"t1""#),
+            ("Stop", r#","last_assistant_message":"SEGREDO-NA-RESPOSTA","stop_hook_active":false"#),
+            ("Interrupt", r#","turn_id":"t1""#),
+            ("SessionEnd", r#","reason":"other""#),
+        ] {
+            let bruto = format!(
+                r#"{{"session_id":"{sessao}","cwd":"{cwd}","hook_event_name":"{evento}","transcript_path":"C:\\Users\\bryan\\.codex\\sessions\\x.jsonl"{extra}}}"#
+            );
+            let http = build_sanitized_hook_http_json("codex", false, &bruto);
+            let v: Value = serde_json::from_str(&http).unwrap();
+            assert_eq!(v["provider"], "codex");
+            assert_eq!(v["eventKind"], evento);
+            assert_eq!(v["sessionId"], sessao);
+            // O rótulo de pasta é limitado a 36 letras (igual ao do Claude); o leitor casa por prefixo.
+            assert_eq!(v["projectLabel"], "agent-bb1134b1-d3a8-420b-9666-002047");
+            assert!(!http.contains("SEGREDO") && !http.contains("bryan") && !http.contains("sessions"));
+        }
     }
 
     #[test]

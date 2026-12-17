@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel · Tokibi Desktop</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+      color: #f1ede5;
+      background: #0b0b0d;
+      --panel: #141417;
+      --surface: #1b1b20;
+      --line: #2d2c32;
+      --muted: #aaa7b0;
+      --gold: #e7bf7d;
+      --green: #87d7b8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    button, input, select, textarea { font: inherit; }
+    button {
+      min-height: 36px;
+      padding: 6px 12px;
+      color: inherit;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    button:hover:not(:disabled) { background: #28252a; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    h2 { font-size: 16px; }
+    a { color: var(--gold); }
+    .muted { color: var(--muted); }
+    .small { font-size: 12px; }
+    .appbar { border-bottom: 1px solid #232328; background: #101012; }
+    .appbar-inner, main { width: min(1280px, 100% - 64px); margin: 0 auto; }
+    .appbar-inner { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 650; }
+    .brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #765935; border-radius: 8px; color: #f5d7a3; background: #2b2319; font: 700 19px Georgia, serif; }
+    .app-menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; color: var(--muted); font-size: 12px; }
+    .app-menu span { padding: 5px 9px; border: 1px solid transparent; border-radius: 7px; }
+    .app-menu [aria-current] { color: #f4d5a4; border-color: #735a3d; background: #2d241a; }
+    .demo-label { color: #d5c2a6; font-size: 12px; border: 1px solid #493d31; border-radius: 20px; padding: 4px 10px; }
+    #open-settings { color: var(--gold); border-color: #62503b; white-space: nowrap; }
+    main { padding: 28px 0 36px; }
+    .intro { display: flex; align-items: end; justify-content: space-between; gap: 14px 24px; }
+    .intro h1 { font-size: clamp(29px, 4vw, 37px); line-height: 1.12; letter-spacing: -.045em; margin-bottom: 8px; }
+    .save-bar, .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .panel-actions { justify-content: flex-end; }
+    .save-bar { justify-content: flex-end; }
+    .primary { background: #e9c184; border-color: #e9c184; color: #20170e; font-weight: 700; }
+    .primary:hover:not(:disabled) { background: #f6d7a5; }
+    .ghost { background: transparent; }
+    .thin-button { min-height: 32px; font-size: 12px; }
+    .panel-navigation { display: flex; flex-wrap: wrap; align-content: start; gap: 4px; margin: 16px 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .panel-navigation button { color: var(--muted); text-align: start; background: transparent; border-color: transparent; }
+    .panel-navigation button[aria-pressed="true"] { color: var(--gold); background: #30271d; border-color: #79603f; }
+    @media (min-width: 900px) {
+      main:has(> #panel-navigation:not([hidden])) { display: grid; grid-template-columns: clamp(128px, 13vw, 160px) minmax(0, 1fr); align-items: start; gap: 16px; }
+      main > :is(.intro, .flow, .source-note) { grid-column: 1 / -1; }
+      main > .panel-navigation { grid-column: 1; display: grid; margin: 0; }
+      main:has(> #panel-navigation:not([hidden])) > [data-section] { min-width: 0; grid-column: 2; }
+    }
+    .pages-bar, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+    .pages-bar { display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 8px; margin-bottom: 14px; }
+    #page-list { min-width: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+    .pages-bar > button { flex: none; }
+    .page-button { background: #18181c; color: var(--muted); font-size: 12px; }
+    .page-button span { margin-right: 4px; }
+    .chip[aria-pressed="true"], .page-button[aria-pressed="true"] { color: #f7dcaf; background: #30271d; border-color: #79603f; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 294px; align-items: start; gap: 14px; }
+    .panel-header { padding: 15px 17px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px; border-bottom: 1px solid var(--line); }
+    .panel-header small { display: block; margin-top: 3px; color: var(--muted); }
+    .segmented { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #0e0e11; }
+    .segmented button { min-height: 30px; padding: 4px 9px; background: transparent; border: 1px solid transparent; font-size: 12px; }
+    .canvas { padding: clamp(10px, 2vw, 23px); background: radial-gradient(ellipse at 65% 10%, #30241a 0, #17151a 40%, #101013 85%); }
+    .hardware { width: min(100%, 740px); margin: 0 auto; padding: clamp(7px, 1.3vw, 14px); border: 1px solid #51433b; border-radius: 23px; background: #0b0c0e; box-shadow: 0 15px 27px #07060988; }
+    .hardware[data-device="deck"] { max-width: 570px; border-color: #8b6639; border-radius: 18px; background: #14110e; }
+    .screen { padding: clamp(8px, 1.4vw, 16px); min-height: 320px; background: #101216; border: 1px solid #27292f; border-radius: 13px; }
+    .screen-header { display: flex; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .screen-header span:first-child { font-size: 12px; color: #f2e9d7; font-weight: 650; }
+    .screen-header span:last-child { color: #a7b7bd; font-size: 11px; text-align: right; }
+    .widget-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+    .widget-tile { position: relative; min-width: 0; min-height: 93px; display: flex; flex-direction: column; align-items: flex-start; text-align: left; justify-content: space-between; gap: 5px; padding: 10px; border-color: #33343b; background: #1a1c22; }
+    .widget-tile[aria-pressed="true"] { border-color: var(--gold); box-shadow: inset 0 0 0 1px #e7bf7d44; }
+    .widget-tile.wide { grid-column: span 2; min-height: 139px; }
+    .widget-tile .widget-title { color: #dbd5df; font-size: 11px; overflow-wrap: anywhere; }
+    .widget-tile strong { font-size: clamp(15px, 2vw, 23px); line-height: 1.15; overflow-wrap: anywhere; }
+    .widget-tile.clock strong { font-size: clamp(28px, 4vw, 47px); font-weight: 350; letter-spacing: -.045em; }
+    .widget-tile.media { background: linear-gradient(145deg, #272237, #171a22 78%); }
+    .widget-tile.media strong { font-size: clamp(13px, 2vw, 19px); }
+    .widget-tile .widget-detail { font-size: 11px; color: #a9aab5; overflow-wrap: anywhere; }
+    .widget-tile.metric strong { color: var(--accent, #c4d4ed); }
+    .bars { width: 100%; display: flex; gap: 2px; align-items: end; height: 12px; }
+    .bars i { flex: 1; min-width: 0; background: var(--accent, #a7bee1); height: 55%; border-radius: 2px; opacity: .65; }
+    .bars i:nth-child(3n+1) { height: 38%; }.bars i:nth-child(3n+2) { height: 82%; }.bars i:nth-child(5n) { height: 100%; }
+    .hardware[data-device="deck"] .screen { aspect-ratio: 3 / 2; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+    .hardware[data-device="deck"] .widget-grid { align-content: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #59505a #18171a; padding: 2px; }
+    .hardware[data-device="deck"] .widget-tile { min-height: 70px; padding: 7px; }
+    .hardware[data-device="deck"] .widget-tile.wide { min-height: 97px; }
+    .hardware[data-device="deck"] .widget-tile.clock strong { font-size: clamp(25px, 3vw, 36px); }
+    .hardware[data-device="deck"] .metric .widget-detail, .hardware[data-device="deck"] .metric .bars { display: none; }
+    .hardware[data-mode="compact"] .widget-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .hardware[data-mode="compact"] .widget-tile { grid-column: span 1; min-height: 57px; }
+    .hardware[data-mode="compact"] .widget-tile strong { font-size: clamp(13px, 2vw, 19px); }
+    .screen-footer { margin-top: 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .screen-footer button { background: #161719; color: #f0d5a6; }
+    .preview-note { min-height: 53px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 10px 16px; color: var(--muted); border-top: 1px solid var(--line); }
+    .library { padding: 14px; }
+    .library h2 { margin-bottom: 10px; }
+    input { width: 100%; min-height: 37px; padding: 8px 10px; background: #0d0d0f; color: inherit; border: 1px solid #35343a; border-radius: 7px; }
+    .filters { margin: 9px 0; gap: 5px; }
+    .filters button { min-height: 29px; font-size: 11px; padding: 4px 8px; }
+    .catalog-list { display: grid; gap: 6px; max-height: 355px; overflow: auto; padding: 2px 4px; scrollbar-color: #48434c #19191e; }
+    #catalog-host .catalog-list { max-height: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); }
+    .catalog-entry { display: grid; align-items: center; grid-template-columns: 32px minmax(0, 1fr) 34px; gap: 8px; padding: 7px; border: 1px solid var(--line); border-radius: 8px; background: #19191e; }
+    .catalog-entry button { min-height: 32px; padding: 3px; color: var(--gold); font-size: 19px; }
+    .catalog-icon { display: grid; place-items: center; width: 30px; height: 30px; background: #24232a; border-radius: 6px; color: var(--gold); }
+    .catalog-entry strong { display: block; font-size: 12px; }
+    .catalog-entry small { color: var(--muted); font-size: 11px; }
+    .empty { min-height: 100px; display: grid; place-items: center; text-align: center; padding: 12px; color: var(--muted); border: 1px dashed #57515b; border-radius: 8px; }
+    .selected-widget { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--line); }
+    .selected-widget strong { display: block; font-size: 13px; }
+    .danger { color: #ffaba9; }
+    .pet-canvas { display: grid; align-content: center; }
+    .pet-scene { position: relative; isolation: isolate; min-height: 280px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; padding: 16px; overflow: hidden; border-radius: 12px; border: 1px solid #70553a; }
+    .pet-scene::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(#0b0b11aa, transparent 45%, #090910d9), url("../../apps/windows/frontend/public/deck/pet-lago-0.png") center / cover; image-rendering: pixelated; }
+    .pet-scene .pet-mark { align-self: center; display: grid; place-items: center; width: 67px; height: 67px; border-radius: 50%; border: 1px solid #c19763; color: #f5d4a1; background: #211822e8; font-size: 31px; }
+    .pet-scene .row { justify-content: space-between; align-items: end; }
+    .pet-scene .row:first-child { align-items: start; }
+    .pet-scene .row:first-child div, .pet-stats span { padding: 5px 9px; background: #141118e8; border: 1px solid #72583e; border-radius: 7px; }
+    .pet-scene h3 { font-size: 17px; }
+    .pet-scene .pet-stats { justify-content: start; font-size: 12px; }
+    .hardware[data-device="deck"] .pet-scene { aspect-ratio: 3 / 2; min-height: 0; }
+    .pet-scene .pet-actions { justify-content: start; margin-top: 9px; }
+    .pet-actions button { background: #211b20; border-color: #a57b4c; color: #f2d5a9; }
+    .side-info { padding: 16px; display: grid; gap: 12px; }
+    .side-info button { text-align: left; }
+    .device-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .device-card { padding: 18px; display: grid; align-content: start; gap: 12px; }
+    .device-card h2 { font-size: 19px; }
+    .device-card p, summary { color: var(--muted); }
+    .device-card strong { color: #eae0d2; }
+    .device-card summary { cursor: pointer; }
+    .device-card ul { padding-left: 19px; color: var(--muted); margin: 8px 0 0; }
+    .flow { margin-top: 15px; padding: 11px 15px; }
+    .flow summary { cursor: pointer; color: #e9dbcb; }
+    .flow ol { margin: 13px 0 4px; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; }
+    .flow li { border-top: 2px solid #765d42; background: #19171a; padding: 10px; border-radius: 4px 4px 8px 8px; }
+    .flow li strong { display: block; color: #f2dcb8; }
+    .flow li span { color: var(--muted); font-size: 12px; }
+    .source-note { margin-top: 15px; }
+    .settings-intro { margin-bottom: 18px; }
+    .settings-intro h1 { margin: 5px 0 7px; }
+    .settings-workspace { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: start; gap: 14px; }
+    .settings-menu { display: grid; align-content: start; gap: 4px; padding: 10px; }
+    .settings-menu button { text-align: left; background: transparent; border-color: transparent; padding: 9px 11px; }
+    .settings-menu strong, .settings-menu small { display: block; }
+    .settings-menu small { color: var(--muted); font-size: 11px; }
+    .settings-content { display: grid; min-width: 0; gap: 12px; }
+    .settings-body { padding: 16px; display: grid; gap: 13px; }
+    .settings-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .config-group { min-width: 0; border: 1px solid var(--line); background: #101013; padding: 14px; border-radius: 9px; display: grid; gap: 10px; align-content: start; }
+    .config-group h3 { font-size: 14px; }
+    .config-group label:not(.toggle-row) { display: grid; gap: 4px; }
+    .config-group select, .config-group textarea {
+      width: 100%; min-height: 36px; padding: 7px 9px; color: inherit; background: #0d0d0f; border: 1px solid #35343a; border-radius: 7px;
+    }
+    .config-group textarea { min-height: 140px; resize: vertical; font-family: Consolas, monospace; }
+    .toggle-row { display: flex; align-items: start; gap: 8px; }
+    .toggle-row input { width: 16px; height: 16px; min-height: 0; padding: 0; margin: 3px 1px 0 0; accent-color: #e7bf7d; flex: none; }
+    .toggle-row small { display: block; color: var(--muted); }
+    .settings-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+    .settings-feedback { min-height: 18px; }
+    dialog { width: min(370px, 100% - 28px); border: 1px solid #66533f; border-radius: 14px; padding: 18px; background: #19181d; color: inherit; }
+    dialog::backdrop { background: #000a; }
+    dialog form { display: grid; gap: 10px; }
+    dialog .row { justify-content: end; }
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: minmax(0, 1fr) 248px; }
+      .appbar-inner, main { width: min(100% - 34px, 1280px); }
+    }
+    @media (max-width: 760px) {
+      .app-menu { display: none; }
+      .workspace, .device-list { grid-template-columns: minmax(0, 1fr); }
+      .settings-workspace, .settings-panes { grid-template-columns: minmax(0, 1fr); }
+      .settings-menu { display: flex; flex-wrap: wrap; }
+      .settings-menu button { padding: 7px 9px; }
+      .settings-menu small { display: none; }
+      .intro { align-items: flex-start; flex-direction: column; }
+      .panel-actions, .save-bar { justify-content: flex-start; }
+      .flow ol { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 465px) {
+      .appbar-inner, main { width: calc(100% - 22px); }
+      #save-status { flex-basis: 100%; }
+      .pages-bar { align-items: start; flex-direction: column; }
+      .widget-grid, .hardware[data-device="deck"] .widget-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .widget-tile.wide { grid-column: span 1; min-height: 108px; }
+      .hardware[data-device="deck"] .widget-grid { grid-auto-rows: min-content; }
+      .hardware[data-device="deck"] .screen-footer { margin-top: 5px; }
+      .hardware[data-mode="compact"] .widget-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .hardware[data-device="deck"] .pet-scene { gap: 6px; padding: 8px; }
+      .hardware[data-device="deck"] .pet-mark { width: 36px; height: 36px; font-size: 18px; }
+      .panel-header { padding: 12px; }
+      .screen { min-height: 235px; }
+      .pet-scene { min-height: 240px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">T</span>Tokibi Desktop</div>
+      <div class="app-menu" role="group" aria-label="Menu principal proposto">
+        <span>Ambientes</span><span>Barra de tarefas</span><span aria-current="page">Painel</span><span>Rotinas</span><span>Notch</span>
+      </div>
+      <span class="demo-label">Mockup interativo</span>
+    </div>
+  </header>
+  <main>
+    <header class="intro" id="panel-intro">
+      <div>
+        <h1>Painel</h1>
+        <p class="muted">Monte as páginas e veja como elas e o Pet aparecem no Mobile e no ESP32 Deck.</p>
+      </div>
+      <div class="row panel-actions">
+        <div id="save-bar" class="save-bar">
+          <span id="save-status" class="small muted" role="status">Página salva no mockup</span>
+          <button type="button" id="discard" class="ghost" disabled>Descartar</button>
+          <button type="button" id="save" class="primary" disabled>Salvar</button>
+        </div>
+        <button type="button" id="open-settings" class="ghost" aria-controls="settings" data-config-open="general"><span aria-hidden="true">⚙</span> Configurar Painel</button>
+      </div>
+    </header>
+
+    <nav class="panel-navigation" id="panel-navigation" aria-label="Seções do Painel">
+      <button type="button" data-section-button="pages" aria-controls="pages" aria-pressed="true">Páginas</button>
+      <button type="button" data-section-button="catalogue" aria-controls="catalogue" aria-pressed="false">Abrir catálogo</button>
+      <button type="button" data-section-button="pet" aria-controls="pet" aria-pressed="false">Pet</button>
+      <button type="button" data-section-button="devices" aria-controls="devices" aria-pressed="false">Dispositivos</button>
+    </nav>
+
+    <section id="pages" aria-label="Páginas do painel" data-section>
+      <div class="pages-bar">
+        <nav id="page-list" aria-label="Páginas editáveis"></nav>
+        <button type="button" id="new-page" class="ghost thin-button">＋ Nova página</button>
+      </div>
+      <div class="workspace">
+        <article class="panel">
+          <header class="panel-header">
+            <div><h2 id="page-title">Home</h2><small id="page-meta"></small></div>
+            <div class="segmented" role="group" aria-label="Dispositivo da prévia de páginas">
+              <button type="button" class="chip" data-device-button="mobile" aria-pressed="true">Mobile</button>
+              <button type="button" class="chip" data-device-button="deck" aria-pressed="false">ESP32 Deck</button>
+            </div>
+          </header>
+          <div class="canvas">
+            <div class="hardware" id="page-device" data-device="mobile" data-mode="layout">
+              <div class="screen">
+                <header class="screen-header"><span id="screen-title">Home</span><span id="screen-mode">Prévia Mobile</span></header>
+                <div class="widget-grid" id="page-widgets"></div>
+                <footer class="screen-footer"><span class="small muted" id="screen-footnote"></span><button type="button" class="thin-button" data-go="pet">♡ Pet</button></footer>
+              </div>
+            </div>
+          </div>
+          <div class="preview-note">
+            <p id="page-delivery" class="small"></p>
+            <button type="button" id="toggle-compact" class="ghost thin-button" hidden>Ver resumo de hoje</button>
+          </div>
+          <div class="selected-widget" id="inspector" hidden>
+            <div><strong id="item-name"></strong><span id="item-help" class="small muted"></span></div>
+            <div class="row">
+              <button type="button" class="thin-button" id="move-before">Mover antes</button>
+              <button type="button" class="thin-button" id="move-after">Mover depois</button>
+              <button type="button" class="thin-button danger" id="remove-widget">Remover</button>
+            </div>
+          </div>
+        </article>
+        <div id="page-library-host">
+          <aside class="panel library" id="panel-library">
+            <h2>Adicionar à página</h2>
+            <input type="search" id="search" aria-label="Buscar no catálogo" placeholder="Buscar widgets e atalhos">
+            <div class="row filters" role="group" aria-label="Categorias do catálogo">
+              <button type="button" class="chip" data-category="all" aria-pressed="true">Todos</button>
+              <button type="button" class="chip" data-category="routine" aria-pressed="false">Dia a dia</button>
+              <button type="button" class="chip" data-category="computer" aria-pressed="false">Computador</button>
+              <button type="button" class="chip" data-category="shortcuts" aria-pressed="false">Atalhos</button>
+            </div>
+            <div class="catalog-list" id="catalog"></div>
+            <div id="configure-shortcuts" class="row source-note" hidden><button type="button" class="ghost thin-button" data-config-open="shortcuts">Configurar atalhos</button></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="catalogue" aria-labelledby="catalogue-title" data-section hidden>
+      <header class="panel-header"><div><h2 id="catalogue-title">Catálogo de widgets</h2><small id="catalogue-context"></small></div></header>
+      <div id="catalog-host"></div>
+    </section>
+
+    <section id="pet" aria-label="Área do Pet" data-section hidden>
+      <div class="workspace">
+        <article class="panel">
+          <header class="panel-header">
+            <div><h2>Área do Pet</h2><small id="pet-surface"></small></div>
+            <div class="segmented" role="group" aria-label="Dispositivo da prévia do Pet">
+              <button type="button" class="chip" data-device-button="mobile" aria-pressed="true">Mobile</button>
+              <button type="button" class="chip" data-device-button="deck" aria-pressed="false">ESP32 Deck</button>
+            </div>
+          </header>
+          <div class="canvas pet-canvas">
+            <div class="hardware" id="pet-device" data-device="mobile">
+              <div class="pet-scene">
+                <div class="row"><div><h3>Succubus</h3><span class="small">Humana Diaba · nível 18</span></div><div>♡ 3 de 4</div></div>
+                <span class="pet-mark" aria-hidden="true">♡</span>
+                <div>
+                  <div class="row pet-stats"><span id="energy"></span><span id="joy"></span></div>
+                  <div class="row pet-actions"><button type="button" data-care="feed" class="thin-button">Alimentar</button><button type="button" data-care="play" class="thin-button">Brincar</button></div>
+                </div>
+              </div>
+              <div class="screen-footer"><button type="button" class="thin-button" data-go="pages">Páginas</button><span class="small muted">Área do Pet</span></div>
+            </div>
+          </div>
+          <div class="preview-note"><p id="pet-status" class="small" role="status">O estado de exemplo acompanha a troca de visor.</p></div>
+        </article>
+        <aside class="panel side-info">
+          <h2>Exibição por dispositivo</h2>
+          <p id="pet-delivery" class="muted small"></p>
+          <button type="button" data-go="devices" class="ghost thin-button">Ver dispositivos</button>
+        </aside>
+      </div>
+    </section>
+
+    <section id="devices" aria-label="Dispositivos do Painel" data-section hidden>
+      <div class="device-list">
+        <article class="panel device-card">
+          <h2>Mobile</h2>
+          <p><strong>Disponível hoje</strong> · O Android e o companion web carregam as páginas salvas no Desktop.</p>
+          <p><strong>Planejado</strong> · Área do Pet com visualização, progresso e ações de cuidado.</p>
+          <div class="row">
+            <button type="button" data-go="pages" data-target="mobile">Ver páginas</button>
+            <button type="button" data-go="pet" data-target="mobile">Ver Pet</button>
+          </div>
+          <details><summary>Onde ficam os controles</summary><ul><li>APK, pareamento e conexão com o Desktop.</li></ul></details>
+        </article>
+        <article class="panel device-card">
+          <h2>ESP32 Deck</h2>
+          <p><strong>Disponível no firmware atual</strong> · Lago, Pet e até seis cartões de resumo da página ativa em <strong>Do PC</strong>.</p>
+          <p><strong>Planejado</strong> · Páginas completas adaptadas ao visor e interação por toque nos controles compatíveis.</p>
+          <div class="row">
+            <button type="button" data-go="pages" data-target="deck">Ver páginas</button>
+            <button type="button" data-go="pet" data-target="deck">Ver Pet</button>
+          </div>
+          <details><summary>Onde ficam os controles</summary><ul><li>Conexão, envio e prévias da placa.</li><li>Lago, agentes, aprovações e OpenBot no detalhe do Deck.</li></ul></details>
+        </article>
+      </div>
+    </section>
+
+    <section id="settings" aria-labelledby="settings-title" data-section hidden>
+      <header class="intro settings-intro">
+        <div>
+          <p class="small muted">Painel / Configurações</p>
+          <h1 id="settings-title" tabindex="-1">Configurações do Painel</h1>
+          <p class="muted">Preferências, ações, integrações e manutenção do painel compartilhado.</p>
+        </div>
+        <button class="ghost" type="button" id="return-to-panel">← Voltar ao Painel</button>
+      </header>
+      <div class="settings-workspace">
+        <nav class="panel settings-menu" aria-label="Seções de Configurações do Painel">
+          <button class="chip" type="button" data-config-section="general" aria-controls="config-general" aria-pressed="true"><strong>Geral</strong><small>Páginas, tela e dispositivos</small></button>
+          <button class="chip" type="button" data-config-section="shortcuts" aria-controls="config-shortcuts" aria-pressed="false"><strong>Atalhos</strong><small>Ações disponíveis nos dispositivos</small></button>
+          <button class="chip" type="button" data-config-section="rules" aria-controls="config-rules" aria-pressed="false"><strong>Regras</strong><small>Automações de página</small></button>
+          <button class="chip" type="button" data-config-section="webhooks" aria-controls="config-webhooks" aria-pressed="false"><strong>Webhooks</strong><small>Integrações e acesso local</small></button>
+          <button class="chip" type="button" data-config-section="advanced" aria-controls="config-advanced" aria-pressed="false"><strong>Avançado</strong><small>JSON, diagnóstico e manutenção</small></button>
+        </nav>
+        <form id="settings-form" class="settings-content" aria-label="Ajustes do painel simulado">
+          <article class="panel" id="config-general" data-config-pane>
+            <header class="panel-header"><div><h2>Geral</h2><small>Preferências compartilhadas do painel e conexão dos dispositivos.</small></div></header>
+            <div class="settings-body">
+              <div class="settings-panes">
+                <section class="config-group">
+                  <h3>Páginas e retorno</h3>
+                  <label>Página inicial <select id="config-start-page" data-config-value><option>Home</option><option>Steam</option><option>Cotas IA</option><option>Sessões</option><option>Atalhos</option><option>Calendário</option></select></label>
+                  <label>Após interagir <select data-config-value><option>Manter a página atual</option><option>Voltar à página inicial</option></select></label>
+                </section>
+                <section class="config-group">
+                  <h3>Dispositivos</h3>
+                  <label>Conexão com o ESP32 Deck <select data-config-value><option>Serial USB (COM)</option><option>Wi-Fi LAN (TCP)</option></select></label>
+                  <label>Formato do envio manual <select data-config-value><option>Estado compacto (ES3C35P)</option><option>RGB565 (receptor compatível)</option></select></label>
+                  <label class="toggle-row"><input type="checkbox" data-config-value checked>Reconectar o Android ao religar o cabo</label>
+                  <div><button class="ghost thin-button" type="button" data-go="devices">Ver dispositivos</button></div>
+                </section>
+                <section class="config-group">
+                  <h3>Aparência e tela</h3>
+                  <label>Tema do painel <select data-config-value><option>Tokibi escuro</option><option>Alto contraste</option></select></label>
+                  <label class="toggle-row"><input type="checkbox" data-config-value>Mostrar segundos no relógio</label>
+                </section>
+                <section class="config-group">
+                  <h3>Leituras e Companion</h3>
+                  <label>Cidade para o clima <input value="São Paulo" data-config-value></label>
+                  <label class="toggle-row"><input type="checkbox" data-config-value checked>Mostrar o Companion no painel</label>
+                  <label class="toggle-row"><input type="checkbox" data-config-value checked>Mostrar cotas de IA</label>
+                </section>
+              </div>
+            </div>
+          </article>
+          <article class="panel" id="config-shortcuts" data-config-pane hidden>
+            <header class="panel-header"><div><h2>Atalhos</h2><small>Defina uma ação aqui e escolha onde ela aparece no editor de páginas.</small></div></header>
+            <div class="settings-body settings-panes">
+              <section class="config-group">
+                <h3>Atalho de exemplo</h3>
+                <label>Nome <input id="config-shortcut-label" value="Navegador" maxlength="30" data-config-value></label>
+                <label>Ação <select data-config-value><option>Abrir navegador</option><option>Abrir calculadora</option><option>Silenciar áudio</option></select></label>
+                <label class="toggle-row"><input type="checkbox" data-config-value>Exibir estado ligado ou desligado</label>
+              </section>
+              <section class="config-group">
+                <h3>Prévia no catálogo</h3>
+                <div class="row"><span class="catalog-icon" aria-hidden="true">↗</span><strong id="config-shortcut-example">Navegador</strong></div>
+                <div class="row"><button class="ghost thin-button" type="button" data-config-demo="Ação simulada no preview.">Testar ação</button><button class="ghost thin-button" type="button" id="see-shortcuts-page">Ver na página Atalhos</button></div>
+              </section>
+            </div>
+          </article>
+          <article class="panel" id="config-rules" data-config-pane hidden>
+            <header class="panel-header"><div><h2>Regras</h2><small>Escolha quando o Painel troca de página automaticamente.</small></div></header>
+            <div class="settings-body">
+              <label class="config-group toggle-row"><input type="checkbox" data-config-value checked><span><strong>Uma sessão precisa de atenção</strong><small>Mostrar a página Sessões.</small></span></label>
+              <label class="config-group toggle-row"><input type="checkbox" data-config-value checked><span><strong>Música tocando</strong><small>Mostrar a página Home.</small></span></label>
+              <label class="config-group toggle-row"><input type="checkbox" data-config-value><span><strong>Horário de foco</strong><small>Mostrar a página Calendário.</small></span></label>
+            </div>
+          </article>
+          <article class="panel" id="config-webhooks" data-config-pane hidden>
+            <header class="panel-header"><div><h2>Webhooks</h2><small>Integrações que enviam eventos e leituras ao painel.</small></div></header>
+            <div class="settings-body settings-panes">
+              <section class="config-group">
+                <h3>Acesso na rede local</h3>
+                <label class="toggle-row"><input type="checkbox" data-config-value>Habilitar acesso HTTPS pela rede local</label>
+                <details><summary>Pareamento Mobile</summary><p class="small muted">O Android e o companion web são pareados por QR temporário no Tokibi Desktop.</p></details>
+              </section>
+              <section class="config-group">
+                <h3>Teste de integração</h3>
+                <p class="small muted">Simule um evento de entrada com dados de exemplo.</p>
+                <div><button class="ghost thin-button" type="button" data-config-demo="Notificação de exemplo recebida no preview.">Simular notificação</button></div>
+              </section>
+            </div>
+          </article>
+          <article class="panel" id="config-advanced" data-config-pane hidden>
+            <header class="panel-header"><div><h2>Avançado</h2><small>Importação, exportação e manutenção da configuração do painel.</small></div></header>
+            <div class="settings-body">
+              <section class="config-group">
+                <h3>Editor JSON de exemplo</h3>
+                <label>Configuração para validar<textarea id="config-json" spellcheck="false" data-config-value>{
+  "paginaInicial": "Home",
+  "tema": "tokibi"
+}</textarea></label>
+                <div><button class="ghost thin-button" type="button" id="validate-config-json">Validar JSON</button></div>
+              </section>
+              <details class="config-group"><summary>Diagnóstico e manutenção</summary><p class="small muted">Nesta seção ficam a versão do contrato, os caminhos locais e a restauração do padrão de fábrica.</p></details>
+            </div>
+          </article>
+          <div class="panel settings-footer">
+            <span id="config-status" class="small muted settings-feedback" role="status">Configurações salvas no preview.</span>
+            <div class="row"><button id="discard-config" class="ghost" type="button" disabled>Descartar</button><button id="save-config" class="primary" type="submit" disabled>Salvar configurações</button></div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <details class="panel flow" id="panel-flow">
+      <summary>Como as páginas chegam aos dispositivos</summary>
+      <ol aria-label="Fluxo proposto para as páginas">
+        <li><strong>Painel no Desktop</strong><span>Adicione widgets e atalhos. Salve uma vez.</span></li>
+        <li><strong>Configuração do Hub</strong><span>A página, a ordem e as opções são compartilhadas.</span></li>
+        <li><strong>Mobile e ESP32 Deck</strong><span>Cada destino apresenta a página no formato adequado à sua tela.</span></li>
+      </ol>
+    </details>
+    <p class="muted small source-note">15/12/2026 · Dados de exemplo. Interações locais ao mockup. <a href="../../docs/reorganizacao-do-tokibi.md#proposta-de-painel-para-mobile-e-esp32-deck">Mapa da proposta e origem no código</a>.</p>
+  </main>
+
+  <dialog id="page-dialog" aria-labelledby="new-page-title">
+    <form id="page-form" method="dialog">
+      <h2 id="new-page-title">Nova página</h2>
+      <label for="page-name">Nome da página</label>
+      <input id="page-name" maxlength="30" required autofocus>
+      <div class="row"><button type="button" id="cancel-page" class="ghost">Cancelar</button><button type="submit" class="primary">Criar página</button></div>
+    </form>
+  </dialog>
+
+  <script>
+    const widgets = {
+      clock: { name: "Relógio", icon: "◷", category: "routine", value: "14:36", detail: "São Paulo · terça-feira", summary: "14:36", style: "clock wide" },
+      media: { name: "Tocando agora", icon: "♫", category: "computer", value: "Janela aberta", detail: "Música de exemplo · 1:23", summary: "Janela aberta", style: "media wide" },
+      cpu: { name: "Carga da CPU", icon: "⌁", category: "computer", value: "32%", detail: "CPU", summary: "32%", style: "metric", color: "#8bd9a7" },
+      gpu: { name: "Carga da GPU", icon: "⌁", category: "computer", value: "41%", detail: "GPU", summary: "41%", style: "metric", color: "#acd379" },
+      ram: { name: "Memória RAM", icon: "▤", category: "computer", value: "15,6 GB", detail: "RAM usada", summary: "15,6 GB", style: "metric", color: "#aab9fc" },
+      network: { name: "Rede", icon: "↗", category: "computer", value: "2 KB/s", detail: "Download", summary: "2 KB/s", style: "metric", color: "#e9bd74" },
+      calendar: { name: "Calendário", icon: "▦", category: "routine", value: "15 dez", detail: "Terça-feira", summary: "15 dez", style: "wide" },
+      weather: { name: "Clima", icon: "☁", category: "routine", value: "31 °C", detail: "São Paulo · nublado", summary: "31 °C", style: "wide" },
+      shortcut: { name: "Atalho do painel", icon: "↗", category: "shortcuts", value: "Abrir app", detail: "Toque proposto no Deck", summary: "Atalho", style: "wide" },
+      steam: { name: "Steam", icon: "◇", category: "computer", value: "Sessão ativa", detail: "Jogo de exemplo", summary: "Sessão ativa", style: "wide" },
+      quotas: { name: "Cotas de IA", icon: "◈", category: "computer", value: "68%", detail: "Janela de uso", summary: "68%", style: "wide" },
+      sessions: { name: "Sessões", icon: "▤", category: "computer", value: "2 ativas", detail: "Agentes em execução", summary: "2 ativas", style: "wide" }
+    };
+    let pages = [
+      { id: "home", name: "Home", icon: "⌂", items: ["clock", "media", "cpu", "gpu", "ram", "network"] },
+      { id: "steam", name: "Steam", icon: "◇", items: ["steam"] },
+      { id: "quotas", name: "Cotas IA", icon: "◈", items: ["quotas"] },
+      { id: "sessions", name: "Sessões", icon: "▤", items: ["sessions"] },
+      { id: "shortcuts", name: "Atalhos", icon: "↗", items: ["shortcut"] },
+      { id: "calendar", name: "Calendário", icon: "▦", items: ["calendar", "weather"] }
+    ];
+    let savedPages = structuredClone(pages);
+    let activePage = "home";
+    let selected = -1;
+    let nextPage = 1;
+    let device = "mobile";
+    let compact = false;
+    let category = "all";
+    let dirty = false;
+    let panelSection = "pages";
+    let configTrigger = null;
+    const pet = { energy: 76, joy: 82 };
+    const byId = (id) => document.getElementById(id);
+    const configFields = [...byId("settings-form").querySelectorAll("[data-config-value]")];
+    const readConfig = () => configFields.map((field) => field.type === "checkbox" ? field.checked : field.value);
+    const savedShortcutLabel = () => savedConfig[configFields.indexOf(byId("config-shortcut-label"))].trim() || "Atalho do painel";
+    let savedConfig = readConfig();
+
+    /** Exibe o atalho para a engrenagem quando a pessoa estiver usando atalhos no editor. */
+    function syncShortcutLink() {
+      byId("configure-shortcuts").hidden = category !== "shortcuts" && activePage !== "shortcuts";
+    }
+
+    /**
+     * Remonta a prévia, a lista de páginas e os controles do item selecionado a partir do mesmo rascunho.
+     * Preserva busca, catálogo e seleção de dispositivo. O modo compacto só muda a apresentação.
+     */
+    function renderPages() {
+      const page = pages.find((candidate) => candidate.id === activePage);
+      byId("page-title").textContent = page.name;
+      byId("catalogue-context").textContent = "Página ativa · " + page.name;
+      byId("page-meta").textContent = page.items.length === 1 ? "1 widget na página" : page.items.length + " widgets na página";
+      byId("page-list").replaceChildren(...pages.map((item) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "page-button";
+        button.dataset.page = item.id;
+        button.setAttribute("aria-pressed", item.id === activePage);
+        const icon = document.createElement("span");
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = item.icon;
+        button.append(icon, item.name);
+        return button;
+      }));
+      const currentCompact = device === "deck" && compact;
+      byId("screen-title").textContent = currentCompact ? "Do PC" : page.name;
+      byId("screen-mode").textContent = device === "mobile" ? "Prévia Mobile" : currentCompact ? "Resumo atual" : "Layout proposto";
+      byId("page-device").dataset.device = device;
+      byId("page-device").dataset.mode = currentCompact ? "compact" : "layout";
+      const visible = currentCompact ? page.items.slice(0, 6) : page.items;
+      const tiles = visible.map((key, index) => {
+        const item = widgets[key];
+        const bars = item.color ? '<span class="bars" aria-hidden="true">' + "<i></i>".repeat(17) + "</span>" : "";
+        const tone = item.color ? ' style="--accent:' + item.color + '"' : "";
+        return '<button type="button" class="widget-tile ' + item.style + '" data-widget="' + index +
+          '" aria-pressed="' + (index === selected) + '"' + tone + '><span class="widget-title">' + item.name +
+          "</span><strong>" + (currentCompact ? item.summary : item.value) + "</strong>" +
+          (currentCompact ? "" : '<span class="widget-detail">' + item.detail + "</span>" + bars) + "</button>";
+      }).join("");
+      const empty = currentCompact
+        ? '<div class="widget-tile"><span class="widget-title">CPU</span><strong>32%</strong></div><div class="widget-tile"><span class="widget-title">Memória</span><strong>53%</strong></div>'
+        : '<p class="empty" style="grid-column: 1 / -1">Página vazia. Escolha um item no catálogo para começar.</p>';
+      byId("page-widgets").innerHTML = tiles || empty;
+      visible.forEach((key, index) => {
+        if (key !== "shortcut") return;
+        byId("page-widgets").querySelector('[data-widget="' + index + '"] .widget-title').textContent = savedShortcutLabel();
+      });
+      byId("screen-footnote").textContent = currentCompact
+        ? page.name + " · " + (visible.length ? visible.length + " cartões de resumo" : "indicadores padrão")
+        : "Mesma página do painel";
+      byId("page-delivery").textContent = device === "mobile"
+        ? "Hoje, o Android já recebe as páginas salvas no Desktop."
+        : "Hoje, o firmware recebe até seis cartões em Do PC. A página completa está planejada.";
+      byId("toggle-compact").hidden = device !== "deck";
+      byId("toggle-compact").textContent = currentCompact ? "Ver layout proposto" : "Ver resumo de hoje";
+      const picked = widgets[page.items[selected]];
+      byId("inspector").hidden = !picked;
+      if (picked) {
+        byId("item-name").textContent = picked.name;
+        byId("item-help").textContent = "A ordem da página vale para os dois destinos.";
+        byId("move-before").disabled = selected === 0;
+        byId("move-after").disabled = selected === page.items.length - 1;
+      }
+      byId("save").disabled = !dirty;
+      byId("discard").disabled = !dirty;
+      byId("save-status").textContent = dirty ? "Alterações no rascunho" : "Páginas salvas no mockup";
+      syncShortcutLink();
+    }
+
+    /** Filtra os exemplos do catálogo pelo texto digitado e pelo grupo atual. */
+    function renderCatalog() {
+      const query = byId("search").value.trim().toLocaleLowerCase("pt-BR");
+      const names = { routine: "Dia a dia", computer: "Computador", shortcuts: "Atalhos" };
+      const results = Object.entries(widgets).filter(([, item]) =>
+        (category === "all" || item.category === category) && item.name.toLocaleLowerCase("pt-BR").includes(query)
+      );
+      byId("catalog").innerHTML = results.map(([key, item]) =>
+        '<div class="catalog-entry"><span class="catalog-icon" aria-hidden="true">' + item.icon +
+        "</span><span><strong>" + item.name + "</strong><small>" + names[item.category] + "</small></span>" +
+        '<button type="button" data-add="' + key + '" aria-label="Adicionar ' + item.name + '">+</button></div>'
+      ).join("") || '<p class="empty">Nenhum widget encontrado.</p>';
+      syncShortcutLink();
+    }
+
+    /** Atualiza a aparência do mesmo Pet de demonstração ao alternar entre os visores. */
+    function renderPet() {
+      byId("pet-device").dataset.device = device;
+      byId("pet-surface").textContent = device === "mobile" ? "Prévia da área planejada para o Mobile" : "Prévia do Pet no ESP32 Deck";
+      byId("pet-delivery").textContent = device === "mobile"
+        ? "O Mobile terá uma área própria para ver e cuidar do Pet."
+        : "O Deck já tem uma tela de Pet. A sincronização com o Mobile faz parte da proposta.";
+      byId("energy").textContent = "Energia " + pet.energy + "%";
+      byId("joy").textContent = "Alegria " + pet.joy + "%";
+    }
+
+    /**
+     * Seleciona o visor para a página e para o Pet.
+     * @param target Identificador do visor escolhido, mobile ou deck.
+     */
+    function showDevice(target) {
+      device = target;
+      document.querySelectorAll("[data-device-button]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.deviceButton === device);
+      });
+      renderPages();
+      renderPet();
+    }
+
+    /**
+     * Alterna as áreas do Painel e da engrenagem, preservando página, busca e visor.
+     * @param name Área escolhida, pages, catalogue, pet, devices ou settings.
+     */
+    function showSection(name) {
+      const inSettings = name === "settings";
+      const inCatalogue = name === "catalogue";
+      if (!inSettings) panelSection = name;
+      const library = byId("panel-library");
+      const host = byId(inCatalogue ? "catalog-host" : "page-library-host");
+      if (library.parentElement !== host) host.append(library);
+      document.querySelectorAll("[data-section]").forEach((section) => { section.hidden = section.id !== name; });
+      document.querySelectorAll("[data-section-button]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.sectionButton === name);
+      });
+      byId("save-bar").hidden = name !== "pages" && !inCatalogue;
+      byId("panel-intro").hidden = inSettings;
+      byId("panel-navigation").hidden = inSettings;
+      byId("panel-flow").hidden = inSettings;
+    }
+
+    /**
+     * Mantém a seção ativa da engrenagem visível enquanto o rascunho do formulário é preservado.
+     * @param name Identificador da seção de configuração.
+     */
+    function showConfigSection(name) {
+      document.querySelectorAll("[data-config-pane]").forEach((pane) => { pane.hidden = pane.id !== "config-" + name; });
+      document.querySelectorAll("[data-config-section]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.configSection === name);
+      });
+    }
+
+    /** Atualiza o rótulo de exemplo e os botões de gravação do formulário. */
+    function updateConfigStatus() {
+      const changed = readConfig().some((value, index) => value !== savedConfig[index]);
+      byId("config-shortcut-example").textContent = byId("config-shortcut-label").value.trim() || "Atalho do painel";
+      byId("save-config").disabled = !changed;
+      byId("discard-config").disabled = !changed;
+      byId("config-status").textContent = changed ? "Alterações nas configurações do preview." : "Configurações salvas no preview.";
+    }
+
+    /** Valida um objeto JSON de demonstração, sem importar a configuração no Tokibi. */
+    function validateConfigJson() {
+      try {
+        const value = JSON.parse(byId("config-json").value);
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+        return true;
+      } catch {
+        byId("config-status").textContent = "Digite um objeto JSON válido para continuar.";
+        return false;
+      }
+    }
+
+    /**
+     * Aplica ações delegadas da interface de demonstração.
+     * @param event Clique cuja origem identifica o controle dentro do mockup.
+     */
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      const action = button.dataset;
+      if (action.sectionButton) showSection(action.sectionButton);
+      if (action.configOpen) {
+        configTrigger = button;
+        showSection("settings");
+        showConfigSection(action.configOpen);
+        byId("settings-title").focus();
+      }
+      if (action.configSection) showConfigSection(action.configSection);
+      if (action.configDemo) byId("config-status").textContent = action.configDemo;
+      if (action.deviceButton || action.target) showDevice(action.deviceButton || action.target);
+      if (action.go) {
+        showSection(action.go);
+        document.querySelector('[data-section-button="' + action.go + '"]').focus();
+      }
+      if (action.page) {
+        activePage = action.page;
+        selected = -1;
+        renderPages();
+        byId("page-list").querySelector('[aria-pressed="true"]').focus();
+      }
+      if (action.widget !== undefined) {
+        selected = Number(action.widget);
+        renderPages();
+        byId("page-widgets").querySelector('[aria-pressed="true"]')?.focus();
+      }
+      if (action.add) {
+        const page = pages.find((candidate) => candidate.id === activePage);
+        selected = page.items.push(action.add) - 1;
+        compact = false;
+        dirty = true;
+        renderPages();
+      }
+      if (action.category) {
+        category = action.category;
+        document.querySelectorAll("[data-category]").forEach((filter) => {
+          filter.setAttribute("aria-pressed", filter.dataset.category === category);
+        });
+        renderCatalog();
+      }
+      if (action.care) {
+        const fed = action.care === "feed";
+        pet.energy = fed ? Math.min(100, pet.energy + 8) : Math.max(0, pet.energy - 3);
+        if (!fed) pet.joy = Math.min(100, pet.joy + 7);
+        byId("pet-status").textContent = fed ? "Energia atualizada no exemplo." : "Energia e alegria atualizadas no exemplo.";
+        renderPet();
+      }
+    });
+
+    /**
+     * Muda a ordem do widget selecionado no rascunho compartilhado.
+     * @param delta Deslocamento de uma posição, -1 para antes ou 1 para depois.
+     */
+    function moveWidget(delta) {
+      const items = pages.find((candidate) => candidate.id === activePage).items;
+      const destination = selected + delta;
+      const [item] = items.splice(selected, 1);
+      items.splice(destination, 0, item);
+      selected = destination;
+      dirty = true;
+      renderPages();
+    }
+
+    byId("search").addEventListener("input", renderCatalog);
+    byId("move-before").addEventListener("click", () => moveWidget(-1));
+    byId("move-after").addEventListener("click", () => moveWidget(1));
+    // Remove o item selecionado no rascunho e devolve o foco à busca.
+    byId("remove-widget").addEventListener("click", () => {
+      const page = pages.find((candidate) => candidate.id === activePage);
+      page.items.splice(selected, 1);
+      selected = -1;
+      dirty = true;
+      renderPages();
+      byId("search").focus();
+    });
+    byId("toggle-compact").addEventListener("click", () => {
+      compact = !compact;
+      renderPages();
+    });
+    // Guarda a versão da sessão para demonstrar Salvar e Descartar sem gravar preferências do app.
+    byId("save").addEventListener("click", () => {
+      savedPages = structuredClone(pages);
+      dirty = false;
+      renderPages();
+    });
+    // Ao descartar uma página recém-criada, retorna à primeira página da versão salva.
+    byId("discard").addEventListener("click", () => {
+      pages = structuredClone(savedPages);
+      if (!pages.some((page) => page.id === activePage)) activePage = pages[0].id;
+      selected = -1;
+      dirty = false;
+      renderPages();
+    });
+    byId("new-page").addEventListener("click", () => {
+      byId("page-form").reset();
+      byId("page-dialog").showModal();
+    });
+    byId("cancel-page").addEventListener("click", () => byId("page-dialog").close());
+    byId("page-name").addEventListener("input", (event) => event.target.setCustomValidity(""));
+    // Valida o nome informado e cria uma página vazia no rascunho da sessão.
+    byId("page-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const field = byId("page-name");
+      const name = field.value.trim();
+      if (!name) {
+        field.setCustomValidity("Digite um nome para a página.");
+        field.reportValidity();
+        return;
+      }
+      const id = "page-" + nextPage++;
+      pages.push({ id, name, icon: "□", items: [] });
+      activePage = id;
+      selected = -1;
+      compact = false;
+      dirty = true;
+      byId("page-dialog").close();
+      renderPages();
+    });
+
+    // Recupera a seção anterior e o foco no controle que abriu a configuração.
+    byId("return-to-panel").addEventListener("click", () => {
+      showSection(panelSection);
+      const trigger = configTrigger?.getClientRects().length ? configTrigger : byId("open-settings");
+      trigger.focus();
+    });
+    byId("see-shortcuts-page").addEventListener("click", () => {
+      activePage = "shortcuts";
+      selected = -1;
+      showSection("pages");
+      renderPages();
+      byId("configure-shortcuts").querySelector("button").focus();
+    });
+    byId("settings-form").addEventListener("input", updateConfigStatus);
+    byId("validate-config-json").addEventListener("click", () => {
+      if (validateConfigJson()) byId("config-status").textContent = "JSON válido para este exemplo.";
+    });
+    // Salva apenas na sessão do preview e reapresenta o rótulo na página Atalhos.
+    byId("settings-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!validateConfigJson()) {
+        showConfigSection("advanced");
+        byId("config-json").focus();
+        return;
+      }
+      savedConfig = readConfig();
+      updateConfigStatus();
+      renderPages();
+    });
+    // Repõe os campos da última gravação local da engrenagem.
+    byId("discard-config").addEventListener("click", () => {
+      configFields.forEach((field, index) => {
+        if (field.type === "checkbox") field.checked = savedConfig[index];
+        else field.value = savedConfig[index];
+      });
+      updateConfigStatus();
+    });
+
+    renderPages();
+    renderCatalog();
+    renderPet();
+    if (location.hash === "#configuracoes") showSection("settings");
+  </script>
+</body>
+</html>

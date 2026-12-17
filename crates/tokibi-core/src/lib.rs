@@ -3,6 +3,7 @@ pub mod agent_approval;
 pub mod agents_hud;
 pub mod ai_telemetry;
 pub mod app;
+pub mod deck_pet;
 pub mod dev_panel;
 pub mod esp32_rgb565;
 pub mod focus;
