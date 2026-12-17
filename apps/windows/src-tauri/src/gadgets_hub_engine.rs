@@ -50,6 +50,7 @@ use tokibi_contracts::weather::{
     WeatherSnapshot,
 };
 use tokibi_core::agent_deck::deck_board;
+use tokibi_core::deck_pet::{deck_pet, BoardPetEvent, PetSnapshot};
 use tokibi_core::gadgets_hub::{
     default_gadgets_config, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
 };
@@ -736,6 +737,11 @@ impl GadgetsHubManagerInner {
 }
 
 impl GadgetsHubRuntimeManager {
+    /// Lê somente os campos de telemetria usados pelos Notches.
+    pub(crate) fn notch_metrics(&self) -> Option<crate::top_notch::WidgetMetrics> {
+        self.telemetry.notch_metrics()
+    }
+
     /// Carrega configurações salvas em `hub-config-v1.json`, consulta referência mascarada do Cofre e registra no Tauri.
     ///
     /// # Parâmetros
@@ -1119,6 +1125,8 @@ impl GadgetsHubRuntimeManager {
             return Err("gadgets_hub_manager_registration_failed".to_owned());
         }
         spawn_deck_autopush(app.handle().clone());
+        // Leitor local do OpenBot (só leitura, desligado por padrão): só age com a opção ligada.
+        crate::openbot_adapter::spawn_openbot_adapter();
         Ok(())
     }
 
@@ -2196,7 +2204,220 @@ pub(crate) fn get_deck_agents(window: WebviewWindow<Wry>) -> Result<Value, Strin
             "lastProject": hooks.last_project,
         },
         "agents": agents,
+        "openbot": { "enabled": crate::openbot_adapter::is_enabled() },
     }))
+}
+
+/// Liga ou desliga o leitor local do OpenBot (só leitura; desligado por padrão) e guarda a escolha.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+/// - `enabled`: `true` para ligar, `false` para desligar e tirar os barcos do OpenBot do quadro (entrada).
+///
+/// # Retorno
+/// O estado final (`enabled`). Nada sobre o token passa por este comando.
+#[tauri::command]
+pub(crate) fn set_openbot_adapter(window: WebviewWindow<Wry>, enabled: bool) -> Result<bool, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_adapter::set_enabled_persistent(enabled)?;
+    Ok(crate::openbot_adapter::is_enabled())
+}
+
+/// Nome amigável de um agente do OpenBot (do leitor da API local), se o leitor o conhece.
+fn openbot_friendly_name(id: &str) -> Option<String> {
+    crate::openbot_adapter::friendly_name_for_id(id)
+}
+
+/// Estado dos hooks do Tokibi nas pastas dos agentes do OpenBot (somente leitura).
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn get_openbot_hooks_status(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_hooks::status(&openbot_friendly_name).map_err(str::to_owned)
+}
+
+/// Prévia (diff) da instalação dos hooks nas pastas dos agentes do OpenBot. Não grava nada.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn preview_openbot_hooks_install(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksPreviewDto, String> {
+    require_allowed_window(&window, false)?;
+    let exe = std::env::current_exe()
+        .map_err(|_| "ai_hook_executable_missing".to_owned())?
+        .to_string_lossy()
+        .to_string();
+    crate::openbot_hooks::preview_install(&exe).map_err(str::to_owned)
+}
+
+/// Instala (opt-in, após o clique do usuário) os hooks do Tokibi nas pastas dos agentes do OpenBot, com backup
+/// `.tokibi-bak` e sem apagar nada que seja de outros programas.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn install_openbot_hooks(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    let exe = std::env::current_exe()
+        .map_err(|_| "ai_hook_executable_missing".to_owned())?
+        .to_string_lossy()
+        .to_string();
+    crate::openbot_hooks::install_all(&exe, &openbot_friendly_name).map_err(str::to_owned)
+}
+
+/// Desfaz a instalação: remove só os hooks do Tokibi das pastas dos agentes do OpenBot.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn uninstall_openbot_hooks(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_hooks::uninstall_all(&openbot_friendly_name).map_err(str::to_owned)
+}
+
+/// Estado dos hooks do Codex (`<agente>\.codex\hooks.json`) nas pastas dos agentes do OpenBot (somente leitura).
+/// Usa a mesma implementação do Claude, só trocando o CLI; não toca em `CODEX_HOME/config.toml`.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn get_openbot_codex_hooks_status(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_hooks::status_for(crate::openbot_hooks::Provider::Codex, &openbot_friendly_name)
+        .map_err(str::to_owned)
+}
+
+/// Prévia (diff) da instalação dos hooks do Codex nas pastas dos agentes do OpenBot. Não grava nada.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn preview_openbot_codex_hooks_install(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksPreviewDto, String> {
+    require_allowed_window(&window, false)?;
+    let exe = std::env::current_exe()
+        .map_err(|_| "ai_hook_executable_missing".to_owned())?
+        .to_string_lossy()
+        .to_string();
+    crate::openbot_hooks::preview_install_for(crate::openbot_hooks::Provider::Codex, &exe).map_err(str::to_owned)
+}
+
+/// Instala (opt-in, só após o clique do usuário na prévia) os hooks do Codex em `<agente>\.codex\hooks.json`,
+/// com backup `.tokibi-bak` e sem apagar hooks de outros programas. Não escreve em `CODEX_HOME/config.toml`:
+/// a confiança da pasta e a aprovação do hook (`/hooks`) continuam sendo feitas pelo usuário no Codex.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn install_openbot_codex_hooks(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    let exe = std::env::current_exe()
+        .map_err(|_| "ai_hook_executable_missing".to_owned())?
+        .to_string_lossy()
+        .to_string();
+    crate::openbot_hooks::install_all_for(crate::openbot_hooks::Provider::Codex, &exe, &openbot_friendly_name)
+        .map_err(str::to_owned)
+}
+
+/// Desfaz a instalação do Codex: remove só os hooks do Tokibi (e o `hooks.json` que o próprio Tokibi criou e que ficou vazio).
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+#[tauri::command]
+pub(crate) fn uninstall_openbot_codex_hooks(
+    window: WebviewWindow<Wry>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_hooks::uninstall_all_for(crate::openbot_hooks::Provider::Codex, &openbot_friendly_name)
+        .map_err(str::to_owned)
+}
+
+/// Escolhe a pasta onde ficam os agentes do OpenBot (outro usuário/instalação). `None` ou vazio volta ao padrão.
+/// A pasta é validada no Rust (caminho absoluto, sem `..`, pasta real).
+///
+/// # Parâmetros
+/// - `window`: janela Tauri que precisa ser a principal (entrada).
+/// - `path`: caminho escolhido, ou `None` para o padrão (entrada).
+#[tauri::command]
+pub(crate) fn set_openbot_agents_root(
+    window: WebviewWindow<Wry>,
+    path: Option<String>,
+) -> Result<crate::openbot_hooks::OpenBotHooksStatusDto, String> {
+    require_allowed_window(&window, false)?;
+    crate::openbot_hooks::set_root(path.as_deref()).map_err(str::to_owned)?;
+    crate::openbot_hooks::status(&openbot_friendly_name).map_err(str::to_owned)
+}
+
+/// Estado do pet como o app o entrega (e como a placa o reporta no `hello`).
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeckPetStateDto {
+    pub tokens: u32,
+    pub hearts: u8,
+    pub joy: u8,
+    pub energy: u8,
+    pub coins: u16,
+    pub ai: u8,
+    pub scene: u8,
+    pub sleep: bool,
+}
+
+impl From<DeckPetStateDto> for PetSnapshot {
+    fn from(d: DeckPetStateDto) -> Self {
+        PetSnapshot {
+            tokens: d.tokens,
+            hearts: d.hearts,
+            joy: d.joy,
+            energy: d.energy,
+            coins: d.coins,
+            ai: d.ai,
+            scene: d.scene,
+            sleep: d.sleep,
+        }
+    }
+}
+
+fn board_pet_event_json(e: &BoardPetEvent) -> Value {
+    let board = e.snapshot.map(|s| {
+        json!({"tokens": s.tokens, "hearts": s.hearts, "joy": s.joy, "energy": s.energy, "coins": s.coins, "sleep": s.sleep})
+    });
+    json!({"cmd": e.cmd, "arg": e.arg, "board": board})
+}
+
+/// Troca de dados do pet com a placa: o app entrega o estado atual (vai à placa no próximo envio) e recebe o que a placa
+/// pediu desde a última vez (toques, fim do Brincar e o `hello` da placa ainda sozinha).
+///
+/// # Parâmetros
+/// - `window`: janela Tauri principal (entrada).
+/// - `state`: estado do pet no app, ou `None` para só buscar os eventos (entrada).
+///
+/// # Retorno
+/// Lista de eventos `{cmd, arg, board}` em ordem de chegada.
+#[tauri::command]
+pub(crate) fn deck_pet_exchange(
+    window: WebviewWindow<Wry>,
+    state: Option<DeckPetStateDto>,
+) -> Result<Vec<Value>, String> {
+    require_allowed_window(&window, true)?;
+    if let Some(s) = state {
+        deck_pet().set_state(s.into());
+    }
+    Ok(deck_pet().take_events().iter().map(board_pet_event_json).collect())
 }
 
 /// Retorna somente o estado de mídia que a ilha e o widget da taskbar precisam apresentar.
@@ -3237,13 +3458,16 @@ fn spawn_deck_autopush(app: AppHandle) {
         .name("tokibi-deck-autopush".to_owned())
         .spawn(move || {
             let mut last_version = u64::MAX;
+            let mut last_pet_version = u64::MAX;
             let mut last_push = std::time::Instant::now();
             let mut next_allowed = std::time::Instant::now();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 let now = std::time::Instant::now();
                 let version = deck_board().version();
+                let pet_version = deck_pet().version();
                 let due = version != last_version
+                    || pet_version != last_pet_version
                     || now.duration_since(last_push) >= std::time::Duration::from_millis(1500);
                 if !due || now < next_allowed {
                     continue;
@@ -3267,6 +3491,7 @@ fn spawn_deck_autopush(app: AppHandle) {
                 }
                 let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, None);
                 last_version = version;
+                last_pet_version = pet_version;
                 last_push = std::time::Instant::now();
                 if mgr
                     .device_bridges

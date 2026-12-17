@@ -10,24 +10,11 @@
 .dk button{cursor:pointer}
 .dk :is(button,input,select):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .dk svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.dk .islandwrap{display:flex;justify-content:center;padding:14px 24px 0}
-.dk .island{display:grid;grid-template-columns:minmax(190px,1fr) auto minmax(190px,1fr);align-items:center;gap:16px;width:100%;padding:7px;border:1px solid var(--line);border-radius:26px;background:#000;box-shadow:0 18px 40px #0009,inset 0 1px #ffffff0c}
-.dk .live{justify-self:start;display:flex;align-items:center;gap:10px;height:38px;padding:0 14px 0 8px;border:0;border-radius:20px;background:none}
-.dk .live:hover{background:#ffffff0a}
-.dk .live svg.pet{width:34px;height:28px}
-.dk .live b{font-size:12px}
-.dk .live small{display:block;color:var(--muted);font-size:11px;text-align:left}
-.dk .live>span{text-align:left;line-height:1.25}
-.dk .nav{display:flex;gap:2px;padding:3px;border-radius:22px;background:#19191c}
-.dk .nav button{display:flex;align-items:center;gap:8px;height:34px;padding:0 16px;border:1px solid transparent;border-radius:18px;background:none;color:var(--muted);font-weight:600;font-size:12px;transition:background .18s,color .18s}
-.dk .nav button:hover{color:var(--text)}
-.dk .nav button[aria-current=page]{border-color:var(--goldline);background:linear-gradient(180deg,#3a2e1e,#241c12);color:var(--gold2)}
+.dk .nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;border-bottom:1px solid var(--line)}
+.dk .nav button{display:flex;align-items:center;gap:7px;min-height:35px;padding:0 8px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font-weight:600}
+.dk .nav button:hover{border-bottom-color:var(--line2);color:var(--text)}
+.dk .nav button[aria-current=page]{border-bottom-color:var(--gold);color:var(--gold2)}
 .dk .count{min-width:17px;padding:0 5px;border-radius:9px;background:var(--gold);color:#241705;font-size:10px;font-weight:800;line-height:16px;text-align:center}
-.dk .tools{justify-self:end;display:flex;align-items:center;gap:8px;padding-right:4px}
-.dk .money{text-align:right;line-height:1.25}
-.dk .money small{display:block;color:var(--muted);font-size:11px}
-.dk .money b{font-size:12px;font-variant-numeric:tabular-nums}
-.dk .round{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:#19191c}
 .dk .page{padding:18px 24px 0}
 .dk .ph{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;min-height:46px;margin-bottom:14px}
 .dk .ph h1{margin:0;font:400 27px/1.15 Georgia,Cambria,serif;color:#f7eeda}
@@ -80,6 +67,8 @@
 .dk .pill.bad{color:var(--bad);border-color:#ff9d9044}
 .dk .dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--sea)}
 .dk .dot.hot{background:#ffc46b;box-shadow:0 0 10px #ffc46b}
+/* Terminou: anel dourado vazio, para não parecer "ativo" como o ponto verde de quem está trabalhando. */
+.dk .dot.done{background:transparent;box-shadow:inset 0 0 0 2px #ffc46b}
 .dk code{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#050506;font:11.5px/1.5 "Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}
 .dk .item{display:flex;align-items:center;gap:11px;width:100%;min-height:54px;padding:8px 10px;text-align:left;border:1px solid var(--line);border-radius:14px;background:#ffffff05}
 .dk button.item:hover{border-color:var(--line2);background:#ffffff0b}
@@ -171,10 +160,6 @@
 .dk .scene i.soon{background:none;border:1px dashed var(--line2)}
 .dk .scene span{padding:0 4px;font-size:12px;font-weight:600}
 .dk .scene small{display:block;color:var(--muted);font-weight:400;font-size:11px}
-.dk .road{margin:0;padding:0;list-style:none;counter-reset:r}
-.dk .road li{position:relative;display:flex;gap:10px;padding-bottom:12px;font-size:12px;counter-increment:r}
-.dk .road li::before{content:counter(r);display:grid;flex:none;place-items:center;width:22px;height:22px;border:1px solid var(--goldline);border-radius:50%;color:var(--gold2);font-size:10.5px;font-weight:700}
-.dk .road li:not(:last-child)::after{content:"";position:absolute;left:11px;top:24px;bottom:2px;width:1px;background:var(--line2)}
 @media (max-width:640px){
 .dk .set{grid-template-columns:38px minmax(0,1fr) auto}
 .dk .set.wide .ctl{grid-column:1/-1;justify-content:space-between}
@@ -303,17 +288,11 @@
 .dk #toast:empty{display:none}
 @media (max-width:1120px){
 .dk .grid{grid-template-columns:minmax(0,1fr)}
-.dk .island{grid-template-columns:1fr auto}
-.dk .island .nav{grid-row:2;grid-column:1/-1;justify-self:center}
 .dk .term{display:none}
 }
 @media (max-width:640px){
 .dk{padding:0}
 .dk .page, .dk .islandwrap{padding-left:12px;padding-right:12px}
-.dk .nav{width:100%}
-.dk .nav button{flex:1;flex-direction:column;gap:2px;height:48px;padding:0 4px;font-size:10px;justify-content:center;position:relative}
-.dk .nav .count{position:absolute;top:2px;right:8px}
-.dk .money{display:none}
 .dk .stage .boat{scale:.72}
 .dk .lcd .boat{scale:1}
 .dk .device{padding:8px}
@@ -343,33 +322,27 @@
 .dk .petdesk{padding:8px}
 .dk .petdesk .device.es3[class*="c-"]{padding:10px 10px 26px}
 }
-.dk .strip{display:grid;grid-template-columns:1.25fr 1fr 1fr 1.7fr;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#0a0b0e}
-.dk .strip>button, .dk .strip>.sterm{display:flex;align-items:center;gap:14px;min-height:78px;padding:12px 18px;color:var(--muted);text-align:left;border:0;border-right:1px solid var(--line);background:none}
-.dk .strip>button:hover{background:#ffffff08}
-.dk .strip b{font:400 40px/1 Georgia,"Times New Roman",serif;color:var(--text)}
-.dk .strip span{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;line-height:1.4}
-.dk .strip>.hot{background:linear-gradient(180deg,#45361f,#2d2315);color:var(--gold2)}
-.dk .strip>.hot b{color:var(--gold2)}
-.dk .strip>.sterm{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;border-right:0;background:#050507;font:12px ui-monospace,Consolas,monospace}
-.dk .strip>.sterm em{font-style:normal;color:var(--sea)}
-.dk .big{margin:2px 4px -4px;font:400 30px/1.1 Georgia,"Times New Roman",serif;color:var(--text)}
-.dk .big i{color:var(--gold)}
+.dk .deck-notice{margin-bottom:12px}
+.dk .deck-empty-agents{align-items:start}
+.dk .deck-empty-agents p{margin:0;color:var(--muted)}
+.dk .grid[data-page="enseada"]{grid-template-areas:"lake" "side";align-items:start;gap:12px}
+.dk .grid[data-page="enseada"][data-gallery]{grid-template-areas:"lake" "side" "gallery"}
+.dk .grid[data-page="enseada"]>.col:first-child{grid-area:lake}
+.dk .grid[data-page="enseada"]>aside{grid-area:side}
+.dk .deck-gallery{grid-area:gallery;min-width:0}
 .dk .agent.wait{background:linear-gradient(180deg,#3a2c18,#241b10);border-color:var(--goldline)}
 .dk .agent.wait b{color:var(--gold2)}
 .dk .agent.error small{color:var(--bad)}
 .dk .agent.done{background:repeating-linear-gradient(135deg,#21190f 0 10px,#15110c 10px 20px)}
 .dk .cpager{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:12px;padding:0 2px;color:var(--muted);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
-@media(max-width:900px){
-.dk .strip{grid-template-columns:1fr 1fr}
-.dk .strip>.sterm{grid-column:1/-1;border-top:1px solid var(--line)}
-}
 .dk .stage .bg, .dk .agent .art, .dk .scene i, .dk .lcd>.bg, .dk .win .bg{image-rendering:pixelated}
 .dk .hull{border-radius:0;border-top:0;clip-path:polygon(-20% -140%,120% -140%,120% 0,100% 34%,86% 100%,14% 100%,0 34%,-20% 0);background:linear-gradient(#e0b066,#e0b066) 50% 6px/3px 13px no-repeat,linear-gradient(#e0b066,#e0b066) 50% 9px/11px 3px no-repeat,linear-gradient(#e0b066 0 3px,#7a3d52 3px 9px,#4a2433 9px 62%,#2a1420);box-shadow:none}
 .dk .boat::before{border-color:#f08a5d55}
 .dk .agent .art{background:linear-gradient(#02121822,#021218aa),var(--sceneimg) 62% 70%/888px 540px}
 .dk .night .agent .art{background-image:linear-gradient(#02121822,#021218aa),var(--scenenight)}
 /* ---- ajustes para dentro do app (moldura do v14: largura máxima e cantos) ---- */
-.dk{--sceneimg:url(./deck/lago-carmesim-entardecer.png);--scenenight:url(./deck/lago-carmesim-noite.png);max-width:none;margin:0;padding:0 0 4px;background:var(--bg);border:1px solid #3a3537;border-radius:18px;overflow:clip}
+/* Caminho absoluto da pasta public: com "./" o build resolvia contra /assets/ e o fundo do lago (prévia da placa) não carregava. */
+.dk{--sceneimg:url(/deck/lago-carmesim-entardecer.png);--scenenight:url(/deck/lago-carmesim-noite.png);max-width:none;margin:0;padding:0 0 4px;background:var(--bg);border:1px solid #3a3537;border-radius:18px;overflow:clip}
 .dk .toastwrap{position:sticky;bottom:24px;z-index:20;height:0;display:flex;justify-content:center;pointer-events:none}
 .dk .toastwrap #toast{position:absolute;left:auto;bottom:0;transform:none;width:max-content;pointer-events:auto}
 .dk input[type="range"]{appearance:none;height:19px;margin:0;background:transparent;cursor:pointer}
@@ -415,51 +388,80 @@
 /* Paleta do app (mesmos tokens de frame.css / Notch): sem moldura aninhada, abas e segmentos como nas outras telas. */
 .dk{--bg:#080809;--panel:#111113;--panel2:#19191c;--line:#2c2b2e;--line2:#3a393d;--text:#f1ede6;--muted:#afabb2;--gold:#e2bd83;--gold2:#f8ead3;--goldbg:#262018;--goldline:#6e5638;
  border:0;border-radius:0;background:transparent}
-.dk .island{border:1px solid rgb(255 255 255 / 12%);border-radius:14px;background:linear-gradient(180deg,rgb(24 25 29 / 96%),rgb(8 9 11 / 98%));box-shadow:inset 0 1px rgb(255 255 255 / 5%);padding:5px 6px}
-.dk .nav{gap:6px;padding:0;border-radius:0;background:none}
-.dk .nav button{height:34px;padding:0 12px;border-radius:9px}
-.dk .nav button:hover:not([aria-current=page]){border-color:rgb(255 255 255 / 7%);color:#e2dfda;background:linear-gradient(180deg,rgb(255 255 255 / 7.5%),rgb(255 255 255 / 2.5%))}
-.dk .nav button[aria-current=page]{border-color:rgb(226 189 131 / 28%);color:#f8ead3;background:linear-gradient(180deg,#332c22 0%,#29231c 52%,#211d18 100%);box-shadow:0 2px 6px rgb(0 0 0 / 28%),inset 0 1px rgb(226 189 131 / 10%),inset 0 -1px rgb(0 0 0 / 42%)}
 .dk .seg{border-color:#2b2a2e;border-radius:12px;background:#101013}
 .dk .seg button{border-radius:9px}
 .dk .seg button[aria-pressed=true]{border-color:#6e5638;background:#32291e;color:#f8ead3}
-.dk .panel,.dk .strip,.dk .agent{background:#111113;border-color:#2c2b2e}
+.dk .panel,.dk .agent{background:#111113;border-color:#2c2b2e}
 
 /* Faixa "Dados de exemplo" com o caminho de volta aos agentes reais. */
 .dk .demobar{margin:12px clamp(14px,2vw,40px) 0}
 .dk .demobar[hidden]{display:none}
 
-/* Cabeçalho numa linha só: ilha + abas da página no mesmo painel (sem o bloco de título). */
-.dk .island{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:5px 8px}
-.dk .live{height:34px;padding:0 10px 0 6px}
-.dk .island .seg{flex:none;padding:2px;border-radius:11px}
-.dk .island .seg button{min-height:30px}
-.dk .island .sample{padding:3px 9px;border:1px solid var(--goldline);border-radius:999px;background:var(--goldbg);color:var(--gold2);font-size:11px;white-space:nowrap}
-.dk .tools{margin-left:auto;justify-self:auto}
-.dk .ph:empty{display:none}
-.dk .page{padding-top:12px}
-@media (min-width:641px){.dk .nav{width:auto;flex:none}}
-@media (max-width:640px){.dk .island .seg{width:100%;overflow-x:auto}.dk .island .seg button{flex:1;white-space:nowrap}}
-
-/* Navegação em duas camadas limpas: grupos como texto sublinhado; abas da página no cartão de cabeçalho da página. */
-.dk .island{background:none;border:0;box-shadow:none;border-radius:0;padding:0 4px;gap:6px 18px}
-.dk .nav{order:0;gap:22px}
-.dk .nav button{height:34px;padding:0 2px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;box-shadow:none;color:#afabb2;font-size:13px}
-.dk .nav button:hover:not([aria-current=page]){border-color:transparent;border-bottom-color:#ffffff24;background:none;color:#e2dfda}
-.dk .nav button[aria-current=page]{border-color:transparent;border-bottom-color:#e2bd83;background:none;box-shadow:none;color:#f8ead3}
-.dk .live{order:1;margin-left:auto;height:32px;padding:0 12px 0 6px;border:1px solid #2c2b2e;border-radius:999px;background:#111113}
-.dk .live svg.pet{width:26px;height:22px}
-.dk .tools{order:2;margin-left:0}
-@media (min-width:641px){.dk .nav button svg{display:none}}
-.dk .ph{flex-wrap:nowrap;gap:12px;padding:6px 8px 6px 16px;min-height:46px;margin-bottom:12px;border:1px solid #2c2b2e;border-radius:14px;background:#111113}
+.dk .ph{gap:8px 12px;padding:8px 10px 8px 14px;margin-bottom:12px;border:1px solid #2c2b2e;border-radius:14px;background:#111113}
 .dk .ph h1{font:400 19px/1.2 Georgia,Cambria,serif;margin-right:auto}
 .dk .ph .sample{padding:3px 9px;border:1px solid var(--goldline);border-radius:999px;background:var(--goldbg);color:var(--gold2);font-size:11px;white-space:nowrap}
-.dk .ph .seg{flex:none;padding:2px;border-radius:11px}
-.dk .ph .seg button{min-height:30px}
+.dk .deck-page-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.dk .deck-page-controls .seg{padding:2px;border-radius:11px}
+.dk .deck-page-controls .seg button{min-height:30px;white-space:nowrap}
 .dk .ph:empty{display:none}
-.dk .page{padding-top:10px}
-@media (max-width:640px){.dk .ph{flex-wrap:wrap}.dk .ph .seg{width:100%;overflow-x:auto}.dk .ph .seg button{flex:1;white-space:nowrap}}
+.dk .page{padding-top:12px}
+.dk footer.note[hidden]{display:none}
+.dk .obh{flex:1;min-width:0}
+.dk .obh-line{margin:6px 0}
+.dk .obh-list{margin:6px 0;padding-left:18px}
+.dk .obh-pre{margin:6px 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px}
+.dk .obh-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.dk .obh-actions input{flex:1;min-width:220px}
+.dk .obh-actions .btn[aria-pressed=true]{border-color:var(--goldline);background:#32291a;color:var(--gold2)}
 
-/* Topo enxuto: sem o chip do agente e sem o contador (a aba Agentes e o painel da página já mostram isso); fica só o botão de exemplo. */
-.dk .live,.dk .money{display:none}
-.dk .tools{margin-left:auto}
+/* O Deck compartilha o espaço com o menu lateral do Painel. A largura útil define o encaixe. */
+#panel-deck-host,#panel-deck-pet-host{container:deck-device / inline-size}
+#panel-deck-host .dk{padding:0;background:transparent}
+#panel-deck-host .dk :is(.islandwrap,.page,footer.note){padding-inline:0}
+#panel-deck-host .dk .islandwrap{padding-top:0}
+#panel-deck-host .dk .demobar{margin-inline:0}
+#panel-deck-host .dk .stage{min-height:clamp(250px,34vw,365px)}
+.dk .grid[data-page="enseada"]{grid-template-columns:minmax(0,1fr)}
+.dk .grid[data-page="tela"]{grid-template-columns:minmax(0,1fr);align-items:start}
+.dk .deck-visor .desk{height:clamp(260px,45dvh,500px)}
+.dk .deck-visor-screens{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border-top:1px solid var(--line)}
+.dk .deck-visor-screens .btn{min-height:32px;padding-inline:10px}
+.dk .deck-visor-settings,.dk .deck-visor-switches{display:grid;gap:12px}
+.dk .deck-visor-settings :is(select,input[type="range"]){width:100%;min-width:0}
+.dk .deck-visor-switches,.dk .deck-visor-settings details{padding-top:12px;border-top:1px solid var(--line)}
+.dk .deck-visor-setting-line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dk .deck-visor-settings summary{cursor:pointer;color:var(--muted)}
+.dk .deck-visor-settings details > div{margin-top:9px}
+.dk .deck-board-management{display:grid;gap:12px;align-items:start}
+.dk .deck-board-nav{display:flex;flex-wrap:wrap;gap:4px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.dk .deck-board-nav button{min-height:34px;padding:5px 10px;border:1px solid transparent;border-radius:7px;background:none;color:var(--muted);text-align:start}
+.dk .deck-board-nav button:hover{background:var(--panel2);color:var(--text)}
+.dk .deck-board-nav button[aria-current="page"]{border-color:var(--goldline);background:var(--goldbg);color:var(--gold2)}
+.dk .deck-board-content{min-width:0}
+.dk .deck-board-content .grid{grid-template-columns:minmax(0,1fr);align-items:start}
+.dk .deck-board-content .pt{flex-wrap:wrap}
+@container deck-device (min-width:760px){
+  .dk .deck-board-management{grid-template-columns:144px minmax(0,1fr)}
+  .dk .deck-board-nav{display:grid}
+}
+@container deck-device (min-width:800px){
+  .dk .grid[data-page="enseada"]{
+    grid-template-columns:minmax(0,1fr) minmax(268px,33%);
+    grid-template-areas:"lake side";
+  }
+  .dk .grid[data-page="enseada"][data-gallery]{
+    grid-template-rows:auto 1fr;
+    grid-template-areas:"lake side" "gallery side";
+  }
+}
+@container deck-device (min-width:900px){
+  .dk .grid[data-page="tela"]{grid-template-columns:minmax(0,1fr) clamp(250px,26%,330px)}
+  .dk .deck-visor .desk{height:clamp(390px,50dvh,590px)}
+}
+@container deck-device (min-width:1000px){
+  .dk .deck-board-content .grid:not(.full){grid-template-columns:minmax(0,1fr) minmax(250px,33%)}
+}
+@container deck-device (max-width:610px){
+  .dk .deck-page-controls{flex-basis:100%}
+  .dk .deck-page-controls .seg button{min-height:28px;white-space:normal}
+}

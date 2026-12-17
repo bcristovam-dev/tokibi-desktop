@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mountTaskbarNotch } from "./taskbar-notch";
-import type { NotchPreferences } from "./notch-settings";
+import { mountTaskbarPet } from "./taskbar-pet";
+import type { TaskbarNotchPreferences } from "./settings/notch-settings";
 import "./styles.css";
 import "./styles/taskbar-window.css";
 
@@ -12,7 +13,9 @@ interface Settings {
   taskbarFormat: "enseada" | "obsidiana" | "prisma";
   taskbarHeight: "comfortable" | "compact";
   widgets: { music: boolean; focus: boolean; clock: boolean };
-  notch?: Pick<NotchPreferences, "bottomEnabled" | "bottomMode" | "bottomPosition" | "initialModule">;
+  /** Succubus passeando em cima da barra (ligada por padrão). */
+  taskbarPet?: boolean;
+  notch?: TaskbarNotchPreferences;
 }
 
 /** Faixa e intervalos no eixo dos ícones, já convertidos para pixels CSS. */
@@ -162,6 +165,9 @@ export async function startTaskbar(): Promise<void> {
   let geometry: Geometry | undefined;
   let settings: Settings | undefined;
   let attachedDock: HTMLElement | undefined;
+  // A Succubus só anda na barra principal; as barras dos outros monitores ficam sem ela.
+  const petAllowed = getCurrentWindow().label === "tokibi-taskbar";
+  const pet = mountTaskbarPet(host, queueLayout);
   const notch = mountTaskbarNotch(host, tools, splitHost, queueLayout);
 
   /** Desenha o formato escolhido e encaixa os widgets nos vãos livres do Explorer. */
@@ -174,6 +180,9 @@ export async function startTaskbar(): Promise<void> {
     host.dataset.format = settings.taskbarFormat;
     host.dataset.height = settings.taskbarHeight;
     host.style.setProperty("--native-height", `${height}px`);
+    // Ela só passeia no trecho dos ícones do Explorer (do primeiro ao último grupo, sem a bandeja do sistema).
+    const iconSpan: [number, number] = intervals.length > 1 ? [intervals[0][0], intervals[intervals.length - 2][1]] : [0, width];
+    pet.sync(petAllowed && settings.taskbarPet !== false, width, geometry.edge === "bottom", iconSpan);
     const notchEnabled = settings.notch?.bottomEnabled !== false;
     const splitRequested = !vertical && (settings.taskbarFormat === "enseada" || settings.taskbarFormat === "obsidiana")
       && notchEnabled && (settings.notch?.bottomPosition ?? "side") !== "side";
@@ -286,6 +295,10 @@ export async function startTaskbar(): Promise<void> {
         const trim = getComputedStyle(node, "::after");
         return { left, right, bottom, top: top - (trim.content === "none" ? 0 : parseFloat(trim.height) || 0) };
       }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+      // Só o que a Succubus desenha agora (o corpo e cada efeito) fica visível e clicável; fora disso o clique atravessa.
+      for (const petRect of pet.rects()) {
+        if (petRect.right > petRect.left && petRect.bottom > petRect.top) rects.push(petRect);
+      }
       const scale = window.devicePixelRatio;
       const layout = JSON.stringify([scale, geometry.edge, rects]);
       if (!rects.length || layout === previousLayout) return;

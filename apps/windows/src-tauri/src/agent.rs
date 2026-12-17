@@ -575,6 +575,24 @@ fn require_agent_surface(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// Abre a tela Rotinas na janela principal a partir do atalho das superfícies do Notch.
+///
+/// # Parâmetros
+/// - `window`: superfície solicitante autorizada; o comando usa uma rota fixa e não recebe dados da tarefa.
+#[tauri::command]
+pub fn agent_open_routines(window: WebviewWindow) -> Result<(), String> {
+    require_agent_surface(&window)?;
+    let app = window.app_handle();
+    let main = app
+        .get_webview_window("main")
+        .ok_or("Janela principal indisponível.")?;
+    main.show()
+        .and_then(|_| main.unminimize())
+        .and_then(|_| main.set_focus())
+        .and_then(|_| app.emit_to(EventTarget::webview_window("main"), "agent-open-routines", ()))
+        .map_err(|error| error.to_string())
+}
+
 /// Devolve memória de rotina, status do sidecar e estado das chaves para a aba Ajustes (`main`).
 ///
 /// # Parâmetros

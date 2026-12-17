@@ -45,3 +45,9 @@ Integrar o `Windows-Use` (`Jeomon/Windows-Use`) introduz um agente capaz de ler 
 ## 4. Risco residual
 - Enquanto o usuário aprova uma tarefa `tasks`, o agente compartilha a sessão de desktop do usuário atual (sem sandbox de VM). Ações de clique em apps já abertos (ex.: enviar uma mensagem ou fechar uma janela sem salvar) dependem da supervisão visual e do `Esc` de emergência.
 - Conteúdo enviado ao provedor de LLM externo (quando não estiver usando modelo local via Ollama) sai da máquina durante a execução da tarefa explícita; por isso a UI deve indicar claramente qual modelo/provedor está selecionado antes do envio.
+
+## Tela Rotinas
+
+- A lista manual guarda título, data e conclusão no armazenamento local da janela `main`. Os registros ficam disponíveis até o usuário removê-los. Uma falha na gravação deixa a versão anterior disponível. Usar um título no assistente apenas preenche um rascunho, e **Enviar** confirma o texto e o modo para o agente.
+- A janela principal usa `allow-routines-workspace` para os três comandos existentes de execução, aprovação e cancelamento. As decisões continuam associadas ao pedido de aprovação do Core. A tela trata títulos, respostas e descrições de passos como texto.
+- O botão do Notch envia um pedido de navegação ao pai, que confere a janela do iframe e a origem opaca. O comando `agent_open_routines` valida a superfície Tauri e abre uma rota fixa da janela principal, sem aceitar conteúdo da agenda, nomes de janelas ou URLs. [Ponte do Notch](../../apps/windows/frontend/src/top-notch-agent.ts) · [Comando Tauri](../../apps/windows/src-tauri/src/agent.rs)

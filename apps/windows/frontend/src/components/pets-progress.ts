@@ -3,6 +3,13 @@ import { PET_LEVELS } from "./pets-catalog";
 /** Nível máximo do pet (Diaba Vermelha). */
 export const MAX_LEVEL = 40;
 
+/** Retorna o XP total de um nível na curva usada pelo Deck e pelos saves da placa.
+ * @param level Nível a partir de 1. O ovo começa com zero XP.
+ */
+export function deckPetXpForLevel(level: number): number {
+  return Math.ceil(50_000 * Math.pow(1.14, level - 1));
+}
+
 /** XP necessário para sair do nível indicado e chegar ao seguinte.
  * Valores provisórios (100 no ovo, +25 por nível) até o Bryan definir a curva e a fonte real de XP.
  * @param level Nível atual, de 0 (ovo) a `MAX_LEVEL - 1`.

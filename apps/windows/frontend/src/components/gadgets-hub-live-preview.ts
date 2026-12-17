@@ -30,6 +30,7 @@ import {
 } from "../state/ai-quotas.js";
 import { formatWeatherTempValue } from "../state/weather.js";
 import { getCharacterStageSheet, type CompanionSpriteSheetSpec } from "./companion-fantasy-assets.js";
+import { mapDemoGlance, mapDemoTime, renderMapExample, widgetTone, type createMapDemo } from "./widget-map-demo.js";
 
 /** Converte cor hexadecimal `#RRGGBB` em `rgba(r, g, b, alpha)` para realce sutil de monogramas de processo. */
 function hexToProcRgba(hex: string, alpha: number): string {
@@ -562,13 +563,13 @@ function buildQuotaRingSvg(pct: number, color: string, pacePct: number, sizePx: 
     paceMark = `<line x1="38.2" y1="22" x2="43.0" y2="22" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" transform="rotate(${ang.toFixed(1)} 22 22)" />`;
   }
   return `
-    <div style="position:relative; width:${sizePx}px; height:${sizePx}px; margin:0 auto;">
+    <div class="gh-lp-meter-ring" style="position:relative; width:${sizePx}px; height:${sizePx}px; margin:0 auto;">
       <svg viewBox="0 0 44 44" width="${sizePx}" height="${sizePx}" style="transform:rotate(-90deg); overflow:visible;">
         <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="4.2" />
         ${clamped > 0 ? `<circle cx="22" cy="22" r="19" fill="none" stroke="${color}" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset}" />` : ""}
         ${paceMark}
       </svg>
-      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:${sizePx >= 76 ? 18 : 13.5}px; font-weight:500; color:#eef2f6;">
+      <div class="gh-lp-meter-value" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:${sizePx >= 76 ? 18 : 13.5}px; font-weight:500; color:#eef2f6;">
         ${clamped}<small style="font-size:0.6em; color:#8a94a3; margin-left:1px;">%</small>
       </div>
     </div>
@@ -857,7 +858,7 @@ function renderLiveWidgetHtml(
     else if (hint.includes("ram") || hint.includes("mem")) { label = "RAM"; pct = sys.memoryUsedPercent; color = "#a78bfa"; }
     else if (hint.includes("bat")) { label = "BATERIA"; pct = sys.batteryPercent ?? 100; color = "#40d67e"; }
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
+      <div class="gh-lp-w gh-lp-card gh-lp-gauge" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
         <span class="gh-lp-stat-lbl" style="color:${color};">${label}</span>
         ${buildQuotaRingSvg(pct, color, -1, 64)}
         <span class="gh-lp-stat-sub">${hasRealTelemetry ? "Telemetria Windows" : "Inicializando"}</span>
@@ -1322,7 +1323,7 @@ function renderLiveWidgetHtml(
     if (!sk) {
       return `
         <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:center;">
-          <span class="gh-lp-stat-sub">Configure ao menos 1 atalho para Botão grande</span>
+          <span class="gh-lp-stat-sub gh-lp-shortcut-empty">Configure ao menos 1 atalho para Botão grande</span>
         </div>
       `;
     }
@@ -1719,6 +1720,10 @@ function renderLiveWidgetHtml(
 
 /** Opções de enquadramento, dispositivo e valores em rascunho aceitos pela prévia unitária do Mapa de Widgets. */
 export interface SingleWidgetPreviewOptions {
+  /** Mantém a cápsula aberta ao atualizar somente o conteúdo do visor. */
+  expanded?: boolean;
+  /** Estado opcional do exemplo local, sem conexão com comandos do Hub. */
+  demo?: ReturnType<typeof createMapDemo>;
   /** Modo de câmera/hardware: `"focus"` amplia o widget, `"grid"` mostra a grade `12×6` completa e `"esp32"` simula o visor `480×320`. */
   mode?: "focus" | "grid" | "esp32";
   /** Dimensão usada ao renderizar: `"default"` (`w×h`) ou `"min"` (`minW×minH`). */
@@ -2188,19 +2193,19 @@ function renderExtendedCatalogWidgetHtml(
       : "";
     const caption = labelOpt || (zoneOpt ? zoneOpt.split("/").pop()?.replace(/_/g, " ") || zoneOpt : (sig.weatherCity || "Local"));
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:space-between; padding:8px;">
-        <div style="position:relative; width:min(76cqh, 78cqw); max-width:118px; aspect-ratio:1;">
+      <div class="gh-lp-w gh-lp-card gh-lp-analog" style="${styleSpan}">
+        <div class="gh-lp-analog-face">
           <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
             <circle cx="50" cy="50" r="45" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.14)" stroke-width="1.6" />
             ${ticks.join("")}
             ${numbersSvg}
             <line x1="50" y1="50" x2="50" y2="27" stroke="#f1ede6" stroke-width="3" stroke-linecap="round" transform="rotate(${hrDeg} 50 50)" />
             <line x1="50" y1="50" x2="50" y2="17" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" transform="rotate(${minDeg} 50 50)" />
-            ${showSec ? `<line x1="50" y1="56" x2="50" y2="14" stroke="#e2bd83" stroke-width="1.2" stroke-linecap="round" transform="rotate(${secDeg} 50 50)" />` : ""}
-            <circle cx="50" cy="50" r="2.8" fill="#e2bd83" />
+            ${showSec ? `<line x1="50" y1="56" x2="50" y2="14" stroke="var(--gh-lp-analog-second, #e2bd83)" stroke-width="1.2" stroke-linecap="round" transform="rotate(${secDeg} 50 50)" />` : ""}
+            <circle cx="50" cy="50" r="2.8" fill="var(--gh-lp-analog-second, #e2bd83)" />
           </svg>
         </div>
-        <span class="gh-lp-stat-sub" style="font-size:10px;">${escapeHubHtml(caption)}</span>
+        <span class="gh-lp-stat-sub gh-lp-analog-caption">${escapeHubHtml(caption)}</span>
       </div>
     `;
   }
@@ -2267,9 +2272,9 @@ function renderExtendedCatalogWidgetHtml(
     ];
     const bars = allBars.slice(0, compact ? 2 : 4);
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:5px; padding:10px 12px;">
+      <div class="gh-lp-w gh-lp-card gh-lp-time-progress" style="${styleSpan}; justify-content:space-between; gap:5px; padding:10px 12px;">
         <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">PROGRESSO DO TEMPO</span>
-        <div style="display:grid; gap:5px;">
+        <div class="gh-lp-time-progress-bars" style="display:grid; gap:5px;">
           ${bars.map(([lbl, pct, col]) => `
             <div style="display:grid; gap:2px;">
               <div style="display:flex; justify-content:space-between; font-size:10px;"><span>${lbl}</span>${showPercent ? `<strong style="color:${col};">${pct}%</strong>` : ""}</div>
@@ -2866,8 +2871,8 @@ function renderExtendedCatalogWidgetHtml(
     );
 
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div class="gh-lp-w gh-lp-card gh-lp-steam-list-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
+        <div class="gh-lp-steam-list-head" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <div style="display:flex; align-items:center; gap:6px; min-width:0;">
             <span class="gh-lp-stat-lbl" style="color:#60a5fa;">AMIGOS STEAM</span>
             <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
@@ -2879,14 +2884,14 @@ function renderExtendedCatalogWidgetHtml(
             </div>
           ` : ""}
         </div>
-        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
+        <div class="gh-lp-steam-list" style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
           ${visibleFriends.slice(0, 5).map((f) => {
             const col = dotCol(f.state);
             const inGame = f.state === "ingame";
             return `
-              <div style="flex:1; min-height:34px; display:flex; align-items:center; justify-content:space-between; gap:9px; padding:5px 8px; border-radius:9px; background:${inGame ? "rgba(62,207,142,0.08)" : "rgba(255,255,255,0.03)"}; border:1px solid ${inGame ? "rgba(62,207,142,0.28)" : "rgba(255,255,255,0.06)"};">
+              <div class="gh-lp-steam-list-row" style="flex:1; min-height:34px; display:flex; align-items:center; justify-content:space-between; gap:9px; padding:5px 8px; border-radius:9px; background:${inGame ? "rgba(62,207,142,0.08)" : "rgba(255,255,255,0.03)"}; border:1px solid ${inGame ? "rgba(62,207,142,0.28)" : "rgba(255,255,255,0.06)"};">
                 <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
-                  <div style="position:relative; width:32px; height:32px; flex:0 0 32px; border-radius:8px; background:${f.avatarBg}; border:1.5px solid ${col}; display:grid; place-items:center; font-size:11px; font-weight:800; color:#f8fafc; box-shadow:0 3px 8px rgba(0,0,0,0.28);">
+                  <div class="gh-lp-steam-avatar" style="position:relative; width:32px; height:32px; flex:0 0 32px; border-radius:8px; background:${f.avatarBg}; border:1.5px solid ${col}; display:grid; place-items:center; font-size:11px; font-weight:800; color:#f8fafc; box-shadow:0 3px 8px rgba(0,0,0,0.28);">
                     ${escapeHubHtml(f.initials)}
                     <span style="position:absolute; right:-3px; bottom:-3px; width:9px; height:9px; border-radius:99px; background:${col}; border:2px solid #111317;"></span>
                   </div>
@@ -2900,7 +2905,7 @@ function renderExtendedCatalogWidgetHtml(
                     </span>
                   </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+                <div class="gh-lp-steam-event-side" style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
                   ${showCover && f.gameTitle ? renderSteamThumb(f.coverUrl, 40, 24, 5, "rgba(62,207,142,0.34)", 12) : ""}
                   ${f.gameTitle && f.elapsed ? `<span style="font-size:9.5px; color:#8a94a3; font-variant-numeric:tabular-nums;">${escapeHubHtml(f.elapsed)}</span>` : ""}
                 </div>
@@ -2975,17 +2980,17 @@ function renderExtendedCatalogWidgetHtml(
 
     const filtered = feed.filter((ev) => eventFilter === "all" || ev.kind === eventFilter);
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:${compact ? "5px" : "7px"}; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div class="gh-lp-w gh-lp-card gh-lp-steam-list-card" style="${styleSpan}; display:flex; flex-direction:column; gap:${compact ? "5px" : "7px"}; padding:10px 12px;">
+        <div class="gh-lp-steam-list-head" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <div style="display:flex; align-items:center; gap:6px; min-width:0;">
             <span class="gh-lp-stat-lbl" style="color:#60a5fa;">ATIVIDADE STEAM</span>
             <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
           </div>
           <span class="gh-lp-pill" style="font-size:9.5px; padding:1px 7px; border-color:rgba(255,255,255,0.10); color:#9aa4b2;">${filtered.length} alertas</span>
         </div>
-        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:${compact ? "4px" : "5px"};">
+        <div class="gh-lp-steam-list" style="flex:1; min-height:0; display:flex; flex-direction:column; gap:${compact ? "4px" : "5px"};">
           ${filtered.map((ev, idx) => `
-            <div style="flex:1; min-height:${compact ? "26px" : "34px"}; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:${compact ? "4px 7px" : "5px 9px"}; border-radius:8px; background:${idx === 0 ? "rgba(62,207,142,0.07)" : "rgba(255,255,255,0.03)"}; border:1px solid ${idx === 0 ? "rgba(62,207,142,0.24)" : "rgba(255,255,255,0.06)"}; border-left:3px solid ${ev.accent};">
+            <div class="gh-lp-steam-list-row" style="flex:1; min-height:${compact ? "26px" : "34px"}; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:${compact ? "4px 7px" : "5px 9px"}; border-radius:8px; background:${idx === 0 ? "rgba(62,207,142,0.07)" : "rgba(255,255,255,0.03)"}; border:1px solid ${idx === 0 ? "rgba(62,207,142,0.24)" : "rgba(255,255,255,0.06)"}; border-left:3px solid ${ev.accent};">
               <div style="min-width:0; flex:1; display:grid; gap:1px;">
                 <div style="font-size:${compact ? "10.5px" : "11px"}; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                   <strong style="color:#ffffff;">${escapeHubHtml(ev.actor)}</strong>
@@ -2994,7 +2999,7 @@ function renderExtendedCatalogWidgetHtml(
                 </div>
                 ${!compact ? `<span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(ev.detail)}</span>` : ""}
               </div>
-              <div style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
+              <div class="gh-lp-steam-event-side" style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
                 ${!compact && ev.kind === "games" ? renderSteamThumb(ev.coverUrl, 36, 22, 5, "rgba(255,255,255,0.14)", 12) : ""}
                 ${showTimestamps ? `<span style="font-size:9.5px; color:${idx === 0 ? "#3ecf8e" : "#8a94a3"}; font-weight:${idx === 0 ? "700" : "500"}; font-variant-numeric:tabular-nums;">${escapeHubHtml(ev.timeAgo)}</span>` : ""}
               </div>
@@ -3345,103 +3350,81 @@ export function renderSingleWidgetPreviewHtml(
 ): string {
   const cfg = snapshot.config;
   const sig = snapshot.liveSignals;
-  const sys = snapshot.system;
-  const d = cfg.general.display;
-  const appStyle = escapeHubHtml(resolveLiveAppearanceStyle(d));
-  const mode = options?.mode || "focus";
+  const mode = options?.mode ?? "focus";
   const useMin = options?.sizeMode === "min";
-  const w = Math.max(1, Math.min(12, (useMin ? item.minW : item.w) || item.w || 3));
-  const h = Math.max(1, Math.min(6, (useMin ? item.minH : item.h) || item.h || 2));
-  const col = Math.max(0, Math.min(12 - w, Math.floor((12 - w) / 2)));
-  const row = Math.max(0, Math.min(6 - h, Math.floor((6 - h) / 2)));
-  const rulesPaused = Boolean(snapshot.rulesPausedUntilEpoch && snapshot.rulesPausedUntilEpoch * 1000 > Date.now());
-  const previewPlaying = ui.media.overrideActive ? ui.media.playing : null;
-  const liveComp = resolveLiveCompanionState(
-    cfg.general,
-    sig,
-    cfg.pages[0]?.id ?? "home",
-    snapshot.activeRuleIds,
-    rulesPaused,
-    false,
-    previewPlaying,
-  );
-
-  const draftOptions = options?.previewOptions ? { ...options.previewOptions } : {};
-
-  if (mode === "esp32") {
-    const clk = readClockParts(d.hour12, false, d.language);
-    const placement: GadgetsWidgetPlacement = {
-      id: `map_esp_${item.type}`,
-      type: item.type,
-      title: item.name,
-      sub: `${w}×${h}`,
-      col: 0,
-      row: 0,
-      w: Math.min(8, Math.max(4, w)),
-      h: Math.min(5, Math.max(2, h)),
-      options: draftOptions,
-    };
-    const isNativeEsp = !String(item.espFit || "").toLowerCase().includes("android");
-    return `
-      <div class="gh-map-pv-screen is-esp32" id="gh-map-pv-screen" data-pv-mode="esp32" data-pv-col="0" data-pv-row="0" data-pv-w="${w}" data-pv-h="${h}">
-        <div class="gh-map-pv-esp32-shell">
-          <div class="gh-map-pv-esp32-bar">
-            <strong>${clk.hh}:${clk.mm} · ${escapeHubHtml(item.name)}</strong>
-            <span style="color:#e2bd83;">ESP32-S3 · 480×320</span>
-          </div>
-          <div class="gh-map-pv-esp32-body">
-            <div class="gh-map-pv-esp32-widget" style="${appStyle}">
-              ${renderLiveWidgetHtml(placement, 0, snapshot, ui, cfg.pages[0]?.id ?? "home", liveComp)}
-            </div>
-            <div class="gh-m-card gh-map-pv-esp32-side">
-              <span style="font-size:9px; color:#e2bd83;">COMPANION</span>
-              ${renderCompanionSpriteHtml(cfg, liveComp.anim, ui.tick, 48)}
-              <span class="gh-lp-comp-tag">${escapeHubHtml(item.espFit || "Compacto OK")}</span>
-            </div>
-          </div>
-          <div class="gh-map-pv-esp32-foot">
-            <span>${isNativeEsp ? "Renderizado diretamente no painel TFT 3.5\"" : "Adaptado para leitura rápida no módulo serial/Wi-Fi"}</span>
-            <span>CPU ${sys.cpuPercent}% · RAM ${sys.memoryUsedPercent}%</span>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  const placement: GadgetsWidgetPlacement = {
-    id: `map_pv_${item.type}`,
-    type: item.type,
-    title: item.name,
-    sub: `${w}×${h}`,
-    col,
-    row,
-    w,
-    h,
-    options: draftOptions,
-  };
-
-  const guideSlots: string[] = [];
-  // Preenche células guia sutis para demonstrar a proporção real do widget na grade 12×6.
-  for (let r = 0; r < 6; r += 1) {
-    for (let c = 0; c < 12; c += 1) {
-      guideSlots.push(`<span class="gh-map-pv-cell" style="grid-column:${c + 1}; grid-row:${r + 1};"></span>`);
+  const w = useMin ? item.minW ?? item.w : item.w;
+  const h = useMin ? item.minH ?? item.h : item.h;
+  const col = Math.floor((12 - w) / 2);
+  const row = Math.floor((6 - h) / 2);
+  const tone = widgetTone(item);
+  const label = escapeHubHtml(item.name);
+  const clock = readClockParts(cfg.general.display.hour12, false, cfg.general.display.language);
+  const expanded = options?.expanded !== false;
+  const screenClock = options?.demo ? mapDemoTime(options.demo) : `${clock.hh}:${clock.mm}`;
+  const unsupported = mode === "esp32" && item.espFit !== "Compacto OK";
+  let widget = "";
+  if (!unsupported && (mode !== "focus" || expanded)) {
+    if (options?.demo) {
+      widget = renderMapExample(item, mode !== "focus" || useMin, options.demo);
+    } else {
+      const liveComp = resolveLiveCompanionState(cfg.general, sig, cfg.pages[0]?.id ?? "home",
+        snapshot.activeRuleIds, Boolean(snapshot.rulesPausedUntilEpoch && snapshot.rulesPausedUntilEpoch * 1000 > Date.now()),
+        false, null);
+      const placement: GadgetsWidgetPlacement = {
+        id: `map_${item.type}`, type: item.type, title: item.name, sub: `${w}×${h}`, col: 0, row: 0,
+        w: mode === "esp32" ? Math.min(8, Math.max(4, w)) : w,
+        h: mode === "esp32" ? Math.min(5, Math.max(2, h)) : h, options: { ...options?.previewOptions },
+      };
+      const liveUi = ui.media.overrideActive ? { ...ui, media: { ...ui.media, overrideActive: false } } : ui;
+      const analogZone = item.type === "analog" ? lpOptStr(placement, "zone", "").trim() : "";
+      const summary = item.type === "analog" && analogZone ? formatTimeZoneClock(new Date(), analogZone)
+        : item.type === "clock" || item.type === "analog" ? screenClock
+        : item.type === "weather" && sig.weatherTempC !== null
+          ? formatWeatherTempValue(sig.weatherTempC, cfg.general.weather.temperatureUnit) : item.name;
+      widget = `<div class="widget-shell gh-map-native" data-tone="${tone}">
+        <div class="widget-art">${renderLiveWidgetHtml(placement, 0, snapshot, liveUi, cfg.pages[0]?.id ?? "home", liveComp)}</div>
+        <div class="widget-brief"><strong>${escapeHubHtml(summary)}</strong><span>${w}×${h}</span></div>
+      </div>`;
     }
   }
 
-  return `
-    <div class="gh-map-pv-screen" id="gh-map-pv-screen" data-pv-mode="${mode}" data-pv-col="${col}" data-pv-row="${row}" data-pv-w="${w}" data-pv-h="${h}" style="${appStyle}">
-      <div class="gh-lp-viewport gh-map-pv-viewport" id="gh-map-pv-viewport" style="${appStyle}">
-        <div class="gh-lp-vfx-brush" style="--lp-vfx-a:rgba(226, 189, 131, 0.085); --lp-vfx-b:rgba(46, 224, 182, 0.045);" aria-hidden="true"></div>
-        <div class="gh-lp-page" style="padding:12px;">
-          <div class="gh-lp-grid">
-            ${guideSlots.join("")}
-            <span class="gh-map-pv-footprint" style="grid-column:${col + 1} / span ${w}; grid-row:${row + 1} / span ${h};" aria-hidden="true"></span>
-            ${renderLiveWidgetHtml(placement, 0, snapshot, ui, cfg.pages[0]?.id ?? "home", liveComp)}
-          </div>
+  if (mode === "esp32") {
+    return `<div class="gh-map-stage gh-map-stage-esp" data-tone="${tone}">
+      <div class="gh-map-device">
+        <div class="gh-map-device-head"><time>${screenClock}</time><strong>${label}</strong><span>ESP32-S3</span></div>
+        <div class="gh-map-device-screen">${unsupported ? `<div class="gh-map-unavailable">
+          <strong>Ideal para a tela 12×6</strong><button class="gh-btn" type="button" data-gh-map-pv-mode="grid">Ver na tela 12×6</button>
+        </div>` : widget}</div>
+      </div>
+    </div>`;
+  }
+
+  if (mode === "grid") {
+    return `<div class="gh-map-stage gh-map-stage-grid" data-tone="${tone}">
+      <div class="gh-map-board-shell">
+        <div class="gh-map-board-cols" aria-hidden="true">${Array.from({ length: 12 }, (_, index) => `<span class="${index >= col && index < col + w ? "is-used" : ""}">${index + 1}</span>`).join("")}</div>
+        <div class="gh-map-board-rows" aria-hidden="true">${Array.from({ length: 6 }, (_, index) => `<span class="${index >= row && index < row + h ? "is-used" : ""}">${index + 1}</span>`).join("")}</div>
+        <div class="gh-map-board" role="group" aria-label="Grade 12 por 6. Coluna ${col + 1}, linha ${row + 1}, ocupa ${w} por ${h} células.">
+          <div class="gh-map-board-slot" style="grid-column:${col + 1}/span ${w};grid-row:${row + 1}/span ${h}">${widget}</div>
         </div>
       </div>
+    </div>`;
+  }
+
+  const shape = w / h > 2.4 ? "wide" : w / h < .82 ? "tall" : "regular";
+  return `<div class="gh-map-stage gh-map-stage-focus" data-tone="${tone}">
+    <div class="gh-map-stage-status" aria-hidden="true"><time>${screenClock}</time><span>▰ ▰</span></div>
+    <div class="gh-map-notch" data-shape="${shape}" data-minimum="${useMin}" data-expanded="${expanded}">
+      <button type="button" class="gh-map-notch-trigger" data-gh-map-fold aria-expanded="${expanded}" aria-controls="gh-map-notch-content">
+        <span class="gh-map-emblem" aria-hidden="true">${getWidgetSvgIcon(item.type)}</span>
+        <span class="gh-map-notch-label"><strong>${label}</strong><small>${escapeHubHtml(item.cat ?? "")}</small></span>
+        ${expanded ? "" : `<span class="gh-map-notch-summary">${escapeHubHtml(options?.demo ? mapDemoGlance(item, options.demo) : item.type === "clock" ? screenClock : item.name)}</span>`}
+        <span aria-hidden="true">${expanded ? "⌃" : "⌄"}</span>
+      </button>
+      <div class="gh-map-notch-slot" id="gh-map-notch-content"${expanded ? "" : " hidden"}>${widget}</div>
     </div>
-  `;
+    <span class="gh-map-stage-scene">Enseada do Sonho</span>
+  </div>`;
 }
 
 /** Renderiza a Pré-visualização AO VIVO em `780×360` escalonada ou no modo compacto `ESP32-S3 (480×320)`.

@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/run-vite.mjs --configLoader runner",
+    "build": "tsc --noEmit && node scripts/run-vite.mjs build --configLoader runner",
     "check": "tsc --noEmit",
     "mobile:check": "tsc -p ../mobile/tsconfig.json",
     "mobile:build": "node ../mobile/build-mobile.mjs",

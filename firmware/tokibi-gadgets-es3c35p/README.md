@@ -67,31 +67,38 @@ Evidência serial local em `target/es3c35p-full/serial-full-20261201T165210Z.log
 
 ## Boot animado do Tokibi
 
-O perfil `TOKIBI_BOOT_ANIMATION=ON` reproduz os 48 quadros de 80 ms produzidos por [build_tokibi_gadgets_esp32_previews.py](../../tools/build_tokibi_gadgets_esp32_previews.py). São 3,84 s em `480×320`. O último quadro permanece no painel até o próximo reset. [Referência e previews RGB565](../../previews-pixel-arts/tokibi-esp32-s3-boot-arts/README.md).
+O perfil `TOKIBI_BOOT_ANIMATION=ON` usa por padrão o boot original do Tokibi de 48 quadros, em `main/tokibi_boot.tkb`. Cada quadro dura 80 ms, totalizando 3,84 s. O último quadro permanece no painel até a próxima tela ou o próximo reset, conforme o perfil.
 
-O [exportador](../../tools/export_es3c35p_boot.py) recebe o GIF com Pillow 12.2.0. Gira os pixels no computador, usa RGB565 na ordem do painel, alinha as regiões em múltiplos de quatro pixels e compacta cada quadro com zlib. O firmware embute os 193.325 bytes na flash, descompacta um quadro por vez em PSRAM e usa as faixas existentes em SRAM para o DMA. O pacote se recompôs sem divergência de pixels nas 48 exposições. O exportador registra a evidência em `target/es3c35p-boot-assets/export.json`.
+Para usar o boot da Succubus de 80 quadros (6,4 s), mantenha o pacote local em `main/tokibi_boot_succubus.tkb` e configure o build com `-DTOKIBI_BOOT_SUCCUBUS=ON`. A configuração exige o arquivo local e `TOKIBI_BOOT_ANIMATION=ON`. O pacote da Succubus fica fora do Git. [Fontes e histórico das duas variantes](../../tools/README.md)
 
-O build ESP-IDF 5.4.5 gerou uma aplicação de 629.136 bytes, com 59% livres na partição. A gravação foi verificada na COM3 e a primeira execução foi medida.
+O [exportador do boot original](../../tools/export_es3c35p_boot.py) converte o GIF de origem para RGB565 e grava em `main/tokibi_boot.tkb`. O firmware descompacta um quadro por vez em PSRAM e usa as faixas existentes em SRAM para o DMA.
 
-Para regenerar os derivados, rode `python tools/export_es3c35p_boot.py` com Pillow disponível. O pacote `main/tokibi_boot.tkb` já está no projeto para compilar sem instalar o Pillow.
+O pacote original de 193.325 bytes se recompôs sem divergência de pixels nas 48 exposições. O build ESP-IDF 5.4.5 dessa versão gerou uma aplicação de 629.136 bytes, com 59% livres na partição. A gravação foi verificada na COM3 e a primeira execução foi medida.
 
 ### Compilar e medir o boot
 
-No **ESP-IDF Command Prompt**, use:
+No **ESP-IDF Command Prompt**, a partir da raiz do Tokibi Desktop, execute o build:
 
 ```bat
-set "TOKIBI_ROOT=H:\.Projetos\tokibi-dock-ai"
-cd /d "%TOKIBI_ROOT%"
-idf.py -C firmware\tokibi-gadgets-es3c35p -B "%TOKIBI_ROOT%\target\es3c35p-boot-backlight" -DTOKIBI_FULL_FRAME=OFF -DTOKIBI_BOOT_ANIMATION=ON build
+set "TOKIBI_ROOT=%CD%"
+idf.py -C firmware\tokibi-gadgets-es3c35p -B "%TOKIBI_ROOT%\target\es3c35p-boot-backlight" -DTOKIBI_FULL_FRAME=OFF -DTOKIBI_BOOT_ANIMATION=ON -DTOKIBI_BOOT_SUCCUBUS=OFF build
 ```
+
+Para compilar o Deck com o boot local da Succubus, use um diretório de build próprio:
+
+```bat
+idf.py -C firmware\tokibi-gadgets-es3c35p -B "%TOKIBI_ROOT%\target\es3c35p-deck-succubus" -DTOKIBI_HUB=ON -DTOKIBI_DECK=ON -DTOKIBI_BOOT_ANIMATION=ON -DTOKIBI_BOOT_SUCCUBUS=ON build
+```
+
+Se reutilizar um diretório de build, passe `-DTOKIBI_BOOT_SUCCUBUS=OFF` para voltar ao original. O CMake guarda o valor da opção no cache daquele diretório.
 
 Após a autorização de gravação, confira a COM3 e use o mesmo comando com `-p COM3 flash monitor` no lugar de `build`. Com o monitor aberto, pressione **RESET** para repetir a cena desde o começo.
 
 - `event=complete` registra quadros concluídos, duração, maior latência de renderização, maior intervalo, prazos perdidos e bytes de pixels enviados.
 - Cada linha `frame=` informa o tempo de descompactação e o tempo total até o DMA daquele quadro. As linhas são emitidas depois da animação.
-- Os **12,5 quadros/s** são a cadência do GIF. Compare `max_render_us` com o prazo de **80.000 µs** por quadro e observe o painel para verificar fluidez, cores e enquadramento. O teste do quadrado segue disponível no build com `TOKIBI_BOOT_ANIMATION=OFF`.
+- Os **12,5 quadros/s** são a cadência do pacote. Compare `max_render_us` com o prazo de **80.000 µs** por quadro e observe o painel para verificar fluidez, cores e enquadramento. O teste do quadrado segue disponível no build com `TOKIBI_BOOT_ANIMATION=OFF`.
 
-### Primeira execução na placa
+### Primeira execução do boot original na placa
 
 Em 01/12/2026 foram registrados os 48 quadros por serial. O ciclo levou 3,840 s depois da primeira apresentação, incluindo a permanência programada do último quadro. Latência média até a conclusão do DMA de 12,018 ms e máxima de 29,764 ms. Nenhum quadro ultrapassou o prazo de sua exposição e o LCD recebeu 4.789.248 bytes de pixels.
 
@@ -103,13 +110,13 @@ Revisão gravada e verificada na COM3. A serial registrou luz apagada em 48,027 
 
 ## Perfil Hub após o boot
 
-`TOKIBI_HUB=ON` mantém a animação e a sequência de luz de fundo do boot e abre a interface de toque ao final. Veja a [composição](../../previews-pixel-arts/tokibi-esp32-s3-hub-arts/README.md) e o [mapa de módulos, contrato e roteiro de validação](../../docs/arquitetura/tokibi-gadgets-es3c35p-hub.md).
+`TOKIBI_HUB=ON` mantém a animação e a sequência de luz de fundo do boot e abre a interface de toque ao final. O inventário lista os arquivos de composição e os insumos necessários para regenerar o perfil. O mapa histórico do Hub está em `docs/arquitetura/tokibi-gadgets-es3c35p-hub.md` no checkout irmão `tokibi-dock-ai`. [Ferramentas de arte](../../tools/README.md)
 
-No **ESP-IDF Command Prompt**:
+No **ESP-IDF Command Prompt**, a partir da raiz do Tokibi Desktop, execute o build:
 
 ```bat
-cd /d H:\.Projetos\tokibi-dock-ai
-idf.py -C firmware\tokibi-gadgets-es3c35p -B H:\.Projetos\tokibi-dock-ai\target\es3c35p-hub -DTOKIBI_HUB=ON -DTOKIBI_BOOT_ANIMATION=ON -DTOKIBI_FULL_FRAME=OFF build
+set "TOKIBI_ROOT=%CD%"
+idf.py -C firmware\tokibi-gadgets-es3c35p -B "%TOKIBI_ROOT%\target\es3c35p-hub" -DTOKIBI_HUB=ON -DTOKIBI_BOOT_ANIMATION=ON -DTOKIBI_BOOT_SUCCUBUS=OFF -DTOKIBI_FULL_FRAME=OFF build
 ```
 
 Após autorização específica para a gravação, use o mesmo comando com `-p COM3 flash monitor` no lugar de `build`. O Hub foi gravado e verificado na COM3 em 01/12/2026. O monitor serial precisa liberar a porta antes do envio pelo Dock. Para regenerar o cenário e o idle embutidos, rode `python tools/export_es3c35p_hub_art.py` com Pillow e o pack de sprites disponível.
@@ -127,14 +134,14 @@ A página **Pet** do Deck tem o mesmo visual da aba *ESP32 Deck* do app: moldura
 
 **Partições.** O firmware usa `partitions.csv` (app de 3 MB + partição `pet` de 8 MB no deslocamento `0x310000`). Como a tabela mudou, apague a pasta de build antes de compilar (ou rode `idf.py fullclean`) e grave tudo de novo com `flash`.
 
-**Arte da Succubus (fora do Git).** A arte é comprada e não entra no repositório nem no app. O conversor gera o pacote `pet_pack/succubus.tkpet` (~950 KB, ignorado pelo Git) a partir das folhas em `apps/windows/frontend/public/pets/succubus/`:
+**Packs da Succubus e do Bloodmoon.** O conversor da Succubus gera `pet_pack/succubus.tkpet` a partir das folhas locais em `apps/windows/frontend/public/pets/succubus/`. O arquivo conferido em 15/12/2026 tem 4.890.324 bytes, 9 formas e 36 linhas. As folhas e os dois packs da partição `pet` ficam fora do Git. [Fontes e saídas](../../tools/README.md)
 
 ```bat
 python tools\export_succubus_board.py
 powershell -File tools\flash_pet_pack.ps1 -Port COM3
 ```
 
-O segundo comando grava o pacote na partição `pet` (agora ~4,5 MB: 9 formas × 33 linhas; demora mais). **Repita os dois sempre que o conversor mudar** (a versão com as 33 ações e a versão *Sem sutiã* trocou o formato do pacote); um pacote antigo faz a página Pet mostrar um aviso. Sem o pacote o resto do Deck funciona normalmente.
+O segundo comando grava a Succubus na partição `pet` e inclui `pet_pack/bloodmoon.tkfx` quando o arquivo existe. O firmware carrega esse pacote opcional para desenhar os efeitos do Bloodmoon. Regenere o pacote da Succubus quando o formato mudar. A página Pet mostra um aviso se receber um pacote incompatível.
 
 **Ícones e comidas (arte própria, vão no Git).** `main/deck_assets/pet_ui.bin` (ícones 32x32 e as 6 comidas com 5 mordidas) é gerado por `python tools\export_pet_ui_board.py` e embutido no firmware.
 

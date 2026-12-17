@@ -8,6 +8,7 @@
  *  - o pet (deck-pet.ts) usa a arte comprada (Succubus/Bloodmoon) lida de public/pets, que não vai para o Git.
  * O arquivo não usa tipos de propósito: é a mesma lógica do preview, para poder comparar linha a linha.
  */
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { diabreteSvg, fnv } from "./deck-art";
 import { createPetDeck } from "./deck-pet";
 
@@ -27,37 +28,66 @@ export interface DeckLiveState {
   now: number;
   hooks: { total: number; lastAt: number; lastProvider: string; lastKind: string; lastProject: string };
   agents: DeckLiveAgent[];
+  /** Leitor local do OpenBot (opcional): só informa se está ligado. */
+  openbot?: { enabled: boolean };
 }
 /** Controle da aba montada. */
 export interface DeckApp {
   /** Informa se a aba está visível (ajusta o tamanho da tela da placa). */
   setActive(active: boolean): void;
+  /** Reaproveita a mesma instância do Deck na área Pet do Painel. */
+  setPetView(active: boolean): void;
   /** Entrega o retrato mais recente dos agentes (ou o erro de leitura). */
   setLive(state: DeckLiveState | null, error?: string): void;
 }
 
-const PROVIDER_NAME = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", copilot: "Copilot", antigravity: "Antigravity", chatgpt: "ChatGPT" };
+const PROVIDER_NAME = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", copilot: "Copilot", antigravity: "Antigravity", chatgpt: "ChatGPT", openbot: "OpenBot" };
 /** Textos do backend (ASCII, feitos para a placa) em português com acento. */
 const DOING_NAME = { "pede permissao": "pede permissão", "usando ferramenta": "usando ferramenta", "quer atencao": "quer atenção", pensando: "pensando", interrompido: "interrompido" };
 
 /**
  * Monta o módulo dentro de `root`.
  * @param root Elemento que recebe a aba (ganha a classe `dk`).
+ * @param openDevices Abre a configuração real da conexão no Painel.
  */
-export function mountDeckApp(root: HTMLElement): DeckApp {
+export function mountDeckApp(root: HTMLElement, openDevices: () => void): DeckApp {
 root.classList.add("dk");
 root.innerHTML = `<div class="islandwrap"><div class="island" id="island"></div></div>
 <div class="banner demobar" id="demobar" hidden></div>
 <main class="page"><div class="ph" id="head"></div><div id="body"></div></main>
-<footer class="note"><span>Agentes → Tokibi Desktop ⇄ <b id="via">USB</b> ⇄ ESP32-S3 ES3C35P (480×320)</span><span id="foot2"></span></footer>
+<div id="openbot-holder" hidden></div>
+<footer class="note" id="deck-footer" hidden><span id="deck-device-meta">ESP32-S3 ES3C35P · 480×320</span><span id="foot2"></span></footer>
 <div class="toastwrap"><div id="toast" role="status"></div></div>`;
 let active = false;
+let groupBeforePet: string | null = null;
 /** Estado vindo dos hooks reais. */
 const live = { agents: [], hooks: null, now: 0, fetchedAt: 0, error: "", sig: "" };
 const pet = (o) => diabreteSvg(o);
 
 /* ===================== Pet (arte comprada lida de public/pets, fora do Git) ===================== */
 const PetDeck = createPetDeck();
+/* Ponte com a placa: manda o estado do pet e busca o que ela pediu (toques, fim do Brincar e o hello). Roda mesmo com a aba fechada. */
+if (isTauri()) {
+  let bridgeBusy = false;
+  const bridgeTick = async () => {
+    if (bridgeBusy) return;
+    bridgeBusy = true;
+    try {
+      PetDeck.idleStep();
+      let rounds = 0, changed = true;
+      while (changed && rounds++ < 3) {
+        const events = await invoke("deck_pet_exchange", { state: PetDeck.bridgeState() });
+        changed = false;
+        for (const e of events as any[]) if (PetDeck.fromBoard(e)) changed = true;
+      }
+    } catch {
+      /* sem backend ou sem permissão: o pet segue sem a placa */
+    } finally {
+      bridgeBusy = false;
+    }
+  };
+  window.setInterval(() => void bridgeTick(), 700);
+}
 
 /* ===================== Ícones ===================== */
 /** Traçados do conjunto de ícones (viewBox 24×24). */
@@ -100,9 +130,11 @@ const LINK={usb:["USB","usb"],wifi:["Wi-Fi","wifi"],ble:["Bluetooth","bt"]};
 const GROUPS={
  agentes:{label:"Agentes",icon:"agents",tabs:{enseada:"Enseada",sessoes:"Sessões"}},
  companions:{label:"Companions",icon:"heart",tabs:{pet:"Cuidar do pet",evolucao:"Evolução",guarda:"Poses e chapéus"}},
- placa:{label:"Placa",icon:"chip",tabs:{tela:"Tela",placas:"Minhas placas",adicionar:"Adicionar",rede:"Rede",atualizacoes:"Atualizações"}},
+ placa:{label:"Placa",icon:"chip",tabs:{tela:"Tela",placas:"Minhas placas",adicionar:"Adicionar",rede:"Rede",atualizacoes:"Atualizações",openbot:"OpenBot"}},
  ajustes:{label:"Ajustes",icon:"sliders",tabs:{geral:"Geral",windows:"Windows"}}
 };
+/** Seções de gerenciamento da placa. O assistente de cadastro pertence a Conexão. */
+const BOARD_SECTIONS = [["placas", "Conexão"], ["rede", "Rede"], ["atualizacoes", "Atualizações"], ["openbot", "OpenBot"]];
 /** Tokens que levam o Diabrete ao fim da evolução (nível 42). */
 const FULL=752400000;
 const ui={source:"live",group:"agentes",last:{agentes:"enseada",companions:"pet",placa:"tela",ajustes:"geral"},id:"firmware-s3",fmt:"es3",scr:"enseada",page:0,open:false,stop:false,demo:true,draft:"",night:false,island:false,filter:"todos",lost:true,query:"",
@@ -125,7 +157,7 @@ const question=a=>a.ask.cmd?{text:"Permitir este comando?",opts:a.ask.opts,step:
 const say=a=>({work:a.doing,wait:a.ask?.cmd?"pede permissão":"fez uma pergunta",done:"terminou · quer atenção",idle:"descansando",error:a.doing,lost:"hibernando no gelo"}[a.status]);
 const STATE={work:["Navegando","ok"],wait:["Precisa de você","gold"],done:["Terminou","gold"],idle:["Descansando",""],error:["Erro","bad"],lost:["Hibernando",""]};
 /** Aviso curto. @param {string} t Texto. */
-function toast(t){$("#toast").innerHTML=ic("spark")+esc(t);clearTimeout(toast.h);toast.h=setTimeout(()=>$("#toast").innerHTML="",2400)}
+function toast(t,ms=2400){$("#toast").innerHTML=ic("spark")+esc(t);clearTimeout(toast.h);toast.h=setTimeout(()=>$("#toast").innerHTML="",ms)}
 const art=(a,x={})=>pet({folder:a.name,pose:a.pose,level:a.level,frozen:a.frozen,...x});
 /** Diabrete em tamanho fixo. @param {string} svg Marcação de pet(). @param {number} w Largura. @param {number} h Altura. */
 const size=(svg,w,h)=>svg.replace('class="pet"',`class="pet" style="width:${w}px;height:${h}px;flex:none"`);
@@ -171,9 +203,6 @@ function agentPanel(){
 }
 /** Linha clicável de um agente. @param {object} a Agente. @param {string} sub Legenda. @param {boolean} hot Destaque. */
 const agentItem=(a,sub,hot)=>`<button type="button" class="item ${hot?"hot":""}" data-act="pick" data-id="${a.name}"><span class="ico pix">${art(a)}</span><span class="grow"><b>${a.name}</b><small>${sub}</small></span></button>`;
-/** Linha de atalho para outra tela. @param {string} icon Ícone. @param {string} title Título. @param {string} sub Legenda. @param {string} to Aba. */
-const linkItem=(icon,title,sub,to)=>`<button type="button" class="item" data-act="go" data-id="${to}"><span class="ico pix">${ic(icon)}</span><span class="grow"><b>${title}</b><small>${sub}</small></span><span class="muted">›</span></button>`;
-
 /* ===================== Placa ===================== */
 /** Painel que desce do topo da placa. @param {string} f Formato. */
 function drop(f){
@@ -277,7 +306,6 @@ function sessionList(){
 }
 /* ===================== Páginas ===================== */
 const linkSeg=()=>seg("link",[["usb","USB"],["wifi","Wi-Fi"],["ble","Bluetooth"]]);
-const approvePanel=()=>panel({icon:"hand",title:"Aprovar pela placa",sub:"Segurar o toque por 0,6 s · pedidos expiram em 10 min",side:toggle("approve","Aprovar pela placa")});
 /** Cabeçalho de um grupo de ajustes. @param {string} title Título. @param {string} sub Legenda. */
 const groupHead=(title,sub)=>`<div class="gh"><h2>${title}</h2><p>${sub}</p></div>`;
 /**
@@ -303,23 +331,21 @@ function peek(){
  Object.assign(ui,keep);
  return{html,note};
 }
-/** Cada página devolve título, descrição, coluna principal e coluna lateral. */
+/** Cada página devolve título, descrição e conteúdo. O Lago separa a cena, a galeria e os avisos ativos. */
 const PAGES={
  enseada(){
   const a=cur(),done=agents.filter(x=>x.status==="done"),list=agents.filter(FILTERS[ui.filter][1]);
   const banner=ui.lost&&get("site-antigo")?.status==="lost"?`<div class="banner"><span><b>site-antigo se perdeu quando o terminal fechou.</b> Retomar volta de onde parou.</span><button type="button" class="btn gold" data-act="restore">Retomar</button><button type="button" class="btn" data-act="set" data-key="lost" data-id="">Dispensar</button></div>`:"";
-  const empty=isLive()&&!agents.length?`<div class="banner"><span><b>Nenhum agente por aqui ainda.</b> ${live.error||"Abra o Claude Code ou o Codex no terminal do PC (não no chat da nuvem) e envie uma mensagem: o barco aparece sozinho."}</span><button type="button" class="btn gold" data-act="source">Ver exemplo</button></div>`:"";
-  const scene=`<section class="panel"><div class="stage ${ui.night?"night":""}"><div class="bg"></div>${sceneIsland()}${agents.slice(0,12).map((x,k)=>boat(x,SPOTS[k],k)).join("")}<div class="title"><b>Lago Carmesim</b><span>${agents.length} agentes${agents.length>12?" · +"+(agents.length-12)+" na lista":""} · quem brilha precisa de você</span></div><div class="float"><button type="button" data-act="set" data-key="night" data-id="" aria-pressed="${!ui.night}">${ic("sun")}<span>Dia</span></button><button type="button" data-act="set" data-key="night" data-id="1" aria-pressed="${ui.night}">${ic("moon")}<span>Noite</span></button></div></div></section>`;
-  const gallery=panel({icon:"list",title:"Agentes",sub:"Arraste um cartão sobre outro para trocar de lugar",side:seg("filter",Object.entries(FILTERS).map(([k,v])=>[k,v[0]]),""),body:`<div class="cards">${list.map(x=>`<button type="button" draggable="true" class="agent ${x.status} ${x===a?"sel":""}" data-act="pick" data-id="${x.name}"><span class="art">${art(x)}<i class="dot ${x.status==="wait"?"hot":""}" ${["idle","lost"].includes(x.status)?'style="background:#777"':x.status==="error"?'style="background:var(--bad)"':""}></i></span><span class="t"><b>${x.name}</b><small>${esc(say(x))}</small>${meter(x.ctx)}</span></button>`).join("")}<button type="button" class="agent new" data-act="new">${ic("plus")}Iniciar agente</button></div><div class="cpager"><span>Página 1</span><span>${agents.length} agentes · ${Math.max(0,16-agents.length)} livres</span></div>`});
-  const nNeed=needy().length,nUpd=!isLive()&&ui.app==="pronta"?1:0,nBoard=!isLive()&&ui.wiz<4?1:0,eggs=agents.filter(x=>x.level<1&&x.tokens>=40&&x.status!=="lost");
-  const strip=`<div class="strip"><button type="button" class="${nNeed?"hot":""}" data-act="first-need"><b>${nNeed}</b><span>${nNeed===1?"agente<br>precisa":"agentes<br>precisam"} de você</span></button><button type="button" data-act="go" data-id="atualizacoes"><b>${nUpd}</b><span>${nUpd===1?"atualização<br>pronta":"atualizações<br>prontas"}</span></button><button type="button" data-act="go" data-id="adicionar"><b>${nBoard}</b><span>placa<br>aguardando</span></button><div class="sterm"><span>$ tokibi deck status</span><em>${ui.on?"placa ligada · "+running()+" navegando":"placa desligada"}</em></div></div>`;
-  const words=["Mar calmo.","Um precisa de <i>você</i>.","Dois precisam de <i>você</i>.","Três precisam de <i>você</i>."];
-  const headline=`<h2 class="big">${nNeed<4?words[nNeed]:nNeed+" precisam de <i>você</i>."}</h2>`;
-  const readyN=done.length+eggs.length+nBoard+nUpd;
-  const queue=headline+panel({icon:"spark",title:"Precisa de você",sub:`${nNeed} na fila`,body:`<div class="stack">${needy().map(x=>agentItem(x,say(x),true)).join("")||'<small class="muted">Ninguém esperando.</small>'}</div>`})
-   +panel({icon:"heart",title:"Pronto para você",sub:`${readyN}`,body:`<div class="stack">${done.map(x=>agentItem(x,"terminou: abra para alimentar")).join("")}${eggs.map(x=>agentItem(x,"coração quase pronto: abra para ver nascer")).join("")}${nBoard?linkItem("usb","Nova porta USB","ESP32-S3 conectado: configurar","adicionar"):""}${nUpd?linkItem("refresh","Atualização pronta","Veja o que muda","atualizacoes"):""}${readyN?"":'<small class="muted">Nada pronto agora.</small>'}</div>`});
-  const mirror=panel({icon:"screen",title:"Espelho da placa",sub:ui.on?(isLive()?"Mesa · como a placa mostra":"Mesa · ao vivo nesta prévia"):"desligada",body:`<button type="button" data-act="go" data-id="tela" aria-label="Abrir a tela da placa" style="display:block;width:100%;border:0;background:none;padding:0">${thumb("es3",.64,ui.scr)}</button>`});
-  return{title:"Lago",desc:"Cada caixão-barco é um agente. Quem brilha precisa de você.",main:strip+empty+banner+scene+gallery,side:agentPanel()+queue+mirror};
+  const agentCount = `${agents.length} ${agents.length===1 ? "agente" : "agentes"}`;
+  const sceneCaption=agents.length?`<span>${agentCount}${agents.length>12?" · +"+(agents.length-12)+" na lista":""}</span>`:"";
+  const scene=`<section class="panel"><div class="stage ${ui.night?"night":""}"><div class="bg"></div>${agents.length?sceneIsland():""}${agents.slice(0,12).map((x,k)=>boat(x,SPOTS[k],k)).join("")}<div class="title"><b>Lago Carmesim</b>${sceneCaption}</div><div class="float"><button type="button" data-act="set" data-key="night" data-id="" aria-pressed="${!ui.night}">${ic("sun")}<span>Dia</span></button><button type="button" data-act="set" data-key="night" data-id="1" aria-pressed="${ui.night}">${ic("moon")}<span>Noite</span></button></div></div></section>`;
+  const empty=panel({icon:"agents",title:"Nenhum agente no Lago",body:`<div class="stack deck-empty-agents"><p>${esc(live.error||"Abra o Claude Code ou o Codex no terminal do PC e envie uma mensagem.")}</p><button type="button" class="btn" data-act="source">Ver exemplo</button></div>`});
+  const gallery=agents.length?panel({icon:"list",title:"Agentes",sub:"Arraste um cartão sobre outro para trocar de lugar",side:seg("filter",Object.entries(FILTERS).map(([k,v])=>[k,v[0]]),""),body:`<div class="cards">${list.map(x=>`<button type="button" draggable="true" class="agent ${x.status} ${x===a?"sel":""}" data-act="pick" data-id="${x.name}"><span class="art">${art(x)}<i class="dot ${x.status==="wait"?"hot":x.status==="done"?"done":""}" ${x.status==="done"?'title="Terminou: não está mais trabalhando"':""} ${["idle","lost"].includes(x.status)?'style="background:#777"':x.status==="error"?'style="background:var(--bad)"':""}></i></span><span class="t"><b>${x.name}</b><small>${esc(say(x))}</small>${meter(x.ctx)}</span></button>`).join("")}<button type="button" class="agent new" data-act="new">${ic("plus")}Iniciar agente</button></div><div class="cpager"><span>Página 1</span><span>${agentCount} · ${Math.max(0,16-agents.length)} livres</span></div>`}):"";
+  const requests=needy(),eggs=agents.filter(x=>x.level<1&&x.tokens>=40&&x.status!=="lost");
+  const queue=requests.length?panel({icon:"spark",title:"Precisa de você",body:`<div class="stack">${requests.map(x=>agentItem(x,say(x),true)).join("")}</div>`}):"";
+  const ready=done.length||eggs.length?panel({icon:"heart",title:"Pronto para você",body:`<div class="stack">${done.map(x=>agentItem(x,"terminou: abra para alimentar")).join("")}${eggs.map(x=>agentItem(x,"coração quase pronto: abra para ver nascer")).join("")}</div>`}):"";
+  return{title:"Lago",desc:"Acompanhe os agentes no Lago Carmesim.",notice:banner,main:scene,gallery,
+    side:agents.length?queue+agentPanel()+ready:empty};
  },
  sessoes(){
   const main=panel({icon:"search",title:"Sessões anteriores",sub:"Procure por título, pasta ou branch e retome como agente",body:`<div class="stack"><input class="txt" id="query" aria-label="Buscar sessões" placeholder="Buscar…" value="${esc(ui.query)}"><div class="stack" id="sessions">${sessionList()}</div></div>`});
@@ -330,10 +356,10 @@ const PAGES={
  pet(){
   const main=`<section class="panel"><div class="petdesk"><div class="device es3 c-${ui.capa}"><div class="fit"><div class="petslot" data-pet></div></div></div></div></section>`
    +panel({icon:"agents",title:"Ligado aos seus agentes",sub:"O pet faz parte do deck, não é um jogo separado",body:`<div class="stack small muted"><span>Agentes trabalhando dão experiência ao pet.</span><span>Abrir quem terminou rende moedas para a comida.</span><span>Quando alguém precisa de você, o pet chama: toque no aviso para responder.</span><span>O botão Lago, na tela, volta para os agentes.</span></div>`});
-  const side=panel({icon:"heart",title:"Estado do pet",sub:"Dados de exemplo",body:`<div class="stack" id="petinfo">${petInfo()}</div>`})
-   +panel({icon:"play",title:"Simular",sub:"Para testar sem esperar",body:`<div class="stack">${[["tokens","+20 mil tokens"],["fed","Passar 12 h"],["next","Próxima fase"],["replay","Rever evolução"],["sky","Trocar o céu"]].map(([k,t])=>`<button type="button" class="btn" data-act="pet" data-id="${k}">${t}</button>`).join("")}</div>`})
+  const side=panel({icon:"heart",title:"Estado do pet",sub:"Progresso salvo da Succubus do Deck",body:`<div class="stack" id="petinfo">${petInfo()}</div>`})
+   +panel({icon:"play",title:"Testes no pet do Deck",sub:"XP, corações e avanço de fase afetam o progresso salvo",body:`<div class="stack">${[["tokens","+20 mil XP"],["fed","Passar 12 h"],["next","Próxima fase"],["replay","Rever evolução"],["sky","Trocar o céu"]].map(([k,t])=>`<button type="button" class="btn" data-act="pet" data-id="${k}">${t}</button>`).join("")}</div>`})
    +panel({icon:"chip",title:"Capa",sub:"Conceitos do produto",body:seg("capa",[["obsidiana","Obsidiana"],["marfim","Marfim"],["errante","Errante"]])});
-  return{title:"Cuidar do pet",desc:"A mesma tela que aparece na sua placa.",main,side};
+  return{title:"Cuidar do pet",desc:"A Succubus do Deck e da placa compartilha o progresso enquanto conectada.",main,side};
  },
  evolucao(){
   const main=`<section class="panel"><div class="pt"><div><h2>Você não escolhe o Diabrete, você cria</h2><p>Todo agente começa como ovo e cresce com os tokens que já consome.</p></div><button type="button" class="btn gold" data-act="feed">${ic("play")}Ver crescer</button></div><div class="hatch" id="hatch">${hatch()}</div></section>`;
@@ -349,23 +375,34 @@ const PAGES={
  },
  tela(){
   const screens=[["enseada","Lago"],["needs","Precisa de você"],["brasa","Pet"],["pc","Do PC"],["zen","Ambiente"],["wifi","Wi-Fi"],["par","Pareamento"],["aprovar","Aprovação"],["off","Sem o PC"]];
-  const main=`<section class="panel"><div class="desk"><div class="device ${ui.fmt} ${ui.fmt==="es3"?"c-"+ui.capa:""}"><div class="fit" id="fit">${lcd()}</div></div></div></section>`
-   +panel({icon:"screen",title:"Telas",sub:"Tudo que a placa pode mostrar",body:`<div class="tiles fixed" style="--n:5;gap:8px">${screens.map(([k,t])=>`<button type="button" class="btn ${ui.scr===k?"gold":""}" data-act="scr" data-id="${k}">${t}</button>`).join("")}</div>`});
-  const side=panel({icon:"chip",title:"Formato",sub:"A sua é a ES3C35P; as outras são estudo",body:`<select data-set="fmt" aria-label="Formato da tela">${Object.entries(FORMATS).map(([k,v])=>`<option value="${k}" ${ui.fmt===k?"selected":""}>${v[0]} · ${v[1]}×${v[2]}</option>`).join("")}</select>`})
-   +panel({icon:"chip",title:"Capa",sub:"Conceitos do produto (ES3C35P)",body:seg("capa",[["obsidiana","Obsidiana"],["marfim","Marfim"],["errante","Errante"]])})
-   +panel({icon:"sun",title:"Brilho",sub:`<span id="bv">${ui.bright}</span>%`,body:`<input type="range" min="10" max="100" value="${ui.bright}" data-range="bright" aria-label="Brilho">`})
-   +panel({icon:"moon",title:"Cena noturna",sub:"Lanternas nos barcos",side:toggle("night","Cena noturna")})
-   +panel({icon:"screen",title:"Espelhar na placa",sub:"Desligado apaga a tela",side:toggle("on","Espelhar na placa")})
-   +approvePanel()
-   +panel({icon:"hand",title:"Gestos",sub:"Na tela de toque",body:`<div class="stack small muted"><span>Toque num barco para abrir o painel.</span><span>Arraste para trocar de página; antes da 1ª fica “Precisa de você”.</span><span>O ponto laranja indica a página com pedido.</span><span>Segure para aprovar; Encerrar pede um segundo toque.</span></div>`});
-  return{title:"Na sua placa",desc:FORMATS[ui.fmt][0]+" · responder aqui atualiza o app.",main,side};
+  const gesturesOpen=$("#deck-gestures")?.open;
+  const main=`<section class="panel deck-visor" aria-label="Visor simulado">
+    <div class="desk"><div class="device ${ui.fmt} ${ui.fmt==="es3"?"c-"+ui.capa:""}"><div class="fit" id="fit">${lcd()}</div></div></div>
+    <div class="deck-visor-screens" role="group" aria-label="Tela na prévia">${screens.map(([k,t])=>`<button type="button" class="btn ${ui.scr===k?"gold":""}" aria-pressed="${ui.scr===k}" data-act="scr" data-id="${k}">${t}</button>`).join("")}</div>
+  </section>`;
+  const side=panel({icon:"sliders",title:"Ajustes do visor",body:`<div class="deck-visor-settings">
+    <label class="field"><span>Formato</span><select data-set="fmt">${Object.entries(FORMATS).map(([k,v])=>`<option value="${k}" ${ui.fmt===k?"selected":""}>${v[0]} · ${v[1]}×${v[2]}</option>`).join("")}</select></label>
+    <div class="field"><span>Capa do ES3C35P</span>${seg("capa",[["obsidiana","Obsidiana"],["marfim","Marfim"],["errante","Errante"]])}</div>
+    <label class="field"><span class="deck-visor-setting-line">Brilho <span><span id="bv">${ui.bright}</span>%</span></span><input type="range" min="10" max="100" value="${ui.bright}" data-range="bright" aria-label="Brilho"></label>
+    <div class="deck-visor-switches">
+      <label class="deck-visor-setting-line"><span>Cena noturna</span>${toggle("night","Cena noturna")}</label>
+      <label class="deck-visor-setting-line"><span>Mostrar visor</span>${toggle("on","Mostrar visor")}</label>
+    </div>
+    <details id="deck-gestures" ${gesturesOpen?"open":""}><summary>Gestos e aprovação</summary><div class="stack small muted">
+      <label class="deck-visor-setting-line"><span>Simular aprovação por toque</span>${toggle("approve","Simular aprovação por toque")}</label>
+      <span>Toque num barco para abrir o painel e arraste para trocar de página. O ponto laranja sinaliza um pedido.</span>
+      <span>Segure por 0,6 s para aprovar. Os pedidos expiram em 10 min. Encerrar pede um segundo toque.</span>
+    </div></details>
+  </div>`});
+  return{title:"Prévia do visor",desc:FORMATS[ui.fmt][0]+" · visor simulado no Tokibi Desktop",main,side};
  },
  placas(){
-  const main=panel({icon:"chip",title:"Suas placas",sub:`${boards.filter(b=>b.online).length} de ${boards.length} conectadas (exemplo)`,body:`<div class="boards fixed" style="--n:3">${boards.map((b,i)=>{const[,w,h]=FORMATS[b.fmt],k=Math.min(150/w,118/h);return`<button type="button" class="board ${b.online?"":"off"}" data-act="open-board" data-n="${i}"><span>${thumb(b.fmt,k)}</span><b>${b.name}</b>${b.online?pill(ic(LINK[b.link][1])+LINK[b.link][0],"ok"):pill("Desconectada")}${b.update?`<span class="pill gold up">Atualização</span>`:""}</button>`}).join("")}<button type="button" class="board" data-act="go" data-id="adicionar" style="grid-template-rows:128px auto"><span class="ico">${ic("plus")}</span><b>Adicionar placa</b></button></div>`});
-  const side=panel({icon:"screen",title:"Placa principal",sub:"Mesa · ES3C35P",side:toggle("on","Espelhar na placa"),body:linkSeg()})
-   +panel({icon:"usb",title:"Portas USB",sub:"Nada é aberto sem a sua confirmação",body:`<div class="stack">${ui.wiz<4?linkItem("usb","COM5 · ESP32-S3","nova, ainda não aberta","adicionar"):`<div class="item"><span class="ico">${ic("usb")}</span><div><b>COM5 · ESP32-S3</b><small>configurada</small></div></div>`}<div class="item"><span class="ico">${ic("usb")}</span><div><b>COM3 · dispositivo serial</b><small>não é uma placa conhecida</small></div></div><span class="muted small">Portas de exemplo.</span></div>`})
+  const notice=panel({icon:"usb",title:"Conexão com o visor ESP32-S3",sub:"Escolha a porta ou a rede e envie a página do Painel.",side:'<button type="button" class="btn gold" id="panel-deck-connection" data-act="open-devices">Configurar conexão e envio</button>'});
+  const main=panel({icon:"chip",title:"Placas de exemplo",sub:`${boards.filter(b=>b.online).length} de ${boards.length} conectadas`,side:'<button type="button" class="btn" data-act="go" data-id="adicionar" data-board-view>Adicionar placa</button>',body:`<div class="boards fixed" style="--n:3">${boards.map((b,i)=>{const[,w,h]=FORMATS[b.fmt],k=Math.min(150/w,118/h);return`<button type="button" class="board ${b.online?"":"off"}" data-act="open-board" data-n="${i}" data-board-view><span>${thumb(b.fmt,k)}</span><b>${b.name}</b>${b.online?pill(ic(LINK[b.link][1])+LINK[b.link][0],"ok"):pill("Desconectada")}${b.update?`<span class="pill gold up">Atualização</span>`:""}</button>`}).join("")}</div>`});
+  const side=panel({icon:"screen",title:"Placa principal na simulação",sub:"Mesa · ES3C35P",side:toggle("on","Mostrar visor na prévia"),body:linkSeg()})
+   +panel({icon:"usb",title:"Portas USB de exemplo",body:`<div class="stack"><div class="item"><span class="ico">${ic("usb")}</span><div><b>COM5 · ESP32-S3</b><small>${ui.wiz<4?"Aguardando configuração":"Configurada"}</small></div></div><div class="item"><span class="ico">${ic("usb")}</span><div><b>COM3 · dispositivo serial</b><small>Dispositivo desconhecido</small></div></div></div>`})
    +panel({icon:"bt",title:"Pareadas por Bluetooth",sub:"Esquecer exige parear de novo",body:`<div class="stack">${boards.map((b,i)=>b.link==="ble"?`<div class="item"><div><b>${b.name}</b><small>${b.scope||"Pode responder"}</small></div><button type="button" class="btn danger" data-act="forget" data-n="${i}">Esquecer</button></div>`:"").join("")||`<span class="muted small">Nenhuma.</span>`}</div>`});
-  return{title:"Minhas placas",desc:"Toque numa placa para ver a tela dela.",main,side};
+  return{title:"Conexão",desc:"Configuração do visor e placas de exemplo.",notice,main,side};
  },
  adicionar(){
   const steps=["Confirmar","Qual placa?","Instalar","Pronto"],step=ui.wiz||1;
@@ -374,7 +411,7 @@ const PAGES={
    `<div class="item"><span class="ico">${ic("chip")}</span><div><b>ESP32-S3 · 16 MB de flash</b><small>Dados de exemplo. Sem firmware Tokibi ainda.</small></div></div><div class="boards fixed" style="--n:5">${Object.entries(FORMATS).map(([k,v])=>`<button type="button" class="board ${ui.wizBoard===k?"sel":""}" data-act="set" data-key="wizBoard" data-id="${k}" style="${ui.wizBoard===k?"border-color:var(--gold);background:var(--goldbg)":""}"><span>${thumb(k,Math.min(150/v[1],118/v[2]))}</span><b>${v[0]}</b><span class="muted small">${v[1]}×${v[2]}</span></button>`).join("")}</div><div class="row"><button type="button" class="btn gold" data-act="flash">Instalar firmware Tokibi</button><button type="button" class="btn" data-act="say" data-id="Escolher arquivo .bin (simulação)">Escolher arquivo…</button><button type="button" class="btn" data-act="set" data-key="wiz" data-id="0">Cancelar</button></div>`,
    `<div>Gravando em ${FORMATS[ui.wizBoard][0]}… <b id="pc">${ui.prog}%</b></div><progress id="pg" max="100" value="${ui.prog}"></progress><span class="muted small">Não desconecte o cabo. (simulação)</span>`,
    `<div class="item hot"><span class="ico">${ic("spark")}</span><div><b>${FORMATS[ui.wizBoard][0]} pronta</b><small>Ela já mostra o Lago (simulação).</small></div></div><div class="row"><button type="button" class="btn gold" data-act="open-fmt" data-id="${ui.wizBoard}">Abrir a tela</button><button type="button" class="btn" data-act="set" data-key="wiz" data-id="0">Configurar outra</button></div>`][step-1];
-  const main=panel({icon:"usb",title:"Configurar por USB",sub:"Quatro passos",body:`<div class="stack" style="gap:14px"><div class="wizsteps">${steps.map((t,i)=>`<span class="${i+1===step?"on":i+1<step?"past":""}">${i+1}. ${t}</span>`).join("")}</div>${content}</div>`});
+  const main=panel({icon:"usb",title:"Configurar por USB",sub:"Assistente de exemplo",side:'<button type="button" class="btn" data-act="go" data-id="placas" data-board-view>Voltar à conexão</button>',body:`<div class="stack" style="gap:14px"><div class="wizsteps">${steps.map((t,i)=>`<span class="${i+1===step?"on":i+1<step?"past":""}">${i+1}. ${t}</span>`).join("")}</div>${content}</div>`});
   const found=[["deck-7c21f0","Quadrada 4″ · sinal forte"],["deck-3fa9c1","Redonda 2.1″ · sinal médio"]].filter(([n])=>!boards.some(b=>b.name===n));
   const side=panel({icon:"bt",title:"Procurar por Bluetooth",sub:ui.pair?ui.pair.id+" pede pareamento":ui.scan?"Procurando… (planejado)":"Sem cabo (planejado)",side:toggle("scan","Procurar por Bluetooth"),body:ui.pair?`<div class="stack"><span>Confira se o código na placa é <b style="letter-spacing:3px;color:var(--gold2)">042917</b></span><div style="display:grid">${thumb("es3",.64,"par")}</div><div class="row"><button type="button" class="btn gold" data-act="confirm-ble">Confirmar código</button><button type="button" class="btn" data-act="cancel-ble">Cancelar</button></div></div>`:ui.scan?`<div class="stack">${found.map(([n,d])=>`<div class="item" style="flex-wrap:wrap"><span class="ico">${ic("chip")}</span><div><b>${n}</b><small>${d}</small></div><div class="row" style="flex:1 0 100%;flex-wrap:nowrap"><select aria-label="Permissão de ${n}"><option>Só olhar</option><option>Pode responder</option></select><button type="button" class="btn gold" data-act="add-ble" data-id="${n}">Adicionar</button></div></div>`).join("")||`<span class="muted small">Nenhuma placa nova.</span>`}</div>`:""});
   const tips=panel({icon:"list",title:"Antes de começar",sub:"Para a gravação dar certo",body:`<div class="stack small muted"><span>Use um cabo USB de dados, não só de carga.</span><span>Feche o monitor serial e o idf.py que estiverem usando a porta.</span><span>Se a placa não aparecer, segure BOOT ao conectar.</span></div>`});
@@ -389,6 +426,12 @@ const PAGES={
    +panel({icon:"phone",title:ui.phone?"Celular":"Nenhum celular",sub:ui.phone?"Só olhar · visto há 2 dias":"Pareie com um código de uso único",side:ui.phone?`<button type="button" class="btn danger" data-act="set" data-key="phone" data-id="">Cortar</button>`:`<button type="button" class="btn" data-act="set" data-key="phone" data-id="1">Parear</button>`});
   return{title:"Rede",desc:"Sem cabo, se quiser.",main,side};
  },
+ openbot(){
+  // As faixas reais (leitor e hooks) são criadas pelo deck-module e encaixadas aqui depois do desenho (mountOpenbotSlot).
+  const main=panel({icon:"agents",title:"OpenBot no deck",sub:"Tudo opcional e desligado por padrão · só neste PC",body:`<div class="stack small"><span>• <b>Leitor</b>: mostra quando um agente do OpenBot espera por você.</span><span>• <b>Hooks</b>: fazem o trabalho de cada agente aparecer na placa.</span></div>`})
+   +`<div class="stack" data-openbot-slot></div>`;
+  return{title:"OpenBot",desc:"Ligue o OpenBot e instale os hooks nos agentes.",main,side:""};
+ },
  atualizacoes(){
   const app={pronta:`<div class="stack"><div class="stack small" style="gap:4px"><span>• Placas no Wi-Fi reconectam mais rápido após suspender</span><span>• Correção: o status mostrava uma placa removida</span><span>• Novo formato de tela</span></div><div class="row"><button type="button" class="btn gold" data-act="set" data-key="app" data-id="feita">Instalar e reiniciar</button><button type="button" class="btn" data-act="set" data-key="app" data-id="depois">Depois</button></div></div>`,depois:`<button type="button" class="btn" data-act="set" data-key="app" data-id="pronta">Verificar agora</button>`,feita:pill("Atualizado (simulação)","ok")}[ui.app];
   const main=panel({icon:"refresh",title:ui.app==="pronta"?"Há uma versão nova":"Aplicativo",sub:"Exemplo · os agentes continuam rodando durante a atualização",body:app})
@@ -401,18 +444,17 @@ const PAGES={
   const CPU={avisar:"Mostra um aviso na ilha e você decide.",suspender:"Pausa a ferramenta até você liberar.",off:"Nada é vigiado."};
   const off=ui.cpu==="off";
   const scene=(night,name,sub)=>`<button type="button" class="scene" data-act="set" data-key="night" data-id="${night}" aria-pressed="${ui.night===!!night}"><i class="${night?"night":""}"></i><span>${name}<small>${sub}</small></span></button>`;
-  const main=`<section class="panel">${groupHead("Na placa","O que o ESP32 faz")}${
-    setting({icon:"hand",title:"Aprovar pela placa",sub:"Segure 0,6 s para permitir · o pedido expira em 10 min",control:toggle("approve","Aprovar pela placa")})}${
+  const main=`<section class="panel">${groupHead("Tela da prévia","Controles do visor simulado")}${
+    setting({icon:"hand",title:"Aprovação por toque",sub:"Simula o gesto de segurar para permitir",control:toggle("approve","Simular aprovação por toque")})}${
     setting({icon:"moon",title:"Escurecer quando ociosa",sub:ui.dim?"Quando nenhum agente está trabalhando":"A tela fica sempre acesa",wide:true,control:(ui.dim?seg("dimAfter",[["1","1 min"],["5","5 min"],["15","15 min"]],""):"<span></span>")+toggle("dim","Escurecer quando ociosa")})}${
     setting({icon:"sun",title:"Brilho",sub:"Da tela quando está em uso",wide:true,control:slider("bright",10,100,"bv","Brilho")})}</section>
   <section class="panel">${groupHead("Proteção do computador","Para ferramentas que disparam o processador")}${
     setting({icon:"cpu",title:"Guarda de CPU",sub:CPU[ui.cpu],wide:true,control:seg("cpu",[["avisar","Avisar"],["suspender","Suspender"],["off","Desligado"]])})}${
     setting({icon:"sliders",title:"Limite de uso",sub:"Age quando uma ferramenta passa disto",wide:true,off,control:slider("cpuLimit",50,95,"cl","Limite de CPU",off)})}</section>
-  <section class="panel">${groupHead("Cenário dos agentes","Onde os Diabretes vivem, no app e na placa")}<div class="scenes">${scene("","Lago ao entardecer","Água clara")}${scene("1","Lago à noite","Lanternas acesas")}<button type="button" class="scene" disabled><i class="soon">${ic("plus")}</i><span>Cenário das Brasas<small>A criar</small></span></button></div></section>`;
+  <section class="panel">${groupHead("Cenário dos agentes","Aparência do lago na prévia")}<div class="scenes">${scene("","Lago ao entardecer","Água clara")}${scene("1","Lago à noite","Lanternas acesas")}<button type="button" class="scene" disabled><i class="soon">${ic("plus")}</i><span>Cenário das Brasas<small>A criar</small></span></button></div></section>`;
   const p=peek();
-  const side=panel({icon:"screen",title:"Como fica na placa",sub:"Muda junto com os ajustes",body:`<div class="stack">${seg("peek",[["pedido","Pedido"],["ociosa","Ociosa"],["normal","Em uso"]])}<div id="prev" style="display:grid">${p.html}</div><span class="muted small" style="text-align:center">${p.note}</span><button type="button" class="btn" data-act="defaults">${ic("refresh")}Restaurar padrões</button></div>`})
-   +panel({icon:"list",title:"O que falta para virar produto",sub:"Ordem sugerida",body:`<ol class="road">${["Hooks dos agentes alimentando o deck","Protocolo com retorno (aprovar, interromper, focar)","Telas LVGL e sprites no firmware","Aba real no app","Wi-Fi e Bluetooth"].map(t=>`<li>${t}</li>`).join("")}</ol>`});
-  return{title:"Ajustes",desc:"Tudo aplica na hora.",main,side};
+  const side=panel({icon:"screen",title:"Resultado na prévia",sub:"Muda junto com os ajustes locais",body:`<div class="stack">${seg("peek",[["pedido","Pedido"],["ociosa","Ociosa"],["normal","Em uso"]])}<div id="prev" style="display:grid">${p.html}</div><span class="muted small" style="text-align:center">${p.note}</span><button type="button" class="btn" data-act="defaults">${ic("refresh")}Restaurar padrões da prévia</button></div>`});
+  return{title:"Ajustes da prévia",desc:"Simulação de tela e comportamento no Tokibi Desktop.",main,side};
  },
  windows(){
   const st={work:"navegando",wait:"esperando",done:"terminou",idle:"ocioso",error:"erro",lost:"hibernando"};
@@ -427,8 +469,21 @@ const PAGES={
  }
 };
 /* ===================== Renderização e ações ===================== */
-/** Ajusta a tela grande da placa ao espaço disponível. */
-function fit(){const f=$("#fit");if(!f)return;const[,w,h]=FORMATS[ui.fmt],d=f.closest(".desk");const k=Math.min(ui.fmt==="strip"?2.6:ui.fmt==="es3"?2.4:1.5,(d.clientWidth-(innerWidth>640?90:34))/w,(d.clientHeight-60)/h);f.style.width=w*k+"px";f.style.height=h*k+"px";f.firstElementChild.style.transform=`scale(${k})`}
+/** Escala o visor reservando espaço para a moldura e a margem do palco. */
+function fit(){
+ const visor=$("#fit");
+ if(!visor) return;
+ const desk=visor.closest(".desk"),shell=getComputedStyle(visor.parentElement);
+ const margin=24;
+ const availableWidth=desk.clientWidth-parseFloat(shell.paddingLeft)-parseFloat(shell.paddingRight)-margin;
+ const availableHeight=desk.clientHeight-parseFloat(shell.paddingTop)-parseFloat(shell.paddingBottom)-margin;
+ if(availableWidth<=0||availableHeight<=0) return;
+ const [,width,height]=FORMATS[ui.fmt];
+ const scale=Math.min(ui.fmt==="strip"?2.6:ui.fmt==="es3"?2.4:1.5,availableWidth/width,availableHeight/height);
+ visor.style.width=`${width*scale}px`;
+ visor.style.height=`${height*scale}px`;
+ visor.firstElementChild.style.transform=`scale(${scale})`;
+}
 let shown="";
 /** Resumo do pet para a coluna lateral. */
 function petInfo(){const p=PetDeck.info();return`<div class="row" style="justify-content:space-between"><b>${p.name} · ${p.stage} · nível ${p.level}</b>${hearts(p.hearts)}</div>${meter(Math.round(100*(p.tokens-p.base)/(p.next-p.base)))}<span class="muted small">faltam ${(p.next-p.tokens).toLocaleString("pt-BR")} tokens para o próximo nível</span><div class="metrics"><div>alegria<b>${p.joy}%</b></div><div>energia<b>${p.energy}%</b></div><div>moedas<b>${p.coins}</b></div><div>tokens<b>${Math.round(p.tokens/1000)}k</b></div></div>`}
@@ -446,21 +501,52 @@ Object.assign(PetDeck.host,{
 /** Redesenha ilha, cabeçalho e página atual. */
 function render(){
  PetDeck.sync({wait:waiting().length,work:running(),error:agents.filter(a=>a.status==="error").length});
- const n=needy().length,first=needy()[0],t=tab();
- const badge=g=>g==="agentes"&&n?`<span class="count">${n}</span>`:g==="placa"&&!isLive()&&ui.wiz<4?`<span class="count">1</span>`:"";
- $("#island").innerHTML=`<button type="button" class="live" data-act="first-need">${first?art(first):pet({level:6,pose:"party"})}<span><b>${first?first.name:"mar calmo"}</b><small>${first?say(first):running()+" navegando"}</small></span><span class="dot ${first?"hot":""}"></span></button>
- <nav class="nav" aria-label="Áreas do ESP32 Deck">${Object.entries(GROUPS).map(([k,g])=>`<button type="button" data-act="group" data-id="${k}" ${ui.group===k?'aria-current="page"':""}>${ic(g.icon)}${g.label}${badge(k)}</button>`).join("")}</nav>
- <div class="tools"><span class="money"><small>${running()} navegando${isLive()?"":" · hoje"}</small><b>${isLive()?agents.length+" agentes":"US$ "+cost()}</b></span><button type="button" class="round" data-act="source" aria-label="${isLive()?"Ver com dados de exemplo":"Voltar aos agentes reais"}" title="${isLive()?"Ver com dados de exemplo":"Voltar aos agentes reais"}">${ic(isLive()?"play":"agents")}</button></div>`;
+ const t=tab(),n=needy().length;
+ const navItems=[
+  ["go","enseada","Lago",t==="enseada",n],
+  ["go","sessoes","Sessões",t==="sessoes",0],
+  ["go","tela","Placa",ui.group==="placa",0],
+  ["group","ajustes","Ajustes da prévia",ui.group==="ajustes",0],
+ ];
+ $("#island").innerHTML=`<nav class="nav" aria-label="Áreas do ESP32 Deck">${navItems.map(([action,id,label,current,count])=>
+  `<button type="button" data-act="${action}" data-id="${id}" ${current?'aria-current="page"':""}>${label}${count?`<span class="count" aria-label="${count} precisam de você">${count}</span>`:""}</button>`).join("")}</nav>`;
  const p=PAGES[t]();
- $("#via").textContent=LINK[ui.link][0];
- const sampleTab=isLive()&&["pet","evolucao","placas","adicionar","rede","atualizacoes"].includes(t);
- $("#head").innerHTML=`<h1 title="${esc(p.desc)}">${p.title}</h1>${sampleTab?'<span class="sample" title="Esta página ainda mostra dados de exemplo">dados de exemplo</span>':""}<div class="seg" role="group" aria-label="Telas de ${GROUPS[ui.group].label}">${Object.entries(GROUPS[ui.group].tabs).map(([k,v])=>`<button type="button" data-act="go" data-id="${k}" aria-pressed="${k===t}">${v}</button>`).join("")}</div>`;
+ const boardView=ui.group==="placa";
+ const managingBoard=boardView&&t!=="tela";
+ const sampleTab=["evolucao","guarda","adicionar","rede","atualizacoes","geral","windows"].includes(t);
+ const showExample=ui.group==="ajustes"&&isLive()?'<button type="button" class="btn" data-act="source">Ver exemplo</button>':"";
+ const sectionControls=boardView
+  ? (managingBoard
+    ? '<button type="button" class="btn" data-act="go" data-id="tela" data-board-view>Voltar ao visor</button>'
+    : '<button type="button" class="btn" data-act="go" data-id="placas" data-board-view>Gerenciar placa</button>')
+  : `<div class="deck-page-controls"><div class="seg" role="group" aria-label="Telas de ${GROUPS[ui.group].label}">${Object.entries(GROUPS[ui.group].tabs).map(([k,v])=>`<button type="button" data-act="go" data-id="${k}" aria-pressed="${k===t}">${v}</button>`).join("")}</div>${showExample}</div>`;
+ // Lago e Sessões já têm título no conteúdo e navegação direta na faixa acima.
+ $("#head").innerHTML=ui.group==="agentes"?"":`<h1 tabindex="-1" title="${esc(p.desc)}">${managingBoard?"Gerenciar placa":p.title}</h1>${sampleTab?'<span class="sample">Simulação</span>':""}${sectionControls}`;
  const body=$("#body");
- body.innerHTML=`<div class="grid ${p.side?"":"full"}" data-page="${t}"><div class="col">${p.main}</div>${p.side?`<aside class="col">${p.side}</aside>`:""}</div>`;
+ // Devolve as faixas do OpenBot ao depósito antes de apagar o corpo da página (o innerHTML as destruiria).
+ const holder=$("#openbot-holder"), oldSlot=body.querySelector("[data-openbot-slot]");
+ if(holder&&oldSlot)holder.append(...oldSlot.children);
+ const content=`${p.notice?`<div class="deck-notice">${p.notice}</div>`:""}
+   <div class="grid ${p.side?"":"full"}" data-page="${t}" ${p.gallery?'data-gallery="true"':""}>
+     <div class="col">${p.main}</div>${p.side?`<aside class="col">${p.side}</aside>`:""}
+     ${p.gallery?`<div class="deck-gallery">${p.gallery}</div>`:""}
+   </div>`;
+ // O cadastro usa a mesma seção Conexão e mantém as demais ferramentas ao alcance.
+ const boardSection=t==="adicionar"?"placas":t;
+ body.innerHTML=managingBoard?`<div class="deck-board-management">
+   <nav class="deck-board-nav" aria-label="Gerenciamento da placa">${BOARD_SECTIONS.map(([id,label])=>`<button type="button" data-act="go" data-id="${id}" ${boardSection===id?'aria-current="page"':""}>${label}</button>`).join("")}</nav>
+   <div class="deck-board-content">${content}</div>
+ </div>`:content;
  // A animação de entrada só toca quando a tela muda, não a cada atualização da demonstração.
  if(shown!==t){shown=t;body.classList.remove("enter");void body.offsetWidth;body.classList.add("enter")}else body.classList.remove("enter");
+ const slot=body.querySelector("[data-openbot-slot]");
+ if(holder&&slot)slot.append(...holder.children);
  mountPet();
  fit();
+ const showDiagnostics=ui.group==="ajustes"&&isLive();
+ $("#deck-footer").hidden=ui.group!=="placa"&&!showDiagnostics;
+ $("#deck-device-meta").hidden=ui.group!=="placa";
+ $("#foot2").hidden=!showDiagnostics;
  paintFoot();
  paintDemoBar();
  paintRanges();
@@ -499,7 +585,6 @@ const ACT={
  ring:b=>{ui.id=b.dataset.id;ui.open=false},
  close:()=>{ui.open=false},
  first:()=>{const a=waiting()[0];if(a)pick(a.name)},
- "first-need":()=>{const a=needy()[0];go("enseada");if(a)pick(a.name)},
  goto:b=>{go("enseada");pick(b.dataset.id)},
  island:()=>{ui.island=!ui.island},
  "island-answer":b=>answer(Number(b.dataset.n),waiting()[0]),
@@ -532,12 +617,19 @@ root.addEventListener("click",e=>{
  if(swiped){swiped=false;return}
  const b=e.target.closest("[data-act]");if(!b)return;
  const act=b.dataset.act;
+ // Sai da prévia para o editor real sem redesenhar o Deck nem alterar as preferências da conexão.
+ if(act==="open-devices"){openDevices();return}
  // Segurar é tratado em pointerdown; pelo teclado (detail 0) o Enter vale como gesto explícito.
  if(act==="hold"){if(isLive()){toast("Responder pelo PC ainda não está ligado: responda no terminal do agente.");return}if(e.detail===0&&ui.approve){answer(Number(b.dataset.n));render()}return}
  if(act!=="stop")ui.stop=false;
  if(isLive()&&BLOCKED.has(act)){toast(ANSWERS.has(act)?"Responder pelo PC ainda não está ligado: responda no terminal do agente.":"Ainda não está ligado aos agentes reais. Use os dados de exemplo para ver como vai ficar.");return}
+ const keyboardNav=e.detail===0&&b.closest(".nav, .deck-board-nav");
+ const changeBoardView=b.hasAttribute("data-board-view");
  ACT[act](b);render();
- if(e.detail===0&&b.dataset.key)root.querySelector(`[data-key="${b.dataset.key}"][data-id="${b.dataset.id}"]`)?.focus();
+ if(changeBoardView)$("#head h1")?.focus();
+ else if(keyboardNav)root.querySelector(`.${keyboardNav.className} [aria-current="page"]`)?.focus();
+ else if(e.detail===0&&b.closest(".deck-visor-screens"))root.querySelector('.deck-visor-screens [aria-pressed="true"]')?.focus();
+ else if(e.detail===0&&b.dataset.key)root.querySelector(`[data-key="${b.dataset.key}"][data-id="${b.dataset.id}"]`)?.focus();
 });
 /** Cancela o segurar em andamento. */
 function release(){clearTimeout(timer);timer=null;root.querySelectorAll(".hold.on").forEach(x=>x.classList.remove("on"))}
@@ -656,13 +748,13 @@ function paintDemoBar() {
   if (!el) return;
   if (isLive()) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
-  el.innerHTML = `<span><b>Dados de exemplo.</b> Nada aqui vem dos seus agentes de verdade.</span><button type="button" class="btn gold" data-act="source">Voltar aos agentes reais</button>`;
+  el.innerHTML = `<span><b>Modo de exemplo</b></span><button type="button" class="btn" data-act="source">Voltar aos agentes reais</button>`;
 }
 /** Texto do rodapé: no modo real mostra o contador de eventos de hook (diagnóstico). */
 function paintFoot() {
   const f = $("#foot2");
   if (!f) return;
-  if (!isLive()) { f.textContent = "Dados de exemplo · nada é enviado à placa"; return; }
+  if (!isLive()) { f.textContent = "Lista de agentes de exemplo"; return; }
   const h = live.hooks;
   if (live.error) { f.innerHTML = `<span class="dot" style="background:var(--bad)"></span> ${esc(live.error)}`; return; }
   if (!h) { f.textContent = "Lendo os agentes…"; return; }
@@ -686,6 +778,20 @@ return {
     PetDeck.setActive(next);
     if (next) requestAnimationFrame(() => { fit(); });
   },
+  /** Abre Companions na área Pet e restaura o grupo do Deck ao sair desse recorte.
+   * @param next Se o Deck está montado na área Pet.
+   */
+  setPetView(next) {
+    if (next === (groupBeforePet !== null)) return;
+    if (next) {
+      groupBeforePet = ui.group;
+      ui.group = "companions";
+    } else if (groupBeforePet !== null) {
+      ui.group = groupBeforePet;
+      groupBeforePet = null;
+    }
+    render();
+  },
   setLive(state, error = "") {
     const errChanged = live.error !== error;
     live.error = error;
@@ -695,6 +801,13 @@ return {
       live.fetchedAt = Date.now() / 1000;
       const sig = state.agents.map((a) => [a.name, a.provider, a.status, a.pose, a.doing, a.level, a.minutes].join("|")).join(";");
       const changed = sig !== live.sig;
+      // Aviso de "terminou": quando um agente real passa a "done", o app avisa na hora (o ponto verde sozinho parecia "ativo").
+      // Só compara com a lista anterior (na primeira leitura não avisa nada) e usa nome+provedor como chave.
+      if (isLive() && live.agents.length) {
+        const antes = new Map(live.agents.map((a) => [a.name + "|" + a.provider, a.status]));
+        const acabou = state.agents.filter((a) => a.status === "done" && antes.has(a.name + "|" + a.provider) && antes.get(a.name + "|" + a.provider) !== "done");
+        if (acabou.length) toast(acabou.map((a) => a.name).join(", ") + (acabou.length > 1 ? " terminaram" : " terminou") + ": não está mais trabalhando", 6000);
+      }
       live.agents = state.agents;
       live.sig = sig;
       if (changed) pendingReload = true;

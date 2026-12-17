@@ -6,6 +6,7 @@ As skills locais ficam em `skills/`. Antes de iniciar uma tarefa, confira o cat�
 
 | Skill | Quando usar |
 | --- | --- |
+| [`tokibi-reorganizacao`](skills/tokibi-reorganizacao/SKILL.md) | Ao reformular o que já existe no Tokibi: mover controles para Ajustes, rever a navegação, reorganizar arquivos ou decidir o que consolidar, arquivar ou remover. |
 | [`code-comments`](skills/tokibi-code-comments/SKILL.md) | Ao criar, alterar ou revisar código. Orienta os comentários em PT-BR sobre funções, parâmetros, tipos e iterações. |
 | [`code-glossary`](skills/tokibi-code-glossary/SKILL.md) | Ao explicar código ou introduzir contratos, tipos e convenções que precisem de contexto para quem está começando. |
 | [`desktop-security`](skills/tokibi-desktop-security/SKILL.md) | Ao lidar com permissões, IPC, arquivos, processos, rede, dados locais, credenciais, integrações, logs ou distribuição. |
@@ -27,6 +28,7 @@ Mantenha o arquivo [dev_diary.md](dev_diary.md) atualizado de forma persistente 
 - Utilize o `dev_diary.md` (alinhado ao `git status` / diff atual) como fonte oficial para estruturar as mensagens de commit do repositório, substituindo o `handoff.md` nessa função.
 - Ao concluir alterações no repositório, adicione ou atualize a seção da data atual (`## AAAA-MM-DD`, mais recentes primeiro) descrevendo objetivamente o que mudou, os arquivos principais afetados e os checks executados após a última edição.
 - Registre apenas alterações e verificações realmente observadas na sessão ou em histórico Git confirmado.
+- **CHANGELOG persistente:** toda mudança funcional no app deve atualizar `CHANGELOG.md` na mesma entrega. Registre a mudança sob a versão vigente nos manifestos `apps/windows/package.json` e `apps/windows/src-tauri/tauri.conf.json`; mantenha a seção da versão como “Em desenvolvimento” até haver uma release confirmada e use a versão e a data reais na publicação.
 
 ## Pixel art 2D (persistente)
 

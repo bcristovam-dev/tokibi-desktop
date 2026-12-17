@@ -98,7 +98,7 @@ pub enum Presentation {
 }
 
 /// Módulos compartilhados pela navegação visual do Top Notch.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Module {
     Music,
@@ -108,6 +108,228 @@ pub enum Module {
     Ritual,
     Focus,
     Routines,
+    Widgets,
+}
+
+const DEFAULT_TABS: [Module; 7] = [
+    Module::Music,
+    Module::Calendar,
+    Module::Developer,
+    Module::Skills,
+    Module::Ritual,
+    Module::Focus,
+    Module::Routines,
+];
+
+/// Identificadores de cartões compactos do catálogo. Nenhum representa uma ação do Hub.
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Widget {
+    Clock,
+    Analog,
+    Worldclock,
+    Calendar,
+    Progress,
+    Weather,
+    Forecast,
+    Sun,
+    Media,
+    StatCpu,
+    StatGpu,
+    StatRam,
+    StatNetwork,
+}
+
+/// Remove duplicatas e limita a composição ao número de cartões compatíveis.
+///
+/// # Parâmetros
+/// - `widgets`: lista ordenada submetida pela janela principal.
+pub(crate) fn normalize_widgets(widgets: Vec<Widget>) -> Vec<Widget> {
+    let mut normalized = Vec::new();
+    // Percorre no máximo os treze cartões aceitos, preservando a primeira posição de cada um.
+    for widget in widgets.into_iter().take(13) {
+        if !normalized.contains(&widget) {
+            normalized.push(widget);
+        }
+    }
+    normalized
+}
+
+const MAX_PAGES: usize = 12;
+const MAX_PAGE_WIDGETS: usize = 24;
+
+/// Espaço reservado para uma página personalizada. O fio usa a forma canônica page-N.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PageId(u8);
+
+impl TryFrom<String> for PageId {
+    type Error = &'static str;
+
+    /// Valida a grafia canônica do identificador recebido antes de aceitar seu número.
+    ///
+    /// # Parâmetros
+    /// - `value`: texto de identificação recebido pelo IPC.
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let number = value.strip_prefix("page-").and_then(|id| id.parse::<u8>().ok())
+            .filter(|&id| (1..=MAX_PAGES).contains(&usize::from(id)))
+            .ok_or("invalid_notch_page_id")?;
+        let id = PageId(number);
+        if String::from(id) != value {
+            return Err("invalid_notch_page_id");
+        }
+        Ok(id)
+    }
+}
+
+impl From<PageId> for String {
+    /// Serializa o número do espaço no mesmo formato usado pela janela principal.
+    ///
+    /// # Parâmetros
+    /// - `id`: identificador validado da página.
+    fn from(id: PageId) -> Self {
+        format!("page-{}", id.0)
+    }
+}
+
+/// Chave de navegação que preserva os identificadores integrados já salvos.
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum TabId {
+    BuiltIn(Module),
+    Page(PageId),
+}
+
+/// Uma instância de cartão e sua área, em células inteiras da grade 12×6.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct PageWidget {
+    id: String,
+    widget: Widget,
+    col: u8,
+    row: u8,
+    w: u8,
+    h: u8,
+}
+
+/// Símbolos Material embalados para a navegação. Ícones antigos ou desconhecidos usam Painel.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum PageIcon {
+    Home,
+    Event,
+    Schedule,
+    Check,
+    FlashOn,
+    Star,
+    MusicNote,
+    Headset,
+    Pets,
+    SportsEsports,
+    WbSunny,
+    DesktopWindows,
+    Memory,
+    Code,
+    Terminal,
+    Notes,
+    Folder,
+    BarChart,
+    Collections,
+    Settings,
+    Favorite,
+    Notifications,
+    #[default]
+    #[serde(other)]
+    Dashboard,
+}
+
+/// Aba personalizável renderizada pelo documento isolado do Notch.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Page {
+    id: PageId,
+    title: String,
+    #[serde(default)]
+    icon: PageIcon,
+    widgets: Vec<PageWidget>,
+}
+
+/// Filtra páginas e cartões inválidos antes de repassar a composição para a WebView.
+///
+/// # Parâmetros
+/// - `pages`: páginas ordenadas enviadas pela janela principal.
+pub(crate) fn normalize_pages(mut pages: Vec<Page>) -> Vec<Page> {
+    pages.truncate(MAX_PAGES);
+    let mut normalized = Vec::new();
+    // Mantém uma composição por espaço de página e delega a validação dos cartões da grade.
+    for mut page in pages {
+        if normalized.iter().any(|saved: &Page| saved.id == page.id) {
+            continue;
+        }
+        let title: String = page.title.chars().filter(|ch| !ch.is_ascii_control()).take(40).collect();
+        let title = title.trim();
+        page.title = if title.is_empty() { "Nova aba" } else { title }.to_owned();
+        let mut widgets = Vec::new();
+        // Preserva o primeiro cartão válido de cada instância e rejeita colisões na área ocupada.
+        for widget in page.widgets.into_iter().take(MAX_PAGE_WIDGETS) {
+            let Some(id) = widget.id.strip_prefix("card-").and_then(|text| text.parse::<usize>().ok()) else {
+                continue;
+            };
+            let (min_w, min_h) = match widget.widget {
+                Widget::Clock | Widget::StatCpu | Widget::StatGpu | Widget::StatRam => (3, 2),
+                Widget::Analog | Widget::Progress | Widget::StatNetwork => (4, 2),
+                Widget::Calendar => (4, 4),
+                _ => (4, 3),
+            };
+            if !(1..=MAX_PAGE_WIDGETS).contains(&id) || widget.id != format!("card-{id}") ||
+                widget.w < min_w || widget.h < min_h ||
+                widget.col.saturating_add(widget.w) > 12 || widget.row.saturating_add(widget.h) > 6 {
+                continue;
+            }
+            if widgets.iter().any(|other: &PageWidget| {
+                other.id == widget.id || (widget.col < other.col + other.w && other.col < widget.col + widget.w &&
+                    widget.row < other.row + other.h && other.row < widget.row + widget.h)
+            }) {
+                continue;
+            }
+            widgets.push(widget);
+        }
+        page.widgets = widgets;
+        normalized.push(page);
+    }
+    normalized
+}
+
+/// Retorna a ordem das abas usada pelos clientes anteriores à personalização.
+pub(crate) fn default_visible_tabs() -> Vec<TabId> {
+    DEFAULT_TABS.into_iter().map(TabId::BuiltIn).collect()
+}
+
+/// Limita o perfil nativo aos sete módulos únicos e mantém uma aba inicial visível.
+/// - `initial`: aba inicial solicitada.
+/// - `tabs`: ordem das abas visíveis enviada pela janela principal.
+/// - `has_widgets`: permite a aba Widgets quando há conteúdo para exibir.
+/// - `pages`: páginas válidas que podem aparecer no menu da mesma superfície.
+pub(crate) fn normalize_tabs(initial: TabId, tabs: Vec<TabId>, has_widgets: bool, pages: &[Page]) -> (TabId, Vec<TabId>) {
+    let mut visible = Vec::new();
+    // Percorre apenas as abas integradas e os espaços de página reservados, na ordem solicitada.
+    for tab in tabs.into_iter().take(DEFAULT_TABS.len() + 1 + MAX_PAGES) {
+        let exists = match tab {
+            TabId::BuiltIn(Module::Widgets) => has_widgets,
+            TabId::BuiltIn(_) => true,
+            TabId::Page(id) => pages.iter().any(|page| page.id == id),
+        };
+        if exists && !visible.contains(&tab) {
+            visible.push(tab);
+        }
+    }
+    if visible.is_empty() {
+        visible = default_visible_tabs();
+    }
+    let selected = if visible.contains(&initial) {
+        initial
+    } else {
+        visible[0]
+    };
+    (selected, visible)
 }
 
 fn default_true_flag() -> bool {
@@ -120,7 +342,16 @@ fn default_true_flag() -> bool {
 pub struct Settings {
     pub enabled: bool,
     pub presentation: Presentation,
-    pub initial_module: Module,
+    pub initial_module: TabId,
+    #[serde(default = "default_visible_tabs")]
+    pub visible_tabs: Vec<TabId>,
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+    #[serde(default)]
+    pub pages: Vec<Page>,
+    /// Navegação de sessão solicitada por atalho ou aprovação.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_module: Option<Module>,
     /// Permite exibir jogo Steam em execução na cápsula quando nenhuma música/vídeo estiver tocando.
     #[serde(default = "default_true_flag")]
     pub show_steam_in_media: bool,
@@ -132,7 +363,11 @@ impl Default for Settings {
         Self {
             enabled: false,
             presentation: Presentation::Auto,
-            initial_module: Module::Music,
+            initial_module: TabId::BuiltIn(Module::Music),
+            visible_tabs: default_visible_tabs(),
+            widgets: Vec::new(),
+            pages: Vec::new(),
+            requested_module: None,
             show_steam_in_media: true,
         }
     }
@@ -380,6 +615,9 @@ fn ensure_surface(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
 /// - enabled: indica se a superfície deve ficar ativa.
 /// - presentation: estado inicial entre automático, compacto, hover e aberto.
 /// - initial_module: identifica a vista inicial da cápsula.
+/// - visible_tabs: abas visíveis na ordem escolhida, ausentes em chamadas legadas.
+/// - widgets: composição ordenada de cartões compatíveis do Top Notch.
+/// - pages: páginas personalizadas com retângulos em células da grade.
 ///
 /// # Retorno
 /// Ok(()) após guardar a preferência e sincronizar ou encerrar a WebView flutuante.
@@ -389,14 +627,26 @@ pub async fn top_notch_set(
     state: State<'_, TopNotchState>,
     enabled: bool,
     presentation: Presentation,
-    initial_module: Module,
+    initial_module: TabId,
+    visible_tabs: Option<Vec<TabId>>,
+    widgets: Option<Vec<Widget>>,
+    pages: Option<Vec<Page>>,
     show_steam_in_media: Option<bool>,
 ) -> Result<(), String> {
     require_main(&window)?;
+    let widgets = normalize_widgets(widgets.unwrap_or_default());
+    let pages = normalize_pages(pages.unwrap_or_default());
+    let (initial_module, visible_tabs) = normalize_tabs(
+        initial_module, visible_tabs.unwrap_or_else(default_visible_tabs), !widgets.is_empty(), &pages,
+    );
     let settings = Settings {
         enabled,
         presentation,
         initial_module,
+        visible_tabs,
+        widgets,
+        pages,
+        requested_module: None,
         show_steam_in_media: show_steam_in_media.unwrap_or(true),
     };
     {
@@ -459,6 +709,28 @@ pub fn top_notch_media_snapshot(
 ) -> Result<crate::media_smtc::MediaSnapshot, String> {
     require_data_surface(&window)?;
     Ok(media.snapshot())
+}
+
+/// Amostra de desempenho que pode ser exibida nos cartões, sem dados de processos ou rede identificável.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetMetrics {
+    pub cpu: u8,
+    pub gpu: Option<u8>,
+    pub ram_mib: u64,
+    pub rx_kib: u32,
+    pub tx_kib: u32,
+}
+
+/// Lê a amostra em memória do Hub, sem acionar coleta nem expor a configuração do Painel.
+///
+/// # Parâmetros
+/// - `window`: WebView nativa do Notch habilitado ou janela principal com a bancada ativa.
+#[tauri::command]
+pub fn top_notch_widget_metrics(window: WebviewWindow) -> Result<Option<WidgetMetrics>, String> {
+    require_data_surface(&window)?;
+    Ok(window.app_handle().try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+        .and_then(|hub| hub.notch_metrics()))
 }
 
 /// Devolve as preferências atuais apenas à janela flutuante autorizada.
@@ -607,18 +879,14 @@ pub fn top_notch_layout(
 /// # Parâmetros
 /// - `app`: instância da aplicação Tauri usada para atualizar o estado compartilhado e focar a janela.
 pub(crate) fn open_agent_surface(app: &tauri::AppHandle) -> Result<(), String> {
-    let prev_show_steam = steam_in_media_enabled(app);
-    let settings = Settings {
-        enabled: true,
-        presentation: Presentation::Open,
-        initial_module: Module::Routines,
-        show_steam_in_media: prev_show_steam,
+    let state = app.state::<TopNotchState>();
+    let settings = {
+        let mut guard = state.0.lock().map_err(|error| error.to_string())?;
+        guard.enabled = true;
+        guard.presentation = Presentation::Open;
+        guard.requested_module = Some(Module::Routines);
+        guard.clone()
     };
-    if let Some(state) = app.try_state::<TopNotchState>() {
-        if let Ok(mut guard) = state.0.lock() {
-            *guard = settings.clone();
-        }
-    }
     let surface = ensure_surface(app)?;
     surface
         .emit_to(
@@ -648,7 +916,7 @@ pub(crate) fn open_approval_surface(app: &tauri::AppHandle) -> Result<(), String
                 return Ok(());
             }
             guard.presentation = Presentation::Open;
-            guard.initial_module = Module::Routines;
+            guard.requested_module = Some(Module::Routines);
             Some(guard.clone())
         } else {
             None
@@ -693,4 +961,83 @@ pub fn top_notch_agent_focus(window: WebviewWindow, focused: bool) -> Result<(),
         let _ = window.set_focus();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use TabId::BuiltIn;
+
+    /// Preserva a aba inicial dos payloads sem perfil.
+    #[test]
+    fn legacy_settings_preserve_the_initial_tab() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "presentation": "open",
+            "initialModule": "focus"
+        }))
+        .unwrap();
+        assert!(settings.initial_module == BuiltIn(Module::Focus));
+        assert!(settings.visible_tabs == default_visible_tabs());
+        assert!(settings.requested_module.is_none());
+    }
+
+    /// Exige abas únicas e seleciona a primeira visível quando a inicial estiver oculta.
+    #[test]
+    fn tab_profile_keeps_a_visible_initial_module() {
+        let (initial, tabs) = normalize_tabs(
+            BuiltIn(Module::Music),
+            vec![BuiltIn(Module::Focus), BuiltIn(Module::Focus), BuiltIn(Module::Calendar)],
+            false,
+            &[],
+        );
+        assert!(initial == BuiltIn(Module::Focus));
+        assert!(tabs == vec![BuiltIn(Module::Focus), BuiltIn(Module::Calendar)]);
+        assert!(normalize_tabs(BuiltIn(Module::Music), Vec::new(), false, &[]).1 == default_visible_tabs());
+    }
+
+    /// A aba Widgets opcional depende da composição e mantém a ordem dos cartões aceitos.
+    #[test]
+    fn widgets_require_content() {
+        let widgets = normalize_widgets(vec![Widget::Clock, Widget::Media, Widget::Clock]);
+        assert!(widgets == vec![Widget::Clock, Widget::Media]);
+        let tabs = vec![BuiltIn(Module::Widgets), BuiltIn(Module::Music)];
+        assert!(normalize_tabs(tabs[0], tabs.clone(), true, &[]).0 == tabs[0]);
+        assert!(normalize_tabs(tabs[0], tabs.clone(), false, &[]).0 == tabs[1]);
+    }
+
+    /// Aceita abas personalizadas no mesmo fio das integradas e descarta colisões e referências órfãs.
+    #[test]
+    fn custom_tabs_only_use_valid_page_placements() {
+        let pages = normalize_pages(serde_json::from_value(serde_json::json!([{
+            "id": "page-2", "title": "Minha aba",
+            "widgets": [
+                { "id": "card-1", "widget": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+                { "id": "card-2", "widget": "clock", "col": 3, "row": 0, "w": 4, "h": 2 },
+                { "id": "card-3", "widget": "stat-cpu", "col": 0, "row": 0, "w": 4, "h": 255 }
+            ]
+        }])).unwrap());
+        let tab = TabId::Page(PageId(2));
+        assert_eq!(pages[0].widgets.len(), 1);
+        assert!(normalize_tabs(tab, vec![TabId::Page(PageId(1)), tab], false, &pages) == (tab, vec![tab]));
+        assert_eq!(serde_json::to_value(tab).unwrap(), serde_json::json!("page-2"));
+        assert!(serde_json::from_value::<TabId>(serde_json::json!("page-02")).is_err());
+    }
+
+    /// Confere que o ícone escolhido percorre o IPC e que páginas antigas e IDs desconhecidos ganham um símbolo local.
+    #[test]
+    fn page_icons_round_trip_with_a_safe_default() {
+        let pages = normalize_pages(serde_json::from_value(serde_json::json!([
+            { "id": "page-1", "title": "Rotina", "icon": "pets", "widgets": [] },
+            { "id": "page-2", "title": "Painel antigo", "widgets": [] },
+            { "id": "page-3", "title": "Ícone removido", "icon": "https://example.com/custom.svg", "widgets": [] }
+        ])).unwrap());
+        assert_eq!(pages[0].icon, PageIcon::Pets);
+        assert_eq!(pages[1].icon, PageIcon::Dashboard);
+        assert_eq!(pages[2].icon, PageIcon::Dashboard);
+        let serialized = serde_json::to_value(pages).unwrap();
+        assert_eq!(serialized[0]["icon"], "pets");
+        assert_eq!(serialized[1]["icon"], "dashboard");
+        assert_eq!(serialized[2]["icon"], "dashboard");
+    }
 }

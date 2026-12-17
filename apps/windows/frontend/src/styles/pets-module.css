@@ -1,30 +1,63 @@
-/* Aba Pets: palco pixelado da Succubus e lista de níveis. Usa os tokens do frame.css. */
-.pets-layout { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 760px) { .pets-layout { grid-template-columns: minmax(0, 1fr); } }
-.pets-card { display: grid; gap: 10px; padding: 16px; }
-.pets-card h3 { margin: 0; font-size: 15px; font-weight: 650; }
-.pets-canvas {
-  width: 100%; max-width: 384px; aspect-ratio: 1; justify-self: center;
-  image-rendering: pixelated; image-rendering: crisp-edges;
-  border: 1px solid var(--line); border-radius: 12px;
-  background: radial-gradient(circle at 50% 70%, #241a22, #0d0b10 70%);
+/* Pet do Desktop. O espaço do Painel define quando o conteúdo cabe em duas colunas. */
+.pets-module-panel { min-width: 0; container: desktop-pet / inline-size; }
+.pets-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.pets-card { min-width: 0; display: grid; align-content: start; gap: 14px; padding: 16px; }
+.pets-card h2, .pets-card h3, .pets-tool-group h3 { margin: 0; }
+.pets-card h2 { font-size: 20px; }
+.pets-card h3, .pets-tool-group h3 { font-size: 14px; }
+.pets-stage-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.pets-status { margin: 0; color: var(--accent); font-size: 13px; font-weight: 650; }
+.pets-portrait {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 68%, #241a22, #0d0b10 72%);
 }
-.pets-status { margin: 0; text-align: center; font-weight: 600; color: var(--accent); }
-.pets-xp { height: 8px; border-radius: 999px; background: var(--surface-raised); border: 1px solid var(--line); overflow: hidden; }
+.pets-canvas { display: block; width: min(100%, 272px); height: auto; image-rendering: pixelated; }
+.pets-progress { display: grid; gap: 8px; }
+.pets-progress-label { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.pets-xp { height: 7px; border-radius: 999px; background: var(--surface-raised); border: 1px solid var(--line); overflow: hidden; }
 .pets-xp-fill { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
 .pets-xp-label, .pets-note { margin: 0; font-size: 12px; color: var(--muted); }
-.pets-xp[hidden], .pets-xp-label[hidden], .pets-controls[hidden], .pets-chips[hidden] { display: none; }
-.pets-controls, .pets-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.pets-button, .pets-chip, .pets-level {
-  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); color: var(--text); cursor: pointer;
+.pets-xp-label { font-variant-numeric: tabular-nums; }
+.pets-note { line-height: 1.4; }
+.pets-notes { display: grid; gap: 7px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+.pets-levels { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr)); gap: 8px; margin: 0; padding: 0; }
+.pets-level { display: grid; width: 100%; height: 100%; align-content: start; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); color: var(--text); font-size: 12px; text-align: left; }
+button.pets-level { cursor: pointer; }
+button.pets-level:hover { border-color: var(--accent); }
+.pets-level-label { color: var(--muted); }
+.pets-level[aria-current] { border-color: #5b4a35; background: var(--accent-soft); color: var(--accent); }
+.pets-level[aria-current] .pets-level-label { color: inherit; }
+
+.pets-tools { min-width: 0; }
+.pets-tools > summary { cursor: pointer; padding: 13px 16px; font-weight: 650; font-size: 13px; }
+.pets-tool-body { display: grid; gap: 16px; padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+.pets-tool-group { min-width: 0; display: grid; align-content: start; justify-items: start; gap: 9px; }
+.pets-jump-controls { display: grid; gap: 5px; max-width: 100%; font-size: 12px; }
+.pets-controls, .pets-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.pets-chips[hidden] { display: none; }
+.pets-button, .pets-chip, .pets-test-select {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12px;
 }
-.pets-button { padding: 8px 12px; }
-.pets-chip { padding: 5px 10px; font-size: 12px; }
-.pets-button:hover:not(:disabled), .pets-chip:hover, .pets-level:hover { border-color: #5b4a35; }
+.pets-button, .pets-test-select { padding: 7px 10px; }
+.pets-button, .pets-chip { cursor: pointer; }
+.pets-chip { padding: 5px 9px; }
+.pets-button:hover:not(:disabled), .pets-chip:hover { border-color: #5b4a35; }
 .pets-button:disabled { opacity: .45; cursor: default; }
-.pets-button-primary, .pets-chip.is-active, .pets-level.is-active { border-color: #5b4a35; background: var(--accent-soft); color: var(--accent); }
-.pets-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.pets-level { display: grid; gap: 2px; padding: 10px 12px; text-align: left; }
-.pets-level strong { font-size: 12px; color: var(--muted); }
-.pets-level.is-active strong { color: var(--accent); }
+.pets-button-primary, .pets-stage-heading .pets-button[aria-pressed="true"], .pets-chip.is-active { border-color: #5b4a35; background: var(--accent-soft); color: var(--accent); }
+
+@container desktop-pet (min-width: 660px) {
+  .pets-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: stretch; }
+  .pets-tools { grid-column: 1 / -1; }
+  .pets-tool-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (prefers-reduced-motion: reduce) { .pets-xp-fill { transition: none; } }

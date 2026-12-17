@@ -155,7 +155,7 @@ export async function setGadgetsActivePage(pageId: string): Promise<GadgetsHubSn
 }
 
 /** Ativa ou suspende a transmissão rápida (`2s`) do coletor Windows conforme a visibilidade da aba.
- * @param active `true` quando `#tab-gadgets` está aberta; `false` para modo econômico (entrada).
+ * @param active `true` no editor, Mapa ou configurações do Painel; `false` para modo econômico (entrada).
  * @returns Snapshot mais recente contendo a última leitura de telemetria Windows.
  */
 export async function setGadgetsTelemetryStreaming(active: boolean): Promise<GadgetsHubSnapshot> {

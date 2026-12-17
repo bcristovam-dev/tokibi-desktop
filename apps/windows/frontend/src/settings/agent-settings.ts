@@ -539,7 +539,7 @@ function groupModelOptions(options: ModelOption[], provider: string): ModelFamil
 }
 
 /**
- * Configura os controles do agente Windows-Use, hooks de assinatura, cofre e memória na aba Ajustes.
+ * Configura provedor, hooks, cofre e memória do agente Windows-Use, além do atalho global em Ajustes → Notch.
  * @param announce Callback da janela principal para anunciar alterações na região acessível.
  */
 export function setupAgentSettings(announce: (message: string) => void): void {

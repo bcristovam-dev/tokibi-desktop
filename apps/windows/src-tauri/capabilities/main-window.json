@@ -13,6 +13,7 @@
     "allow-taskbar-controls",
     "allow-top-notch-controls",
     "allow-agent-controls",
+    "allow-routines-workspace",
     "allow-weather-controls",
     "allow-gadgets-hub-controls",
     "allow-performance-observability"

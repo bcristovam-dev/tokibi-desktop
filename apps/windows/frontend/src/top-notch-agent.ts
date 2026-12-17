@@ -192,6 +192,13 @@ export function setupTopNotchAgent(
 
     if (!canCommand()) return;
 
+    if (message.type === "tokibi-agent-open-routines") {
+      void invoke("agent_open_routines").catch(() => {
+        send("tokibi-agent-status", { taskId: "", phase: "error", message: "Não foi possível abrir Rotinas." });
+      });
+      return;
+    }
+
     if (message.type === "tokibi-agent-focus") {
       void invoke("top_notch_agent_focus", { focused: Boolean(message.focused) }).catch(() => {});
       return;

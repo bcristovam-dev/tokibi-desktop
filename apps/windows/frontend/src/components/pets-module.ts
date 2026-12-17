@@ -1,7 +1,7 @@
 import { allowsMotion } from "../interface-motion";
 import { PET_CLIPS, PET_LEVELS, STAGE_SIZE } from "./pets-catalog";
 import { MAX_LEVEL, formIndexForLevel, nextEvolutionLevel, xpToNext } from "./pets-progress";
-import { PETS_XP_EVENT, awardPetXp, readPetsState, writePetsState, type PetsState } from "./pets-state";
+import { PETS_XP_EVENT, awardPetXp, desktopPetFormIndex, importLegacyTaskbarProgress, readPetsState, writePetsState, type PetsState } from "./pets-state";
 import { PetStage, loadPetAssets, type PetAssets, type PetStageInfo } from "./pets-stage";
 
 /** Controle devolvido ao `main.ts` para pausar o desenho quando a aba Pets não está visível. */
@@ -37,13 +37,14 @@ function button(label: string, className = ""): HTMLButtonElement {
 
 /**
  * Monta a aba Pets dentro de `#pets-module-panel`: palco da Succubus com o ciclo do ovo, as evoluções,
- * barra de nível e XP, animações e a lista de níveis. O XP é simulado até o app ter a fonte real de XP.
+ * barra de nível e XP, lista de evoluções e ferramentas de teste recolhíveis.
  * @param announce Anuncia mudanças para a região viva do app (leitores de tela).
  * @returns Controle para ativar/pausar a aba.
  */
 export function setupPetsModule(announce: (message: string) => void): PetsModuleController {
   const panel = document.querySelector<HTMLElement>("#pets-module-panel");
   if (!panel) return { setActive: () => {} };
+  importLegacyTaskbarProgress();
   let state: PetsState = readPetsState();
   let active = false;
   let stage: PetStage | null = null;
@@ -53,77 +54,123 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
   /** Forma a mostrar quando a cena de nascimento terminar (quando um único ganho de XP passa do nível 1). */
   let pendingForm: number | null = null;
 
-  const stageCard = el("section", "surface pets-card");
+  const stageCard = el("section", "surface pets-card pets-stage-card");
+  const stageHeading = el("header", "pets-stage-heading");
+  const stageTitle = el("h2", "", "Succubus");
+  stageTitle.id = "desktop-pet-heading";
+  stageCard.setAttribute("aria-labelledby", stageTitle.id);
+  const portrait = el("div", "pets-portrait");
   const canvas = el("canvas", "pets-canvas");
   canvas.width = STAGE_SIZE;
   canvas.height = STAGE_SIZE;
   canvas.setAttribute("role", "img");
   const status = el("p", "pets-status");
   status.setAttribute("aria-live", "polite");
+  stageHeading.append(stageTitle, status);
+  portrait.append(canvas);
+  const progress = el("div", "pets-progress");
+  const progressLabel = el("div", "pets-progress-label");
   const xpTrack = el("div", "pets-xp");
+  xpTrack.setAttribute("role", "progressbar");
+  xpTrack.setAttribute("aria-label", "Progresso de XP");
   const xpFill = el("span", "pets-xp-fill");
   xpTrack.append(xpFill);
   const xpLabel = el("span", "pets-xp-label");
+  progressLabel.append(el("strong", "", "Progresso"), xpLabel);
+  progress.append(progressLabel, xpTrack);
+  stageCard.append(stageHeading, portrait, progress);
+
   const progressControls = el("div", "pets-controls");
   const addXpButton = button("+ XP (50)");
   const addLevelButton = button("+ 1 nível");
-  const evolveButton = button("Próxima evolução (teste)", "pets-button-primary");
-  progressControls.append(addXpButton, addLevelButton, evolveButton);
-  const formControls = el("div", "pets-controls");
+  const evolveButton = button("Próxima evolução", "pets-button-primary");
   const backButton = button("Voltar ao ovo");
+  progressControls.append(addXpButton, addLevelButton, evolveButton, backButton);
+  const jumpControls = el("div", "pets-jump-controls");
+  const jumpLabel = el("label", "", "Ir para uma forma");
+  jumpLabel.htmlFor = "pets-test-level";
+  const jumpSelect = el("select", "pets-test-select");
+  jumpSelect.id = jumpLabel.htmlFor;
+  const jumpButton = button("Aplicar");
+  jumpButton.addEventListener("click", () => jumpToLevel(Number(jumpSelect.value)));
+  const jumpActions = el("div", "pets-controls");
+  jumpActions.append(jumpSelect, jumpButton);
+  jumpControls.append(jumpLabel, jumpActions);
+
+  const motionControls = el("section", "pets-tool-group");
   const flipButton = button("Virar para a direita");
   flipButton.setAttribute("aria-pressed", "false");
-  formControls.append(backButton, flipButton);
   const clipRow = el("div", "pets-chips");
   clipRow.setAttribute("role", "group");
   clipRow.setAttribute("aria-label", "Animações");
-  const note = el("p", "pets-note", "XP real: +25 por tarefa concluída do agente e +1 a cada 10 min com o app aberto (valores provisórios). As auras entram numa próxima etapa.");
-  const testLabel = el("p", "pets-note", "Ferramentas de teste:");
-  stageCard.append(el("h3", "", "Succubus"), canvas, status, xpTrack, xpLabel, testLabel, progressControls, formControls, clipRow, note);
+  const motionEmpty = el("p", "pets-note", "As animações de teste ficam disponíveis depois que o ovo nasce.");
+  motionControls.append(el("h3", "", "Animações"), motionEmpty, flipButton, clipRow);
+
+  const tools = el("details", "surface pets-tools");
+  const toolBody = el("div", "pets-tool-body");
+  const progressTests = el("section", "pets-tool-group");
+  progressTests.append(el("h3", "", "Progresso salvo"),
+    el("p", "pets-note", "Estes testes alteram o nível e o XP do Pet do Desktop."), progressControls, jumpControls);
+  toolBody.append(progressTests, motionControls);
+  tools.append(el("summary", "", "Ferramentas de teste"), toolBody);
 
   const levelsCard = el("section", "surface pets-card");
-  levelsCard.append(el("h3", "", "Níveis e formas"));
-  const levelList = el("div", "pets-levels");
-  const levelButtons: HTMLButtonElement[] = [];
-  const eggButton = el("button", "pets-level");
-  eggButton.type = "button";
-  eggButton.title = "Atalho de teste: volta ao ovo, sem cena";
-  eggButton.append(el("strong", "", "Nível 0"), el("span", "", "Ovo (coração pulsante)"));
-  eggButton.addEventListener("click", () => jumpToLevel(0));
-  levelList.append(eggButton);
-  PET_LEVELS.forEach((entry) => {
-    const levelButton = el("button", "pets-level");
-    levelButton.type = "button";
-    levelButton.title = "Atalho de teste: vai direto para este nível, sem cena";
-    levelButton.append(el("strong", "", `Nível ${entry.level}`), el("span", "", entry.name));
-    levelButton.addEventListener("click", () => jumpToLevel(entry.level));
-    levelButtons.push(levelButton);
-    levelList.append(levelButton);
+  const levelsTitle = el("h3", "", "Evoluções");
+  levelsTitle.id = "desktop-pet-evolutions";
+  levelsCard.setAttribute("aria-labelledby", levelsTitle.id);
+  const levelHeading = el("header", "pets-stage-heading");
+  const followLevel = button("Seguir evolução");
+  followLevel.addEventListener("click", () => chooseAppearance(null));
+  levelHeading.append(levelsTitle, followLevel);
+  const levelList = el("ul", "pets-levels");
+  // Os cartões selecionam a aparência. O seletor de testes reutiliza as mesmas etapas para ir a um nível.
+  const levelEntries = [{ level: 0, name: "Ovo" }, ...PET_LEVELS].map(({ level, name }) => {
+    const item = el("li");
+    const choice = level > 0 ? el("button", "pets-level") : undefined;
+    const card = choice ?? el("div", "pets-level");
+    card.append(el("span", "pets-level-label", `Nível ${level}`), el("strong", "", name));
+    if (choice) {
+      choice.type = "button";
+      choice.addEventListener("click", () => chooseAppearance(level));
+    }
+    item.append(card);
+    levelList.append(item);
+    const option = el("option", "", `Nível ${level} · ${name}`);
+    option.value = String(level);
+    jumpSelect.append(option);
+    return { choice, card };
   });
-  levelsCard.append(levelList, el("p", "pets-note", "Arte: Succubus (GandalfHardcore) e efeitos Bloodmoon Grimoire (NogitsuneGurl)."));
-
-  const heading = el("div", "viewport-heading module-page-heading");
-  const headingText = el("div");
-  headingText.append(el("h2", "", "Pets"), el("p", "", "Veja como o companheiro vai aparecer dentro do Tokibi Desktop."));
-  heading.append(headingText, el("span", "state-pill state-pill-active", "XP: agente e tempo de uso"));
+  const notes = el("div", "pets-notes");
+  notes.append(
+    el("p", "pets-note", "Ganhe 25 XP por tarefa concluída do agente e 1 XP a cada 10 minutos de uso."),
+    el("p", "pets-note", "Arte: Succubus (GandalfHardcore) e efeitos Bloodmoon Grimoire (NogitsuneGurl)."),
+  );
+  levelsCard.append(levelHeading,
+    el("p", "pets-note", "Escolha qualquer forma para exibir no Painel e na barra. A escolha preserva seu nível e XP."),
+    levelList, notes);
   const layout = el("div", "pets-layout");
-  layout.append(stageCard, levelsCard);
-  panel.append(heading, layout);
+  layout.append(stageCard, levelsCard, tools);
+  panel.append(layout);
 
   /** Fração do XP do ovo (nível 0) usada nos sinais do coração. */
   function eggFraction(): number {
     return state.level === 0 ? state.xp / xpToNext(0) : 0;
   }
 
-  /** Atualiza textos, botões e destaque de nível conforme o estado atual. */
+  /** Atualiza textos, botões e destaque de nível conforme o estado atual.
+   * @param info Fase do palco, quando o renderer já está disponível.
+   */
   function refresh(info?: PetStageInfo): void {
-    const formIndex = formIndexForLevel(state.level);
-    const phase = info?.phase ?? (state.level > 0 ? "forma" : "ovo");
+    const formIndex = desktopPetFormIndex(state);
+    const phase = info?.phase ?? (formIndex >= 0 ? "forma" : "ovo");
     const scene = phase === "flash" || phase === "burst" || phase === "caixao" || phase === "evolucao";
     const maxed = state.level >= MAX_LEVEL;
     const need = maxed ? 0 : xpToNext(state.level);
-    xpFill.style.width = `${maxed ? 100 : Math.round((state.xp / need) * 100)}%`;
-    xpLabel.textContent = maxed ? `Nível ${MAX_LEVEL} (máximo)` : `${state.level === 0 ? "Ovo" : `Nível ${state.level}`} · XP ${state.xp}/${need}`;
+    const percent = maxed ? 100 : Math.round((state.xp / need) * 100);
+    xpFill.style.width = `${percent}%`;
+    xpTrack.setAttribute("aria-valuenow", String(percent));
+    xpLabel.textContent = maxed ? "Nível máximo" : `${state.xp} / ${need} XP`;
+    xpTrack.setAttribute("aria-valuetext", xpLabel.textContent);
     const name = PET_LEVELS[formIndex]?.name ?? "";
     const signs = ["calmo", "agitado", "prestes a nascer"][info?.eggSigns ?? (eggFraction() < 1 / 3 ? 0 : eggFraction() < 2 / 3 ? 1 : 2)];
     let text = "";
@@ -136,12 +183,20 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     addXpButton.disabled = scene || maxed;
     addLevelButton.disabled = scene || maxed;
     evolveButton.disabled = scene || state.level === 0 || nextEvolutionLevel(state.level) === null;
+    backButton.disabled = scene || (state.level === 0 && state.xp === 0);
     const nextLevel = nextEvolutionLevel(state.level);
     evolveButton.title = nextLevel === null ? "Já está na última forma" : `Sobe até o nível ${nextLevel} e toca a cena de evolução`;
-    formControls.hidden = phase !== "forma";
+    motionEmpty.hidden = phase === "forma";
+    flipButton.hidden = phase !== "forma";
     clipRow.hidden = phase !== "forma";
-    levelButtons.forEach((levelButton, index) => levelButton.classList.toggle("is-active", phase === "forma" && index === formIndex));
-    eggButton.classList.toggle("is-active", phase === "ovo");
+    // Marca a forma em exibição para leitura visual e por tecnologia assistiva.
+    followLevel.setAttribute("aria-pressed", String(state.appearanceLevel === null));
+    levelEntries.forEach(({ choice, card }, index) => {
+      const current = (phase === "ovo" && index === 0) || (phase === "forma" && index === formIndex + 1);
+      if (current) card.setAttribute("aria-current", "step");
+      else card.removeAttribute("aria-current");
+      choice?.setAttribute("aria-pressed", String(state.appearanceLevel !== null && current));
+    });
     flipButton.setAttribute("aria-pressed", String(state.flip));
   }
 
@@ -172,6 +227,27 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     stage?.setClip(state.clip);
   }
 
+  /** Aplica a aparência às duas superfícies e encerra cenas em andamento, preservando o progresso.
+   * @param level Nível de referência da forma escolhida, ou `null` para seguir a evolução atual.
+   */
+  function chooseAppearance(level: number | null): void {
+    if (state.appearanceLevel === level) return;
+    state.appearanceLevel = level;
+    state.seenLevel = state.level;
+    pendingForm = null;
+    const form = desktopPetFormIndex(state);
+    if (form < 0) {
+      stage?.setXp(eggFraction());
+      stage?.resetEgg();
+    } else {
+      stage?.showForm(form);
+    }
+    writePetsState(state);
+    refresh(stage?.info());
+    draw();
+    wake();
+  }
+
   /** Atalho de teste: vai direto para um nível, sem cena.
    * @param level Nível de destino (0 volta ao ovo).
    */
@@ -179,6 +255,7 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     state.level = level;
     state.xp = 0;
     state.seenLevel = level;
+    state.appearanceLevel = null;
     pendingForm = null;
     if (stage) {
       stage.setXp(eggFraction());
@@ -224,7 +301,7 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     state.seenLevel = state.level;
     writePetsState(state);
     stage.setXp(eggFraction());
-    if (shownForm === nowForm) {
+    if (state.appearanceLevel !== null || shownForm === nowForm) {
       refresh(stage.info());
       draw();
       wake();
@@ -262,6 +339,7 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     state.level = target - 1;
     state.xp = xpToNext(target - 1) - 1;
     state.seenLevel = state.level;
+    state.appearanceLevel = null;
     writePetsState(state);
     stage?.showForm(formIndexForLevel(state.level));
     gainXp(1);
@@ -332,7 +410,9 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
       stage = new PetStage(canvas, assets, onPhase);
       stage.setFlip(state.flip);
       // O palco começa na forma que o usuário viu por último; o que mudou desde então toca em `reconcile`.
-      if (state.seenLevel > 0) stage.showForm(formIndexForLevel(state.seenLevel));
+      if (state.seenLevel > 0 || state.appearanceLevel !== null) {
+        stage.showForm(state.appearanceLevel === null ? formIndexForLevel(state.seenLevel) : desktopPetFormIndex(state));
+      }
       validateClip();
       buildClips();
       reconcile();

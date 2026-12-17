@@ -39,6 +39,12 @@ mod media_wave;
 #[cfg(windows)]
 mod notch_weather;
 #[cfg(windows)]
+#[path = "platform/windows/openbot_adapter.rs"]
+mod openbot_adapter;
+#[cfg(windows)]
+#[path = "platform/windows/openbot_hooks.rs"]
+mod openbot_hooks;
+#[cfg(windows)]
 mod operational_logging;
 #[cfg(windows)]
 mod performance_observability;
@@ -70,6 +76,11 @@ pub fn run() {
     }
     #[cfg(windows)]
     if let Some(exit_code) = ai_telemetry::try_run_agent_hook_cli_from_args() {
+        std::process::exit(exit_code);
+    }
+    // Dry-run dos hooks nas pastas de agentes do OpenBot: só imprime o diff, não grava nada nem abre a interface.
+    #[cfg(windows)]
+    if let Some(exit_code) = openbot_hooks::try_run_dry_run_cli_from_args() {
         std::process::exit(exit_code);
     }
     let builder = tray::install(tauri::Builder::default());

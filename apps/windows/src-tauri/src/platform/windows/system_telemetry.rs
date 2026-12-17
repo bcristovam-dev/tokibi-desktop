@@ -233,6 +233,18 @@ pub(crate) struct SystemTelemetryHandle {
 }
 
 impl SystemTelemetryHandle {
+    /// Projeta somente cinco números da última amostra em memória para os cartões do Notch.
+    pub(crate) fn notch_metrics(&self) -> Option<crate::top_notch::WidgetMetrics> {
+        let sample = self.latest.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        (sample.collected_at_epoch > 0).then(|| crate::top_notch::WidgetMetrics {
+            cpu: sample.cpu_percent,
+            gpu: (!sample.gpu_name.is_empty()).then_some(sample.gpu_percent),
+            ram_mib: sample.memory_used_mb,
+            rx_kib: sample.net_rx_kbps,
+            tx_kib: sample.net_tx_kbps,
+        })
+    }
+
     /// Inicializa o coletor Windows em thread dedicada com COM MTA e retorna o handle gerenciado.
     ///
     /// # Parâmetros

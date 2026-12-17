@@ -64,10 +64,46 @@ private:
     uint32_t block_[10]{};
 };
 
+/// Pacote de efeitos TKFX1 (tools/export_bloodmoon_board.py): golpes, especiais, vitória, chamas e auras do Bloodmoon.
+/// Cada efeito fica comprimido (zlib) na flash e é aberto na RAM só quando toca, com um cache pequeno.
+using FxInflate = bool (*)(const uint8_t *src, size_t n, uint8_t *dst, size_t cap);   ///< Abre um bloco zlib: devolve verdadeiro se saíram exatamente `cap` bytes.
+using FxAlloc = void *(*)(size_t);
+using FxFree = void (*)(void *);
+class FxPack {
+public:
+    FxPack() = default;
+    FxPack(const FxPack &) = delete;
+    FxPack &operator=(const FxPack &) = delete;
+    ~FxPack() { for (Slot &s : slot_) if (s.buf && free_) free_(s.buf); }
+    bool open(const uint8_t *data, size_t size, FxInflate inflate, FxAlloc alloc, FxFree release);
+    bool ok() const { return d_ != nullptr; }
+    int find(const char *name) const;        ///< Índice do efeito, ou -1.
+    uint32_t duration(int idx) const;        ///< Uma passada, em ms.
+    bool loops(int idx) const;
+    int frames(int idx) const;
+    const uint8_t *blob(int idx);            ///< Efeito aberto (null se faltar memória ou o bloco estiver estragado).
+    /// Quadro do efeito aberto em `b` no instante `t` (ms); -1 depois do fim quando não repete.
+    int frame_at(const uint8_t *b, int idx, uint32_t t, bool loop) const;
+private:
+    const uint8_t *entry(int idx) const { return d_ + 12 + 48 * idx; }
+    struct Slot { int idx{-1}; uint8_t *buf{}; uint32_t use{}; };
+    const uint8_t *d_{};
+    size_t n_{};
+    int count_{};
+    FxInflate inflate_{};
+    FxAlloc alloc_{};
+    FxFree free_{};
+    Slot slot_[4]{};
+    uint32_t tick_{};
+};
+
 class Pet {
 public:
     /// @param pack pacote da Succubus já mapeado. @param swap_bytes troca os bytes dos pixels (LVGL com LV_COLOR_16_SWAP).
     bool init(const uint8_t *pack, size_t size, bool swap_bytes);
+    /// Efeitos do Bloodmoon (bloodmoon.tkfx); sem eles ela patrulha igual, só sem golpes com efeito, especiais e auras.
+    void set_fx(const uint8_t *data, size_t size, FxInflate inflate, FxAlloc alloc, FxFree release) { fxp_.open(data, size, inflate, alloc, release); }
+    bool fx_ok() const { return fxp_.ok(); }
     /// Ícones e comidas (pet_ui.bin, arte própria); sem eles a tela desenha sem ícones.
     void set_ui_assets(const uint8_t *data, size_t size);
     /// Fundos 480x320 já no formato de pixel do quadro: 0 luar, 1 entardecer, 2 alvorada, 3 luar escurecido (dormindo).
@@ -113,6 +149,8 @@ public:
 
     Command touch(int x, int y);   ///< Toque na tela, em pixels (usa as zonas do último quadro).
     int command_arg() const { return arg_; }   ///< Comida escolhida quando o comando é Feed.
+    /// Com o PC ligado a placa joga o Brincar e só avisa os pontos (o app dá os prêmios). Verdadeiro uma vez por jogo.
+    bool take_game_report(int &score) { if (report_score_ < 0) return false; score = report_score_; report_score_ = -1; return true; }
 
     int level() const { return level_; }
     int stage() const { return stage_; }
@@ -120,13 +158,16 @@ public:
     uint32_t seed{0x9e3779b9u};
 
 private:
-    enum Clip : uint8_t { Parado, Andar, Correr, Chicote, Dano, Vitoria, Saborear, Dormir, Acordar, Fraca, Descanso, Chamas, Derruba, Chute, RowClip, kClips };
+    enum Clip : uint8_t { Parado, Andar, Correr, Chicote, Dano, Vitoria, Saborear, Dormir, Acordar, Fraca, Descanso, Chamas, Derruba, Chute, Especial, RowClip, kClips };
     enum Act : uint8_t { ActNone, ActEat, ActVictory, ActWake, ActPlay };
     enum Panel : uint8_t { PanelNone, PanelFood, PanelActions, PanelEvo, PanelProfile };
     enum Zone : uint8_t { ZNone, ZPet, ZChip, ZClose, ZEnseada, ZComer, ZBrincar, ZDormir, ZAcoes, ZEvo, ZAuto, ZOutfit, ZImp, ZProfile, ZTabPerfil, ZTabMarcos, ZFood, ZGroup = ZFood + 6, ZAction = ZGroup + 6, ZFlame = ZAction + 8 };
     /// Um passo da patrulha automática (a rotina da prévia da barra de tarefas, no cais).
-    struct PStep { uint8_t clip, row, lift_kind; int8_t face; uint32_t dur, arc; float x0, x1, alt; };
-    struct Patrol { PStep s[5]; int n; uint32_t t0, total; };
+    /// `one` > 0: a animação toca uma vez e, passado esse tempo (ms), ela fica parada até o passo acabar (golpes e especiais).
+    struct PStep { uint8_t clip, row, lift_kind; int8_t face; uint32_t dur, arc; float x0, x1, alt; uint32_t one{0}; };
+    /// Peça de efeito de um passo: `kind` 0 = no alvo à frente dela, 1 = sobre ela, 2 = projétil que voa até o alvo.
+    struct FxPart { int16_t idx; uint8_t kind; bool loop; int16_t reach; uint32_t start, dur; };
+    struct Patrol { PStep s[5]; int n; uint32_t t0, total; FxPart fx[3]; int nfx; };
     struct ZoneRect { int16_t x, y, w, h; uint8_t id; };
 
     uint32_t rnd();
@@ -151,6 +192,9 @@ private:
     void pick_action(int row);   ///< -1 = Automático; senão a linha de demônio da folha.
     bool row_ok(int row) const;  ///< A forma atual tem esta linha?
     void patrol_build();
+    bool fx_kind_ok(int kind) const;   ///< A forma atual tem efeitos para este tipo de passo (13 a 17)?
+    void draw_fx(uint16_t *fb, bool under);
+    void blit_fx(uint16_t *fb, const uint8_t *blob, int frames, int frame, int layer, int ax, int ay, bool flip);
     void patrol_step(Clip &clip, int &row, float &lift);
     void set_row_clip(int row);
     bool blocked();
@@ -181,6 +225,7 @@ private:
     void draw_ui(uint16_t *fb);
 
     Pack pack_;
+    FxPack fxp_;
     const uint8_t *ui_{};
     size_t ui_n_{};
     State st_{};
@@ -217,6 +262,7 @@ private:
     uint32_t bubble_until_{};
     uint8_t wait_{}, work_{}, error_{};
     int arg_{};
+    int report_score_{-1};                   ///< Pontos do último Brincar ainda não avisados ao PC (-1 = nada).
     bool dirty_{true};
     bool remote_{};
     uint32_t comp_ms_{}, coin_ms_{}, hunger_ms_{};

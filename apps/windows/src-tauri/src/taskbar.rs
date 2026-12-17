@@ -306,7 +306,13 @@ struct NotchSettings {
     bottom_mode: NotchOpenMode,
     #[serde(default)]
     bottom_position: BottomPosition,
-    initial_module: crate::top_notch::Module,
+    initial_module: crate::top_notch::TabId,
+    #[serde(default = "crate::top_notch::default_visible_tabs")]
+    visible_tabs: Vec<crate::top_notch::TabId>,
+    #[serde(default)]
+    widgets: Vec<crate::top_notch::Widget>,
+    #[serde(default)]
+    pages: Vec<crate::top_notch::Page>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -316,7 +322,14 @@ pub struct Settings {
     taskbar_format: Format,
     taskbar_height: Height,
     widgets: Widgets,
+    /// Succubus passeando em cima da barra (ligada por padrão para quem ainda não tinha a opção).
+    #[serde(default = "default_true")]
+    taskbar_pet: bool,
     notch: Option<NotchSettings>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Settings {
@@ -490,7 +503,7 @@ pub async fn taskbar_set(
     window: WebviewWindow,
     enabled: bool,
     activate: bool,
-    settings: Settings,
+    mut settings: Settings,
 ) -> Result<(), String> {
     require_label(&window, "main")?;
     let app = window.app_handle();
@@ -498,6 +511,16 @@ pub async fn taskbar_set(
     if !enabled {
         release_replacement(app, true);
         return existing.map_or(Ok(()), |bar| bar.close().map_err(|error| error.to_string()));
+    }
+    if let Some(notch) = settings.notch.as_mut() {
+        notch.widgets = crate::top_notch::normalize_widgets(std::mem::take(&mut notch.widgets));
+        notch.pages = crate::top_notch::normalize_pages(std::mem::take(&mut notch.pages));
+        (notch.initial_module, notch.visible_tabs) = crate::top_notch::normalize_tabs(
+            notch.initial_module,
+            std::mem::take(&mut notch.visible_tabs),
+            !notch.widgets.is_empty(),
+            &notch.pages,
+        );
     }
 
     *app.state::<TaskbarSettings>()
@@ -1372,11 +1395,15 @@ mod tests {
                 focus: false,
                 clock: false,
             },
+            taskbar_pet: true,
             notch: Some(NotchSettings {
                 bottom_enabled: enabled,
                 bottom_mode: NotchOpenMode::Click,
                 bottom_position: pos,
-                initial_module: crate::top_notch::Module::Music,
+                initial_module: crate::top_notch::TabId::BuiltIn(crate::top_notch::Module::Music),
+                visible_tabs: crate::top_notch::default_visible_tabs(),
+                widgets: Vec::new(),
+                pages: Vec::new(),
             }),
         };
 
