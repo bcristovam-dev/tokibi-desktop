@@ -1,0 +1,403 @@
+/* Widgets da barra de tarefas, no acabamento dos mockups aprovados (Formatos/Tamanhos).
+   `--u` é a unidade de desenho: na prévia da janela principal acompanha a escala da barra; na barra real vale 1px.
+   `--tile-h` é a altura do bloco (40 no conforto, 32 no compacto, limitada pela altura real da barra). */
+.taskbar-preview-widgets {
+  --u: var(--bar-unit, 1px);
+  --tile-h: calc(40 * var(--u));
+  --tile-r: calc(8 * var(--u));
+  overflow: hidden;
+}
+.taskbar-live .taskbar-preview-widgets { --u: 1px; --tile-h: min(40px, calc(var(--native-height, 48px) - 8px)); }
+[data-height="compact"] .taskbar-preview-widgets { --tile-h: calc(32 * var(--u)); }
+.taskbar-live[data-height="compact"] .taskbar-preview-widgets { --tile-h: min(32px, calc(var(--native-height, 40px) - 8px)); }
+[data-format="obsidiana"] .taskbar-preview-widgets { --tile-r: calc(7 * var(--u)); }
+[data-format="prisma"] .taskbar-preview-widgets { --tile-r: calc(6 * var(--u)); }
+[data-format="mosaico"] .taskbar-preview-widgets { --tile-r: calc(10 * var(--u)); }
+
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget {
+  --bar-widget-width: 48;
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  flex: none;
+  width: calc(var(--bar-widget-width) * var(--u));
+  height: var(--tile-h);
+  min-height: 0;
+  align-items: center;
+  gap: calc(8 * var(--u));
+  overflow: hidden;
+  padding: 0 calc(11 * var(--u));
+  border-radius: var(--tile-r);
+  color: #f4f1e9;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  transition: border-color .12s, background-color .12s, box-shadow .12s;
+}
+[data-height="compact"] .taskbar-preview .taskbar-bar-widget.taskbar-preview-widget { gap: calc(6 * var(--u)); padding-inline: calc(9 * var(--u)); }
+.taskbar-live button.taskbar-bar-widget { transition: border-color .12s, background-color .12s, box-shadow .12s, transform .08s; }
+.taskbar-live button.taskbar-bar-widget:hover {
+  border-color: #ffffff70;
+  background-image: linear-gradient(#ffffff26, #ffffff26);
+  box-shadow: 0 0 0 1px #ffffff1a, 0 4px 14px #0006;
+}
+.taskbar-live button.taskbar-bar-widget:active { transform: translateY(1px); }
+.taskbar-bar-widget > [hidden] { display: none; }
+
+/* 1×: bloco quase quadrado; ícone e valor (se houver) ficam empilhados e centralizados. */
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget[data-size="1"] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+.taskbar-bar-widget[data-size="1"] .taskbar-bar-widget-copy { flex: 0 0 auto; justify-items: center; }
+.taskbar-bar-widget[data-size="1"] .taskbar-bar-widget-copy > strong { font-size: calc(12 * var(--u)); }
+.taskbar-bar-widget[data-size="1"] .taskbar-bar-widget-lead.tokibi-weather-icon { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+.taskbar-bar-widget[data-size="1"] .taskbar-bar-widget-lead:not(.tokibi-weather-icon):not(.is-ring):not(.is-leaf):not(.is-art) { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
+
+/* Esquerda do widget: ícone, clima 3D, anel, folha de calendário ou capa. */
+.taskbar-bar-widget-lead {
+  position: relative;
+  display: grid;
+  width: calc(18 * var(--u));
+  height: calc(18 * var(--u));
+  flex: none;
+  place-items: center;
+  color: var(--signal);
+}
+.taskbar-bar-widget-lead > svg { width: 100%; height: 100%; }
+.taskbar-bar-widget-lead.tokibi-weather-icon { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+
+/* Anel de progresso (CPU, Pomodoro, Timer): trilho cinza e arco na cor do estado. */
+.taskbar-bar-widget-lead.is-ring { --ring: var(--signal); width: calc(28 * var(--u)); height: calc(28 * var(--u)); color: #f4f1e9; }
+.taskbar-bar-widget[data-tone="ok"] .is-ring { --ring: #6fd39b; }
+.taskbar-bar-widget[data-tone="warn"] .is-ring { --ring: #f2b84b; }
+.taskbar-bar-widget[data-tone="bad"] .is-ring { --ring: #ef6a5f; }
+.taskbar-bar-widget-lead.is-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring) calc(var(--p, 0) * 1%), #ffffff24 0);
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 3.5 * var(--u)), #000 0);
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 3.5 * var(--u)), #000 0);
+}
+.taskbar-bar-widget-lead.is-ring > span { position: relative; font-size: calc(10 * var(--u)); font-weight: 700; letter-spacing: -.02em; }
+[data-height="compact"] .taskbar-bar-widget-lead.is-ring { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+[data-height="compact"] .taskbar-bar-widget-lead.is-ring > span { font-size: calc(8.5 * var(--u)); }
+
+/* Folha de calendário: faixa vermelha com o dia da semana e o número do dia. */
+.taskbar-bar-widget-lead.is-leaf {
+  width: calc(32 * var(--u));
+  height: calc(var(--tile-h) - 10 * var(--u));
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  border-radius: calc(6 * var(--u));
+  background: linear-gradient(180deg, #fff, #f1ede5);
+  box-shadow: 0 1px 2px #0005;
+  color: #1c1c1e;
+}
+.taskbar-bar-widget-lead.is-leaf > i {
+  display: block;
+  width: 100%;
+  background: #ef4b44;
+  color: #fff;
+  font-size: calc(7.5 * var(--u));
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: .08em;
+  line-height: calc(10 * var(--u));
+  text-align: center;
+}
+.taskbar-bar-widget-lead.is-leaf > b { font-size: calc(15 * var(--u)); font-weight: 650; line-height: 1; }
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget[data-kind="leaf"] { padding-inline: calc(8 * var(--u)); }
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget[data-kind="leaf"][data-size="1"] { padding: 0; }
+
+/* Capa da mídia. */
+.taskbar-bar-widget-lead.is-art {
+  width: calc(var(--tile-h) - 12 * var(--u));
+  height: calc(var(--tile-h) - 12 * var(--u));
+  overflow: hidden;
+  border-radius: calc(7 * var(--u));
+  background: linear-gradient(135deg, #ff7a59, #6c5ce7);
+}
+.taskbar-bar-widget-lead.is-art > img { width: 100%; height: 100%; object-fit: cover; }
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget[data-kind="art"] { padding-inline: calc(6 * var(--u)); }
+.taskbar-preview .taskbar-bar-widget.taskbar-preview-widget[data-kind="art"][data-size="1"] { padding: 0; align-items: center; }
+
+/* Texto: valor em cima, rótulo embaixo (some no compacto, que usa uma linha só). */
+.taskbar-bar-widget-copy { display: grid; min-width: 0; flex: 1 1 auto; gap: 1px; line-height: 1.12; }
+.taskbar-bar-widget-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taskbar-bar-widget-copy > strong { font-size: calc(14 * var(--u)); font-weight: 650; letter-spacing: -.01em; }
+.taskbar-bar-widget-copy > small { color: #b6bcc6; font-size: calc(10 * var(--u)); opacity: 1; }
+[data-height="compact"] .taskbar-bar-widget-copy > strong { font-size: calc(13 * var(--u)); }
+[data-height="compact"] .taskbar-bar-widget-copy > small { display: none; }
+.taskbar-bar-widget[data-tone="ok"] strong { color: #6fd39b; }
+.taskbar-bar-widget[data-tone="warn"] strong { color: #f2b84b; }
+.taskbar-bar-widget[data-tone="bad"] strong { color: #ef6a5f; }
+
+/* Barrinha de progresso: fio de 2px colado na borda de baixo (mídia, dia, água). */
+.taskbar-bar-widget-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: max(2px, calc(2 * var(--u)));
+  overflow: hidden;
+  background: #ffffff1c;
+}
+.taskbar-bar-widget-bar > b { display: block; height: 100%; background: var(--signal); }
+
+/* Controles da mídia (4×). */
+.taskbar-bar-widget-ctl { display: flex; flex: none; align-items: center; gap: calc(2 * var(--u)); margin-inline-start: auto; }
+.taskbar-bar-widget-ctl > span {
+  display: grid;
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  place-items: center;
+  border-radius: 50%;
+  font-size: calc(10 * var(--u));
+  cursor: pointer;
+}
+.taskbar-bar-widget-ctl > span[data-act="play_pause"] { background: #ffffff1c; }
+.taskbar-bar-widget-ctl > span:hover { background: #ffffff30; }
+.taskbar-bar-widget-ctl > span[data-off="1"] { opacity: .35; pointer-events: none; }
+.taskbar-bar-more { justify-content: center; padding-inline: 0; font-weight: 700; }
+.taskbar-preview-widgets > .taskbar-bar-more { height: var(--tile-h); min-height: 0; }
+
+/* Barras laterais: o widget vira um quadradinho com o ícone ou o valor. */
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-bar-widget {
+  width: var(--lateral-notch-size);
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-bar-widget-lead { width: 16px; height: 16px; }
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-bar-widget-lead:not([hidden]) + .taskbar-bar-widget-copy,
+.taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-bar-widget-bar { display: none; }
+
+/* Painel suspenso acima (ou ao lado) do widget. */
+.taskbar-bar-flyout {
+  position: absolute;
+  z-index: 3;
+  width: 272px;
+  max-height: min(420px, calc(100dvh - var(--taskbar-surface-height, 52px) - 16px));
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #ffffff26;
+  border-radius: 14px;
+  background: #15171cf5;
+  box-shadow: 0 14px 34px #000000a8;
+  color: #f4f1e9;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.taskbar-bar-flyout[hidden] { display: none; }
+.taskbar-bar-flyout h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .02em; opacity: .8; }
+.taskbar-bar-flyout-empty { margin: 0; opacity: .8; }
+.taskbar-bar-flyout-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.taskbar-bar-flyout-list dt { opacity: .7; }
+.taskbar-bar-flyout-list dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.taskbar-bar-flyout-weather { display: flex; align-items: center; gap: 10px; }
+.taskbar-bar-flyout-weather-icon { width: 44px; height: 44px; }
+.taskbar-bar-flyout-weather strong, .taskbar-bar-flyout-media strong { display: block; font-size: 14px; }
+.taskbar-bar-flyout small { opacity: .7; }
+.taskbar-bar-flyout-days { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+.taskbar-bar-flyout-days > li { display: grid; grid-template-columns: 38px 28px 1fr; align-items: center; gap: 6px; }
+.taskbar-bar-flyout-days .tokibi-weather-icon { width: 24px; height: 24px; }
+.taskbar-bar-flyout-days > li > :last-child { text-align: end; font-variant-numeric: tabular-nums; }
+.taskbar-bar-flyout-media { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.taskbar-bar-flyout-media > img { width: 52px; height: 52px; flex: none; border-radius: 8px; object-fit: cover; }
+.taskbar-bar-flyout-media > div { min-width: 0; }
+.taskbar-bar-flyout-media strong, .taskbar-bar-flyout-media small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taskbar-bar-flyout-controls { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.taskbar-bar-flyout-controls > button {
+  width: 36px;
+  height: 30px;
+  border: 1px solid #ffffff2e;
+  border-radius: 8px;
+  background: #ffffff10;
+  color: inherit;
+  cursor: pointer;
+}
+.taskbar-bar-flyout-controls > button:disabled { cursor: default; opacity: .4; }
+.taskbar-bar-flyout-more { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.taskbar-bar-flyout-more > li { display: grid; gap: 1px; }
+
+/* Painéis suspensos do Relógio mundial, Contagem regressiva e Post-it. */
+.taskbar-bar-flyout > strong { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.taskbar-bar-flyout-note {
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  background: #fbe38a;
+  color: #3a3320;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+.taskbar-bar-flyout-note[data-tone="rosa"] { background: #f7bfd0; color: #4a2433; }
+.taskbar-bar-flyout-note[data-tone="verde"] { background: #c4ecb4; color: #25402a; }
+.taskbar-bar-flyout-note[data-tone="azul"] { background: #bcdcf7; color: #1f3550; }
+.taskbar-bar-flyout-note[data-empty] { font-style: italic; opacity: .7; }
+
+/* Painéis da Data (calendário), Relógio, Relógio analógico, Progresso do tempo, Rede e tarefas. */
+.taskbar-bar-flyout > strong + small, .taskbar-bar-flyout > h3 + small, .taskbar-bar-flyout-center + small { display: block; margin: 2px 0 6px; }
+.taskbar-bar-flyout-center { text-align: center; }
+.taskbar-bar-flyout-gap { margin-top: 10px; }
+.taskbar-bar-flyout-cal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.taskbar-bar-flyout-cal-head strong { font-size: 14px; }
+.taskbar-bar-flyout-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; font-variant-numeric: tabular-nums; }
+.taskbar-bar-flyout-cal > span { display: grid; place-items: center; height: 27px; border-radius: 50%; }
+.taskbar-bar-flyout-cal > .is-head { height: 18px; font-size: 9.5px; letter-spacing: .06em; opacity: .6; }
+.taskbar-bar-flyout-cal > .is-muted { opacity: .32; }
+.taskbar-bar-flyout-cal > .is-today { background: #ef4b44; color: #fff; font-weight: 700; }
+.taskbar-bar-flyout-events { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.taskbar-bar-flyout-event { display: flex; align-items: stretch; gap: 10px; padding: 7px 9px; border-radius: 10px; background: #ffffff0d; }
+.taskbar-bar-flyout-event > i { width: 3px; flex: none; border-radius: 3px; background: var(--event-color, #7fb2ff); }
+.taskbar-bar-flyout-event strong { display: block; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.taskbar-bar-flyout-event > div { min-width: 0; }
+.taskbar-bar-flyout-analog { display: block; width: 138px; height: 138px; margin: 2px auto 6px; }
+.taskbar-bar-flyout-meter { display: grid; gap: 4px; margin-top: 10px; }
+.taskbar-bar-flyout-meter > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.taskbar-bar-flyout-meter strong { font-variant-numeric: tabular-nums; }
+.taskbar-bar-flyout-meter > i { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: #ffffff22; }
+.taskbar-bar-flyout-meter > i > b { display: block; height: 100%; border-radius: 999px; background: #7fb2ff; }
+.taskbar-bar-flyout-net { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.taskbar-bar-flyout-net small { display: block; }
+.taskbar-bar-flyout-net strong { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.taskbar-bar-flyout-chart { display: block; width: 100%; height: 48px; margin-top: 10px; }
+.taskbar-bar-flyout-tasks { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.taskbar-bar-flyout-tasks button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: 8px; background: #ffffff0d; color: inherit; cursor: pointer; font: inherit; text-align: start; }
+.taskbar-bar-flyout-tasks button:hover { background: #ffffff1c; }
+.taskbar-bar-flyout-mark { width: 13px; height: 13px; flex: none; border: 1.5px solid #ffffff73; border-radius: 50%; }
+.taskbar-bar-flyout-task-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taskbar-bar-flyout-tasks small { flex: none; }
+.taskbar-bar-flyout-tasks small.is-late { color: #ef6a5e; opacity: 1; }
+.taskbar-bar-flyout-status { display: block; margin-top: 6px; color: #ef6a5e; opacity: 1; }
+
+/* Widget Atalho: inicial do atalho num bloco arredondado, na cor escolhida no Painel. */
+.taskbar-bar-widget-lead.is-badge {
+  width: calc(28 * var(--u));
+  height: calc(28 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: color-mix(in srgb, var(--badge, #a9c4df) 78%, #000);
+  box-shadow: inset 0 1px #ffffff40, 0 1px 2px #0006;
+  color: #fff;
+  font-size: calc(14 * var(--u));
+  font-weight: 700;
+  text-shadow: 0 1px 1px #0006;
+}
+.taskbar-bar-widget[data-kind="badge"][data-size="1"] .taskbar-bar-widget-copy { display: none; }
+
+/* Lista de Pastas favoritas (painel da barra e cartão da área): um botão por pasta. */
+.dw-folders { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0; padding: 0; list-style: none; }
+.dw-folder {
+  width: 100%;
+  overflow: hidden;
+  padding: 7px 10px;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  background: #ffffff10;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dw-folder:hover { border-color: #ffffff5c; background: #ffffff22; }
+.dw-folder-status { display: block; min-height: 14px; margin-top: 4px; color: #f2b84b; font-size: 11px; }
+
+/* Itens da lista de Arquivos recentes: nome (cortado com reticências) e hora relativa na mesma linha. */
+.dw-recent { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dw-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-recent-time { flex: none; color: var(--muted, #ffffffa6); font-weight: 400; font-size: 10px; }
+
+/* Coleção de apps: grade de botões com selo colorido e nome. */
+.dw-apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 8px; align-items: start; }
+.dw-app { display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 6px 2px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.dw-app:hover { background: #ffffff1c; }
+.dw-app-badge {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--badge, #a9c4df) 78%, #000);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+.dw-app-name { max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Widget Emoji: grade de botões com um emoji cada. */
+.dw-emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; }
+.dw-emoji { padding: 4px 0; border: 0; border-radius: 8px; background: transparent; font-size: 20px; line-height: 1.2; cursor: pointer; }
+.dw-emoji:hover { background: #ffffff24; }
+
+/* Botão "Capturar tela" no topo do painel de Capturas de tela. */
+.dw-capture { margin-bottom: 6px; text-align: center; }
+
+/* Conta-gotas: amostras das últimas cores guardadas. */
+.dw-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 6px; }
+.dw-swatch { height: 26px; padding: 0; border: 1px solid #ffffff59; border-radius: 8px; cursor: pointer; }
+.dw-swatch:hover { border-color: #fff; }
+.dw-capture:disabled { opacity: .7; cursor: default; }
+
+/* Área de transferência: botões de pausar e limpar lado a lado. */
+.dw-clip-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+
+/* Lista de tarefas: marca de feito à esquerda do título. */
+.dw-task { display: flex; align-items: center; gap: 8px; }
+.dw-task-mark { flex: none; width: 16px; height: 16px; border: 1.5px solid currentColor; border-radius: 50%; display: grid; place-items: center; font-size: 10px; line-height: 1; opacity: .8; }
+.dw-task.is-done .dw-task-mark { background: currentColor; color: inherit; }
+.dw-task.is-done .dw-task-mark { color: #101014; background: #fff; }
+.dw-task.is-done .dw-recent-name { text-decoration: line-through; opacity: .6; }
+
+/* Gráfico de contribuições: uma coluna por semana, sete linhas por dia. */
+.dw-contrib { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.dw-contrib-total { opacity: .75; font-size: 12px; }
+.dw-contrib-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); gap: 3px; }
+.dw-contrib-cell { aspect-ratio: 1; border-radius: 3px; background: #ffffff1a; min-width: 0; }
+.dw-contrib-cell.l1 { background: #0e4429; }
+.dw-contrib-cell.l2 { background: #006d32; }
+.dw-contrib-cell.l3 { background: #26a641; }
+.dw-contrib-cell.l4 { background: #39d353; }
+
+/* Arrastar widgets na barra: o original fica apagado, um "fantasma" segue o ponteiro e uma marca mostra onde encaixa. */
+.taskbar-live .taskbar-bar-widget[data-dragging], .edit-bar .taskbar-bar-widget[data-dragging] { opacity: .28; }
+.taskbar-live .taskbar-bar-ghost, .edit-bar .taskbar-bar-ghost {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  opacity: .94;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px #000000a8);
+  user-select: none;
+}
+.taskbar-live .taskbar-bar-ghost > .taskbar-bar-widget, .edit-bar .taskbar-bar-ghost > .taskbar-bar-widget { pointer-events: none; transform: scale(1.03); }
+.taskbar-live .taskbar-bar-drop, .edit-bar .taskbar-bar-drop {
+  position: absolute;
+  z-index: 7;
+  border-radius: 2px;
+  background: var(--signal, #3f87e6);
+  box-shadow: 0 0 8px var(--signal, #3f87e6);
+  pointer-events: none;
+}
+.taskbar-live .taskbar-bar-widget, .edit-bar .taskbar-bar-widget { user-select: none; -webkit-user-select: none; }
+.taskbar-live .taskbar-bar-widget img, .edit-bar .taskbar-bar-widget img { -webkit-user-drag: none; pointer-events: none; }
+
+/* Modo de edição: o widget escolhido na faixa da barra ganha o mesmo contorno dos cartões da área. */
+.edit-bar .taskbar-bar-widget[data-edit-selected] { outline: 2px solid #e2bd83; outline-offset: -2px; box-shadow: 0 0 0 4px #e2bd8340; }
+.edit-bar .taskbar-bar-drop { background: #e2bd83; box-shadow: 0 0 8px #e2bd83; }

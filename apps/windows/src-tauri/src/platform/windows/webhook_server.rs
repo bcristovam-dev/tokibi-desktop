@@ -71,6 +71,16 @@ pub(crate) trait WebhookCommandSink: Send + Sync + 'static {
     /// Alterna a página ativa do Hub para um ID configurado existente (`POST /api/goto/<page>`).
     fn apply_goto(&self, page_id: &str) -> Result<String, &'static str>;
 
+    /// Registra um toque na tela do aparelho (`POST /api/touch`); `true` quando cancelou uma contagem.
+    fn apply_touch(&self) -> Result<bool, &'static str> {
+        Ok(false)
+    }
+
+    /// Trava ou destrava a página atual contra trocas automáticas (`POST /api/hold`).
+    fn apply_page_hold(&self) -> Result<Option<i64>, &'static str> {
+        Err("page_hold_unavailable")
+    }
+
     /// Aciona de forma segura um atalho cadastrado apenas por `shortcut_id` (`POST /api/shortcut/<id>`), sem expor comandos locais.
     fn apply_shortcut(&self, shortcut_id: &str) -> Result<String, &'static str>;
 
@@ -1467,11 +1477,16 @@ impl WebhookServerHandle {
                         );
                     }
                     Err(code) => {
-                        self.record_outcome(false, "Atalho desconhecido em /api/shortcut", code);
+                        let (status, reason, detail) = if code == "power_opt_in_required" {
+                            (403, "Forbidden", "Controles de energia desmarcados no Painel")
+                        } else {
+                            (404, "Not Found", "Atalho desconhecido em /api/shortcut")
+                        };
+                        self.record_outcome(false, detail, code);
                         let _ = write_json_response(
                             io,
-                            404,
-                            "Not Found",
+                            status,
+                            reason,
                             &json!({ "ok": false, "error": code }),
                             None,
                             cors_origin,
@@ -1666,11 +1681,16 @@ impl WebhookServerHandle {
                         );
                     }
                     Err(code) => {
+                        let (status, reason) = if code == "power_opt_in_required" {
+                            (403, "Forbidden")
+                        } else {
+                            (400, "Bad Request")
+                        };
                         self.record_outcome(false, "Erro em /api/power/plan", code);
                         let _ = write_json_response(
                             io,
-                            400,
-                            "Bad Request",
+                            status,
+                            reason,
                             &json!({ "ok": false, "error": code }),
                             None,
                             cors_origin,
@@ -1713,6 +1733,63 @@ impl WebhookServerHandle {
                             400,
                             "Bad Request",
                             &json!({ "ok": false, "error": "deck_payload_invalid" }),
+                            None,
+                            cors_origin,
+                        );
+                    }
+                }
+                return;
+            }
+            if path == "/api/touch" {
+                match self.sink.apply_touch() {
+                    Ok(cancelled) => {
+                        if cancelled {
+                            self.notify_state_changed();
+                        }
+                        let _ = write_json_response(
+                            io,
+                            200,
+                            "OK",
+                            &json!({ "ok": true, "cancelled": cancelled }),
+                            None,
+                            cors_origin,
+                        );
+                    }
+                    Err(code) => {
+                        self.record_outcome(false, "Erro em /api/touch", code);
+                        let _ = write_json_response(
+                            io,
+                            500,
+                            "Internal Server Error",
+                            &json!({ "ok": false, "error": code }),
+                            None,
+                            cors_origin,
+                        );
+                    }
+                }
+                return;
+            }
+            if path == "/api/hold" {
+                match self.sink.apply_page_hold() {
+                    Ok(held_seconds) => {
+                        self.notify_state_changed();
+                        self.record_outcome(true, "POST /api/hold", "");
+                        let _ = write_json_response(
+                            io,
+                            200,
+                            "OK",
+                            &json!({ "ok": true, "holdRemainingSec": held_seconds }),
+                            None,
+                            cors_origin,
+                        );
+                    }
+                    Err(code) => {
+                        self.record_outcome(false, "Erro em /api/hold", code);
+                        let _ = write_json_response(
+                            io,
+                            500,
+                            "Internal Server Error",
+                            &json!({ "ok": false, "error": code }),
                             None,
                             cors_origin,
                         );
@@ -1959,6 +2036,8 @@ impl WebhookServerHandle {
             || path == "/api/power/plan"
             || path == "/api/deck"
             || path == "/api/companion/interact"
+            || path == "/api/touch"
+            || path == "/api/hold"
             || path == "/api/rules/pause"
             || path == "/api/weather/refresh"
             || path == "/api/weather/search"

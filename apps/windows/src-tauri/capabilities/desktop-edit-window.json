@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-edit-window",
+  "description": "A janela do modo de edição da área de trabalho recebe o estado da janela principal e devolve as mudanças feitas nos widgets.",
+  "windows": ["tokibi-edit"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:window:allow-close",
+    "allow-desktop-edit-surface"
+  ]
+}

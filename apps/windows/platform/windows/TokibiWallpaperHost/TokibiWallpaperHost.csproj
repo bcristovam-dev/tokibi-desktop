@@ -16,10 +16,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <Content Include="wallpaper.html" TargetPath="WallpaperSite/wallpaper.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/public/scenes/sanctuary.jpg" Link="WallpaperSite/scenes/sanctuary.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/public/scenes/sanctuary-qhd.jpg" Link="WallpaperSite/scenes/sanctuary-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/public/scenes/cloister.jpg" Link="WallpaperSite/scenes/cloister.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/public/scenes/cloister-qhd.jpg" Link="WallpaperSite/scenes/cloister-qhd.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/scene-motion.js" Link="WallpaperSite/scenes/scene-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/lagoon-motion.js" Link="WallpaperSite/scenes/lagoon-motion.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/lagoon-sea.js" Link="WallpaperSite/scenes/lagoon-sea.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -38,8 +34,6 @@
     <Content Include="../../../frontend/src/assets/sao-paulo-lago.png" Link="WallpaperSite/scenes/assets/sao-paulo-lago.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/assets/lagoon-*.png" Link="WallpaperSite/scenes/assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../../frontend/src/reactive-terrain.js" Link="WallpaperSite/scenes/reactive-terrain.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/src/assets/sanctuary-stone.jpg" Link="WallpaperSite/scenes/assets/sanctuary-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../../frontend/src/assets/cloister-stone.jpg" Link="WallpaperSite/scenes/assets/cloister-stone.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">

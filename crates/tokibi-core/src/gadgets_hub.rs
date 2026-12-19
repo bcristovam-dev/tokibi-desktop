@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use tokibi_contracts::gadgets_hub::{
+    GadgetsBoardPageV1,
     GadgetsAiConfigV1, GadgetsCompanionModeV1, GadgetsCompanionSyncConfigV1,
     GadgetsConnectionConfigV1, GadgetsDeviceBridgesStatusV1, GadgetsDisplayConfigV1,
     GadgetsGeneralConfigV1, GadgetsHubSnapshotV1, GadgetsLiveCompanionAnimV1, GadgetsLiveSignalsV1,
@@ -8,9 +9,13 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsPingConfigV1, GadgetsRuleActionKindV1, GadgetsRuleV1, GadgetsShortcutActionV1,
     GadgetsShortcutV1, GadgetsSystemTelemetryV1, GadgetsWeatherConfigV1,
     GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetDependencyStatusV1,
-    GadgetsWidgetPlacementV1, GADGETS_GRID_COLS, GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID,
+    GadgetsWidgetPlacementV1, GADGETS_BOARD_COLS, GADGETS_BOARD_ROWS, GADGETS_GRID_COLS,
+    GADGETS_GRID_ROWS, GADGETS_HUB_CONTRACT_ID, GADGETS_MAX_BOARD_WIDGETS,
     GADGETS_HUB_SCHEMA_VERSION, GADGETS_MAX_PAGES, GADGETS_MAX_RULES, GADGETS_MAX_RUNTIME_ITEMS,
     GADGETS_MAX_SHORTCUTS, GADGETS_MAX_WIDGETS_PER_PAGE, GADGETS_TELEMETRY_HISTORY_LEN,
+};
+use crate::gadgets_paging::{
+    PagingOutcome, PagingRule, PagingSettings, PagingState, PendingSwitch,
 };
 use crate::weather::{
     forecast_model_to_str, parse_forecast_model, parse_temperature_unit, temperature_unit_to_str,
@@ -561,6 +566,59 @@ pub fn sanitize_plain_text(raw: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Indica se o caractere abre um emoji (figuras, símbolos e setas decorativas).
+fn is_emoji_start(ch: char) -> bool {
+    // Faixas dos emojis em figura; setas, ©, ® e ™ ficam de fora porque aparecem em nomes comuns.
+    matches!(ch as u32, 0x1F300..=0x1FAFF | 0x2600..=0x27BF | 0x2B50 | 0x2B55 | 0x2300..=0x23FF)
+}
+
+/// Separa o emoji do começo de um nome ("🎮 Steam" vira "🎮" e "Steam").
+///
+/// Aceita o emoji com variação (`U+FE0F`), tom de pele e junções (`U+200D`). Quando o nome é só o emoji,
+/// devolve o nome inteiro para não deixar a página sem nome.
+///
+/// # Parâmetros
+/// - `name`: nome digitado pelo usuário (entrada).
+///
+/// # Retorno
+/// Dupla (emoji, nome sem o emoji); o emoji vem vazio quando o nome não começa com um.
+#[must_use]
+pub fn split_leading_emoji(name: &str) -> (String, String) {
+    let trimmed = name.trim();
+    let mut chars = trimmed.char_indices().peekable();
+    let Some((_, first)) = chars.next() else {
+        return (String::new(), String::new());
+    };
+    if !is_emoji_start(first) {
+        return (String::new(), trimmed.to_owned());
+    }
+    let mut end = first.len_utf8();
+    // Loop sobre as marcas que continuam o mesmo emoji (variação, tom de pele, junção com outro emoji).
+    while let Some(&(at, next)) = chars.peek() {
+        let joins = matches!(next as u32, 0xFE0F | 0x20E3 | 0x1F3FB..=0x1F3FF);
+        if joins {
+            end = at + next.len_utf8();
+            chars.next();
+        } else if next == '\u{200D}' {
+            chars.next();
+            match chars.peek() {
+                Some(&(after, mate)) if is_emoji_start(mate) => {
+                    end = after + mate.len_utf8();
+                    chars.next();
+                }
+                _ => break,
+            }
+        } else {
+            break;
+        }
+    }
+    let rest = trimmed[end..].trim().to_owned();
+    if rest.is_empty() {
+        return (String::new(), trimmed.to_owned());
+    }
+    (trimmed[..end].to_owned(), rest)
+}
+
 /// Quantidade máxima de chaves de configuração por widget persistido na grade.
 pub const GADGETS_MAX_WIDGET_OPTIONS: usize = 24;
 /// Limite máximo de caracteres por valor de opção de widget (`lines`, `textarea`, `zones`, `widgets`).
@@ -858,6 +916,56 @@ pub fn widgets_overlap(a: &GadgetsWidgetPlacementV1, b: &GadgetsWidgetPlacementV
         && ay2 > u16::from(b.row)
 }
 
+/// Valida o layout próprio da placa: grade `4×3`, tipos do catálogo, IDs únicos e sem sobreposição.
+///
+/// # Parâmetros
+/// - `widgets`: blocos posicionados para a placa (entrada; pode ser vazio).
+///
+/// # Retorno
+/// Blocos sanitizados ou código estável de erro (`board_widget_overlap`, `board_widget_out_of_bounds`, etc.).
+pub fn validate_board_widgets(
+    widgets: &[GadgetsWidgetPlacementV1],
+) -> Result<Vec<GadgetsWidgetPlacementV1>, &'static str> {
+    if widgets.len() > GADGETS_MAX_BOARD_WIDGETS {
+        return Err("too_many_board_widgets");
+    }
+    let mut clean: Vec<GadgetsWidgetPlacementV1> = Vec::with_capacity(widgets.len());
+    let mut seen_ids = BTreeSet::new();
+    // Os tamanhos mínimos do catálogo valem só para a grade do celular, não para a da placa.
+    for w in widgets {
+        if lookup_widget_meta(&w.widget_type).is_none() {
+            return Err("unknown_widget_type");
+        }
+        if w.w == 0
+            || w.h == 0
+            || u16::from(w.col) + u16::from(w.w) > u16::from(GADGETS_BOARD_COLS)
+            || u16::from(w.row) + u16::from(w.h) > u16::from(GADGETS_BOARD_ROWS)
+        {
+            return Err("board_widget_out_of_bounds");
+        }
+        let wid = sanitize_plain_text(&w.id, 32);
+        if wid.is_empty() || !seen_ids.insert(wid.clone()) {
+            return Err("invalid_or_duplicate_board_widget_id");
+        }
+        let sanitized = GadgetsWidgetPlacementV1 {
+            id: wid,
+            widget_type: w.widget_type.clone(),
+            title: sanitize_plain_text(&w.title, 48),
+            sub: sanitize_plain_text(&w.sub, 64),
+            col: w.col,
+            row: w.row,
+            w: w.w,
+            h: w.h,
+            options: sanitize_widget_options(&w.options),
+        };
+        if clean.iter().any(|prev| widgets_overlap(&sanitized, prev)) {
+            return Err("board_widget_overlap");
+        }
+        clean.push(sanitized);
+    }
+    Ok(clean)
+}
+
 /// Valida e normaliza uma única página da grade `12×6`, rejeitando colisão ou tipo fora do catálogo.
 ///
 /// # Parâmetros
@@ -870,11 +978,17 @@ pub fn validate_page(page: &GadgetsPageV1) -> Result<GadgetsPageV1, &'static str
         return Err("too_many_widgets_in_page");
     }
     let clean_id = slugify_shortcut_id(&page.id, &[]);
-    let clean_name = sanitize_plain_text(&page.name, 48);
-    if clean_name.is_empty() {
+    let typed_name = sanitize_plain_text(&page.name, 48);
+    if typed_name.is_empty() {
         return Err("empty_page_name");
     }
-    let clean_icon = sanitize_plain_text(&page.icon, 8);
+    // Emoji digitado no começo do nome vira o ícone da página, sem aparecer duas vezes.
+    let (typed_icon, clean_name) = split_leading_emoji(&typed_name);
+    let clean_icon = if typed_icon.is_empty() {
+        sanitize_plain_text(&page.icon, 8)
+    } else {
+        typed_icon
+    };
     let idle_return = match page.idle_return.as_str() {
         "default" | "30" | "180" | "never" => page.idle_return.clone(),
         _ => "default".to_owned(),
@@ -933,6 +1047,7 @@ pub fn validate_page(page: &GadgetsPageV1) -> Result<GadgetsPageV1, &'static str
         idle_return,
         companion_mode: page.companion_mode,
         widgets: clean_widgets,
+        board_widgets: validate_board_widgets(&page.board_widgets)?,
     })
 }
 
@@ -1058,13 +1173,80 @@ pub fn validate_and_normalize_config(
     clean_general.ai = sanitize_gadgets_ai_config(&clean_general.ai);
     clean_general.devices.truncate(8);
 
+    let board_pages = validate_board_pages(&config.board_pages, &mut clean_pages)?;
+
     Ok(GadgetsPersistedConfigV1 {
         schema_version: GADGETS_HUB_SCHEMA_VERSION,
+        board_pages,
         pages: clean_pages,
         shortcuts: clean_shortcuts,
         rules: clean_rules,
         general: clean_general,
     })
+}
+
+/// Máximo de páginas próprias da placa.
+pub const GADGETS_MAX_BOARD_PAGES: usize = 12;
+
+/// Valida as páginas da placa. Layouts antigos, guardados dentro das páginas do celular,
+/// são movidos para cá na primeira leitura.
+///
+/// # Parâmetros
+/// - `raw`: páginas da placa recebidas (entrada).
+/// - `pages`: páginas do celular já validadas; perdem o layout antigo da placa (entrada/saída).
+fn validate_board_pages(
+    raw: &[GadgetsBoardPageV1],
+    pages: &mut [GadgetsPageV1],
+) -> Result<Vec<GadgetsBoardPageV1>, &'static str> {
+    let mut source = raw.to_vec();
+    if source.is_empty() {
+        source = pages
+            .iter()
+            .filter(|p| !p.board_widgets.is_empty())
+            .take(GADGETS_MAX_BOARD_PAGES)
+            .map(|p| GadgetsBoardPageV1 {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                // O ícone do celular acompanha a página que vira própria da placa ("◻" é o marcador de "sem ícone").
+                icon: if p.icon == "◻" { String::new() } else { p.icon.clone() },
+                board_widgets: p.board_widgets.clone(),
+            })
+            .collect();
+    }
+    for page in pages.iter_mut() {
+        page.board_widgets.clear();
+    }
+    if source.len() > GADGETS_MAX_BOARD_PAGES {
+        return Err("too_many_board_pages");
+    }
+    let mut seen = BTreeSet::new();
+    let mut clean = Vec::with_capacity(source.len());
+    // Cada página da placa precisa de identificador único e blocos dentro da grade.
+    for page in &source {
+        let id = sanitize_plain_text(&page.id, 48);
+        if id.is_empty() || !seen.insert(id.clone()) {
+            return Err("invalid_or_duplicate_board_page_id");
+        }
+        let typed = sanitize_plain_text(&page.name, 48);
+        // Emoji digitado no começo do nome vira o ícone da página.
+        let (typed_icon, name) = split_leading_emoji(&typed);
+        let icon = if typed_icon.is_empty() {
+            sanitize_plain_text(&page.icon, 8)
+        } else {
+            typed_icon
+        };
+        clean.push(GadgetsBoardPageV1 {
+            id,
+            name: if name.is_empty() {
+                "Página".to_owned()
+            } else {
+                name
+            },
+            icon,
+            board_widgets: validate_board_widgets(&page.board_widgets)?,
+        });
+    }
+    Ok(clean)
 }
 
 /// Normaliza preferências de Aparência global, Tela e Mudança de página mantendo compatibilidade segura.
@@ -2090,6 +2272,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Anchored,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("w1", "clock", "Relógio", "Tokibi PC · São Paulo", 0, 0, 6, 4),
                 w("w2", "media", "Tocando agora", "Sessão Mídia / WebView2", 6, 0, 6, 4),
@@ -2106,6 +2289,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![w("q1", "quotas", "Cotas de IA", "Codex + Antigravity", 0, 0, 12, 6)],
         },
         GadgetsPageV1 {
@@ -2115,6 +2299,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("a1", "sessions", "Sessões de IA", "Antigravity · Codex", 0, 0, 7, 6),
                 w("a2", "github", "GitHub", "Revisões & PRs", 7, 0, 5, 6),
@@ -2127,6 +2312,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("s1", "chart", "Processador", "Telemetria CPU (Onda 2)", 0, 0, 6, 3),
                 w("s2", "chart", "Placa de vídeo", "Telemetria GPU (Onda 2)", 6, 0, 6, 3),
@@ -2141,6 +2327,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![w("p1", "processes", "Processos", "Monitor local (Opt-in)", 0, 0, 12, 6)],
         },
         GadgetsPageV1 {
@@ -2150,6 +2337,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![w("k1", "shortcuts", "Grade de atalhos", "4×3 teclas glass", 0, 0, 12, 6)],
         },
         GadgetsPageV1 {
@@ -2159,6 +2347,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("m1", "media", "Tocando agora", "Mídia PC", 0, 0, 8, 6),
                 w("m2", "clock", "Relógio", "Compacto 4×2", 8, 0, 4, 2),
@@ -2172,6 +2361,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Hidden,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("c1", "calendar", "Este mês", "Calendário mensal", 0, 0, 5, 4),
                 w("c2", "agenda", "Agenda", "Calendários locais", 0, 4, 5, 2),
@@ -2185,6 +2375,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: false,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Corner,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("f1", "pomodoro", "Pomodoro", "Motor Real Foco", 0, 0, 5, 6),
                 w("f2", "checklist", "Lista de tarefas", "Ritual Diário Real", 5, 0, 7, 4),
@@ -2198,6 +2389,7 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
             shown: true,
             idle_return: "default".to_owned(),
             companion_mode: GadgetsCompanionModeV1::Anchored,
+            board_widgets: Vec::new(),
             widgets: vec![
                 w("e1", "clock", "Relógio", "Compacto 480×320", 0, 0, 6, 3),
                 w("e2", "pomodoro", "Pomodoro", "Foco ativo", 6, 0, 6, 3),
@@ -2317,7 +2509,15 @@ pub fn default_gadgets_config() -> GadgetsPersistedConfigV1 {
         shortcuts,
         rules,
         general,
+        board_pages: Vec::new(),
     }
+}
+
+/// Instante UNIX atual em segundos, usado para marcar toques e navegações manuais.
+fn unix_now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// Motor puro e determinístico do módulo `Tokibi Gadgets · Configurador do Hub`.
@@ -2335,6 +2535,8 @@ pub struct GadgetsHubEngine {
     webhooks: Vec<GadgetsWebhookValueV1>,
     /// Notificações recentes locais para o widget `inbox`.
     notifications: Vec<GadgetsNotificationItemV1>,
+    /// Memória da troca automática de páginas e do bloqueio manual.
+    paging: PagingState,
 }
 
 impl GadgetsHubEngine {
@@ -2368,6 +2570,7 @@ impl GadgetsHubEngine {
                 },
             ],
             notifications: Vec::new(),
+            paging: PagingState::default(),
         }
     }
 
@@ -2449,8 +2652,101 @@ impl GadgetsHubEngine {
             })
             .map(|p| p.id.clone())
             .ok_or("unknown_page_id")?;
+        // Navegação feita pela pessoa: conta como toque e prevalece sobre as regras.
+        if target == self.active_page_id {
+            self.paging.note_interaction(unix_now_seconds());
+        } else {
+            self.paging.note_manual_change(unix_now_seconds());
+        }
         self.active_page_id = target.clone();
         Ok(target)
+    }
+
+    /// Registra um toque na tela do aparelho.
+    ///
+    /// # Parâmetros
+    /// - `now_epoch`: instante UNIX atual em segundos (entrada).
+    ///
+    /// # Retorno
+    /// `true` quando o toque cancelou uma contagem regressiva.
+    pub fn note_device_interaction(&mut self, now_epoch: i64) -> bool {
+        self.paging.note_interaction(now_epoch)
+    }
+
+    /// Trava ou destrava a página atual contra trocas automáticas.
+    ///
+    /// # Parâmetros
+    /// - `now_epoch`: instante UNIX atual em segundos (entrada).
+    ///
+    /// # Retorno
+    /// Segundos de bloqueio quando travou, ou `None` quando destravou ou o recurso está desativado.
+    pub fn toggle_page_hold(&mut self, now_epoch: i64) -> Option<i64> {
+        self.paging
+            .toggle_hold(now_epoch, u32::from(self.config.general.display.hold_max_min))
+    }
+
+    /// Segundos restantes do bloqueio manual da página.
+    pub fn page_hold_remaining(&self, now_epoch: i64) -> Option<i64> {
+        self.paging.hold_remaining(now_epoch)
+    }
+
+    /// Troca de página aguardando o fim da contagem regressiva.
+    pub fn pending_page_switch(&self) -> Option<&PendingSwitch> {
+        self.paging.pending()
+    }
+
+    /// Aplica as regras "ir para página" ativas e o retorno automático à página inicial.
+    ///
+    /// # Parâmetros
+    /// - `now_epoch`: instante UNIX atual em segundos (entrada).
+    ///
+    /// # Retorno
+    /// `true` quando a página, a contagem ou o bloqueio mudaram e os aparelhos devem ser avisados.
+    pub fn tick_paging(&mut self, now_epoch: i64) -> bool {
+        let display = &self.config.general.display;
+        let settings = PagingSettings {
+            home_page: display.home_page.clone(),
+            idle_return_sec: display.idle_return_sec,
+            switch_countdown_sec: display.switch_countdown_sec,
+            touch_grace_sec: u32::from(display.touch_grace_sec),
+            min_dwell_sec: u32::from(display.min_dwell_sec),
+        };
+        // Só entram regras ativas cuja página de destino existe e está visível.
+        let rules: Vec<PagingRule> = self
+            .config
+            .rules
+            .iter()
+            .filter(|r| r.enabled && r.then == GadgetsRuleActionKindV1::Goto)
+            .filter(|r| self.active_rule_ids.contains(&r.id))
+            .filter(|r| self.config.pages.iter().any(|p| p.id == r.page_id && p.shown))
+            .map(|r| PagingRule {
+                id: r.id.clone(),
+                page_id: r.page_id.clone(),
+                priority: r.priority,
+                countdown_sec: r.countdown_sec,
+                while_active: r.while_active,
+                cooldown_min: r.cooldown_min,
+            })
+            .collect();
+        let idle_return = self
+            .config
+            .pages
+            .iter()
+            .find(|p| p.id == self.active_page_id)
+            .map_or("default", |p| p.idle_return.as_str());
+        match self
+            .paging
+            .tick(now_epoch, &settings, &self.active_page_id, idle_return, &rules)
+        {
+            PagingOutcome::Unchanged => false,
+            PagingOutcome::StatusChanged => true,
+            PagingOutcome::Switch(page_id) => {
+                if self.config.pages.iter().any(|p| p.id == page_id) {
+                    self.active_page_id = page_id;
+                }
+                true
+            }
+        }
     }
 
     /// Remove automaticamente registros push cuja janela `?ttl=` tenha expirado.
@@ -2688,6 +2984,17 @@ impl GadgetsHubEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_da_placa_e_validado_na_grade_4x3() {
+        let mut page = default_gadgets_config().pages[0].clone();
+        let mut block = page.widgets[0].clone();
+        (block.col, block.row, block.w, block.h) = (0, 0, 2, 2);
+        page.board_widgets = vec![block.clone()];
+        assert_eq!(validate_page(&page).map(|p| p.board_widgets.len()), Ok(1));
+        page.board_widgets[0].col = 3;
+        assert_eq!(validate_page(&page), Err("board_widget_out_of_bounds"));
+    }
 
     #[test]
     fn catalogo_e_modelos_oficiais_preservam_contagem_exata() {
@@ -3250,4 +3557,46 @@ mod tests {
         let playtimes = parse_steam_localconfig_playtimes(local_vdf);
         assert_eq!(playtimes.get(&367520), Some(&(2550, 1_733_500_500)));
     }
+
+    #[test]
+    fn emoji_no_nome_da_pagina_da_placa_vira_icone_ao_salvar() {
+        let mut cfg = default_gadgets_config();
+        let page = |id: &str, name: &str, icon: &str| GadgetsBoardPageV1 {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            icon: icon.to_owned(),
+            board_widgets: Vec::new(),
+        };
+        cfg.board_pages = vec![page("a", "🎮 Steam", ""), page("b", "Jogos", "🏠"), page("c", "Sem", "")];
+        let saved = validate_and_normalize_config(cfg).expect("validação");
+        let got: Vec<(&str, &str)> = saved.board_pages.iter().map(|p| (p.icon.as_str(), p.name.as_str())).collect();
+        assert_eq!(got, vec![("🎮", "Steam"), ("🏠", "Jogos"), ("", "Sem")]);
+        // Salvar de novo não muda nada.
+        let again = validate_and_normalize_config(saved.clone()).expect("releitura");
+        assert_eq!(again.board_pages, saved.board_pages);
+    }
+
+    #[test]
+    fn layout_antigo_da_placa_vira_pagina_propria_uma_unica_vez() {
+        let mut cfg = default_gadgets_config();
+        let mut block = cfg.pages[0].widgets[0].clone();
+        (block.col, block.row, block.w, block.h) = (0, 0, 2, 1);
+        cfg.pages[0].board_widgets = vec![block];
+        let migrated = validate_and_normalize_config(cfg).expect("migração");
+        assert_eq!(migrated.board_pages.len(), 1);
+        assert_eq!(migrated.board_pages[0].id, migrated.pages[0].id);
+        assert_eq!(migrated.board_pages[0].board_widgets.len(), 1);
+        assert!(migrated.pages.iter().all(|p| p.board_widgets.is_empty()));
+        let again = validate_and_normalize_config(migrated.clone()).expect("releitura");
+        assert_eq!(again.board_pages, migrated.board_pages);
+
+        let mut repeated = again;
+        let copy = repeated.board_pages[0].clone();
+        repeated.board_pages.push(copy);
+        assert_eq!(
+            validate_and_normalize_config(repeated),
+            Err("invalid_or_duplicate_board_page_id")
+        );
+    }
+
 }

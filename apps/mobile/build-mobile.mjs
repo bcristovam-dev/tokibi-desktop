@@ -142,7 +142,12 @@ function buildMobileBundle() {
     readFileSync(WINDOWS_CAL_WX_CSS, "utf8"),
     readFileSync(WINDOWS_AI_QUOTAS_CSS, "utf8"),
   ].join("\n\n");
-  writeFileSync(path.join(DIST_DIR, "mobile.css"), mergedMobileCss);
+  // Todo tamanho de texto passa a acompanhar `--lp-fs` (controle `Tamanho da fonte`); `1` mantém o original.
+  const scalableMobileCss = mergedMobileCss.replace(
+    /(font-size:\s*)((?:clamp|min|max)\([^;{}]*\)|[\d.]+(?:px|cqh|cqw))(?=\s*(?:!important)?\s*[;}])/g,
+    "$1calc($2 * var(--lp-fs, 1))",
+  );
+  writeFileSync(path.join(DIST_DIR, "mobile.css"), scalableMobileCss);
   copyFileSync(path.join(SRC_DIR, "manifest.webmanifest"), path.join(DIST_DIR, "manifest.webmanifest"));
   copyFileSync(path.join(SRC_DIR, "sw.js"), path.join(DIST_DIR, "sw.js"));
   writeFileSync(path.join(DIST_DIR, "tokibi-icon-192.png"), renderTokibiPwaIconPng(192));

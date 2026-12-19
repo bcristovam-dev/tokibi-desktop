@@ -1,0 +1,342 @@
+/* Telas da aba Área de Trabalho (Barra, Widgets na área, Galeria), no desenho aprovado em "Telas do app" do mockup. */
+
+/* Sem a foto grande no topo: a prévia da barra agora fica dentro de "Widgets na barra", como no mockup (mesmo recurso da aba Rotinas). */
+.main-frame:has(.desktop-scene[data-active-view="taskbar"]) { grid-template-rows: 52px 52px minmax(0, 1fr); }
+.desktop-scene[data-active-view="taskbar"] { display: none; }
+
+/* ---------- Cabeçalho e sub-abas ---------- */
+#view-taskbar { gap: 18px; }
+#view-taskbar .module-page-heading h2 { font-size: 28px; letter-spacing: -.03em; }
+#view-taskbar .taskbar-heading-actions { gap: 10px; }
+#view-taskbar .toggle-row.module-option-row.taskbar-pet-option {
+  min-height: 0;
+  padding: 8px 12px;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #141417;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+#view-taskbar .taskbar-heading-actions .taskbar-route-link {
+  min-height: 0;
+  padding: 10px 15px;
+  border-color: #71573b;
+  border-radius: 11px;
+  background: #2a2218;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.area-subnav {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #232327;
+  border-radius: 12px;
+  background: #111113;
+}
+.area-subnav button { padding: 8px 16px; border: 0; border-radius: 9px; font-size: 13px; font-weight: 550; }
+.area-subnav button[aria-current] { border: 0; background: #222226; box-shadow: inset 0 0 0 1px #34343a; color: var(--text); }
+
+/* ---------- Painéis ---------- */
+.area-pane > .surface, .area-pane .area-panel {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.area-pane > .surface .taskbar-style-heading { align-items: flex-start; gap: 16px; }
+.area-pane > .surface .taskbar-style-heading h3 { font-size: 17px; letter-spacing: -.02em; }
+.area-pane > .surface .taskbar-style-heading p { margin: 0; font-size: 12.5px; line-height: 1.45; }
+.selected-style { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
+.selected-style::before { content: none; }
+.selected-style strong { color: var(--text); }
+
+/* Barra de tarefas: uma coluna só; Preferências do Windows por último. */
+.area-pane[data-area-pane="bar"] { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.area-pane[data-area-pane="bar"] > :is(.taskbar-options, .area-bar-widgets, .taskbar-windows-panel) { grid-column: 1; grid-row: auto; }
+
+/* ---------- Botões ---------- */
+.area-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border: 1px solid #34343a;
+  border-radius: 11px;
+  background: #1a1a1e;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.area-btn:hover { border-color: #5a5a63; }
+.area-btn-primary { border-color: #71573b; background: #2a2218; color: var(--accent); }
+.area-btn-primary:hover { border-color: var(--accent); }
+.area-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Acabamento: três cartões com a barra ---------- */
+.taskbar-style-grid { gap: 14px; }
+.taskbar-style-option { position: relative; gap: 10px; padding: 10px; border-color: var(--line); border-radius: 14px; background: #141417; }
+.taskbar-style-option:hover { border-color: #5a4a35; background: #141417; }
+.taskbar-style-option[aria-pressed="true"] { border-color: #71573b; background: #141417; box-shadow: inset 0 0 0 1px #71573b66; }
+.taskbar-style-preview { min-height: 0; height: 74px; border: 0; border-radius: 10px; }
+.taskbar-style-preview > .taskbar-preview { --bar-unit: clamp(.3px, .145cqw, .7px); }
+.taskbar-style-copy strong { font-size: 13.5px; }
+.taskbar-style-copy small { margin-top: 0; font-size: 11.5px; }
+/* "Em uso" vira só o sinal de confirmado, no canto do cartão. */
+.taskbar-style-selected { position: absolute; right: 14px; bottom: 14px; margin: 0; font-size: 0; }
+.taskbar-style-selected .material-icon { width: 17px; height: 17px; }
+
+.taskbar-layout-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 26px; margin: 0; padding: 0; border-top: 0; }
+#view-taskbar .segment-control-block:nth-child(2) { justify-self: auto; }
+.segment-control-block legend { margin: 0 0 7px; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.area-pane .segmented-control { flex-wrap: nowrap; gap: 0; padding: 0; overflow: hidden; border-radius: 10px; background: #111113; }
+.area-pane .segment-option { min-height: 0; padding: 8px 14px; border: 0; border-radius: 0; color: #c9c6bf; font-size: 12px; }
+.area-pane .segment-option + .segment-option { border-left: 1px solid var(--line); }
+.area-pane .segment-option[aria-pressed="true"] { background: #2a2218; box-shadow: inset 0 0 0 1px #71573b; color: var(--accent); }
+
+/* ---------- Widgets na barra ---------- */
+.taskbar-style-heading > .area-bar-actions { display: flex; flex-wrap: nowrap; gap: 8px; }
+.area-bar-strip {
+  position: relative;
+  display: grid;
+  height: 122px;
+  align-items: end;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #123c42 center 54% / cover no-repeat;
+  container-type: inline-size;
+}
+.area-bar-strip > .taskbar-preview { --bar-unit: clamp(.5px, .074cqw, .9px); margin: 0 14px 14px; }
+.area-bar-meter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; }
+.area-bar-meter strong { color: var(--text); font-weight: 700; }
+.area-bar-track { position: relative; height: 6px; overflow: hidden; border-radius: 4px; background: #26262b; }
+.area-bar-track > i { position: absolute; inset: 0 auto 0 0; width: var(--fill, 0%); border-radius: 4px; background: var(--accent); }
+
+.area-bar-list { gap: 8px; }
+.area-bar-row {
+  grid-template-columns: 22px 40px minmax(0, 1fr) auto 44px 30px;
+  gap: 14px;
+  padding: 10px 14px 10px 10px;
+  border-color: #232327;
+  border-radius: 14px;
+  background: #141417;
+}
+.area-bar-row[data-open] { border-color: #71573b; box-shadow: 0 0 0 1px #71573b66; }
+.area-bar-row[data-off] > :not(.area-bar-switch):not(.area-bar-trash):not(.area-bar-grip) { opacity: .55; }
+.area-bar-row[data-off] { opacity: 1; }
+.area-bar-row.is-dragging { position: relative; z-index: 2; border-color: #71573b; background: #1a1a1f; box-shadow: 0 18px 40px #000a; transform: translateY(-3px) scale(1.01); }
+.area-bar-insert { height: 3px; margin: -4px 8px; border-radius: 3px; background: var(--accent); list-style: none; }
+
+.area-bar-grip, .area-bar-trash, .area-bar-switch { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.area-bar-grip { display: grid; width: 22px; height: 30px; place-items: center; color: #6c6a72; cursor: grab; touch-action: none; }
+.area-bar-grip:hover { color: var(--muted); }
+.area-bar-grip:focus-visible, .area-bar-trash:focus-visible, .area-bar-switch:focus-visible, .area-bar-size:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.area-bar-grip svg { width: 18px; height: 18px; fill: currentColor; }
+.area-bar-icon { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #2f2f35; border-radius: 12px; background: #1e1e23; color: #e9e6df; }
+.area-bar-icon svg { width: 20px; height: 20px; fill: currentColor; }
+.area-bar-row-title { gap: 0; }
+.area-bar-row-title strong { font-size: 13.5px; font-weight: 600; }
+.area-bar-row-title small { overflow: visible; color: #a8a5ad; font-size: 11.5px; text-overflow: clip; white-space: normal; }
+.area-bar-row-title > .area-bar-configure {
+  min-height: 0;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid #34343a;
+  border-radius: 9px;
+  background: #1a1a1e;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.area-bar-sizes { display: flex; gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.area-bar-size { padding: 6px 10px; border: 0; background: none; color: #a8a5ad; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; }
+.area-bar-size + .area-bar-size { border-left: 1px solid var(--line); }
+.area-bar-size[aria-pressed="true"] { background: #2a2218; color: var(--accent); }
+.area-bar-size:disabled { cursor: default; opacity: .3; }
+.area-bar-size:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text); }
+
+.area-bar-switch { position: relative; width: 34px; height: 20px; border-radius: 999px; background: #3a3a40; }
+.area-bar-switch::after { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #d7d3cb; content: ""; transition: left 120ms ease; }
+.area-bar-switch[aria-checked="true"] { background: #c7a15e; }
+.area-bar-switch[aria-checked="true"]::after { left: 17px; background: #1b1409; }
+.area-bar-trash { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 8px; color: #8f8c95; }
+.area-bar-trash:hover { background: #ffffff0d; color: var(--text); }
+.area-bar-trash svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.area-bar-row > .area-bar-config { gap: 8px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+.area-bar-note { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #3a3222; border-radius: 12px; background: #15140f; color: #d9c9a4; font-size: 12px; line-height: 1.5; }
+.area-bar-note p { margin: 0; }
+.area-bar-note .area-icon { margin-top: 2px; color: var(--accent); }
+
+/* ---------- Preferências do Windows ---------- */
+.taskbar-windows-panel { gap: 16px; }
+.taskbar-windows-header h3 { font-size: 17px; letter-spacing: -.02em; }
+.taskbar-windows-header .material-icon { color: var(--text); }
+.taskbar-windows-groups:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px; }
+.taskbar-windows-group { padding: 0; border: 0; border-radius: 0; background: none; }
+.taskbar-windows-group h4 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.taskbar-windows-group dl { margin: 0; }
+.taskbar-windows-group dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 0; border-bottom: 1px solid #1e1e22; font-size: 12.5px; }
+.taskbar-windows-group dt { color: var(--text); font-size: 12.5px; font-weight: 550; }
+.taskbar-windows-group dd { color: #a8a5ad; font-size: 12.5px; font-weight: 400; }
+.taskbar-windows-footer { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-top: 4px; }
+.taskbar-windows-footer .taskbar-route-link { padding: 6px 0; border: 0; background: none; color: var(--accent); font-size: 12.5px; font-weight: 700; }
+.taskbar-windows-footer .taskbar-route-link:hover { background: none; text-decoration: underline; }
+.taskbar-windows-footer .module-scope-note { margin: 0; font-size: 12.5px; }
+@container module-content (max-width: 860px) {
+  .taskbar-windows-groups:not([hidden]) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* ---------- Galeria ---------- */
+.area-gallery-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+@container module-content (max-width: 1000px) {
+  .area-gallery-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.area-gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.area-gallery-search {
+  display: flex;
+  min-width: 320px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #141417;
+  color: #8f8c95;
+}
+.area-gallery-search:focus-within { border-color: #71573b; }
+.area-gallery-search .area-icon { width: 17px; height: 17px; }
+.area-gallery-search input { min-width: 0; flex: 1; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.area-gallery-search input::placeholder { color: #8f8c95; }
+.area-gallery-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.area-chip-button { min-height: 0; padding: 7px 13px; border-color: var(--line); background: #141417; color: #c9c6bf; font-size: 12px; font-weight: 550; }
+.area-chip-button[aria-pressed="true"] { border-color: #71573b; background: #2a2218; color: var(--accent); }
+.area-gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@container module-content (max-width: 720px) { .area-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container module-content (max-width: 480px) { .area-gallery-grid { grid-template-columns: minmax(0, 1fr); } }
+.area-gallery-empty { margin: 0; color: var(--muted); font-size: 12.5px; }
+
+.cat-card { position: relative; display: grid; grid-template-rows: auto 1fr; min-width: 0; overflow: hidden; border: 1px solid #28272b; border-radius: 18px; background: #141417; list-style: none; }
+.cat-card[hidden] { display: none; }
+.cat-card.picked { border-color: #71573b; box-shadow: 0 0 0 1px #71573b; }
+.cat-prev { position: relative; height: 150px; overflow: hidden; background: linear-gradient(160deg, #12525c, #0b2f36); }
+.area-prev-stage { position: absolute; top: 50%; left: 50%; transform-origin: 50% 50%; }
+.area-prev-stage > .dw-surface { pointer-events: none; }
+
+/* Prévia da barra de tarefas na Galeria: só os widgets, no quadro (formato, altura, cor) da barra real, em tamanho natural (1px por unidade) e depois reduzido ou ampliado para a caixa. */
+.area-gallery-view { display: flex; align-items: center; gap: 8px; }
+.area-gallery-view-label { color: #afabb2; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.bar-prev-stage { width: max-content; transform: translate(-50%, -50%); pointer-events: none; }
+.bar-prev-frame { display: block; width: max-content; }
+.bar-prev-frame > .taskbar-preview { --bar-unit: 1px; display: flex; width: max-content; margin: 0; justify-content: center; }
+.bar-prev-frame .taskbar-preview-dock { grid-column: auto; }
+.bar-prev-frame .taskbar-preview-widgets { padding-inline-start: 0; border-inline-start: 0; }
+.bar-prev-tag { position: absolute; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 999px; background: #02121a99; color: #f4efe6; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; pointer-events: none; }
+.bar-prev-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 18px; color: #e6efef; font-size: 12px; line-height: 1.4; text-align: center; opacity: .75; }
+.cat-body { display: grid; align-content: start; gap: 9px; padding: 13px 14px 14px; }
+.cat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cat-head h4 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.cat-pick { padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; font: inherit; text-align: left; }
+.cat-pick::before { position: absolute; inset: 0; z-index: 0; content: ""; }
+.cat-pick:focus-visible { outline: none; }
+.cat-pick:focus-visible::before { border-radius: 18px; outline: 2px solid var(--accent); outline-offset: -2px; }
+.cat-body p { margin: 0; color: #a8a5ad; font-size: 11.5px; line-height: 1.4; }
+.cat-click { display: grid; gap: 3px; color: #a8a5ad; font-size: 11px; line-height: 1.4; }
+.st-new { flex: none; padding: 2px 8px; border: 1px solid #71573b; border-radius: 999px; background: #2a2218; color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .03em; }
+.gbtns { position: relative; z-index: 1; display: flex; gap: 8px; }
+.area-btn-sm { padding: 6px 11px; border-radius: 9px; font-size: 12px; }
+.area-btn:disabled { cursor: default; opacity: .4; }
+.area-btn:disabled:hover { border-color: #34343a; }
+.area-btn-primary:disabled:hover { border-color: #71573b; }
+
+/* Opções do widget escolhido */
+/* Fica à vista enquanto a lista rola; se o painel for mais alto que a janela, ele mesmo rola. */
+.area-options { position: sticky; top: 0; max-height: calc(100vh - 140px); overflow: auto; scrollbar-width: thin; }
+.area-options-body { display: grid; gap: 16px; }
+.opt-prev { height: 200px; border-radius: 14px; }
+.opt-block { display: grid; gap: 7px; }
+.opt-label { color: #afabb2; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.opt-seg { width: fit-content; max-width: 100%; border-radius: 10px; }
+.opt-seg .area-bar-size { padding: 8px 14px; font-size: 12px; color: #c9c6bf; }
+.opt-seg .area-bar-size[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #71573b; color: var(--accent); }
+.opt-config { margin: 0; padding: 0; border: 0; }
+.opt-where { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #141417; font-size: 12.5px; font-weight: 550; }
+.opt-where small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.opt-where:has(button:disabled) > span { opacity: .6; }
+.opt-where .area-bar-switch:disabled { cursor: default; opacity: .45; }
+.need { display: inline-flex; width: max-content; max-width: 100%; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid #30303a; border-radius: 999px; background: #1a1b20; color: #b9b5bd; font-size: 10.5px; }
+.opt-actions { display: flex; gap: 8px; }
+.opt-add { flex: 1; justify-content: center; }
+.opt-status { min-height: 1.4em; margin: -6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.opt-hint { margin: 0; color: var(--muted); font-size: 12px; }
+
+/* ---------- Widgets na área ---------- */
+.area-screen-layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+@container module-content (max-width: 1000px) {
+  .area-screen-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.area-monitors { display: flex; flex-wrap: wrap; gap: 10px; }
+.area-monitor-chip { display: grid; min-width: 150px; gap: 2px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #141417; color: var(--text); cursor: pointer; font: inherit; text-align: left; }
+.area-monitor-chip strong { font-size: 13px; font-weight: 650; }
+.area-monitor-chip small { color: #a8a5ad; font-size: 11px; }
+.area-monitor-chip[aria-pressed="true"] { border-color: #71573b; background: #2a2218; box-shadow: inset 0 0 0 1px #71573b66; }
+.area-monitor-chip:hover { border-color: #5a4a35; }
+.area-monitor-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* O mapa é o monitor em miniatura sobre um fundo de papel de parede; a grade vira pontos. */
+.area-canvas-wrap { border: 0; border-radius: 14px; background: linear-gradient(160deg, #12525c, #0b2f36); }
+.area-canvas-grid > i { position: relative; border: 0; border-radius: 0; }
+.area-canvas-grid > i::after { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ffffff55; content: ""; }
+.area-canvas-strip { display: grid; place-items: center; border-top: 0; background: none; }
+.area-canvas-strip::after {
+  display: grid;
+  width: 56%;
+  height: 52px;
+  place-items: center;
+  border: 2px solid #ffffff30;
+  border-radius: 18px;
+  background: #10202bcc;
+  color: #d7e3ea;
+  content: "Barra de tarefas";
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.area-editor-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 26px; }
+.area-tgl { display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 11px; background: #141417; color: var(--text); cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 550; }
+.area-tgl .area-bar-switch { pointer-events: none; }
+.area-tgl[aria-pressed="true"] .area-bar-switch { background: #c7a15e; }
+.area-tgl[aria-pressed="true"] .area-bar-switch::after { left: 17px; background: #1b1409; }
+.area-tgl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.area-editor-field > span { color: #afabb2; font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.area-style-group { flex-wrap: nowrap; gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.area-style-group .area-mini-button { min-height: 0; padding: 8px 14px; border: 0; border-radius: 0; color: #c9c6bf; font-size: 12px; }
+.area-style-group .area-mini-button + .area-mini-button { border-left: 1px solid var(--line); }
+.area-style-group .area-mini-button[aria-pressed="true"] { background: #2a2218; box-shadow: inset 0 0 0 1px #71573b; color: var(--accent); }
+
+/* Nesta tela: um item por cartão; o escolhido abre os ajustes logo abaixo. */
+.area-screen-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.area-screen-row { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; border: 1px solid #232327; border-radius: 14px; background: #141417; }
+.area-screen-row[data-selected] { border-color: #71573b; background: #1c1710; }
+.area-screen-pick { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: left; }
+.area-screen-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
+.area-screen-size { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #2f2f35; border-radius: 10px; background: #1e1e23; color: var(--accent); font-size: 11px; font-weight: 700; }
+.area-screen-copy { display: grid; min-width: 0; }
+.area-screen-copy strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.area-screen-copy small { color: #a8a5ad; font-size: 11.5px; }
+.area-onscreen .area-inspector { display: grid; align-content: start; gap: 12px; padding: 14px; border-color: #71573b; border-radius: 14px; background: #141417; }
+.area-onscreen .area-inspector:has(> .area-editor-hint:only-child) { border-color: var(--line); }
+.area-onscreen .area-inspector-title { min-width: 0; }
+.area-onscreen .area-inspector > .area-mini-button { justify-self: start; }

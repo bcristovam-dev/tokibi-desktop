@@ -8,7 +8,7 @@ const MAX_WIDTH = 896;
 const MAX_HEIGHT = 504;
 
 /** ID de uma pintura com movimento ambiental e terreno reativo. */
-/** @typedef {"sanctuary" | "cloister" | "lagoon" | "polar-village" | "natal-em-sao-paulo"} PaintedScene */
+/** @typedef {"lagoon" | "polar-village" | "natal-em-sao-paulo"} PaintedScene */
 
 /**
  * Reconhece os temas que usam as camadas ambientais sobre uma pintura.
@@ -16,29 +16,8 @@ const MAX_HEIGHT = 504;
  * @returns {theme is PaintedScene} Indica se o ID pertence a uma pintura com efeitos.
  */
 export function isPaintedScene(theme) {
-  return theme === "sanctuary" || theme === "cloister" || theme === "lagoon"
-    || theme === "polar-village" || theme === "natal-em-sao-paulo";
+  return theme === "lagoon" || theme === "polar-village" || theme === "natal-em-sao-paulo";
 }
-
-// Positions are on the painting itself, so the reflections stay on water when the image is cropped.
-const reflections = [
-  [0.21, 0.39, 0.045, 5.3, 0.1],
-  [0.32, 0.47, 0.062, 7.1, 0.6],
-  [0.45, 0.58, 0.092, 8.8, 0.3],
-  [0.54, 0.75, 0.081, 7.7, 0.8],
-  [0.68, 0.64, 0.064, 6.6, 0.2],
-  [0.80, 0.52, 0.050, 5.8, 0.7],
-  [0.84, 0.69, 0.062, 6.9, 0.4],
-  [0.72, 0.86, 0.070, 8.4, 0.5],
-  [0.25, 0.84, 0.072, 7.4, 0.9],
-];
-
-/** @type {Array<[number, number, number, string]>} */
-const candles = [
-  [0.182, 0.195, 0.043, "#e8a15338"],
-  [0.875, 0.180, 0.035, "#d6665244"],
-  [0.926, 0.890, 0.043, "#e3a45a36"],
-];
 
 // As âncoras usam frações da pintura e acompanham a estrela de palha, as barracas e os lampiões.
 const viradaLights = [
@@ -129,10 +108,6 @@ export function createSceneMotion(canvas, fps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (scene === "cloister") {
-      drawCloister(ctx);
-      return;
-    }
     if (scene === "polar-village") {
       drawVirada(ctx);
       return;
@@ -141,26 +116,6 @@ export function createSceneMotion(canvas, fps) {
       saoPaulo ??= createSaoPauloMotion();
       saoPaulo.draw(ctx, { left: artLeft, top: artTop, width: artWidth, height: artHeight }, elapsed - saoPauloStarted);
       return;
-    }
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#a1f4ee";
-    // Desenha um reflexo por âncora da água do Santuário e encerra ao atingir o fim da lista.
-    for (const [u, v, length, period, offset] of reflections) {
-      const phase = (elapsed / period + offset) % 1;
-      const opacity = Math.sin(phase * Math.PI) ** 2;
-      const x = artLeft + (u + phase * 0.018) * artWidth;
-      const y = artTop + (v - phase * 0.014) * artHeight;
-      const span = (0.48 + phase * 0.52) * length * artWidth;
-      const lift = artHeight * (0.005 + phase * 0.007);
-      ctx.beginPath();
-      ctx.moveTo(x - span / 2, y + lift * 0.22);
-      ctx.bezierCurveTo(x - span * 0.23, y - lift, x + span * 0.12, y + lift * 0.42, x + span / 2, y - lift * 0.28);
-      ctx.globalAlpha = opacity * 0.10;
-      ctx.lineWidth = Math.max(1.3, canvas.height * 0.008);
-      ctx.stroke();
-      ctx.globalAlpha = opacity * 0.36;
-      ctx.lineWidth = Math.max(0.6, canvas.height * 0.0025);
-      ctx.stroke();
     }
   }
 
@@ -250,35 +205,6 @@ export function createSceneMotion(canvas, fps) {
       }
       ctx.stroke();
     }
-  }
-
-  /** @param {CanvasRenderingContext2D} ctx */
-  function drawCloister(ctx) {
-    ctx.save();
-    ctx.globalAlpha = .54 + Math.sin(elapsed * .34) * .14;
-    ctx.translate(artLeft + (.47 + Math.sin(elapsed * .16) * .12) * artWidth, artTop + .58 * artHeight);
-    ctx.scale(Math.max(1, artWidth * .52), Math.max(1, artHeight * .11));
-    const mist = ctx.createRadialGradient(0, 0, .08, 0, 0, 1);
-    mist.addColorStop(0, "#b9a6b625");
-    mist.addColorStop(.55, "#a09ca815");
-    mist.addColorStop(1, "#978fa200");
-    ctx.fillStyle = mist;
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
-
-    for (let i = 0; i < candles.length; i++) {
-      const [u, v, span, color] = candles[i];
-      const x = artLeft + u * artWidth;
-      const y = artTop + v * artHeight;
-      const radius = Math.max(1, span * artWidth);
-      ctx.globalAlpha = .70 + Math.sin(elapsed * 2.2 + i * 2) * .17 + Math.sin(elapsed * 6.9 + i) * .11;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      glow.addColorStop(0, color);
-      glow.addColorStop(1, "#cc795000");
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-    }
-    ctx.globalAlpha = 1;
   }
 
   function tick() {

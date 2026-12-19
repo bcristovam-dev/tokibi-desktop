@@ -166,21 +166,10 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
 .module-tab.is-active .module-tab-icon { border-color: #b3915a33; background: #b3915a18; color: var(--accent); }
 .tab-icon { width: 16px; height: 16px; }
 
-.scene-library { position: absolute; pointer-events: none; }
 .desktop-scene { position: relative; isolation: isolate; min-height: 0; overflow: hidden; margin-inline: var(--frame-inset); border: 1px solid #514438; border-radius: 16px; background: #101215; }
-:is(.scene-art, .world-card)[data-theme="city"] { --scene-sky: #202a30; --scene-glow: #dfb86e; --scene-haze: #988769; }
-:is(.scene-art, .world-card)[data-theme="scriptorium"] { --scene-sky: #33291d; --scene-glow: #efc46e; --scene-haze: #b38a4c; }
-:is(.scene-art, .world-card)[data-theme="forest"] { --scene-sky: #18251e; --scene-glow: #d58e4a; --scene-haze: #82976f; }
-:is(.scene-art, .world-card)[data-theme="harbor"] { --scene-sky: #182632; --scene-glow: #dce0e1; --scene-haze: #7692a6; }
-.scene-art { position: absolute; z-index: 0; inset: 0; overflow: hidden; background: linear-gradient(112deg,#101215,var(--scene-sky) 65%,#101216); filter: brightness(var(--scene-brightness,.93)); transition: filter .18s ease; }
+.scene-art { position: absolute; z-index: 0; inset: 0; overflow: hidden; background: linear-gradient(112deg,#101215,#202a30 65%,#101216); filter: brightness(var(--scene-brightness,.93)); transition: filter .18s ease; }
 .scene-art-outgoing { pointer-events: none; }
 .scene-ambient-motion { display: none; }
-.scene-art[data-theme="sanctuary"] {
-  background: #07212d url("/scenes/sanctuary.jpg") center / cover no-repeat;
-}
-.scene-art[data-theme="cloister"] {
-  background: #211b24 url("/scenes/cloister.jpg") center / cover no-repeat;
-}
 .scene-art[data-theme="lagoon"] {
   background: #08464e url("/scenes/lagoon-v7.jpg") center / cover no-repeat;
 }
@@ -192,20 +181,20 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
   --painted-position-y: 18%;
   background: #18324d url("/scenes/natal-em-sao-paulo.jpg") center var(--painted-position-y) / cover no-repeat;
 }
-.scene-art:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) {
+.scene-art:is([data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) {
   filter: none;
 }
-.scene-art:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) :is(.scene-svg,.scene-moon,.scene-haze),
-.scene-art:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::before { display: none; }
+.scene-art:is([data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) :is(.scene-moon,.scene-haze),
+.scene-art:is([data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::before { display: none; }
 .scene-art[data-theme="natal-em-sao-paulo"]::before {
   display: block;
   background: url("/scenes/natal-em-sao-paulo-enfeites.png") center var(--painted-position-y) / cover no-repeat;
   pointer-events: none;
 }
-.scene-art:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::after {
+.scene-art:is([data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::after {
   background: linear-gradient(80deg,#060910cf,#07101725 55%,transparent), rgb(0 0 0 / var(--painted-shade,.07));
 }
-.scene-art:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) .scene-ambient-motion {
+.scene-art:is([data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) .scene-ambient-motion {
   position: absolute;
   inset: 0;
   display: block;
@@ -216,26 +205,6 @@ button:focus-visible, input:focus-visible, [role="tabpanel"]:focus-visible { out
 .scene-art::after { position: absolute; inset: 0; background: linear-gradient(80deg,#06060be0,#0b090c30 58%,transparent),linear-gradient(0deg,#0304069e,transparent 64%); content: ""; }
 .scene-art::before { position: absolute; inset: 0; background: radial-gradient(ellipse at 72% 60%,color-mix(in srgb,var(--scene-haze) 18%,transparent),transparent 46%); content: ""; }
 .scene-moon { position: absolute; z-index: 1; top: 14%; right: 21%; width: clamp(44px,7vw,86px); aspect-ratio: 1; border: 1px solid rgba(255,244,213,.3); border-radius: 50%; background: radial-gradient(circle at 36% 31%,#fff5d5,var(--scene-glow) 62%,#937747); }
-.scene-art[data-theme="scriptorium"] .scene-moon { display: none; }
-.scene-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.landscape { display: none; }
-.scene-art[data-theme="city"] .landscape-city,.scene-art[data-theme="scriptorium"] .landscape-scriptorium,.scene-art[data-theme="forest"] .landscape-forest,.scene-art[data-theme="harbor"] .landscape-harbor { display: block; }
-.city-back,.harbor-hills { fill: var(--scene-sky); opacity: .78; }
-.city-front,.city-spires,.forest-tree,.harbor-city { fill: #080a0d; }
-.scene-windows { fill: var(--scene-glow); opacity: .78; }
-.city-ground,.forest-ground { fill: #080b0d; }
-.room-wall { fill: #13110e; }
-.room-arch { fill: none; stroke: #78684b; stroke-width: 13; }
-.room-glass { fill: var(--scene-glow); opacity: .61; }
-.room-desk { fill: #20170f; }
-.room-books { fill: #8b5232; }
-.forest-tree { fill: #0a0f0d; }
-.forest-ground { fill: #0b0f0d; }
-.forest-path { fill: #a36f3e; opacity: .43; }
-.forest-light { fill: #edc47c; }
-.harbor-water { fill: #111f29; }
-.harbor-reflection { fill: #d0d8d8; opacity: .3; }
-.harbor-boat { fill: #080d12; }
 .scene-haze { position: absolute; bottom: 20%; width: 42%; height: 24%; border-radius: 50%; background: color-mix(in srgb,var(--scene-haze) 13%,transparent); filter: blur(24px); animation: haze-drift 18s ease-in-out infinite alternate; }
 .scene-haze-one { left: 14%; }
 .scene-haze-two { right: 13%; bottom: 30%; width: 32%; opacity: .62; animation-delay: -8s; }

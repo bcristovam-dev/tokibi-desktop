@@ -257,6 +257,18 @@ enum Format {
     Enseada,
     Obsidiana,
     Prisma,
+    Mosaico,
+}
+
+/// Tom dos blocos de ícone do formato Mosaico, escolhido pelo usuário.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum TileTone {
+    Branco,
+    Claro,
+    #[default]
+    Azulado,
+    Grafite,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -273,6 +285,89 @@ struct Widgets {
     clock: bool,
 }
 
+/// Limite de widgets na lista da barra; o mesmo número vale na interface (`MAX_TASKBAR_WIDGETS`).
+const MAX_BAR_WIDGETS: usize = 24;
+
+/// Widgets da barra que leem mídia, clima ou métricas do Core e, por isso, liberam a superfície de dados.
+const DATA_WIDGET_IDS: [&str; 19] = ["media", "wnow", "sys", "net", "claude", "prs", "waiting", "disks", "bat", "shortcut", "favs", "recent", "emoji", "shots", "shelf", "kbd", "picker", "clip", "conv"];
+
+/// Um widget da barra de tarefas escolhido na aba Área de Trabalho; a posição na lista é a ordem na barra.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BarWidget {
+    /// Identificador do catálogo: 1 a 16 caracteres `a-z` ou `0-9`.
+    id: String,
+    /// Largura de 1× a 4×.
+    size: u8,
+    /// `false` mantém o item na lista, mas fora da barra.
+    enabled: bool,
+    /// Configuração do widget (JSON curto como texto); só vale em widgets configuráveis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    config: Option<String>,
+    /// `"left"` fixa o widget à esquerda dos ícones do Windows; ausente vale direita.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    side: Option<String>,
+}
+
+/// Widgets da barra que guardam configuração própria (cidades, data, texto).
+const BAR_CONFIG_IDS: [&str; 9] = ["world", "count", "note", "shortcut", "favs", "conv", "emoji", "shelf", "kbd"];
+/// Tamanho máximo, em caracteres, da configuração de um widget da barra.
+const MAX_BAR_CONFIG: usize = 1000;
+
+/// Decide se a configuração de um widget da barra pode ser guardada: só widgets configuráveis,
+/// até `MAX_BAR_CONFIG` caracteres e sem caracteres de controle. `widget` vem da janela principal.
+fn bar_config_allowed(widget: &BarWidget) -> bool {
+    match &widget.config {
+        Some(config) => {
+            BAR_CONFIG_IDS.contains(&widget.id.as_str())
+                && config.chars().count() <= MAX_BAR_CONFIG
+                && !config.chars().any(char::is_control)
+        }
+        None => true,
+    }
+}
+
+/// Valida a lista de widgets recebida da janela principal antes de guardá-la.
+///
+/// # Parâmetros
+/// - `widgets`: lista enviada pela interface, que pode vir adulterada ou de outra versão.
+///
+/// # Retorno
+/// A lista sem itens com id inválido, tamanho fora de 1..=4 ou repetidos, limitada a `MAX_BAR_WIDGETS`.
+fn normalize_bar_widgets(widgets: Vec<BarWidget>) -> Vec<BarWidget> {
+    let mut seen = std::collections::HashSet::new();
+    widgets
+        .into_iter()
+        // Configuração recusada some, mas o widget continua valendo.
+        .map(|mut widget| {
+            if !bar_config_allowed(&widget) {
+                widget.config = None;
+            }
+            // Só "left" tem sentido; qualquer outro valor volta ao padrão (direita).
+            widget.side = widget.side.filter(|side| side == "left");
+            widget
+        })
+        .filter(|widget| {
+            (1..=16).contains(&widget.id.len())
+                && widget.id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                && (1..=4).contains(&widget.size)
+        })
+        // O primeiro item de cada id vale; repetições seguintes são descartadas.
+        .filter(|widget| seen.insert(widget.id.clone()))
+        .take(MAX_BAR_WIDGETS)
+        .collect()
+}
+
+/// Diz se `settings` liga algum widget que precisa de mídia, clima ou métricas.
+/// `settings` são as preferências já validadas da barra.
+fn bar_widgets_need_data(settings: &Settings) -> bool {
+    settings.taskbar_widgets.as_ref().is_some_and(|widgets| {
+        widgets
+            .iter()
+            .any(|widget| widget.enabled && DATA_WIDGET_IDS.contains(&widget.id.as_str()))
+    })
+}
+
 /// Abertura do painel inferior solicitada pela janela principal.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -281,7 +376,7 @@ enum NotchOpenMode {
     Hover,
 }
 
-/// Posicionamento do widget do Notch entre os ícones da barra nos formatos Enseada e Obsidiana.
+/// Posicionamento do widget do Notch entre os ícones da barra nos formatos Enseada, Obsidiana e Mosaico.
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum BottomPosition {
@@ -321,7 +416,13 @@ pub struct Settings {
     taskbar_style: Style,
     taskbar_format: Format,
     taskbar_height: Height,
+    /// Tom dos blocos do Mosaico; versões antigas das preferências não têm o campo.
+    #[serde(default)]
+    taskbar_tile_tone: TileTone,
     widgets: Widgets,
+    /// Lista de widgets da barra; ausente em preferências antigas, que migram de `widgets` na interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    taskbar_widgets: Option<Vec<BarWidget>>,
     /// Succubus passeando em cima da barra (ligada por padrão para quem ainda não tinha a opção).
     #[serde(default = "default_true")]
     taskbar_pet: bool,
@@ -338,7 +439,7 @@ impl Settings {
     /// # Retorno
     /// Tupla `(split_mode, gap_dip)`, onde `0` desativa a divisão, `-1` divide ao meio e `1..=4` divide após N ícones.
     fn split_params(&self) -> (i32, i32) {
-        if !matches!(self.taskbar_format, Format::Enseada | Format::Obsidiana) {
+        if !matches!(self.taskbar_format, Format::Enseada | Format::Obsidiana | Format::Mosaico) {
             return (0, 0);
         }
         let Some(notch) = self.notch.as_ref() else {
@@ -375,6 +476,40 @@ pub(crate) fn notch_is_enabled(app: &AppHandle) -> bool {
                 settings.notch.as_ref().is_none_or(|notch| notch.bottom_enabled)
             })
         })
+}
+
+/// Confere se a barra está aberta e se algum widget ligado lê mídia, clima ou métricas.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn widgets_need_data(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL).is_some()
+        && app
+            .state::<TaskbarSettings>()
+            .0
+            .lock()
+            .is_ok_and(|settings| settings.as_ref().is_some_and(bar_widgets_need_data))
+}
+
+/// Devolve a configuração do widget `id` quando ele está ligado na lista da barra.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn bar_widget_config(app: &AppHandle, id: &str) -> Option<String> {
+    // O estado gerenciado precisa viver até o fim da função, senão o `lock` aponta para um temporário.
+    let state = app.state::<TaskbarSettings>();
+    let guard = state.0.lock().ok()?;
+    let config = guard
+        .as_ref()?
+        .taskbar_widgets
+        .as_ref()?
+        .iter()
+        .find(|widget| widget.enabled && widget.id == id)?
+        .config
+        .clone();
+    config
+}
+
+/// Diz se a barra pode receber dados de mídia, clima e métricas: pelo Notch inferior ou por widgets ligados.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn data_surface_enabled(app: &AppHandle) -> bool {
+    notch_is_enabled(app) || widgets_need_data(app)
 }
 
 /// Estado da sessão de substituição mantido para evitar corrida entre ativação e fechamento.
@@ -523,10 +658,20 @@ pub async fn taskbar_set(
         );
     }
 
+    if let Some(widgets) = settings.taskbar_widgets.take() {
+        settings.taskbar_widgets = Some(normalize_bar_widgets(widgets));
+    }
+
     *app.state::<TaskbarSettings>()
         .0
         .lock()
         .map_err(|error| error.to_string())? = Some(settings.clone());
+    // Um widget de mídia recém-ligado acorda o leitor de mídia sem esperar o próximo ciclo.
+    if existing.is_some() && bar_widgets_need_data(&settings) {
+        if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() {
+            media.wake();
+        }
+    }
     if let Some(bar) = existing {
         if let Ok(mut replacement) = app.state::<TaskbarReplacement>().0.lock() {
             if let Some(session) = replacement.session.as_mut() {
@@ -566,7 +711,7 @@ pub async fn taskbar_set(
     let position = PhysicalPosition::new(work.position.x, y);
 
     let created = create_surface(app, LABEL, position, PhysicalSize::new(work.size.width, height), scale);
-    if created.is_ok() && notch_is_enabled(app) {
+    if created.is_ok() && data_surface_enabled(app) {
         if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() {
             media.wake();
         }
@@ -1004,6 +1149,9 @@ pub async fn taskbar_notch_bounds(
     Ok(())
 }
 
+/// Máximo de retângulos aceitos no recorte da barra; os enfeites de Natal seguem o contorno do desenho e usam centenas.
+const MAX_LAYOUT_RECTS: usize = 2048;
+
 #[tauri::command]
 /// Aplica a região clicável e inaugura a substituição quando a interface está pronta.
 ///
@@ -1014,7 +1162,7 @@ pub async fn taskbar_notch_bounds(
 pub async fn taskbar_layout(window: WebviewWindow, rects: Vec<Rect>, edge: String) -> Result<bool, String> {
     require_label(&window, LABEL)?;
     if rects.is_empty()
-        || rects.len() > 64
+        || rects.len() > MAX_LAYOUT_RECTS
         || rects.iter().any(|rect| {
             ![rect.left, rect.top, rect.right, rect.bottom]
                 .into_iter()
@@ -1277,6 +1425,8 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
         "height": f64::from(geometry.height) / scale,
         "edge": edge,
         "intervals": geometry.intervals.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
+        "buttons": geometry.buttons.into_iter().map(|[left, right]| [f64::from(left) / scale, f64::from(right) / scale]).collect::<Vec<_>>(),
+        "leftLimit": f64::from(geometry.left_limit) / scale,
     }))
 }
 
@@ -1328,6 +1478,40 @@ fn shell_open(target: &str) -> Result<(), String> {
         return Err("O Windows não conseguiu abrir o atalho.".into());
     }
     Ok(())
+}
+
+/// Um widget na ordem que o usuário escolheu arrastando na barra.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct MovedWidget {
+    /// Identificador do catálogo.
+    id: String,
+    /// `"left"` fixa o widget à esquerda dos ícones; ausente vale direita.
+    #[serde(default)]
+    side: Option<String>,
+}
+
+#[tauri::command]
+/// Leva à janela principal a ordem e o lado dos widgets que o usuário arrastou na barra; ela guarda a lista.
+///
+/// `window` é a barra de origem e `widgets` a lista completa na ordem nova.
+pub fn taskbar_widgets_move(window: WebviewWindow, widgets: Vec<MovedWidget>) -> Result<(), String> {
+    require_label(&window, LABEL)?;
+    let widgets: Vec<MovedWidget> = widgets
+        .into_iter()
+        .filter(|widget| {
+            (1..=16).contains(&widget.id.len())
+                && widget.id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+        .map(|mut widget| {
+            widget.side = widget.side.filter(|side| side == "left");
+            widget
+        })
+        .take(MAX_BAR_WIDGETS)
+        .collect();
+    window
+        .app_handle()
+        .emit_to("main", "taskbar-widgets-moved", widgets)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1385,16 +1569,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn normalize_bar_widgets_drops_invalid_and_repeated_items() {
+        let item = |id: &str, size: u8| BarWidget { id: id.to_owned(), size, enabled: true, config: None, side: None };
+        let widgets = normalize_bar_widgets(vec![
+            item("clock", 2),
+            item("clock", 3),
+            item("Media", 4),
+            item("wnow", 0),
+            item("sys", 5),
+            item("", 1),
+            item("a-b", 1),
+            item("pomo", 2),
+        ]);
+        let ids: Vec<&str> = widgets.iter().map(|widget| widget.id.as_str()).collect();
+        assert_eq!(ids, ["clock", "pomo"]);
+
+        let many: Vec<BarWidget> = (0..40).map(|index| item(&format!("w{index}"), 1)).collect();
+        assert_eq!(normalize_bar_widgets(many).len(), MAX_BAR_WIDGETS);
+    }
+
+    #[test]
+    fn bar_widget_config_is_kept_only_for_configurable_widgets_within_limits() {
+        let item = |id: &str, config: Option<String>| BarWidget { id: id.to_owned(), size: 2, enabled: true, config, side: None };
+        let widgets = normalize_bar_widgets(vec![
+            item("note", Some("{\"text\":\"oi\"}".to_owned())),
+            item("clock", Some("{\"x\":1}".to_owned())),
+            item("world", Some("a".repeat(MAX_BAR_CONFIG + 1))),
+            item("count", Some("linha\nquebrada".to_owned())),
+            item("pomo", None),
+        ]);
+        let configs: Vec<(&str, bool)> = widgets.iter().map(|widget| (widget.id.as_str(), widget.config.is_some())).collect();
+        // Só o Post-it mantém a configuração; os demais continuam na lista, sem ela.
+        assert_eq!(configs, [("note", true), ("clock", false), ("world", false), ("count", false), ("pomo", false)]);
+    }
+
+    #[test]
     fn split_params_apply_only_to_enseada_and_obsidiana() {
         let base = |format, pos, enabled| Settings {
             taskbar_style: Style::Dark,
             taskbar_format: format,
             taskbar_height: Height::Comfortable,
+            taskbar_tile_tone: TileTone::default(),
             widgets: Widgets {
                 music: true,
                 focus: false,
                 clock: false,
             },
+            taskbar_widgets: None,
             taskbar_pet: true,
             notch: Some(NotchSettings {
                 bottom_enabled: enabled,
@@ -1410,6 +1631,7 @@ mod tests {
         assert_eq!(base(Format::Enseada, BottomPosition::Balanced, true).split_params(), (-1, 248));
         assert_eq!(base(Format::Obsidiana, BottomPosition::After2, true).split_params(), (2, 248));
         assert_eq!(base(Format::Prisma, BottomPosition::Balanced, true).split_params(), (0, 0));
+        assert_eq!(base(Format::Mosaico, BottomPosition::After2, true).split_params(), (2, 248));
         assert_eq!(base(Format::Enseada, BottomPosition::Side, true).split_params(), (0, 0));
         assert_eq!(base(Format::Obsidiana, BottomPosition::After1, false).split_params(), (0, 0));
 

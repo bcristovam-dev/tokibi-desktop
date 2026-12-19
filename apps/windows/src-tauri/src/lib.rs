@@ -16,6 +16,16 @@ mod deck_actions;
 #[cfg(windows)]
 #[path = "platform/windows/device_bridges.rs"]
 mod device_bridges;
+
+mod keyboard_lock;
+mod clipboard_history;
+mod currency_rates;
+mod github_contrib;
+#[cfg(windows)]
+#[path = "platform/windows/esp32_cover.rs"]
+mod esp32_cover;
+#[cfg(windows)]
+mod desktop_area;
 #[cfg(windows)]
 mod gadgets_compat;
 #[cfg(windows)]
@@ -60,6 +70,7 @@ mod taskbar;
 mod taskbar_shell;
 #[cfg(windows)]
 mod top_notch;
+mod widget_launch;
 mod tray;
 #[cfg(windows)]
 mod wallpaper;

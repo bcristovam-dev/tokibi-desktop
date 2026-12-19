@@ -5,6 +5,9 @@
   "windows": ["tokibi-taskbar", "tokibi-taskbar-secondary-*"],
   "permissions": [
     "core:event:allow-listen",
+    "core:window:allow-cursor-position",
+    "core:window:allow-outer-position",
+    "core:window:allow-scale-factor",
     "allow-taskbar-surface",
     "allow-taskbar-notch-data",
     "allow-agent-surface"

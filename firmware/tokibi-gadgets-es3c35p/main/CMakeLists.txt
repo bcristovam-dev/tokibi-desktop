@@ -10,7 +10,7 @@ if(TOKIBI_HUB)
     list(APPEND sources dock_receiver.cpp)
     if(TOKIBI_DECK)
         # Deck de agentes: Diabretes desenhados em código e cenas da Enseada (arte própria do Tokibi).
-        list(APPEND sources deck_screen.cpp deck_art.cpp pet_core.cpp pet_screen.cpp)
+        list(APPEND sources deck_screen.cpp deck_board.cpp tk_fonts.c deck_art.cpp pet_core.cpp pet_screen.cpp)
         list(APPEND assets deck_assets/deck_scene_dusk.bin deck_assets/deck_scene_night.bin
              deck_assets/pet_lago_0.rgb565 deck_assets/pet_lago_1.rgb565 deck_assets/pet_lago_2.rgb565 deck_assets/pet_ui.bin)
     else()

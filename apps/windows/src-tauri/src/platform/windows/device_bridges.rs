@@ -24,7 +24,9 @@ use tokibi_core::agent_approval::{
     approval_broker, encode_permission_clear, encode_permission_request, BrokerEvent, DeckAnswerReader,
 };
 use tokibi_core::agent_deck::deck_board;
+use tokibi_core::deck_board_link::{board_actions, BoardActionReader};
 use tokibi_core::deck_pet::{deck_pet, PetEventReader};
+use super::esp32_cover::DeckCover;
 use tokibi_core::esp32_rgb565::build_esp32_wire_packet;
 use tokibi_core::gadgets_hub::{
     lookup_widget_dependency_spec, sanitize_adb_executable_path, sanitize_adb_serial,
@@ -65,6 +67,8 @@ pub(crate) struct GadgetsDeviceBridgeHandle {
     diagnostics: OperationalLogger,
     /// Sessão serial persistente com o deck (envio de pedidos e leitura das respostas de aprovação).
     link: Arc<Mutex<Option<DeckSerialLink>>>,
+    /// Capa do álbum já convertida e quando foi enviada à placa.
+    cover: Arc<Mutex<DeckCover>>,
 }
 
 impl GadgetsDeviceBridgeHandle {
@@ -74,6 +78,7 @@ impl GadgetsDeviceBridgeHandle {
         let link: Arc<Mutex<Option<DeckSerialLink>>> = Arc::new(Mutex::new(None));
         install_approval_listener(&link);
         Self {
+            cover: Arc::default(),
             status: Arc::new(Mutex::new(GadgetsDeviceBridgesStatusV1 {
                 adb_last_sync_status: "idle".to_owned(),
                 esp32_last_transport: "none".to_owned(),
@@ -191,6 +196,20 @@ impl GadgetsDeviceBridgeHandle {
             duration_ms: Some(started.elapsed().as_millis() as u64),
         });
         Err(err_code.to_owned())
+    }
+
+    /// Registra qual página da placa está em exibição, para o Painel acompanhar o arrasto feito na própria placa.
+    ///
+    /// # Parâmetros
+    /// - `page_id`: identificador da página da placa que o PC passou a enviar (entrada).
+    pub(crate) fn set_esp32_board_page(&self, page_id: &str) {
+        let mut guard = match self.status.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if guard.esp32_board_page_id != page_id {
+            page_id.clone_into(&mut guard.esp32_board_page_id);
+        }
     }
 
     /// Retorna cópia atual sanitizada do estado das bridges sem bloquear hardware externo.
@@ -725,6 +744,30 @@ impl GadgetsDeviceBridgeHandle {
                 packet.extend(pet);
             }
         }
+        // Capa do álbum (pacote 0x08): só quando a página mostra mídia, na troca de faixa e de tempos em tempos.
+        let art_sent = fmt
+            .trim()
+            .eq_ignore_ascii_case("state_json")
+            .then(|| self.cover.lock().ok()?.packet_for(page, signals))
+            .flatten();
+        if let Some((_, art)) = &art_sent {
+            packet.extend_from_slice(art);
+        }
+        // Capa que o PC não conseguiu converter: sem isso a placa só mostra o quadrado lilás e ninguém sabe o motivo.
+        if let Some(code) = self.cover.lock().ok().and_then(|mut cover| cover.take_failure()) {
+            let _ = self.diagnostics.record(LogEvent {
+                component: "gadgets_device_bridge",
+                event: "gadgets_hub.bridge.esp32_cover",
+                severity: LogSeverity::Warn,
+                operation_id: &op_id,
+                stage: "decode",
+                outcome: "failed",
+                error_code: Some(code),
+                provider_id: Some("esp32_s3"),
+                platform_code: None,
+                duration_ms: None,
+            });
+        }
         let packet_bytes = u32::try_from(packet.len()).unwrap_or(u32::MAX);
 
         let serial_ports = list_windows_serial_ports();
@@ -773,6 +816,9 @@ impl GadgetsDeviceBridgeHandle {
 
         match send_res {
             Ok(()) => {
+                if let (Some((art_id, _)), Ok(mut cover)) = (&art_sent, self.cover.lock()) {
+                    cover.mark_sent(*art_id);
+                }
                 let _ = self.diagnostics.record(LogEvent {
                     component: "gadgets_device_bridge",
                     event: "gadgets_hub.bridge.esp32_push",
@@ -803,6 +849,10 @@ impl GadgetsDeviceBridgeHandle {
                 Ok(guard.clone())
             }
             Err(code) => {
+                // A placa pode ter reiniciado ou trocado de cabo: a próxima entrega leva a capa de novo.
+                if let Ok(mut cover) = self.cover.lock() {
+                    cover.forget_sent();
+                }
                 let _ = self.diagnostics.record(LogEvent {
                     component: "gadgets_device_bridge",
                     event: "gadgets_hub.bridge.esp32_push",
@@ -1893,6 +1943,7 @@ fn deck_link_read_loop(handle: &SharedSerialHandle, stop: &AtomicBool, alive: &A
     use windows::Win32::Storage::FileSystem::ReadFile;
     let mut reader = DeckAnswerReader::new();
     let mut pet_reader = PetEventReader::new();
+    let mut board_reader = BoardActionReader::new();
     let mut buf = [0u8; 256];
     while !stop.load(Ordering::SeqCst) {
         let mut read = 0u32;
@@ -1909,6 +1960,10 @@ fn deck_link_read_loop(handle: &SharedSerialHandle, stop: &AtomicBool, alive: &A
             // Toques e `hello` do pet (pacote 0x11): ficam na fila até o app buscar.
             for event in pet_reader.feed(&buf[..read as usize]) {
                 deck_pet().push_event(event);
+            }
+            // Toques nos cartões (pacote 0x12): a thread de envio automático executa e devolve o resultado.
+            for action in board_reader.feed(&buf[..read as usize]) {
+                board_actions().push(action);
             }
         }
     }

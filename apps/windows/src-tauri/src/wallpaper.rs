@@ -13,17 +13,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 // IDs aceitos no comando de wallpaper, vinculados a recursos empacotados pelo host.
-const THEMES: [&str; 9] = [
-    "city",
-    "scriptorium",
-    "forest",
-    "harbor",
-    "sanctuary",
-    "cloister",
-    "lagoon",
-    "polar-village",
-    "natal-em-sao-paulo",
-];
+const THEMES: [&str; 3] = ["lagoon", "polar-village", "natal-em-sao-paulo"];
 const STATUS_EVENT: &str = "wallpaper-status";
 const MAX_GROUP_TITLES: usize = 32;
 const MAX_HOST_EVENT_BYTES: usize = 16_384;
@@ -878,7 +868,7 @@ fn wallpaper_set_motion(
 }
 
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
-    crate::taskbar::install(builder)
+    crate::desktop_area::install(crate::taskbar::install(builder))
         .manage(WallpaperHosts::default())
         .manage(crate::top_notch::TopNotchState::default())
         .manage(crate::top_notch::NotchPreviewActive::default())
@@ -900,7 +890,16 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::taskbar::taskbar_layout,
             crate::taskbar::taskbar_notch_bounds,
             crate::taskbar::taskbar_action,
+            crate::taskbar::taskbar_widgets_move,
             crate::taskbar::taskbar_geometry,
+            crate::desktop_area::desktop_area_monitors,
+            crate::desktop_area::desktop_area_set,
+            crate::desktop_area::desktop_area_settings,
+            crate::desktop_area::desktop_area_layout,
+            crate::desktop_area::desktop_edit_open,
+            crate::desktop_area::desktop_edit_state,
+            crate::desktop_area::desktop_edit_commit,
+            crate::desktop_area::desktop_edit_close,
             crate::top_notch::top_notch_set,
             crate::top_notch::top_notch_preview_active,
             crate::top_notch::top_notch_browser_pair,
@@ -912,6 +911,25 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::top_notch::top_notch_layout,
             crate::top_notch::top_notch_weather,
             crate::top_notch::top_notch_widget_metrics,
+            crate::top_notch::top_notch_widget_glance,
+            crate::top_notch::widget_run_shortcut,
+            crate::top_notch::widget_open_folder,
+            crate::top_notch::top_notch_widget_recent,
+            crate::top_notch::widget_open_recent,
+            crate::top_notch::widget_copy_emoji,
+            crate::top_notch::top_notch_widget_shots,
+            crate::top_notch::widget_open_shot,
+            crate::top_notch::widget_start_capture,
+            crate::top_notch::widget_open_shelf,
+            crate::top_notch::widget_keyboard_lock,
+            crate::top_notch::widget_pick_color,
+            crate::top_notch::widget_copy_color,
+            crate::top_notch::widget_clipboard_state,
+            crate::top_notch::top_notch_widget_contrib,
+            crate::top_notch::widget_currency_rates,
+            crate::top_notch::widget_open_settings,
+            crate::top_notch::widget_clipboard_paste,
+            crate::top_notch::widget_clipboard_control,
             crate::top_notch::top_notch_media_control,
             crate::top_notch::top_notch_media_snapshot,
             crate::top_notch::top_notch_agent_focus,

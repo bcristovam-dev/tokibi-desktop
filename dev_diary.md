@@ -1,3 +1,508 @@
+## 2026-12-18
+
+### Wallpaper vivo: sem piscar quando o renderizador engasga (2026-12-19)
+
+- Hipótese (sem log do Bryan para confirmar): o `OnRendererProcessFailed` do `WallpaperWindow` encerrava o host inteiro em `RenderProcessUnresponsive`, que o WebView2 dispara quando a página só demora a responder (jogo, compilação, CPU alta). O Core então reiniciava o host em 1 s, e isso aparecia como a página recarregando. Na queda da GPU o código sempre dava `Reload()`.
+- Agora: travada (`RenderProcessUnresponsive`) é tolerada e só encerra após 4 eventos em 90 s; queda da GPU tenta antes só recompor a superfície e reenviar o estado (espera a confirmação da página por 3 s) e só recarrega se ela não responder; queda do processo de página recarrega a cena dentro do host, sem reiniciar o processo; só a queda do navegador reinicia o host. Mantido o limite de 2 recuperações em 30 s (`RecoverRendererAsync`, antes `RecoverGpuSurfaceAsync`).
+- **Não compilado nem testado** (sem `dotnet` aqui): precisa rodar `scripts/publish-wallpaper-host.ps1 -Force` e reiniciar o app.
+
+### Edição: capability ligada e pílula fora do Top Notch (2026-12-19)
+
+- Causa de a edição não carregar o estado, não fechar com Esc nem adicionar widgets ("Sem espaço"): a capability `desktop-edit-window` existia, mas não estava na lista `app.security.capabilities` do `tauri.conf.json`, então a janela de edição ficava sem nenhuma permissão. Adicionada à lista.
+- A pílula "Concluir" ficava sob o Top Notch; desceu para `top: 56px`. A edição pede o foco do teclado ao abrir.
+
+### Edição: minimizar tudo ao abrir e voltar sempre (2026-12-19)
+
+- `desktop_edit_open` agora minimiza a janela principal e envia Win+M (`deck_actions::send_key_chord`) antes de criar a janela de edição; o `minimize()` que o front fazia depois foi tirado (podia tirar o foco da edição e deixá-la atrás de outros programas).
+- `edit_closed` (Rust) devolve a janela principal (`unminimize`, `show`, `set_focus`) sem depender da página; a edição fecha a própria janela (`core:window:allow-close`) se o pedido ao Core falhar ou se a tela de edição der erro ao montar.
+- Rust só conferido na sintaxe; não compilado.
+
+### Modo de edição na área de trabalho + galeria (2026-12-19)
+
+- Tela do mockup "Modo de edição + galeria" (`AreaEdit`), que tinha ficado fora do app, agora existe e cobre também os widgets da barra.
+- Janela nova `tokibi-edit` (Rust, `desktop_area.rs`): uma por vez, transparente, sem entrar na barra de tarefas e sem ficar sempre por cima (só "pula" para a frente ao abrir), para a barra do Windows e a do Tokibi continuarem visíveis. A janela principal guarda o estado (`desktop_edit_open`), a edição o lê (`desktop_edit_state`), devolve mudanças (`desktop_edit_commit` → evento `desktop-edit-commit` na janela principal) e fecha (`desktop_edit_close` → `desktop-edit-closed`). As janelas de widgets recebem `desktop-area-editing` e escondem os cartões enquanto a edição os desenha (e `desktop_area_settings` ganhou `editing` para janelas criadas durante a edição). Permissões em `desktop.toml` (`allow-desktop-area-controls` ganhou abrir/fechar; `allow-desktop-edit-surface` novo) e capability `desktop-edit-window.json`.
+- Front: `desktop-widgets/edit-mode.ts` (interface, sem Tauri, com `EditBridge` injetável — testado no navegador com um dublê), `edit-window.ts` (liga ao Core), `styles/edit-window.css`; rota `tokibi-edit` em `entry.ts`. `main.ts` (`setupDesktopEdit`) abre a edição, minimiza a janela principal, valida tudo o que volta (`parseAreaLayout`, `parseTaskbarWidgets`, só o monitor aberto) e restaura a janela ao fechar; "Opções" fecha a edição e abre o formulário do widget na aba. O primeiro widget colocado na edição liga "Mostrar widgets" se estava desligado.
+- `bar-widgets.ts`: opção `editor` (clique só escolhe; arrastar continua reordenando e trocando de lado) e métodos `select()` e `rect()`. `area-editor.ts`: `refresh()` e `editTarget()`.
+- Fora de propósito: o botão "Fixar" do mockup (não há esse estado no app).
+- Não compilado/testado no Windows: a parte Rust só passou na checagem de sintaxe; o front passou no `tsc` e foi testado no navegador (selecionar, redimensionar, mover, recusar lugar ocupado, barra, Galeria).
+
+### Enfeites de Natal na faixa da esquerda (2026-12-19)
+
+- A faixa à esquerda dos ícones (`toolsLeft`) é uma caixa à parte, com `overflow: hidden`, e não passava pelo código que põe a guirlanda nas molduras (`frames`).
+- `taskbar-window.ts`: novo `leftGarland` (moldura transparente atrás da faixa) mantido por `syncLeftGarland()`; `garlandRects()` também o percorre, então as luzes entram no recorte clicável e no furo sob o cursor.
+- `taskbar-window.css`: `.taskbar-live-lane-garland` (sem fundo/borda) e `[data-garland="lane"]::after` (azevinho à esquerda + luzes, sem árvore, Papai Noel nem presentes). Não aparece na Obsidiana, que já tem uma moldura contínua com guirlanda.
+
+### Widget à esquerda dos ícones sem estourar o limite (2026-12-19)
+
+- `bar-widgets.ts`: o lado (esquerda/direita) passa a ser decidido pelo centro do widget arrastado, não pelo ponto onde ele foi agarrado; widget largo agarrado na ponta agora entra na faixa esquerda quando o desenho entra.
+- `bar-widgets.ts` + `bar-widgets.css`: `dragstart` cancelado, `user-select: none` e `-webkit-user-drag: none` nos widgets, para a capa/ícones não dispararem o arrastar-imagem nativo.
+- Testado na página de teste: `ids=clock,date,wnow,sys&right=600` (sem estouro) arrastando `date` para a esquerda grava `date:L`; `media` (largo) também.
+
+### Faixa à esquerda dos ícones e arrastar widgets na barra (2026-12-19)
+
+- Problema: na barra real os widgets só usavam o vão à direita do último ícone até a bandeja; o que não cabia virava "+1" mesmo com mais de 1100 px livres à esquerda dos ícones centralizados. O Windows é quem posiciona os ícones, então o Tokibi não consegue empurrá-los; a saída foi usar o vão livre da esquerda.
+- Layout (`bar-widgets.ts`, `update(entries, available, vertical, lanes)`): a lista vira duas filas. Fixados à esquerda (`side: "left"`) ficam na esquerda; o que não cabe à direita transborda para a esquerda, em ordem de lista; o que não cabe em nenhuma vira o "+N" (reserva o lugar no lado direito, ou no esquerdo se o direito não tiver espaço). Sem faixa (barra lateral, pouco espaço, ou widgets já no vão da esquerda) o comportamento antigo continua igual.
+- Barra real (`taskbar-window.ts`): novo elemento `toolsLeft` (mesma moldura de `tools`), ancorado com `right` na borda esquerda do primeiro grupo de ícones, largura máxima = vão livre − 20 px, começando depois do botão de Widgets do Windows (`geometry.leftLimit`, novo, vem do Core). Só existe quando `tools` está à direita dos ícones (`dockSide`).
+- Arrastar: `pointerdown` + 6 px de movimento vira arrasto (menos que isso segue sendo clique); um "fantasma" segue o ponteiro, uma marca azul mostra o encaixe e, com a faixa da esquerda vazia, ela aparece tracejada como destino. Ao soltar, `moveEntry` reposiciona na lista e grava `side`. Durante o arrasto uma camada transparente (`taskbar-live-drag-layer`) entra no recorte da janela para o ponteiro não escapar para o Explorer. Esc, perda de foco ou cancelamento de ponteiro desfazem.
+- Persistência: a barra aplica a ordem na hora e chama `taskbar_widgets_move`; o Core só repassa ao `main` (`taskbar-widgets-moved`), que reordena a lista guardada, salva e reenvia as preferências. Nada é gravado pelo Core.
+- Conferido: tsc sem erros; teste visual na nuvem com uma barra fictícia (ícones no meio) — arrastar entre faixas, reordenar na mesma faixa, soltar na faixa vazia e clique sem arrastar abrindo o painel. Rust só passou por checagem de sintaxe aqui (não compilou); o Windows real não foi testado.
+
+### Painéis ao clicar nos widgets da barra (2026-12-19)
+
+- Conferência: dos widgets da barra, estes já abriam painel (clima, mídia, sistema, bateria, discos, pastas, recentes, prateleira, relógio mundial, contagem regressiva, post-it, conta-gotas, área de transferência, emoji, capturas, Claude, PRs, revisões). Estes agem direto no clique, como no catálogo (atalho, trava do teclado, água, conversor, cronômetro, timer, pomodoro). E sete não faziam nada: Relógio, Relógio analógico, Data, Progresso do tempo, Rede, Próxima tarefa e Contagem de tarefas.
+- Agora esses sete abrem painel (arquivo novo `desktop-widgets/bar-flyouts.ts`, ligado em `IMPLS` no `bar-widgets.ts`): Data = calendário do mês com hoje em destaque e próximos compromissos (como na página "Flyouts" do mockup; sem agenda conectada mostra "Agenda ainda não conectada ao Tokibi."); Relógio e Relógio analógico = hora, data por extenso, fuso, semana e dia do ano (o analógico com o mostrador desenhado); Progresso do tempo = dia, semana, mês e ano com barra e o que falta; Rede = download e envio atuais e gráfico recente; Próxima tarefa e Contagem = tarefas abertas por urgência, clicar marca como feita.
+- Os textos "Na barra: …" do catálogo (`CLICK_BEHAVIOR`) foram atualizados para esses widgets. O clique nos cartões da área de trabalho não mudou.
+- Fica de fora: o painel "Foco" do mockup (anel, sessões e minutos) para o Pomodoro; hoje o clique no Pomodoro inicia/pausa, como diz o catálogo.
+- Verificado: `npx tsc --noEmit` sem erros; cada painel aberto no Chromium (cópia da interface) com a barra interativa. **Não testado no Windows**.
+
+### Prévia da barra de tarefas na Galeria (2026-12-19)
+
+- Problema: a Galeria só mostrava o cartão da área de trabalho; não dava para ver como o widget fica na barra de tarefas.
+- Agora há o seletor "Prévia na: Área de trabalho | Barra de tarefas" acima das categorias. Em "Barra de tarefas", todos os cartões e o painel Opções mostram o widget dentro de um pedaço da barra, com a largura real (`BAR_SIZE_WIDTH`) e uma etiqueta "Na barra · N× (X px)". A prévia usa o mesmo desenho da barra real (`mountBarWidgets`, modo prévia) e copia estilo, formato, altura e tom da faixa da aba Barra (`#area-bar-strip`), acompanhando mudanças.
+- Opções: em modo barra o bloco vira "Largura na barra" (1× a 4×, só as larguras que o widget tem) e o botão Adicionar usa a largura escolhida (antes sempre a primeira). Widgets só da área mostram "Este widget só existe na área de trabalho"; os sem desenho na barra ainda mostram "Na barra de tarefas: em breve".
+- Código: `desktop-widgets/area-module.ts` (`mountBarPreview`, `mountWidgetPreview`, `setPreviewView`), `index.html` (seletor `#area-gallery-view`), `styles/area-screens.css` (`.bar-prev-*`). Correção junto: widgets 1× só com texto (ex.: Relógio analógico) agora ficam centralizados no bloco (`bar-widgets.css`, `flex: 0 0 auto` no texto do 1×).
+- Verificado: `npx tsc --noEmit` sem erros; capturas no Chromium (cópia da interface) nos formatos Enseada, Obsidiana, Prisma, Mosaico e no estilo Natal. **Não testado no Windows**.
+
+### Cartões iguais ao Catálogo (2026-12-19)
+
+- Problema: na Galeria e na área, vários cartões não respeitavam o tamanho da célula e o conteúdo não parecia com o do Catálogo aprovado (ex.: grupo Clima). Agora cada widget tem um "desenho" próprio, no tamanho exato (116 px por célula + 14 px de vão), copiado do mockup.
+- Arquitetura: `desktop-widgets/area-faces.ts` é o registro (`areaFace(id, contexto)`); os desenhos ficam em `area-faces-weather|apps|clocks|calendar|tasks|media|system|tools|extras.ts` e as peças comuns em `area-face-kit.ts` (`h`, ícones, anel, barra, botão redondo). `area-cards.ts` chama `areaFace` antes do desenho antigo (`area()` de `bar-widgets.ts`, que continua valendo para quem não tem face) e marca o cartão com `data-face`; o CSS está em `styles/area-faces.css`.
+- Ações dentro do cartão: elementos com `data-act` (voltas do cronômetro, 5/15/25 min do timer, reiniciar/pular do pomodoro, trocar lados do conversor) chamam `widgetInnerAction` (`WidgetImpl.act`) sem acionar o clique do cartão.
+- Dados novos no front: `WeatherView` (`feels`, `uv`, `ahead`), `Metrics` (`ramTotalMib`, `rxHistory`), `Feeds.agenda()` (vazio por enquanto) e exemplos da Galeria alinhados ao mockup. O Core precisa de recompilação para entregar `feels`, `uv`, `hourly_ahead` (`notch_weather.rs`) e `ram_total_mib` (`top_notch.rs`, `system_telemetry.rs`); sem isso o front mostra "--" na Sensação, no UV e na RAM, e omite as horas do "Clima agora".
+- Decisões: Prateleira não mostra "Solte arquivos aqui" (não há soltar no app); cartões de agenda mostram aviso enquanto não houver fonte; Bateria só tem a linha do computador; a barra da Contagem usa janela de 30 dias; voltas do cronômetro, sessões do pomodoro e o 5/15/25 do timer ficam em memória; o Companion mostra nível e sono no lugar de "feliz · dias juntos".
+- Verificado: `npx tsc --noEmit` sem erros; comparação lado a lado com o mockup (Chromium, cópia da interface) nos 42 widgets, nos 4 estilos e nos tamanhos menores. **Não compilado**: o Rust acima. **Não testado no Windows**.
+
+### Telas do mockup levadas para o app (2026-12-19)
+
+- As três telas aprovadas do mockup "Telas do app" (Barra, Área e Galeria) agora são as telas reais da aba Área de Trabalho. Nada do desenho aprovado foi alterado; o que o app não tem ainda ficou de fora (ver abaixo).
+- Barra: `index.html` (seção "Widgets na barra" com `#area-bar-strip`, medidor e `#area-bar-list`), `area-module.ts` (linhas com alça de arrastar + setas do teclado, tamanhos que não cabem ficam desativados, interruptor, lixeira, medidor "N ligados · ocupam X px" calculado com `BAR_PREVIEW_ROOM = 600` em `model.ts`) e `main.ts` (a faixa entra em `taskbarPreviews` e recebe `data-style`/formato/altura como as outras prévias).
+- Galeria: cartões com prévia viva (`mountAreaCards` com dados de exemplo), busca, chips de categoria e painel Opções (Tamanho, Ajustes pelo formulário real do widget, Onde mostrar, Adicionar/Remover). `area-editor.ts` ganhou `add(id, {size, config})`, `count`, `removeAll` e `monitorLabel`, usados por `main.ts`.
+- Área: botões de monitor, lista "Nesta tela" (clicar seleciona o cartão no mapa; lixeira remove) e o inspetor do cartão embaixo dela; o mapa continua sendo o editor real (arrastar, setas, colisão). Estilos novos em `styles/area-screens.css`; a foto grande do topo não aparece mais nesta aba (a faixa da barra faz o papel dela).
+- Fora por não existirem no app: olho/interruptor de esconder cartão individual (o Core não tem esse estado; vale a lixeira), bloco "Comportamento", "Editar na área de trabalho" e "Alinhar à grade". Estilo/Unidade/Local da Galeria foram trocados pelo formulário real de cada widget.
+- Conferido: `tsc --noEmit` sem erros; no Chromium (cópia da interface) arrastar e teclado na lista da barra, busca/categorias/adicionar/remover na Galeria, selecionar/remover/trocar monitor e estilo na Área, sem erros de JavaScript. **Não validado** no Windows: Rust ainda sem recompilar (widget_open_settings, filtro de protocolos, github_contrib, currency_rates) e o visual dentro do Tauri.
+
+### Pente fino do grupo "Apps e arquivos" (feito em 2026-12-19)
+
+- **Clique abre o ajuste**: novo comando `widget_open_settings(id, uid?)` em `top_notch.rs` (registrado em `wallpaper.rs`, liberado em `permissions/desktop.toml`). O Core deriva barra/área do rótulo da janela, valida `id` (1 a 16 minúsculas/números) e `uid` (`valid_uid`, agora `pub(crate)`), aplica o `widget_cooldown()` e só então mostra a janela `main` e emite `widget-open-settings`. A janela do widget não escolhe o destino. Frontend: `main.ts` valida o id no catálogo, abre a aba e chama `areaModule.openBarConfig(id)` ou `areaEditor.selectCard(uid)`.
+- **Widgets sem configuração**: `bar-widgets.ts` ganhou `setup`/`widgetNeedsSetup`/`openWidgetSettings` (shortcut, favs, shelf, apps); `area-cards.ts` abre o ajuste antes da ação do cartão. Faces vazias passam a dizer "Clique para configurar".
+- **Catálogo**: `catalog.ts` tem `CLICK_BEHAVIOR` e `widgetClickLines(id)` para os 42 widgets; a Galeria (`area-module.ts`) exibe "Na barra/Na área".
+- **Recentes**: `widget_launch.rs` filtra itens de protocolo (`looks_like_protocol_link`) em `recent_name_is_acceptable`; teste novo `protocol_links_are_not_recent_files`.
+- **CSS**: `area-cards.css` (colunas `minmax(0,1fr)` no corpo dos cartões), `bar-widgets.css` (`.dw-folders` e grade de contribuições com células quadradas), `area-widgets.css` (`.area-card-click`, destaque da linha).
+- **Mockup "Telas do app"** (Canvas) refeito a partir do HTML e do catálogo reais, mais uma tela "Grupo 1 · Apps e arquivos".
+- Verificado: `npx tsc --noEmit` sem erros. **Não compilado**: todo o Rust (incluindo `widget_open_settings` e o teste novo). Não testado no Windows.
+
+### Gráfico de contribuições e Conversor de moedas
+
+- **Contribuições (`contrib`, área 4×2)**: novo `github_contrib.rs`. Consulta GraphQL fixa (`viewer.contributionsCollection.contributionCalendar`, só contagens) executada por `gh api graphql`, com o `gh` que o Hub já usa (`resolve_gh_executable` virou `pub(crate)`); nenhum token passa pelo Tokibi. Limites: 15 s de tempo, 256 KiB de saída, 54 semanas × 7 dias, contagens até 9999; cache de 15 min (falhas 2 min) e uma consulta por vez (`FETCHING`). O comando `top_notch_widget_contrib` só consulta se `github_enabled` estiver ligado (novo `github_monitoring_enabled()` em `gadgets_hub_engine.rs`); caso contrário devolve `disabled` e o cartão diz o que ligar. Estados `needs_auth` e `unavailable` tratados como no Hub.
+- **Moedas (`conv`, categoria `currency`)**: novo `currency_rates.rs`, com `widget_currency_rates`. Rede nova liberada: **apenas `api.frankfurter.dev`**, acrescentado à lista fixa de `https_get_bounded` em `weather_engine.rs` (que virou `pub(crate)`; WinHTTP, TLS, 256 KiB, tempo limite). O caminho é constante (`/v1/latest?symbols=...`); a janela não escolhe endereço, moeda nem parâmetros. A resposta só aceita as 9 moedas da lista, valores finitos e positivos e data AAAA-MM-DD. Cache de 1 h (falhas 2 min), uma consulta por vez; cotações antigas continuam valendo se a nova falhar. Nenhum dado do usuário sai do computador. Os dados são do BCE: cotação de referência diária, não de mercado em tempo real (o rótulo do widget informa o dia).
+- Frontend: `converter.ts` (categoria Moedas, `parseCurrencyRates`, `convert` passa pelo euro), novo `currency-rates.ts` (só o Conversor em modo Moedas pede cotações; sem janela visível ou logo após falha não pede), feeds `rates` (repasse de avisos, sem rede própria) e `contrib` (leitura a cada 10 min só com a janela visível; descarta ao parar), `fillContribGraph` e impl `contrib` em `bar-widgets.ts`, CSS, ids em `area-model.ts`.
+- Ids/permissões (Rust não compilado): `permissions/desktop.toml` (2 comandos), `wallpaper.rs` (registro), `taskbar.rs` `DATA_WIDGET_IDS` 19 (+`conv`), `desktop_area.rs` `READY_IDS` 39 (+`contrib`) e `DATA_IDS` 23 (+`conv`, `contrib`). Estar nas listas DATA só autoriza a janela a chamar os comandos de dados (e, na barra, acorda a mídia, como os demais).
+- Limitações: o gráfico mostra no máximo as semanas que cabem (`w × 7`); o calendário vem sem fuso do usuário (do GitHub); sem ARS (o BCE não publica); `gh` ausente ou sem login mostra aviso.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node de conversão (10 USD→BRL, BRL→EUR, GBP→USD), validação das cotações (moeda desconhecida, valor negativo, data inválida, tabela vazia) e valores padrão do par USD→BRL. Testes de Rust escritos (`github_contrib`: 3, `currency_rates`: 2) e **não executados**; compilação do Rust não feita.
+
+### Widgets de tarefas (Próxima tarefa, Lista de tarefas, Contagem)
+
+- Fonte de dados: as tarefas da página Rotinas (`localStorage`, chave `tokibi-desktop.routines.v1`). Não passam pelo Core e não usam comandos novos. Só se lê e se troca o campo `done`; o resto de cada registro é preservado exatamente (inclusive campos que este código não conhece), e a leitura é refeita imediatamente antes de gravar.
+- Novo `desktop-widgets/tasks-store.ts` (`parseTasks`, `toggleTask`, `subscribeTasks`, `openTasksByUrgency`, `dueCount`, `dueLabel`); feed `tasks` em `bar-feeds.ts` que só observa enquanto há widget assinando (evento `storage` + conferência a cada 5 s com a janela visível) e descarta os dados ao parar; impls `nexttask`, `counter`, `tasks` em `bar-widgets.ts`; ícone `task`; CSS; ids em `model.ts`/`area-model.ts` e `READY_IDS` de `desktop_area.rs` (38; Rust não compilado). A barra não valida id no Core, então nada mudou em `taskbar.rs`.
+- `routines-module.ts`: passou a reler as tarefas no evento `storage` (sem redesenhar se há uma linha em edição) e ao abrir a página, para um "feito" marcado pelo widget não ser sobrescrito por uma cópia antiga.
+- Pressuposto a confirmar no Windows: as janelas do app compartilham o mesmo `localStorage`. Se não compartilharem, os widgets aparecem vazios (aviso "Crie tarefas na página Rotinas") e será preciso mover as tarefas para o Core.
+- Regra adotada para a lista: "hoje" e "atrasadas" (dia anterior e ainda abertas); a próxima tarefa considera também dias futuros se não houver nada pendente antes. As tarefas não têm hora, só dia.
+- Fora de escopo: widgets de Agenda (`next`, `dateev`, `dateag`): não há eventos com horário em nenhum lugar do app.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node de leitura (descarte de registros inválidos), ordem de urgência, contagem, rótulos de prazo e `toggleTask` (preserva campos extras e registros alheios). Não feita: compilar o Rust e testar no Windows.
+
+### Widget Área de transferência
+
+- Decisão de privacidade (o usuário não definiu regras, adotei as mais conservadoras; ajustáveis): só memória, 5 itens, 300 caracteres, 30 minutos, só texto, prévia de 60 caracteres para a janela, pausar e limpar. Nada de imagem, arquivo ou HTML da área de transferência.
+- Core (não compilado): novo `clipboard_history.rs` (`snapshot`, `copy_back`, `control`, 3 testes). O histórico só é atualizado quando o widget pede (a cada 2 s, só com a janela visível) e compara o número de sequência da área de transferência; o primeiro pedido só marca o ponto de partida. Itens com os formatos `ExcludeClipboardContentFromMonitorProcessing` ou `CanIncludeInClipboardHistory` são ignorados (convenção dos gerenciadores de senha). Leitura limitada ao tamanho do bloco e a 300 unidades; textos maiores são descartados, não cortados.
+- Comandos novos em `top_notch.rs`: `widget_clipboard_state` (devolve número, prévia e idade, nunca o texto inteiro), `widget_clipboard_paste(id)` (só aceita números de itens que o Core listou; com intervalo mínimo), `widget_clipboard_control(action)` (`pause`/`resume`/`clear`, o resto é recusado). Registrados em `wallpaper.rs` e `permissions/desktop.toml`; ids em `taskbar.rs` (18) e `desktop_area.rs` (35 prontos, 21 com dados). `copy_text` virou `pub(crate)`.
+- Frontend: feed `clip` em `bar-feeds.ts` (descarta o que leu ao deixar de ser assinado), `fillClipPanel` e impl `clip` em `bar-widgets.ts`, ícone `clip`, CSS, `model.ts`, `area-model.ts`, `catalog.ts`.
+- Limites conhecidos: o histórico só enxerga o que foi copiado enquanto o widget está visível e a cada 2 s (cópias seguidas mais rápidas perdem a anterior); a prévia fica visível na tela; o que o próprio Tokibi copia (emoji, cor) também entra, porque não leva a marca de privado.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust, rodar os testes novos e testar no Windows (copiar texto, copiar senha de gerenciador, pausar, limpar).
+
+### Widget Conta-gotas
+
+- Escopo e segurança: sem sobreposição de tela nem captura de imagem. `widget_pick_color` (assíncrono) espera 3 s no Core e lê um pixel com `GetCursorPos` + `GetPixel`; só uma espera por vez (`PICKING_COLOR`), mais o intervalo mínimo de 600 ms. Devolve apenas `#RRGGBB`. `widget_copy_color(hex)` só aceita o formato exato `#RRGGBB` (`color_is_valid`), então não serve para pôr texto qualquer na área de transferência. O histórico (8 cores) fica no armazenamento local da janela; cores não são dado sensível.
+- Limitação conhecida: sem lupa ou retículo, o usuário aponta o cursor às cegas durante os 3 s e vê a cor depois. Um conta-gotas ao vivo exigiria uma janela de sobreposição em tela cheia que captura cliques; ficou para uma etapa própria, com revisão de segurança.
+- Core (não compilado): `widget_launch.rs` (`pick_color_under_cursor`, `color_is_valid`, `copy_color`, teste novo), `top_notch.rs` (2 comandos), `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids).
+- Frontend: `bar-widgets.ts` (`picker`, `fillPickerPanel`, histórico em `localStorage`, contagem ligada aos relógios da barra com rede de segurança de 5 s), `model.ts`, `area-model.ts`, `catalog.ts` (sem a permissão "Captura de tela"; descrição), ícone `drop` no sprite, CSS.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust, rodar o teste novo e pegar uma cor de verdade no Windows.
+
+### Widget Trava do teclado
+
+- Decisões de segurança (tomadas sem consulta, por serem as mais conservadoras): a trava só descarta eventos, sem ler, guardar ou registrar tecla alguma; dura no máximo 300 s, com relógio no Core independente da janela; um segundo clique destrava; o gancho morre com o processo; Ctrl + Alt + Del não passa por ganchos. A duração vem da configuração guardada pelo Core e só aceita 15, 30, 60, 120 ou 300 s (qualquer outro valor vira 30); a janela só diz travar ou destravar. Travar usa o intervalo mínimo de 600 ms; destravar nunca espera.
+- Core (não compilado): novo `keyboard_lock.rs` (gancho `WH_KEYBOARD_LL` numa thread própria com laço de mensagens, geração para o relógio não encerrar uma trava mais nova, 2 testes), `top_notch.rs` (`widget_keyboard_lock`), `lib.rs`, `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids). Ponto de atenção ao compilar: `SetWindowsHookExW` com módulo nulo para gancho global de baixo nível; se o Windows recusar, o widget mostra "O Windows não permitiu travar o teclado".
+- Frontend: `widget-config.ts` (`parseKeyboardLockConfig`, seletor de duração), `bar-widgets.ts` (`kbd`, contagem regressiva ligada aos relógios da barra, contexto de clique ganhou `uid`), `area-cards.ts` (passa o `uid` ao clique), `model.ts`, `area-model.ts`, `catalog.ts`, ícone `lock` no sprite.
+- Limitação conhecida: cada janela (barra e área) guarda sozinha o fim previsto da contagem; a verdade é o Core. Travar numa e tentar travar na outra devolve "O teclado já está travado.".
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node da configuração. Não feita: compilar o Rust, rodar os testes novos e travar o teclado de verdade.
+
+### Widget Prateleira
+
+- Escopo: o arrastar e soltar de arquivos está desligado nas janelas (`dragDropEnabled: false`) e as janelas dos widgets não têm foco, então a Prateleira recebe os arquivos por caminho completo digitado ou colado em Configurar, como as Pastas favoritas (o Explorer copia o caminho com aspas e o formulário as retira). Soltar arquivos direto no cartão ficou para uma etapa própria: exigiria ligar o evento nativo de soltar e tratar caminhos que vêm do sistema, não da janela.
+- Segurança: `widget_open_shelf(uid, index)`; o caminho vem da configuração guardada pelo Core (`card_config` ou `bar_widget_config`), é revalidado por `path_is_acceptable` (unidade local, sem `..`, sem controle, até 120 caracteres), precisa ter extensão fora de `BLOCKED_EXTENSIONS` (agora com 29, incluindo `jar`, `url`, `msc`, `py`, `appx`, `msix`) e ser um arquivo comum existente (`symlink_metadata`). Mesmo intervalo mínimo de 600 ms.
+- Core (não compilado): `widget_launch.rs` (`shelf_file_at`, `open_shelf_file`, `path_is_acceptable`, teste novo), `top_notch.rs`, `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids).
+- Frontend: `widget-config.ts` (`parseShelfConfig`; o formulário das Pastas favoritas virou `fillPathRows`, compartilhado), `bar-widgets.ts` (`shelf`; `fillFolderList` ganhou `kind`), `model.ts`, `area-model.ts`, `catalog.ts` (descrição).
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node de `parseShelfConfig` (aspas retiradas; `.exe`, `.PS1`, sem extensão, relativo, `..` e UNC descartados; nome padrão) e de `parseFoldersConfig` após a refatoração. Não feita: compilar o Rust, rodar o teste novo e abrir um arquivo no Windows.
+
+### Widget Capturas de tela
+
+- Segurança: comandos `top_notch_widget_shots` (lista nome e hora, até 8), `widget_open_shot(name)` e `widget_start_capture`. O nome é revalidado por `shot_name_is_acceptable` (sem separadores de caminho, `:` ou caracteres de controle, até 120 caracteres, só `png/jpg/jpeg/bmp/gif/webp`), procurado dentro da pasta de capturas (arquivo comum, não link simbólico) e aberto pelo shell. `ms-screenclip:` é fixo. Os dois comandos de ação usam o mesmo intervalo mínimo de 600 ms. Nunca se enviam pixels nem caminhos à janela.
+- Pasta: `%USERPROFILE%\Pictures\Screenshots`, ou a do OneDrive quando só ela existe. Pastas de captura movidas para outro lugar não são encontradas (limitação conhecida; o caminho oficial do Windows exigiria `SHGetKnownFolderPath`).
+- Core (não compilado): `widget_launch.rs` (`list_shots`, `open_shot`, `start_capture`, `screenshots_dir`, teste novo), `top_notch.rs` (3 comandos), `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids).
+- Frontend: nova fonte `shots` em `bar-feeds.ts` (leitura a cada 15 s, só com assinante e janela visível), `bar-widgets.ts` (`shots`, `fillShotsPanel`; `fillRecentList` ganhou `command` e `empty`), `model.ts`, `area-model.ts`, `catalog.ts` (sem a permissão "Pasta de capturas"; descrição), ícone `shot` no sprite, CSS.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust, rodar o teste novo e capturar de fato no Windows.
+
+### Widget Companion Tokibi
+
+- Frontend: novo `companion.ts` (`mountCompanion`): canvas de 128 px com o `PetStage` da aba Pets, carregado sob demanda por `import()` (o código e as folhas só entram quando existe um cartão); lê `readPetsState` e `readDeckPetDisplayState` uma vez por segundo; laço de ~15 quadros por segundo que para quando o cartão sai da tela (`isConnected`) ou a janela fica oculta e retoma em `visibilitychange`. Só leitura: não chama `awardPetXp` nem grava estado. `bar-widgets.ts` (`pet`, chave fixa para o cartão não refazer o canvas), `area-model.ts`, `catalog.ts` (sem tamanho de barra; descrição), CSS.
+- Core (não compilado): só `desktop_area.rs` (`READY_IDS` 30). Sem comando, permissão ou dado novos.
+- Decisão: fora da barra (o catálogo previa 1×), porque a barra já tem a Succubus andando e o desenho do tile não comporta um canvas animado.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: ver o cartão no Windows (nascimento do ovo, formas, dormir) nem medir o uso de CPU com o cartão aberto.
+
+### Widget Emoji
+
+- Segurança: o pedido da janela é `widget_copy_emoji(uid, index)`; o texto vem da configuração guardada pelo Core (`card_config` ou `bar_widget_config`), é revalidado por `emoji_is_acceptable` (até 8 caracteres, só pictogramas, ZWJ, seletor, aro de tecla, etiquetas e base de tecla, com ao menos um pictograma) e só então vai para a área de transferência. Texto comum, dígitos soltos e comandos são recusados, para o widget não servir de forma de colocar texto arbitrário na área de transferência. Mesmo intervalo mínimo de 600 ms dos outros widgets. Esta cópia não usa os marcadores de privacidade do cofre (emoji não é segredo) e entra no Histórico do Windows (Win + V).
+- Core (não compilado): `widget_launch.rs` (`copy_emoji`, `emoji_at`, `emoji_is_acceptable`, `copy_text`, 2 testes novos), `credential_vault.rs` (`ClipboardGuard` e `set_clipboard_raw_bytes` passam a `pub(crate)`, sem mudar o comportamento da cópia do token), `top_notch.rs` (`widget_copy_emoji`), `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids de dados, prontos e de configuração).
+- Frontend: `widget-config.ts` (`isEmoji`, `parseEmojiConfig`, campo de texto que separa por grafema), `bar-widgets.ts` (`emoji`, `fillEmojiGrid`), `model.ts`, `area-model.ts`, `catalog.ts` (descrição: "Os que você mais usa" virou lista escolhida pelo usuário), CSS.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node de `isEmoji` e da configuração (😀, ❤️, família com ZWJ, 1️⃣, bandeira e tom de pele passam; "abc", "123", "rm -rf", vazio e 9 emojis não). Não feita: compilar o Rust, rodar os testes novos e copiar de fato no Windows.
+
+### Widget Conversor (unidades)
+
+- Só cálculo no frontend: novo `converter.ts` (categorias, `convert`, `formatAmount`, `nextValue`, `parseConverterConfig`); sem rede, sem comando novo e sem permissão nova. As janelas de widgets não recebem foco do teclado, então não há campo de digitação: o valor muda por clique e o sentido por botão direito (estado só na sessão, por configuração).
+- Core (não compilado): `desktop_area.rs` (`READY_IDS` 28, `CONFIG_IDS` 7) e `taskbar.rs` (`BAR_CONFIG_IDS` 6); o widget não entra nas listas de dados.
+- Frontend: `widget-config.ts` (formulário medida/de/para/valor), `bar-widgets.ts` (`conv`), `model.ts`, `area-model.ts`, `catalog.ts` (sem a permissão "Internet"; descrição trocada).
+- Moedas: não feitas. Pedem um host novo de cotações na allowlist do Core (hoje só Open-Meteo e geolocalização), decisão pendente.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node (km→mi, lb→kg, °C→°F, °F→K, km/h→mph, galão→L, unidade inválida, formatação pt-BR, ciclo de valores, saneamento da configuração). Não feita: compilar o Rust e ver o cartão no Windows.
+
+### Widget Coleção de apps
+
+- Reaproveita o widget Atalho: configuração `{"items":[{id,label,color}]}` (até 4, sem `id` repetido), cada botão chama `widget_run_shortcut(id)`; nenhum comando novo e nenhuma permissão nova. O Core continua aceitando só atalhos de programa ou link sem alternância.
+- Core (não compilado): `desktop_area.rs` (`READY_IDS` 27, `CONFIG_IDS` 6, `DATA_IDS` 15; a configuração de 4 atalhos cabe nos 1000 caracteres).
+- Frontend: `widget-config.ts` (`parseAppsConfig`, formulário com 4 vagas alimentadas pelo Painel), `bar-widgets.ts` (`apps`), `area-model.ts`, `catalog.ts` (descrição), CSS (`.dw-apps`).
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node de `parseAppsConfig` (limite de 4, repetidos e ids inválidos descartados, cor padrão). Não feita: compilar o Rust e ver o cartão em 2×1 na área real.
+
+### Correção de compilação e widget Arquivos recentes
+
+- `taskbar.rs`: `bar_widget_config` falhava com E0716 (estado gerenciado temporário); o estado agora fica em uma variável até o fim da função. Não recompilado.
+- Segurança de Arquivos recentes: a janela pede só `top_notch_widget_recent` (nome e hora) e `widget_open_recent(name)`. O Core revalida o nome (sem separadores, `:` ou caracteres de controle; até 120 caracteres; sem extensão de programa/script/atalho), procura `<nome>.lnk` na pasta Recent do usuário (arquivo comum, não link simbólico) e abre pelo shell, com o mesmo intervalo mínimo de 600 ms dos outros widgets. Limite de 8 itens.
+- Core (não compilado): `widget_launch.rs` (`list_recent`, `open_recent`, teste `recent_names_reject_paths_and_programs`), `top_notch.rs` (2 comandos), `wallpaper.rs`, `permissions/desktop.toml`, `taskbar.rs` e `desktop_area.rs` (ids de dados e prontos).
+- Frontend: nova fonte `recent` em `bar-feeds.ts` (leitura a cada 15 s, só com a janela visível e com assinante), `bar-widgets.ts` (`recent`, `ago`, `fillRecentList`), `model.ts`, `area-model.ts`, `catalog.ts`, ícone `file` no sprite, CSS.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust, rodar o teste novo e abrir um item no Windows.
+
+### Widget Pastas favoritas
+
+- Segurança: o pedido da janela de widgets é só `uid` (cartão da área) e `index`; o caminho nunca vem dela. O Core lê a configuração guardada (`desktop_area::card_config` para o cartão do monitor da própria janela, `taskbar::bar_widget_config` para o item ligado da barra), valida o formato (unidade local, sem `..`, sem caracteres de controle, até 100 caracteres), confere que é uma pasta existente e abre pelo shell. Compartilha o intervalo mínimo de 600 ms com o widget Atalho (`widget_cooldown`).
+- Core (não compilado): novo `widget_launch.rs` (com 2 testes), `top_notch.rs` (`widget_open_folder`), `taskbar.rs`, `desktop_area.rs` (ids: `READY_IDS` 25, `CONFIG_IDS` 5, `DATA_IDS` 13; limite de configuração 600 → 1000), `lib.rs`, `wallpaper.rs`, `permissions/desktop.toml`.
+- Frontend: `widget-config.ts` (`parseFoldersConfig`, formulário com 5 linhas nome + caminho, limite 1000), `bar-widgets.ts` (`favs` com face, painel e corpo do cartão; `uid` no contexto da área), `area-cards.ts`, `model.ts`, `area-model.ts`, `catalog.ts` (barra 1×–2×, descrição sem prometer "mais usadas": a lista é a que o usuário escreve), CSS.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node da leitura (caminho relativo, UNC e `..` descartados; nome padrão a partir da pasta; limite de 5). Não feita: compilar o Rust, rodar os testes novos e abrir uma pasta no Windows.
+
+### Widget Atalho
+
+- Decisão de segurança: o widget não guarda caminho nem endereço. A configuração tem só `id`, nome e cor do atalho; o Core procura o `id` entre os atalhos cadastrados no Painel (os mesmos do Deck, com a lista de programas permitidos) e executa por `execute_shortcut_safely`. Recusa atalho de alternância, `Command`, `Macro` e qualquer `id` fora do formato `[A-Za-z0-9_-]{1,40}`; intervalo mínimo de 600 ms entre execuções.
+- Core (não compilado): `gadgets_hub_engine.rs` (`GadgetsHubRuntimeManager::run_widget_shortcut`), `top_notch.rs` (comando `widget_run_shortcut`, `shortcut_id_is_valid` e teste `widget_shortcut_id_accepts_only_safe_identifiers`), `wallpaper.rs` (registro), `permissions/desktop.toml` (`allow-taskbar-notch-data`), `desktop_area.rs` (`READY_IDS` 24, `CONFIG_IDS` 4, `DATA_IDS` 12), `taskbar.rs` (`DATA_WIDGET_IDS` 10, `BAR_CONFIG_IDS` 4). O widget conta como "de dados" para liberar o comando nas janelas da barra e da área.
+- Frontend: `widget-config.ts` (`parseShortcutConfig`, escolha do atalho lida de `get_gadgets_hub_state` só com programa/link sem alternância), `bar-widgets.ts` (`shortcut`, `click` agora recebe a configuração, aviso de erro por 4 s, `badge` na face), `area-cards.ts`, `model.ts`, `area-model.ts`, `catalog.ts` (barra 1×–3×, descrição), CSS da barra e dos cartões.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node da leitura da configuração (id inválido, cor inválida, rótulo longo, padrão). Não feita: compilar o Rust, rodar o teste novo e testar o clique no Windows.
+
+### Widget Mês (calendário do mês)
+
+- Escolhido por ser só interface: não precisa de dado novo nem de comando do Core. Cartão 2×2 só na área, com título (mês e ano), cabeçalho D S T Q Q S S e os dias; hoje em destaque. Sem marcas de evento (não há fonte de agenda); `catalog.ts` deixou de pedir "agenda".
+- Arquivos: `bar-widgets.ts` (`cal`), `area-model.ts` (ids da área), `catalog.ts`, `area-cards.css`; Core (não compilado): `desktop_area.rs` (`READY_IDS` 23).
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust e ver o cartão no app (a altura de 2×2 pode apertar em meses com 6 semanas).
+
+### Configuração dos widgets na barra (Relógio mundial, Contagem regressiva, Post-it)
+
+- Decisão: o item da lista da barra ganhou `config` (JSON curto como texto), igual ao cartão da área; o formulário é o mesmo (`fillConfigEditor`) e abre logo abaixo da linha do widget, pelo botão "Configurar" (um aberto por vez).
+- Frontend: `model.ts` (`config` na entrada, leitura normalizada, ids prontos), `catalog.ts` (tamanhos de barra: world e count 1×–3×, note 2×–4×), `bar-widgets.ts` (faces de barra dos três, `config` no contexto, redesenho quando a configuração muda), `area-module.ts` (botão, formulário e configuração inicial ao adicionar), `area-widgets.css`.
+- Core (não compilado): `taskbar.rs` (`BarWidget.config`, `bar_config_allowed`, teste `bar_widget_config_is_kept_only_for_configurable_widgets_within_limits`). Configuração fora das regras (widget que não aceita, mais de 600 caracteres ou caractere de controle) some, e o widget continua na lista. Sem o Rust novo a configuração simplesmente não é gravada.
+- Correção após o primeiro teste (cidade "bugada" no Relógio mundial): cada escolha regravava a lista e redesenhava o formulário, que apagava as vagas vazias (uma cidade escolhida na vaga 3 com a 2 vazia pulava para a vaga 2), perdia o foco e a rolagem, e repetir uma cidade em outra vaga era descartado em silêncio. Agora `area-module.ts` não redesenha a lista enquanto grava a configuração (`keepForm`) e `widget-config.ts` desabilita, em cada vaga, as cidades já escolhidas nas outras.
+- Clique nos três widgets: não fazia nada porque não tinham painel. Agora abrem painel (`bar-widgets.ts`, `flyout`): Relógio mundial lista as cidades com hora e "hoje/amanhã/ontem", Contagem regressiva mostra os dias e a data por extenso, Post-it mostra a nota inteira na cor escolhida. O painel recebe a configuração do item (`config` no contexto) e o bloco "+N" também. Estilos em `bar-widgets.css`.
+- Efeito colateral encontrado e corrigido: os cartões da área que usam a face da barra (ex.: Atividade) perderam o ícone com a nova face de anel. `paintLead` agora é exportado e usado também por `area-cards.ts` (classe base `dw-lead`), com o CSS do anel, folha e capa em `area-cards.css`.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust, rodar o teste novo e testar no app.
+
+### Widget Bateria
+
+- Dado: a telemetria já lia a bateria (`battery_present/percent/charging`); `WidgetMetrics` (`top_notch.rs`) ganhou `battery_percent` (vazio sem bateria) e `battery_charging`, preenchidos em `system_telemetry.rs::notch_metrics`. Sem novo comando nem permissão: segue o `top_notch_widget_metrics` já liberado.
+- Core (não compilado): `top_notch.rs`, `platform/windows/system_telemetry.rs`, `desktop_area.rs` (`READY_IDS` 22, `DATA_IDS` 11), `taskbar.rs` (`DATA_WIDGET_IDS` 9).
+- Frontend: `bar-feeds.ts` (campos e leitura validada, dados de exemplo), `bar-widgets.ts` (`bat` com face de anel, painel e corpo do cartão; `batteryState`), `model.ts`, `catalog.ts` (descrição só do notebook; fone e celular não têm fonte de dados).
+- Alerta: até 15% vermelho, até 30% âmbar, carregando verde.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: compilar o Rust e ver o widget no app.
+
+### Widgets da barra: acabamento visual dos mockups
+
+- Motivo: o usuário achou os widgets da barra feios e abaixo do nível dos mockups/prévia. Diferenças encontradas: linha única com texto pequeno, sem segunda linha (rótulo), ícone pequeno, sem anel, sem folha de calendário, sem capa/controles na mídia e sem realce ao passar o mouse.
+- `bar-widgets.ts`: `Face` ganhou `ring`, `ringText`, `leaf`, `art`, `controls` e `tone`; novo `paintLead`; faces de Sistema (anel da CPU), Pomodoro e Timer (anel de progresso), Data (folha), Clima (cidade na segunda linha), Rede (↓ e ↑ em duas linhas), Mídia (capa e botões em 4×) e Relógio ajustadas; a segunda linha agora aparece a partir de 2× (3× quando há anel ou folha) e a barrinha de progresso a partir de 3×.
+- `styles/bar-widgets.css` reescrito com a unidade `--u` (1 px na barra real, escala da barra na prévia) e `--tile-h` (40 px confortável, 32 px compacto, limitado pela altura real da barra); `styles/taskbar-preview.css`: preenchimento `#1b1d22` e borda `#ffffff1f` do Mosaico.
+- Larguras dos widgets da barra ajustadas (`BAR_SIZE_WIDTH` em `model.ts`: 48/120/172/260 px, antes 48/98/150/240): em 2× o texto de apoio (ex.: cidade do Clima) saía cortado ("São Pa…").
+- A altura real da barra vem do Explorer (`--native-height`); o bloco usa até 40 px dentro dela. Não alterei a altura da barra.
+- Verificação feita: `npx tsc --noEmit` sem erros. Não feita: conferência visual no app (só o usuário abre a barra) e compilação do Rust (nenhuma mudança em Rust neste item).
+
+### Widgets: configuração por widget (Relógio mundial, Contagem regressiva, Post-it)
+
+- Decisão de desenho: a configuração fica em cada cartão como texto JSON curto (`config`), e não em um repositório à parte, para acompanhar o cartão ao mover, redimensionar ou remover. O Core não interpreta o conteúdo: só aceita `config` em `world`, `count` e `note`, até 600 caracteres e sem controle; quem interpreta é o `widget-config.ts`, que descarta o que não reconhece (fusos fora da lista, data inexistente, cor desconhecida, texto acima de 200 caracteres).
+- Como se edita: a janela da área não recebe foco nem teclado, então a configuração é feita no painel de ajustes do editor da aba Área de Trabalho; cada alteração confirmada (`change`) grava só a configuração e mantém o painel aberto (`keepInspector`), sem perder o foco.
+- Frontend: novo `desktop-widgets/widget-config.ts`; `area-model.ts` (`config` na entrada, ids prontos), `area-editor.ts` (formulário no Inspetor, `setConfig`, configuração inicial ao adicionar), `bar-widgets.ts` (`world`, `count`, `note` e `AreaContext.config`), `area-cards.ts` (repassa `config`; a assinatura de redesenho vem da chave do corpo), `styles/area-cards.css`, `styles/area-widgets.css`. Core: `desktop_area.rs`.
+- Fora da barra por enquanto: os três só existem na área; a barra ainda não tem onde editar configuração por item.
+- Verificação feita: `npx tsc --noEmit` sem erros; teste em Node (transpilando os módulos) da leitura e normalização das três configurações e do `parseAreaLayout` com `config` (cartão sem widget configurável perde o campo; widget configurável sem `config` recebe o padrão). **Não feito:** compilar o Rust e rodar os testes, e ver os três cartões e o formulário no app.
+
+### Widgets: segundo lote da fase 3 (Limites do Claude, Armazenamento, Pull requests, Esperando você)
+
+- Como os dados chegam: o coletor de IA/GitHub (`ai_telemetry`) renova o próprio cache em segundo plano quando ele vence (`current_snapshot` dispara a coleta), e a telemetria de sistema já guarda os discos na última amostra. Por isso o comando novo só lê cache e **não cria polling no Core**; no frontend a fonte `hub` lê a cada 15 s, só enquanto algum cartão a usa e pulando a leitura com a janela oculta.
+- Core (não compilado): `top_notch.rs` (structs `Glance*`/`WidgetGlance`, comando `top_notch_widget_glance`, teste `widget_glance_keeps_only_claude_and_limits_lists`), `gadgets_hub_engine.rs` (`GadgetsHubRuntimeManager::widget_glance`), `platform/windows/system_telemetry.rs` (`notch_disks`), `wallpaper.rs` (registro do comando), `permissions/desktop.toml` (`allow-taskbar-notch-data`), `taskbar.rs` (`DATA_WIDGET_IDS` 4→8), `desktop_area.rs` (`READY_IDS` 14→18, `DATA_IDS` 6→10).
+- Frontend: `bar-feeds.ts` (tipos `Hub*`, `parseGlance` com validação campo a campo, fonte `hub`, dados de exemplo), `bar-widgets.ts` (quatro widgets com face de barra, painel e corpo do cartão), `model.ts` (ids prontos), `catalog.ts` (descrição de Limites do Claude), `styles/area-cards.css`, `public/icons/taskbar-icons.svg` (ícones `disk`, `pr`, `gauge`).
+- Limite conhecido: o comando usa a mesma checagem das métricas (`require_data_surface`); qualquer janela da barra ou da área que esteja liberada para dados pode chamá-lo, mesmo sem um destes quatro widgets. As janelas são código do próprio app, então o risco é baixo, mas não há um portão só para os widgets do Hub.
+- Verificação feita: `npx tsc --noEmit` sem erros; conferência por script de que os ids prontos do TypeScript são exatamente os 18 de `READY_IDS` em Rust e de que os tamanhos declarados dos arrays (`READY_IDS`, `DATA_IDS`, `DATA_WIDGET_IDS`) batem com o conteúdo. **Não feito:** compilar o Rust e rodar os testes, e ver os quatro cartões com dados reais no app.
+
+### Widgets: primeiro lote da fase 3 (Previsão, Condições, Relógio analógico)
+
+- Levantamento do que falta no catálogo: os de Agenda e Tarefas não têm nenhuma fonte de dados no app (ficam "Em breve"); Limites do Claude, PRs/Esperando você (GitHub) e Armazenamento têm dados no Hub Gadgets (`GadgetsLiveSignals.aiQuotas`/`githubSummary` e a telemetria de discos), mas hoje só a janela principal os lê (`get_gadgets_hub_state` devolve o snapshot inteiro, com configuração do Hub). Antes de expor isso à barra e à área, é preciso um comando de leitura estreito no Core; fica para o próximo lote.
+- Feito agora, só no frontend: `analog`, `wfore` e `wcond` em `bar-widgets.ts` (novo `AreaBody` para cartões com conteúdo próprio, `widgetAreaBody`), `area-cards.ts` (corpo próprio com chave de redesenho), `area-model.ts` (`AREA_READY_IDS` separado da barra), `model.ts` (`analog` na barra), `catalog.ts` (descrições de Condições e Relógio analógico corrigidas para o que há de dado), `styles/area-cards.css`. No Core só mudaram as listas `READY_IDS` e `DATA_IDS` de `desktop_area.rs`.
+- Verificação feita: `npx tsc --noEmit` sem erros. **Não feito:** conferir os três cartões no app e recompilar o Rust da lista de ids.
+
+### Área de Trabalho: janelas dos widgets no desktop (fase 2b)
+
+- Código novo no Core: `src-tauri/src/desktop_area.rs`. Uma `WebviewWindow` por monitor com widgets (rótulo `tokibi-area-N`, contador que nunca repete número), transparente, `focusable(false)`, sem barra de tarefas, fora do Alt+Tab (`WS_EX_TOOLWINDOW`/`WS_EX_NOACTIVATE`), carregando o mesmo `index.html`; `entry.ts` roteia o rótulo para `area-window.ts`. Recorte clicável por `SetWindowRgn` só sobre os cartões (mesmo molde do `taskbar_layout`, na thread principal), janela mostrada sem ativar depois do primeiro recorte.
+- Ordem Z: acha a janela que contém `SHELLDLL_DefView` (`Progman` ou um `WorkerW` de nível superior, caso de papel de parede animado) e posiciona a janela de widgets logo acima dela com `SetWindowPos`, usando como referência a janela que está logo acima dos ícones, ou `HWND_NOTOPMOST` se essa for "sempre no topo". Uma thread de 3 s (só enquanto há janela) confere se os ícones passaram à frente e recoloca.
+- Identificação do monitor: o nome do monitor no Tauri (o mesmo que `wallpaper_monitors` usa). O editor passou a ler os monitores por `desktop_area_monitors`, que devolve largura/altura em pixels CSS (físico ÷ escala), para que a grade de 116 px tenha o mesmo tamanho no editor e na janela.
+- Validação no Core (`normalize_layout`/`normalize_input`): estilo conhecido, só widgets prontos, medidas 1–6, `uid` `a-z0-9` de 1 a 24, sem repetição nem sobreposição, 40 cartões por monitor, 8 monitores. Testes unitários escritos (`normalize_layout_drops_invalid_repeated_and_overlapping_cards`, `normalize_input_limits_monitors_and_names`, `area_labels_are_recognized`) **mas não executados** (sem `cargo`).
+- Dados: `top_notch.rs::require_data_surface` e `media_smtc.rs` reconhecem as janelas de widgets (só quando há um widget de mídia, clima ou sistema/rede nelas); capacidade `desktop-area-window` com `allow-desktop-area-surface` e `allow-taskbar-notch-data`.
+- Frontend: botão "Mostrar na área de trabalho" no editor, `pushDesktopArea` em `main.ts` (agrupa mudanças em 200 ms e reenvia no início se estava ligado), `area-window.ts` (desenha os cartões com as fontes reais e manda os retângulos ao Core).
+- Verificação feita: `npx tsc --noEmit` sem erros. **Não feito:** `cargo check`/`cargo test` (o Rust desta etapa **nunca foi compilado**), abrir o app e conferir as janelas, o recorte, a ordem Z com e sem papel de parede animado, escala de 125–150 %, vários monitores.
+- Riscos conhecidos: se o Explorer reiniciar ou os monitores mudarem de resolução, é preciso reenviar o layout (mexer em qualquer coisa no editor ou religar o botão); no Windows 11 24H2 a janela dos ícones é filha do `Progman`, e o código trata os dois casos mas só foi pensado, não testado; widgets só aparecem nos monitores cujo nome bate com o do layout salvo.
+
+### Área de Trabalho: editor dos widgets da área (fase 2a)
+
+- Continuação da tarefa dos widgets, depois do Bryan confirmar que os widgets (Data, Clima, Progresso) apareceram na barra dele. Esta etapa é só do frontend; a janela que desenha os cartões sobre o papel de parede (fase 2b, Rust) ainda não existe, então nada aparece no desktop ainda.
+- Antes disso, ajustei `styles/area-widgets.css` a partir do print dele: a aba da barra tinha ficado espremida na coluna da direita e as colunas da lista desalinhavam. O painel `bar` voltou a ser uma grade de duas colunas (acabamento + lista à esquerda, Preferências do Windows à direita), com colapso para uma coluna abaixo de 1050 px, e a lista usa colunas fixas.
+- `bar-widgets.ts` passou a exportar o que os cartões reaproveitam: `widgetFace`, `fillWidgetPanel`, `widgetFeedKinds`, `widgetActions`, `tickWidgetClocks`, `widgetClocksRunning` e o tipo `WidgetFace`.
+- Novos em `frontend/src/desktop-widgets/`: `area-model.ts` (constantes da grade, `gridFor`, `findFreeSpot`, `overlaps`, `parseAreaLayout`/`parseAreaPreferences`: descarta widget desconhecido, sem versão para a área, tamanho fora do catálogo, `uid` repetido ou sobreposto; 40 widgets por monitor, 8 monitores), `area-cards.ts` (`mountAreaCards`: formas célula/faixa/bloco, só desenha os cartões que cabem na grade, assina cada fonte de dados só se algum cartão a usa, 1 s com contador correndo e 15 s no resto, parado com a página oculta) e `area-editor.ts` (monitor em miniatura reduzido por `transform`, arraste com encaixe e fantasma verde/vermelho, setas/Delete/Escape, painel de tamanho e remover, "Trazer de volta" para cartões fora da grade; a lista de monitores vem de `wallpaper_monitors` na primeira abertura, com monitor 1920×1080 de reserva). Estilos: `styles/area-cards.css` e o fim de `styles/area-widgets.css`.
+- `area-module.ts`: botão "Adicionar à área" na Galeria (`addToArea`, `areaReason`, `onRoute`). `main.ts`: `AppModulePreferences.area`, leitura validada em `loadAppModulePreferences`, `areaEditor` criado antes da aba e `areaEditor.syncVisibility()` em `showView`, para o editor só desenhar com a seção à vista. `index.html`: painel `#area-pane-area` com seletor de monitor, aparência, miniatura e ajustes.
+- Verificação feita: `npx tsc --noEmit` sem erros; testes em Node de `area-model.ts` (tamanho da grade 1920×1080 = 14×7, 2560×1440 = 19×10, 1366×768 = 10×5; descarte de entradas inválidas, repetidas, sobrepostas e fora do catálogo; limite de 8 monitores; `findFreeSpot` com e sem cartão ignorado). **Não feito:** abrir o app e conferir o editor (arraste, escala da miniatura, foco por teclado), `npm run build` e `cargo`.
+
+### Área de Trabalho e widgets da barra (fase 1)
+
+- Pedido do Bryan: transformar a aba "Barra de Tarefas" em "Área de Trabalho", com widgets na barra e (depois) na área, seguindo o preview aprovado (canvas com 12 pranchas, 42 widgets, 4 formatos de barra). Aprovação final dele: "por mim está aprovado, e pode iniciar os trabalhos de implementação".
+- Divisão em fases, porque o Rust não compila aqui: **fase 1 (feita)** = renomeação, sub-abas, catálogo, lista da barra, 11 widgets com dados reais e ajuste do Core; **fase 2 (não feita)** = camada de widgets na área de trabalho (janela transparente no fundo, grade, modo de edição, um layout por monitor); **fase 3** = widgets que dependem de agenda, tarefas, GitHub, Claude Code etc. (aparecem na Galeria como "Em breve").
+- Aba: `index.html` (rótulo e `<h2>` "Área de Trabalho", `#area-subnav`, painéis `area-pane-bar|area|gallery`, seção "Widgets na barra"; template da prévia sem os três exemplos fixos; o Painel › "Widgets da barra" virou um atalho). Ids e `data-view="taskbar"` ficaram como estavam.
+- Código novo em `frontend/src/desktop-widgets/`: `catalog.ts` (42 widgets, categorias, permissões), `model.ts` (lista, tamanhos 48/98/150/240 px, migração Música→Tocando agora, Foco→Pomodoro, validação), `bar-feeds.ts` (métricas a cada 4 s, clima a cada 15 min, mídia por evento; cada fonte só liga com assinante), `bar-widgets.ts` (desenho, bloco +N, painéis de mídia/clima/sistema, contadores compartilhados, 1 s só com contador correndo e 15 s no resto) e `area-module.ts` (sub-abas, lista, Galeria). Estilos em `styles/bar-widgets.css` e `styles/area-widgets.css`; ícones `water`, `cal` e `cpu` no `taskbar-icons.svg`.
+- `taskbar-window.ts`: saíram Música/Foco/Relógio fixos, o laço de 500 ms e a regra `data-narrow`; entra `mountBarWidgets` com o vão que sobra ao lado da cápsula do Notch e dos botões + e ×; o painel suspenso entra no recorte clicável (`onLayout` → `queueLayout`). `main.ts`: `taskbarWidgets` nas preferências (migração, salvar, enviar em `taskbar_set`), prévias com dados de exemplo, "+" da barra abre a Galeria.
+- Core (**não compilado**): `taskbar.rs` ganhou `BarWidget`, `Settings.taskbar_widgets` (opcional, fora do JSON quando ausente), `normalize_bar_widgets`, `widgets_need_data` e `data_surface_enabled`; `top_notch.rs` (`require_data_surface`) e `media_smtc.rs` (`any_surface` e envio do evento) usam `data_surface_enabled`, então widgets de mídia, clima e métricas funcionam com o Notch inferior desligado. A onda de áudio continua só no Notch. Teste novo `normalize_bar_widgets_drops_invalid_and_repeated_items`. Descrição da permissão `allow-taskbar-notch-data` atualizada; nenhum comando novo.
+- Verificação feita: `npx tsc --noEmit` sem erros depois de cada etapa; testes em Node da lógica de `model.ts`/`catalog.ts` (42 widgets, padrão com 6 itens, migração, descarte de id desconhecido/repetido, correção de tamanho, limite) todos passando. **Não feito:** `npm run build` (o Rollup instalado é o do Windows e não roda neste ambiente), `cargo` (indisponível), abrir o app e conferir visualmente a barra, a aba e os painéis.
+- Limitações conhecidas: Clima agora só usa a cidade já escolhida no Notch (não há busca de cidade nos widgets ainda); Tocando agora só existe em 4× e Clima agora em 1× e 2×, como no catálogo aprovado; Timer, Cronômetro e Pomodoro reiniciam se a barra for fechada (o estado vive na janela da barra).
+
+## 2026-12-17
+
+### Clique atravessa enfeites de Natal e Succubus
+
+- O Bryan mandou print: a Succubus e a guirlanda de Natal impediam clicar no que estava atrás (campo "Automático" de outro app). Causa: o recorte (`SetWindowRgn`) inclui a faixa da guirlanda e o corpo da pet, e o recorte define visível e clicável ao mesmo tempo.
+- Primeira tentativa (`setIgnoreCursorEvents` ao passar o mouse) fez a barra inteira piscar e voltar ao Windows puro, porque o Tao reaplica os estilos da janela. Descartada e a permissão removida.
+- Segunda tentativa: furo de 128 px na guirlanda; o Bryan achou feio (buraco visível). Substituído por um furo de 24 px sob o cursor (`carve()` divide o retângulo em até 4 pedaços) , depois por 11 × 15 px, e por fim por um furo de 4 × 4 px só na ponta do cursor (o Bryan pediu algo cada vez mais sutil, de 1 px); 4 px e não 1 px porque o recorte em pixels físicos arredonda para dentro e fecharia um furo menor em telas com escala 125% ou 150%.
+- Terceira etapa, a pedido do Bryan ("deixar só o desenho, sem o fundo"): `buildGarlandMask()` reproduz num canvas as camadas de fundo do `::after` da moldura (lidas do estilo calculado), transforma os pixels visíveis em retângulos de 2 px (cerca de 200 por faixa) e `garlandRects()` os posiciona na janela. Conferido em navegador com as imagens reais: o recorte acompanha a árvore, o Papai Noel e o fio. `taskbar_layout` passou a aceitar até 2048 retângulos (`MAX_LAYOUT_RECTS`, antes 64). A Succubus segue com as caixas atuais mais o furo no cursor, porque o recorte dela é refeito por quadro.
+- Correção final em `taskbar-window.ts`: o laço de leitura do cursor (40 ms) guarda `passPoint` quando o cursor está só sobre enfeite/pet; `applyLayout` tira do recorte esse furo, usando o mesmo `taskbar_layout` que já roda a cada quadro da pet. Widgets, cápsula do Notch e painel continuam clicáveis.
+- Verificação: `tsc` sem erros; não testei no app (Windows real).
+
+### Barra de tarefas: formato Mosaico
+
+- Quarto formato na página "Barra de Tarefas", baseado na referência enviada: molduras flutuantes arredondadas (o Bryan não quis a barra preenchendo a tela inteira) em vidro fosco claro, bloco branco por ícone, widgets escuros e moldura escura na bandeja; o Mosaico segue a lógica da Enseada em `taskbar-window.ts` (`floating`) e a moldura da bandeja recebe `data-tray`; a primeira versão com barra escura foi rejeitada pelo Bryan, que apontou que a referência é toda clara. Depois do print do Bryan: blocos centrados na altura dos ícones e destaque azul no bloco sob o mouse (leitura do cursor por `cursorPosition()` a cada 90 ms, porque o clique atravessa a barra). Ícones brancos sumiam sobre o bloco branco, então o tom dos blocos virou preferência (branco, cinza claro, cinza azulado, grafite), independente do acabamento. Testado em navegador com as 3 variações de acabamento.
+- Rust: `Format::Mosaico`, incluído em `split_params`; `NativeGeometry.buttons` guarda cada botão antes de agrupar e vai no JSON `taskbar_geometry`. Não compilado aqui.
+- Front: `taskbar-window.ts` filtra os retângulos (`iconButtons`) e desenha `.taskbar-live-tile`; CSS novo em `taskbar-window.css` e `taskbar-preview.css`. `tsc` sem erros.
+
+### Obsidiana: × dentro do gadget de mídia
+
+- O Bryan mandou print: na barra Obsidiana o × aparecia dentro da cápsula do YouTube. Causa: com o Notch no centro (`splitRange`), a cápsula vai para `splitHost`, mas os atalhos (`tools`, com + e ×) escolhiam o mesmo vão como `followingGap`/maior vão, já que na Obsidiana `effectiveIntervals` não une os blocos de ícones (na Enseada une, por isso lá não acontecia).
+- Correção em `render()` de `taskbar-window.ts`: o vão igual ao `splitRange` é pulado no laço que escolhe `gap` e `followingGap`. Depois o Bryan pediu que ficassem à direita do último ícone, como nos outros formatos: com a cápsula no centro, `anchorEnd` passa a ser o fim do último grupo de ícones e o vão seguinte vira `followingGap` (antes ficava no maior vão, que era o da esquerda). Um trecho que apareceu no arquivo mandando os atalhos para a esquerda (`leftGap`/`atLeft`, não escrito por mim) foi removido. Se não sobrar vão livre com pelo menos 28 px, os atalhos somem junto com `tools.hidden` (comportamento antigo para barra sem espaço).
+- Verificação: `tsc --noEmit` sem erros e conferência da lógica com intervalos de exemplo; não testei na barra real.
+
+### Ambientes escondidos removidos
+
+- O Bryan perguntou se havia ambiente oculto além dos 3 da página Ambientes e pediu para remover. Havia 6: `sanctuary`, `cloister` (com pintura, textura de pedra e animação própria) e os procedurais `city`, `scriptorium`, `forest`, `harbor` (arte SVG no `index.html` e no `wallpaper.html`). Removi ids, CSS, arte SVG e código de animação; `THEMES` do `wallpaper.rs` e `ThemeIds` do host C# agora têm só `lagoon`, `polar-village` e `natal-em-sao-paulo`.
+- Cuidado no `reactive-terrain.js`: a paleta `sanctuary` era também a paleta padrão da Enseada; virou `lagoon` (mesma cor) e só a paleta `cloister` e o ramo da lanterna dela saíram. O `main.ts` já caía na Enseada para ids desconhecidos.
+- Apaguei 8 imagens (`sanctuary*`, `cloister*` e as duas texturas de pedra). As versões antigas da Enseada (`lagoon-v3` a `v6` etc.) não são usadas, mas ficaram porque não são ambientes; podem sair depois.
+- Verificação: `tsc --noEmit` sem erros, `node --check` nos dois .js, HTML balanceado. Não compilei o Rust nem o host C# nem abri o app.
+
+### Página Pet com um pet só
+
+- O Bryan viu dois pets (retrato 128x128 e patrulha) e pediu só um, mantendo a "Patrulha na barra de tarefas", sem perder as evoluções para trocar a forma da barra. `pets-showcase.ts` passou a expor `patrolBody` (em vez de um cartão próprio) e `pets-module.ts` o coloca dentro do cartão da Succubus; o retrato (`PetStage`) fica escondido na fase "forma" e aparece no ovo e nas cenas de nascer e evoluir. A galeria só aparece depois do nascimento.
+- Removidos o botão "Virar para a direita" e os chips de animação das ferramentas de teste (a galeria os substitui); `state.clip` e `state.flip` continuam no estado salvo porque `taskbar-pet.ts` e outros leem. Adicionados na galeria Atacar (chicote), Especial, Dano, Desmaiar e Em chamas.
+- Testado em página de teste: forma 30 (patrulha visível, retrato oculto), ovo (retrato visível, galeria oculta), troca pelas Evoluções (humana desativa cartões sem linha; Nível 40 reativa), sem erros no console.
+
+### Página Pet: patrulha e galeria do preview aprovado
+
+- Fonte: `previews/succubus-evolucao/succubus-barra-tarefas-preview.html` (patrulha, controles e catálogo). Portei o planejador determinístico (mulberry32, pesos de cenas, voo = asas+voar+queda+derruba, chute com ícone que salta) para `pets-showcase.ts`; a arte vem das folhas que o app já tem (`sheet-*.png`), sem copiar os 1,6 MB do preview. Só o Imp é novo: tiras `imp-idle.png` (10 quadros) e `imp-move.png` (8) extraídas do preview.
+- Linhas conferidas contra as folhas por análise de alfa: demônio com 39 linhas (quadros 5,5,4,8,...), humana com 31; mapeamento `humanRowOf` (≤2 igual; 3, 23–25 e ≥35 não existem; 4–22 → −1; 26–34 → −4) bate com `PET_CLIPS`. Só usa as formas cobertas (`sheet-<forma>.png`), as mesmas da página.
+- Integração em `pets-module.ts`: cria o showcase depois de carregar a arte, insere antes das ferramentas de teste e passa a forma em `refresh` (ovo → esconde). CSS em `pets-module.css`.
+- Testado em página de teste com as folhas reais (demônio e humana): patrulha, galeria, clique em "Chute pesado", troca para humana (4 cartões apagados), "Nova patrulha", sem erros. Não conferido: o app rodando e o desempenho com a aba aberta por muito tempo (um laço de animação para palco e 25 miniaturas).
+
+### Submenu de Dispositivos: de linha extra para menu suspenso
+
+- A linha extra sob a aba deixou o cabeçalho torto e o Bryan não gostou ("é tipo um submenu"). Trocado por submenu suspenso: `.panel-device-navigation` absoluto sob `.panel-nav-group`, aberto por `:hover`/`:focus-within`, sem o atributo `hidden` (removido do HTML e do `main.ts`), itens em coluna, item atual destacado; removidas as regras `:has` e o alinhamento ao topo. Escolher um item tira o foco para o menu fechar. Conferido em página de teste (fechado, aberto, item destacado).
+
+### Submenu de Dispositivos sob a própria aba
+
+- `index.html`: o botão "Dispositivos" e o grupo `#panel-device-navigation` ficam dentro de `.panel-nav-group` (coluna). `panels.css`: regras das abas estendidas ao grupo, submenu sem quebra e sem a linha lateral; `align-items: flex-start` na navegação. Conferido em página de teste com o CSS real: o submenu começa no mesmo x da aba.
+- Falha minha na primeira versão: `main.ts` marcava `aria-current` pelo `parentElement === panelNav`; com o botão dentro de `.panel-nav-group` ele passou a seguir a rota em vez da seção. Agora usa `panelNav.contains(button) && !panelDeviceNav.contains(button)`. Cabeçalho alinhado ao topo com `:has(#panel-device-navigation:not([hidden]))`.
+
+### Placa só atualizava com "Mostrar na placa"
+
+- Relato do Bryan: depois de reiniciar o PC ou ficar inativo precisava apertar "Mostrar na placa"; algumas capas também só chegavam assim.
+- Causa mais provável: `esp32_autopush_ready` exige `esp32_serial_port` salva; com "Auto" só o envio manual (`push_gadgets_esp32_frame`) escolhe a primeira COM. Em "Auto" o Painel ainda mostrava "Placa conectada" (basta um envio feito). Correção no front (`sendPageToBoard`): após envio serial bem-sucedido com a porta vazia, salva `esp32LastTarget` (COMn) na configuração. Teste `t18` no navegador simulado: porta vazia → clique → config salva com COM3 e aviso.
+- Capa (`esp32_cover.rs`): `sends` + `RESEND_FAST` (3 s nos 3 primeiros envios), `forget_sent()` ao sair da página de mídia e em falha de envio (`device_bridges.rs`).
+- Não conferido: compilação do src-tauri e a placa real. Se continuar precisando do botão, o log `gadgets_hub.bridge.esp32_push` (Warn) traz o código do erro.
+
+### Capa do YouTube e demora da capa
+
+- Relato do Bryan: filme no player mostrou a capa na placa; YouTube e outros não, e a capa às vezes demora.
+- Capa de aba vem da extensão (`apps/windows/browser-extension/background.js`), não do SMTC. A página publica a capa na sessão de mídia só alguns segundos depois do áudio; a extensão relia a cada 8 s, daí a demora. Agora relê 4× a cada 1,5 s enquanto a aba audível estiver sem capa, e `youtubeThumbnail` monta `i.ytimg.com/vi/<id>/mqdefault.jpg` a partir do endereço (id de 11 caracteres validado; só https do youtube.com/youtu.be) como candidata depois das capas da página. Extensão 0.2.1.
+- `media_smtc.rs`: releitura da miniatura do SMTC a cada 1 s nas 6 primeiras tentativas e só depois a cada 5 s.
+- Testado: sintaxe do JS e do manifesto; `youtubeThumbnail` com 8 endereços (certos e inválidos). **Não conferido:** a extensão no navegador do Bryan (precisa recarregar) e `cargo build`. Outras permissões opcionais da extensão (capas e sites) podem estar desligadas no popup.
+
+### Arrastar para trocar de página e capa do álbum
+
+- Pedido do Bryan: arrastar a tela da placa para trocar de página (hoje só muda pelo app) e a capa do "Tocando agora" não aparece na placa.
+- Swipe: firmware (`swipe_track` em `deck_board.cpp`, usa o último ponto com o dedo na tela; mínimo de 56 px e dominância horizontal; ignora toques que começaram em barra deslizante; área da grade ficou clicável para pegar vãos e cartões sem botão) envia `page_next`/`page_prev` (pacote 0x12). PC: `BoardAction::PageNext/PagePrevious`, `esp32_neighbor_page` (volta ao início nas pontas), `board_page_step` no motor; o envio automático já leva a nova página. `esp32BoardPageId` em `deviceBridges` faz o Painel seguir a placa (a 1ª leitura só registra).
+- Capa: a cadeia estática confere (id `g` do cartão = id do pacote 0x08; o firmware desenha no simulador e o receptor aceita o pacote 0x08 em teste com CRC). Sobrou a conversão no Windows (`decode_cover`), que falhava calada. Agora: pixels no tamanho original + ajuste em Rust (`bgra_fit_to_cover_rgb565`, testado), COM iniciado na thread, falha registrada em log; firmware loga `cover_ready`/`cover_rejected`. A causa exata no PC do Bryan não foi confirmada.
+- Testado: 121 testes do `tokibi-core`; simulador LVGL (swipe de página, nenhum botão disparado, barras intactas, 1 página = nada); receptor lendo capa; navegador `t17` (Painel segue a placa) + `t10`/`t14`/`t15`/`t16`.
+- Também: o README do firmware passou a trazer o comando do perfil do deck (o comando antigo gravava o perfil de demonstração).
+- **Não conferido.** `cargo build` do app, `idf.py build` e a placa real.
+
+### Ícone da página: um clique só
+
+- Relato do Bryan: ainda eram precisos dois cliques para aplicar o ícone, e a placa não mudou em nada depois de salvar.
+- Causa dos dois cliques: `applyAuthoritativeSnapshot` (evento de fundo, sem rascunho pendente) substituía `workingSnapshot` por uma cópia; os botões já montados guardavam a página antiga, então o primeiro clique mudava um objeto descartado. Agora, sem mudança na configuração, `workingSnapshot.config` é mantido.
+- Teste novo no navegador (`t16`): evento de fundo antes, durante e depois do clique no ícone. Sem a correção: aba sem o ícone escolhido (placa e celular). Com a correção: 🎧 na primeira escolha e salvo. Também passam `t10` (22/22), `t14` e `t15`; diferença de tipos contra a base: nenhuma.
+- Placa sem mudança: o título dela continua o mesmo texto, e o ícone só é desenhado pelo firmware novo; sem regravar, nada muda na tela. O PC manda a página salva (nome limpo e `pageIcon`).
+- **Não conferido.** Compilação do app no Windows, `idf.py build` e a placa real.
+
+### Nome e ícone das páginas (celular e placa)
+
+- Pedido do Bryan: o nome das páginas precisa mostrar emoji/ícone certo, no celular e na placa.
+- Causa: `GadgetsBoardPageV1` não tinha `icon`; as abas do celular só mostravam o nome; na placa `copy_latin` troca todo caractere fora do Latin-1 por `?` e a fonte do LVGL não tem emoji.
+- Feito: `icon` em `GadgetsBoardPageV1` (`serde(default)`); `split_leading_emoji` em `gadgets_hub.rs` (usado ao validar páginas do celular e da placa); `esp32_page_title` e `esp32_page_icon_code` em `esp32_board.rs`; `pageName` limpo e `pageIcon` no JSON; firmware lê `pageIcon` (`DockSnapshot.page_icon`, zerado a cada resumo porque o objeto é estático) e `deck_board.cpp` desenha o ícone ao lado do título (novos: casa, estrela, sino, chip, globo, robô); `deck_screen.cpp` desloca o título quando há ícone.
+- Front: `splitPageName`, `pageLabelHtml` e `renderPageIconPickerHtml` em `gadgets-page-editor.ts`; ícone atualizado no lugar (sem refazer o painel) para o `change` do campo não engolir o clique em Salvar.
+- Testado: 117 testes do `tokibi-core`; simulador LVGL (ícones, páginas e toque); receptor lendo `pageIcon`; navegador (22 verificações antigas + fluxo novo de digitar emoji, escolher ícone e salvar direto).
+- Relato seguinte do Bryan: ícone aparecia como "?" na placa e a seleção/salvamento precisava de dois cliques. Cliques únicos testados no navegador (placa e celular: escolher, aparecer na aba, salvar) funcionam; os dois sintomas batem com um backend Rust antigo (descarta `icon` ao salvar e manda o nome com emoji). Acrescentados teste de validação (`emoji_no_nome_da_pagina_da_placa_vira_icone_ao_salvar`) e o ícone na migração de páginas.
+- **Não conferido.** Compilação do app no Windows, `idf.py build` e a placa real.
+
+### Placa sem os dados "enriquecidos" do app
+
+- Relato do Bryan: alguns cartões só recebiam dados no app e na placa ("Do PC") não chegavam.
+- Causa: `collect_esp32_push_inputs` usava `collect_live_signals` e a telemetria crua; `enrich_wave2_telemetry_and_signals` (cotas e sessões de IA, GitHub, `dev_tasks`, letras, timer de sono, Steam) só rodava no laço de eventos do app. Agora o envio para a placa e `board_block_at` (toque) chamam essa função também.
+- **Não conferido.** Compilação do app no Windows e o efeito na placa real.
+
+### Widgets do Mapa na placa: teclas, barras e leitura
+
+- Pedido do Bryan: ajustar todos os widgets que ainda diziam "Ainda não funciona na placa"; os gadgets da barra de tarefas ficam para depois.
+- Novo `tokibi-core/src/esp32_board_deck.rs`: `board_keys_for` (teclas, cada uma com um `BoardCmd` que reaproveita `GadgetsDeckCommandV1`, `GadgetsAudioControlCommandV1`, plano de energia e controle de mídia), `board_levels_for` (barras com alvo `LevelTarget`) e `deck_card` (leitura). O mesmo vetor desenha o cartão e resolve o toque, por isso a tecla ligada é escolhida ali (`board_keys_for` já devolve só as teclas visíveis).
+- Protocolo: cartão `levels`; linhas `[rótulo, valor, texto, marcas]` (bit 0 silencia, bit 1 silenciada, bit 2 sem toque); campo `z` com a cor de destaque. Ações da placa `lvl` (arrasto, só o último valor da mesma barra vale) e `lvm` (silenciar a linha) em `deck_board_link.rs`; `board_feed()` leva notificações, valor enviado e regras ao desenho.
+- PC: `gadgets_hub_engine.rs` ganhou `board_block_at`, `run_board_cmd` e `board_level`; `board_key` também roda as teclas de comando.
+- Firmware: `levels_card`, zonas `Level`/`LevelMute` (12 por cartão), `DockRow.flags`, `DockBoardCard.accent`; **`level_capacity`/`level_row_height`/`level_left` repetem o cálculo do Rust e do TS**.
+- Editor: novo `gadgets-board-deck.ts` espelha o Rust (rótulos e ordem idênticos); `gadgets-board-screen.ts` desenha `levels`; `BOARD_TYPES` foi de 21 para 75.
+- **Conferido.** `tokibi-core` 116 testes; LVGL 8.4 no computador com toques e arrastos simulados (os `lvl`/`lvm` saem certos); `dock_receiver.cpp` lendo marcas e cor; tipos TS sem erro novo; Chromium 22/22 e capturas da tela.
+- **Não conferido.** `cargo build` do app (o motor depende do Windows), `idf.py build`, `npm run check` completo e os toques na placa real.
+
+### Toque na placa e Catálogo adicionando no ESP32
+
+- Pedido do Bryan: os cartões da placa precisam estar completos e funcionando, e o **Mapa de widgets** precisa servir também para o ESP32.
+- Protocolo: pacote `TKB1` tipo `0x12` (placa → PC) com `{"a":"prev|play|next|vol|mute|focus|focus_reset|key"}`; novo `tokibi-core/src/deck_board_link.rs` lê, enfileira e guarda o pomodoro (25 + 5 min).
+- PC: `device_bridges.rs` entrega o toque pela ligação serial persistente e `gadgets_hub_engine.rs` executa (mídia, volume, foco e atalhos, respeitando a autorização para atalhos de energia) e reenvia o quadro.
+- Firmware: `deck_board.cpp` ganhou botões, barra de volume arrastável e a grade de atalhos; `dock_receiver` envia o toque e lê o mudo.
+- Editor: `gadgets-board-screen.ts` repete o desenho e as zonas de toque do firmware (**mudou um, mude o outro**); o Catálogo em ESP32-S3 adiciona na página da placa.
+- **Conferido.** `tokibi-core` 105 testes (com `serde` substituído por uma versão vazia, sem rede); LVGL 8.4 compilado no computador com toques simulados; `dock_receiver.cpp` com substitutos lendo o pacote; Chromium com backend simulado; tipos sem erro novo.
+- **Não conferido.** `cargo build` do app (inclui `gadgets_hub_engine.rs` e `device_bridges.rs`, que dependem do Windows), `idf.py build`, `npm run check` e o toque na placa real.
+
+### Páginas próprias da placa, widgets do Mapa e capa do álbum
+
+- Pedido do Bryan: a aba **Do PC** tem as telas dela, montadas com o **Mapa de widgets**; ao clicar em **Placa** aparecem só as páginas criadas para o ESP32.
+- Contrato: `board_pages` na configuração e `local_date` nos sinais ao vivo. `validate_board_pages` migra o antigo `board_widgets` das páginas do celular.
+- PC: novo `tokibi-core/src/esp32_board.rs` monta os cartões; novo `esp32_cover.rs` reduz a capa para 112×112 RGB565 (pacote tipo 8, reenviado a cada 12 s).
+- Firmware: `deck_board.cpp` reescrito; fontes `tk_fonts.c` com Latin-1 (geradas por `tools/gen_tk_fonts.py`); limite do JSON em 8 KB.
+- Frontend: `gadgets-board-screen.ts` repete as medidas de `deck_board.cpp`. **Mudou um, mude o outro.** O conteúdo dos cartões em `gadgets-board-editor.ts` repete `esp32_board.rs`.
+- **Conferido.** `tokibi-core` 102 testes (com `serde` substituído por uma versão vazia, sem rede); LVGL 8.4 compilado no computador (não é o ESP-IDF); `dock_receiver.cpp` com substitutos de cJSON e FreeRTOS lendo pacote de dados e de capa; Chromium com backend simulado, 22 verificações da aba da placa; tipos sem erro novo.
+- **Não conferido.** `idf.py build`, placa real, `cargo build` do app (`esp32_cover.rs` usa APIs do Windows), `npm run check` e o app no Windows.
+
+### Grade da placa no firmware e redimensionamento no editor
+
+- Causa do relato (posição, tamanho e animação ignorados): a etapa 1 não tinha mudado o firmware, que só desenhava seis cartões de texto.
+- PC: `esp32_rgb565.rs` envia `board`, `pageIndex` e `pageCount` no `state_json`; se passar de 4096 bytes, os `widgets` antigos saem vazios. Firmware antigo ignora as chaves novas.
+- Firmware: novos `deck_board.cpp/h` (ícones e números desenhados em código, sem imagens nem fontes novas); `dock_receiver` lê o layout; `DockSnapshot` saiu da pilha (`static`) por ter passado de 2 KB.
+- Frontend: novo `gadgets-board-screen.ts` repete as medidas de `deck_board.cpp`. **Mudou um, mude o outro.**
+- **Conferido.** LVGL 8.4 do projeto compilado no computador (não é o ESP-IDF): pacote gerado pelo código Rust lido pelo `dock_receiver.cpp` e desenhado por `deck_screen.cpp`/`deck_board.cpp`, com substitutos de cJSON, FreeRTOS e periféricos; memória do LVGL com 12 blocos em 78% de 96 KB no simulador (sem a tela do pet); 300 remontagens sem crescimento. `rustc` com contratos simulados: 2 testes de `esp32_rgb565.rs`. Chromium com backend simulado: 25 verificações do editor da placa, 14 do redimensionamento, 30 de 32 do módulo (as 2 falhas são as esperadas de antes); tipos sem erro novo.
+- **Não conferido.** `idf.py build`, placa real, toque na placa, `cargo build`/`cargo test`, `npm run check` e o app no Windows.
+
+### Layout próprio da placa ESP32 (etapa 1)
+
+- Contrato: `GadgetsPageV1.board_widgets` (grade 4×3, até 12; ausente em configurações antigas). `validate_board_widgets` valida e `esp32_page_widgets` escolhe o layout da placa em ordem de leitura, com os blocos do celular como reserva.
+- Frontend: novo `gadgets-board-editor.ts` e eventos no módulo. Conexão = última entrega com sucesso; com porta serial escolhida, vale por 12 s, pois o PC reenvia a cada 1,5 s.
+- Achado: o firmware do deck só recebe por USB (`dock_receiver.cpp` usa apenas `usb_serial_jtag`); o transporte Wi-Fi do PC não tem quem o ouça nesse perfil.
+- **Conferido.** Chromium com o backend simulado: 25 verificações do editor da placa; 13 de edição do celular; relógio em 10 tamanhos; 30 de 32 do módulo (as 2 falhas esperam o ícone no título e a prévia ESP32 antiga, ambos substituídos de propósito); tipos sem erro novo. `rustc` isolado: 8 testes da grade da placa e da ordem de envio, com tipos simulados.
+- **Não conferido.** `cargo build`/`cargo test` (dependências indisponíveis neste ambiente), `npm run check`, o app no Windows e a placa real. O teste novo em `tokibi-core/src/gadgets_hub.rs` ainda não foi executado.
+
+### Avisos como notificação e topo conforme o desenho C
+
+- `setStatus` passou a usar `announce` (o mesmo aviso flutuante do app), com variante de erro; o `#gh-status-msg` foi removido.
+- Abas, botões, linha de páginas e largura do painel lateral ajustados pelos valores do desenho.
+- **Conferido.** Chromium sem Tauri (com `announce` simulado): aparência em 1280×1045, notificação some sozinha, 31 de 32 verificações do módulo (a que falhou esperava o ícone no título, removido de propósito), 13 de edição, relógio em 10 tamanhos, tipos isolados sem erro novo.
+- **Não conferido.** A notificação de `main.ts` no app real, `npm run check`, build e o app no Windows.
+
+### Relógio cortado e ruído na edição
+
+- **Causa.** As linhas do relógio têm `overflow: hidden`, então o flex as achatava quando a hora (`56cqh`) somada a elas passava da altura do bloco.
+- **Correção.** `--clock-reserve` desconta as linhas visíveis no tamanho da hora e elas não encolhem. Na edição, guias, pet e rótulo foram ajustados só por CSS.
+- **Conferido.** Chromium sem Tauri: relógio em 10 tamanhos sem corte nem sobreposição, pet oculto, guias só no arraste, 32 e 13 verificações anteriores, tipos isolados sem erro novo.
+- **Não conferido.** Fontes do Windows, outros tipos de bloco em tamanhos pequenos, o app do celular, `npm run check`, build e o app no Windows.
+
+### Edição sobre a tela real
+
+- A grade de edição passou a ficar transparente sobre `renderLivePreviewDeviceHtml` da página (mesmo que escondida), dentro de `.gh-lp-page`, herdando margem e espaçamento da aparência. O conteúdo fica `inert`; a telemetria troca só o `.gh-lp-grid`, sem recriar a grade durante um arraste. `pointerToGridCell` passou a ler a margem interna calculada e escalada.
+- **Conferido.** Chromium com `index.html` e CSS reais, sem Tauri: alinhamento dos blocos, seleção, mover, redimensionar, arrastar do catálogo, página escondida e vazia; as 32 verificações anteriores passaram; tipos isolados sem erro novo.
+- **Não conferido.** Atualização com telemetria real, `npm run check`, build e o app no Windows.
+
+### Tela Painel redistribuída (opção "tela e painel com abas")
+
+- `gadgets-hub-module.ts` monta o estúdio em duas colunas; novo `gadgets-page-side.ts` desenha as abas Adicionar e Bloco e calcula os tamanhos prontos; `gadgets-page-editor.ts` passa a desenhar o título da tela e a aba Página. `index.html` e `panels.css` levam a navegação do Painel para o cabeçalho.
+- **Conferido.** Módulo real no Chromium, sem Tauri: 32 verificações (abas, busca, arraste para a tela, tamanhos, nome e ícone, prévia, sem estouro de 600 a 1700 px); `index.html` e CSS reais renderizados em 1270 e 1000 px; checagem de tipos isolada igual antes e depois.
+- **Não conferido.** `npm run check`, build e o app no Windows.
+
+### Topo do editor de páginas reorganizado
+
+- Novo `gadgets-page-editor.ts` desenha cabeçalho, seletor de ícone e ajustes; `gadgets-hub-module.ts` e `gadgets-hub-module.css` ligam os cliques e o estilo. O controle de cantos deixou de redesenhar o painel a cada passo do arraste.
+- **Conferido.** Módulo real empacotado no Chromium, sem Tauri: 19 verificações de clique, sem estouro em 820 e 600 px; checagem de tipos isolada igual antes e depois.
+- **Não conferido.** `npm run check`, build e o app no Windows.
+
+### Páginas & Retorno e permissão de energia passam a ter efeito
+
+- As regras `Goto` eram avaliadas, mas nada trocava a página. Novo `crates/tokibi-core/src/gadgets_paging.rs` (lógica pura) decide contagem, tolerância, permanência, prioridade, retorno e bloqueio; uma thread `tokibi-paging` em `gadgets_hub_engine.rs` avalia a cada segundo sobre as regras da última coleta.
+- Rotas novas `POST /api/touch` e `/api/hold` (também em `MainActivity.kt`), `paging` em `/api/state` e `activePageId` no evento leve. Novo `apps/mobile/src/paging-controls.ts`. A prévia só acompanha a troca no modo Pré-visualização.
+- `power_opt_in_required` (403) em `/api/power/plan` e nos atalhos de bloqueio quando `allowPowerOptIn` está desmarcada. Desligar telas continua liberado.
+- **Conferido.** 12 testes de `gadgets_paging.rs` com `rustc --test`; métodos do motor compilados contra tipos mínimos; Chromium com 14 verificações dos gestos e 29 do app móvel; checagem de tipos isolada igual antes e depois.
+- **Não conferido.** Compilação do projeto Rust e Kotlin, `npm run check`, APK e aparelho real.
+- **Limite.** Sem celular conectado, uma regra pode demorar até 30 s para ser notada.
+
+### Aparência & Tela passa a ter efeito
+
+- Várias opções eram só salvas, sem consumidor. Novos `apps/mobile/src/device-policy.ts` (regras de tela) e `state/gadgets-appearance.ts` (fonte e destaque, usado pela prévia e pelo celular); `build-mobile.mjs` escala os `font-size` do CSS por `--lp-fs`.
+- `gadgets_hub_engine.rs` envia `night` em `/api/state`; `MainActivity.kt` ganha a ponte `applyDevicePolicy` (brilho, orientação, volume, sensores de luz e proximidade).
+- **Conferido.** Chromium: 29 verificações no app móvel empacotado (ponte Android simulada) e 4 na prévia. A checagem de tipos isolada teve a mesma lista de erros de ambiente antes e depois. Rust e Kotlin não foram compilados; APK e aparelho real não foram testados.
+- **Pendente na época (sem consumidor).** `idleReturnSec`, `switchCountdownSec`, `touchGraceSec`, `minDwellSec`, `holdMaxMin`; opt-ins de encerrar processos, energia e trackpad; `focus_phase` nunca é atualizado.
+
+### Valores recebidos e exemplos de comando
+
+- `gadgets-hub-sections.ts` separa a coluna lateral de Webhooks em `renderReceivedValuesCardHtml` e `renderApiExamplesCardHtml`. `gadgets-hub-module.ts` copia só o código do exemplo e mantém a lista aberta entre atualizações. Estilos em `gadgets-hub-module.css`.
+- **Conferido.** Os dois cards renderizados no Chromium com dados de exemplo, com a lista fechada e aberta, sem estouro horizontal. A checagem de tipos isolada não apontou erros nas seções alteradas; no módulo faltou a dependência `tokibi-motion`, não copiada para o teste. Build e janela nativa não foram executados.
+
+### Resumo das integrações em Webhooks
+
+- `gadgets-hub-sections.ts` troca o cabeçalho `Webhooks Locais & LAN HTTPS (Onda 2)` por `renderWebhooksOverviewHtml`, com três blocos de situação, testes rápidos e detalhes técnicos recolhidos. `gadgets-hub-module.ts` mantém os detalhes abertos entre atualizações. Estilos em `gadgets-hub-module.css`.
+- **Conferido.** Seção renderizada no Chromium com dados de exemplo, em 1080 e 560 px. A checagem de tipos isolada não apontou erros nas seções alteradas; no módulo faltou a dependência `tokibi-motion`, não copiada para o teste. Build e janela nativa não foram executados.
+
+### Pareamento do celular em três passos
+
+- `gadgets-hub-sections.ts` troca o card `Acesso LAN, Cofre & QR Code` por `renderPhonePairingCardHtml`, com três passos, ajuda de conexão e opções avançadas recolhidas. `gadgets-hub-module.ts` simplifica as mensagens, mantém as áreas abertas entre atualizações e retira o QR vencido. Estilos em `gadgets-hub-module.css`.
+- **Conferido.** Card renderizado no Chromium em três estados (desligado, ligado e com QR), com dados de exemplo. A checagem de tipos isolada não apontou erros nas seções alteradas; no módulo faltou a dependência `tokibi-motion`, não copiada para o teste. Build, janela nativa e pareamento em celular real não foram executados.
+
+### Status do pareamento no Painel sem cortes
+
+- `index.html`, `panels.css` e `gadgets-hub-module.ts` movem o status do selo entre os botões (cortado em 280 px) para uma linha sob o título, com os botões fixos à direita. `gadgets-hub-module.ts` também encurta as confirmações de envio ao ESP32 e de Android conectado via USB.
+- **Conferido.** `index.html` e CSS do app abertos no Chromium, sem os scripts, em 1280 e 760 px, com confirmação, erro longo e sem mensagem. TypeScript, build e a janela nativa não foram executados.
+
 ## 2026-12-16
 
 ### Seleção livre da aparência da Succubus

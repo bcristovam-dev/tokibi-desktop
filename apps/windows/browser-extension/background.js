@@ -10,6 +10,9 @@ let primeSession;
 let sending = false;
 let pending = false;
 let timer;
+/** Abas audíveis sem capa na última leitura e quantas releituras rápidas já foram feitas para elas. */
+let missingCoverKey = "";
+let missingCoverTries = 0;
 
 /**
  * Libera o envio periódico quando uma API do navegador demora além do orçamento.
@@ -178,6 +181,27 @@ function pageArtworkCandidates(expectedUrl) {
     positionSeconds: rawPos !== null && rawPos <= 86_400 ? rawPos : null,
     durationSeconds: rawDur !== null && rawDur <= 86_400 ? rawDur : null,
   };
+}
+
+/**
+ * Miniatura pública de um vídeo do YouTube a partir do identificador no endereço da aba.
+ * Não depende de a página já ter publicado a capa na sessão de mídia, o que costuma levar alguns segundos.
+ * @param {URL} page Aba audível.
+ * @returns {string|null} Endereço da miniatura 16:9 (sem as faixas pretas da hqdefault) ou null.
+ */
+function youtubeThumbnail(page) {
+  if (page.protocol !== "https:" || page.port) return null;
+  const host = page.hostname.replace(/^(www|m|music)\./, "");
+  let id = null;
+  if (host === "youtube.com") {
+    const segments = page.pathname.split("/").filter(Boolean);
+    id = page.pathname === "/watch" ? page.searchParams.get("v")
+      : ["shorts", "live", "embed"].includes(segments[0]) ? segments[1] : null;
+  } else if (host === "youtu.be") {
+    id = page.pathname.split("/").filter(Boolean)[0] ?? null;
+  }
+  return typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id)
+    ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : null;
 }
 
 /**
@@ -397,7 +421,9 @@ async function mediaArtwork(tab, page) {
     positionSeconds = Number.isInteger(result?.positionSeconds) ? result.positionSeconds : null;
     durationSeconds = Number.isInteger(result?.durationSeconds) ? result.durationSeconds : null;
     const favicon = safeImageUrl(tab.favIconUrl, page);
-    const candidates = new Set((Array.isArray(result?.images) ? result.images.slice(0, 6) : [])
+    // A capa publicada pela página vem primeiro; a miniatura do YouTube garante uma capa mesmo sem ela.
+    const published = Array.isArray(result?.images) ? result.images.slice(0, 6) : [];
+    const candidates = new Set([...published, youtubeThumbnail(page)]
       .map((value) => safeImageUrl(value, page)).filter((url) => url && url !== favicon));
     const deadline = AbortSignal.timeout(2500);
     // Tenta os candidatos em ordem de relevância e encerra assim que uma capa válida for encontrada.
@@ -484,6 +510,17 @@ async function publish() {
         : active.some((tab) => tab.icon) ? "favicon-sent" : active.length ? "waiting-icon" : "connected")
       : response.status === 401 ? "invalid-code" : "unavailable";
     void api.storage.local.set({ connection }).catch(() => {});
+    // A página costuma publicar a capa alguns segundos depois do áudio: relê logo em vez de esperar o ciclo de 8 s.
+    const missing = canReadArtwork && active.some((tab) => !tab.artwork);
+    const key = active.map((tab) => `${tab.domain}|${tab.title}`).join("\n");
+    if (key !== missingCoverKey) {
+      missingCoverKey = key;
+      missingCoverTries = 0;
+    }
+    if (response.ok && missing && missingCoverTries < 4) {
+      missingCoverTries += 1;
+      setTimeout(schedulePublish, 1_500);
+    }
   } catch {
     void api.storage.local.set({ connection: "unavailable" }).catch(() => {});
   } finally {

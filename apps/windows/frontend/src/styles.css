@@ -1,6 +1,11 @@
 @import url("./styles/frame.css");
 @import url("./styles/panels.css");
 @import url("./styles/taskbar-preview.css");
+@import url("./styles/bar-widgets.css");
+@import url("./styles/area-widgets.css");
+@import url("./styles/area-screens.css");
+@import url("./styles/area-cards.css");
+@import url("./styles/area-faces.css");
 @import url("./styles/desktop-preview.css");
 @import url("./styles/notch-settings.css");
 @import url("./styles/gadgets-hub-module.css");

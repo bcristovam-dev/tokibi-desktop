@@ -253,7 +253,7 @@ void tick(lv_timer_t *)
         dock_send_pet_hello(own.tokens, own.hearts, own.joy, own.energy, own.coins, own.sleep);
     }
     if (!ui.visible) return;
-    snap = DockSnapshot{};
+    std::memset(&snap, 0, sizeof(snap));  // sem temporário de vários KB na pilha
     const bool have_snap = latest_dock_snapshot(snap);
     const bool have_remote = ui.linked;
     ui.pet.set_remote(have_remote);

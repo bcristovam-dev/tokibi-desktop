@@ -240,9 +240,30 @@ impl SystemTelemetryHandle {
             cpu: sample.cpu_percent,
             gpu: (!sample.gpu_name.is_empty()).then_some(sample.gpu_percent),
             ram_mib: sample.memory_used_mb,
+            ram_total_mib: sample.memory_total_mb,
             rx_kib: sample.net_rx_kbps,
             tx_kib: sample.net_tx_kbps,
+            // Sem bateria (desktop) o percentual vai vazio e o widget mostra "Sem bateria".
+            battery_percent: if sample.battery_present { sample.battery_percent } else { None },
+            battery_charging: sample.battery_present && sample.battery_charging,
         })
+    }
+
+    /// Projeta somente os volumes da última amostra em memória para o widget de armazenamento.
+    pub(crate) fn notch_disks(&self) -> Vec<crate::top_notch::GlanceDisk> {
+        let sample = self.latest.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        sample
+            .disks
+            .iter()
+            .take(crate::top_notch::GLANCE_MAX_DISKS)
+            .map(|disk| crate::top_notch::GlanceDisk {
+                mount: disk.mount.chars().take(8).collect(),
+                label: disk.label.chars().take(24).collect(),
+                used_gb_tenths: disk.used_gb_tenths,
+                total_gb_tenths: disk.total_gb_tenths,
+                used_percent: disk.used_percent.min(100),
+            })
+            .collect()
     }
 
     /// Inicializa o coletor Windows em thread dedicada com COM MTA e retorna o handle gerenciado.

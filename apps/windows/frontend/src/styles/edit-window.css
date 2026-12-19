@@ -1,0 +1,313 @@
+/* Janela de edição: cobre o monitor, esmaece o fundo e deixa mexer nos widgets da área e da barra. */
+html, body, #app { background: transparent; }
+html, body { overflow: hidden; }
+
+.edit-root {
+  --edit-accent: #e2bd83;
+  --edit-text: #f1ede6;
+  --edit-muted: #afabb2;
+  --edit-line: #2c2b2e;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #02121a73;
+  color: var(--edit-text);
+  font: 500 13px/1.3 system-ui, "Segoe UI", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.edit-root [hidden] { display: none !important; }
+.edit-root button { font-family: inherit; }
+
+/* Pontos nos cruzamentos da grade. */
+.edit-grid {
+  position: absolute;
+  pointer-events: none;
+  background-image: radial-gradient(circle, #ffffff66 1.5px, transparent 2px);
+}
+
+/* Cartões da área: levemente esmaecidos; o escolhido fica inteiro, com o quadro por cima. */
+.edit-surface { position: absolute; left: 0; top: 0; }
+.edit-surface .dw-card { opacity: .78; cursor: grab; }
+.edit-surface .dw-card * { pointer-events: none; }
+.edit-surface .dw-card[data-edit-selected] { opacity: 1; }
+.edit-surface .dw-card[data-edit-moving] { opacity: .92; cursor: grabbing; box-shadow: 0 18px 40px #0000008c; transition: none; }
+
+.edit-ghost {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  box-sizing: border-box;
+  place-items: center;
+  border: 2px dashed #ffffffcc;
+  border-radius: 24px;
+  background: #e2bd8329;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.edit-ghost[data-invalid] { border-color: #ff8e84; background: #ff8e8429; }
+
+.edit-sel {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  border: 2px solid var(--edit-accent);
+  border-radius: 24px;
+  box-shadow: 0 0 0 4px #e2bd8340;
+  pointer-events: none;
+}
+.edit-hd {
+  position: absolute;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #14110c;
+  border-radius: 4px;
+  background: var(--edit-accent);
+  pointer-events: auto;
+}
+.edit-hd[data-dir="nw"] { left: -8px; top: -8px; cursor: nwse-resize; }
+.edit-hd[data-dir="n"] { left: calc(50% - 6px); top: -8px; cursor: ns-resize; }
+.edit-hd[data-dir="ne"] { right: -8px; top: -8px; cursor: nesw-resize; }
+.edit-hd[data-dir="e"] { right: -8px; top: calc(50% - 6px); cursor: ew-resize; }
+.edit-hd[data-dir="se"] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.edit-hd[data-dir="s"] { left: calc(50% - 6px); bottom: -8px; cursor: ns-resize; }
+.edit-hd[data-dir="sw"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.edit-hd[data-dir="w"] { left: -8px; top: calc(50% - 6px); cursor: ew-resize; }
+
+/* Barra de ferramentas do widget escolhido. */
+.edit-tbar {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid #ffffff2a;
+  border-radius: 14px;
+  background: #17181cee;
+  box-shadow: 0 12px 30px #0006;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.edit-seg {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--edit-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit-seg:hover { background: #ffffff1a; }
+.edit-seg[aria-pressed="true"] { background: var(--edit-accent); color: #1a1409; }
+.edit-sp { width: 1px; height: 18px; margin: 0 3px; background: #ffffff26; }
+.edit-ib {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--edit-text);
+  cursor: pointer;
+}
+.edit-ib:hover { background: #ffffff1a; }
+.edit-ib svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.edit-ib-danger { color: #ff8e84; }
+
+/* Faixa no alto: o que está acontecendo e como sair. */
+.edit-pill {
+  position: absolute;
+  z-index: 9;
+  /* Abaixo do Top Notch do Tokibi, que fica por cima de tudo no centro do alto da tela. */
+  top: 56px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid #ffffff2a;
+  border-radius: 14px;
+  background: #17181cee;
+  box-shadow: 0 12px 30px #0006;
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.edit-root[data-drawer="open"] .edit-pill { left: calc((100% - var(--edit-drawer, 392px)) / 2); }
+.edit-pill strong { font-size: 13px; font-weight: 650; white-space: nowrap; }
+.edit-note { min-width: 0; max-width: 260px; overflow: hidden; color: var(--edit-accent); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.edit-note:empty { display: none; }
+.edit-pill-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid #3a3537;
+  border-radius: 9px;
+  background: #1d1e23;
+  color: var(--edit-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit-pill-btn:hover { background: #26272d; }
+.edit-pill-btn[aria-pressed="true"] { border-color: #71573b; background: #2a2218; color: var(--edit-accent); }
+.edit-pill-done { border-color: var(--edit-accent); background: var(--edit-accent); color: #1a1409; }
+.edit-pill-done:hover { background: #ecc995; }
+
+/* Galeria de widgets. */
+.edit-drawer {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  right: 0;
+  bottom: 70px;
+  display: grid;
+  width: var(--edit-drawer, 392px);
+  box-sizing: border-box;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 20px 18px;
+  border-left: 1px solid #ffffff1c;
+  background: #101114f2;
+  box-shadow: -24px 0 60px #0008;
+  -webkit-backdrop-filter: blur(26px);
+  backdrop-filter: blur(26px);
+}
+.edit-drawer-head { display: flex; align-items: center; justify-content: space-between; }
+.edit-drawer-head h3 { margin: 0; font-size: 17px; font-weight: 650; }
+.edit-search {
+  display: flex;
+  height: 40px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--edit-line);
+  border-radius: 11px;
+  background: #1a1b20;
+  color: #9a9ea8;
+}
+.edit-search svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.edit-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--edit-text); font: inherit; user-select: text; -webkit-user-select: text; }
+.edit-search:focus-within { border-color: #71573b; }
+.edit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.edit-chip {
+  padding: 5px 11px;
+  border: 1px solid var(--edit-line);
+  border-radius: 999px;
+  background: #17181c;
+  color: var(--edit-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit-chip:hover { color: var(--edit-text); }
+.edit-chip[aria-pressed="true"] { border-color: #71573b; background: #2a2218; color: var(--edit-accent); }
+.edit-glist {
+  display: grid;
+  min-height: 0;
+  align-content: start;
+  gap: 10px;
+  margin: 0;
+  padding: 0 6px 0 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-color: #3a3a40 transparent;
+  scrollbar-width: thin;
+}
+.edit-gcard {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid #26262a;
+  border-radius: 14px;
+  background: #17181c;
+}
+.edit-gthumb {
+  position: relative;
+  width: 96px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #1d4a55, #12222b);
+}
+.edit-gstage { position: absolute; left: 50%; top: 50%; transform-origin: center; }
+.edit-gstage > .dw-surface { pointer-events: none; }
+.edit-gbody { display: grid; min-width: 0; align-content: start; }
+.edit-gbody h5 { margin: 0; font-size: 13px; font-weight: 650; }
+.edit-gbody p {
+  display: -webkit-box;
+  margin: 3px 0 8px;
+  overflow: hidden;
+  color: #9a9ea8;
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.edit-gactions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.edit-gbtn {
+  padding: 5px 11px;
+  border: 1px solid #3a3537;
+  border-radius: 8px;
+  background: #1d1e23;
+  color: var(--edit-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit-gbtn:hover:not(:disabled) { background: #272830; }
+.edit-gbtn-pri { border-color: #71573b; background: #2a2218; color: var(--edit-accent); }
+.edit-gbtn-pri:hover:not(:disabled) { background: #352a1c; }
+.edit-gbtn:disabled { opacity: .45; cursor: default; }
+.edit-gsizes { margin-left: auto; color: #8f939c; font-size: 10.5px; white-space: nowrap; }
+.edit-gempty { padding: 24px 0; color: var(--edit-muted); text-align: center; }
+
+/* Faixa da barra de tarefas: a mesma barra, só com os widgets e os ícones do Windows no meio. */
+.edit-barwrap {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 70px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.edit-root[data-drawer="open"] .edit-barwrap { right: var(--edit-drawer, 392px); }
+.edit-bar {
+  position: relative;
+  max-width: 100%;
+  padding: 10px 6px 6px;
+  overflow-x: auto;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+.edit-bar::-webkit-scrollbar { display: none; }
+.edit-bar > .taskbar-preview { --bar-unit: 1px; margin: 0; }
+.edit-bar .taskbar-preview-apps { pointer-events: none; opacity: .72; }
+.edit-bar .taskbar-preview-widgets { display: flex !important; }
+.edit-bar .edit-bar-left { padding-inline: 0 7px; border-inline-start: 0; border-inline-end: 1px solid #ffffff33; }
+.edit-bar .edit-bar-right { padding-inline: 7px 0; }
+.edit-bar :is(.edit-bar-left, .edit-bar-right):not(:has(> [data-bar-widget])) {
+  min-width: calc(76 * var(--bar-unit));
+  min-height: calc(34 * var(--bar-unit));
+  justify-content: center;
+  border: 1px dashed #ffffff55;
+  border-radius: calc(7 * var(--bar-unit));
+  color: #ffffff88;
+  font-size: calc(11 * var(--bar-unit));
+}
+.edit-bar .edit-bar-left:not(:has(> [data-bar-widget]))::before { content: "Esquerda"; }
+.edit-bar .edit-bar-right:not(:has(> [data-bar-widget]))::before { content: "Direita"; }
+.edit-bar [data-bar-widget] { cursor: grab; }

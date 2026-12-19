@@ -14,26 +14,6 @@
     .moon { position:absolute;left:72%;top:13%;width:min(12vw,150px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 38% 35%,#fff7d9 0 4%,var(--moon) 35%,#b49b68 75%,transparent 77%);box-shadow:0 0 45px #d6c18b66,0 0 150px #d6c18b26; }
     .mist { position:absolute;inset:22% -30% 10%;background:radial-gradient(ellipse at 40% 50%,#bbc1bd33,transparent 35%),radial-gradient(ellipse at 68% 45%,#d6c7aa24,transparent 39%);filter:blur(24px);animation:drift 38s ease-in-out infinite alternate; }
     svg { position:absolute;inset:0;width:100%;height:100%; }
-    .horizon { fill:var(--far);opacity:.78; }
-    .city { display:block;fill:var(--stone); }
-    .forest,.harbor,.scriptorium { display:none; }
-    [data-theme="forest"] .city,[data-theme="harbor"] .city,[data-theme="scriptorium"] .city { display:none; }
-    [data-theme="forest"] .forest,[data-theme="harbor"] .harbor,[data-theme="scriptorium"] .scriptorium { display:block; }
-    #world[data-theme="forest"] { --sanctuary:#a8b987; }
-    #world[data-theme="harbor"] { --sanctuary:#b4d5d7; }
-    #world[data-theme="scriptorium"] { --sanctuary:#dfbd79; }
-    #world[data-theme="sanctuary"] {
-      background:#07212d url("./scenes/sanctuary.jpg") center / cover no-repeat;
-    }
-    #world[data-theme="cloister"] {
-      background:#211b24 url("./scenes/cloister.jpg") center / cover no-repeat;
-    }
-    #world[data-theme="sanctuary"][data-artwork="qhd"] {
-      background-image:url("./scenes/sanctuary-qhd.jpg");
-    }
-    #world[data-theme="cloister"][data-artwork="qhd"] {
-      background-image:url("./scenes/cloister-qhd.jpg");
-    }
     #world[data-theme="lagoon"] {
       background:#08464e url("./scenes/lagoon-v7.jpg") center / cover no-repeat;
       filter:brightness(calc(var(--intensity,.87222222) + .12777778));
@@ -58,20 +38,17 @@
       background:url("./scenes/natal-em-sao-paulo-enfeites.png") center / cover no-repeat;
     }
     #ambient-motion,#reactive-terrain { display:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) { filter:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) > :is(svg:not(.lagoon-motion),.moon,.mist,.grain) { display:none; }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) :is(#ambient-motion,#reactive-terrain) {
+    #world:is([data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) { filter:none; }
+    #world:is([data-theme="lagoon"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) > :is(svg:not(.lagoon-motion),.moon,.mist,.grain) { display:none; }
+    #world:is([data-theme="polar-village"],[data-theme="natal-em-sao-paulo"]) :is(#ambient-motion,#reactive-terrain) {
       position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;
     }
     #world[data-theme="lagoon"] #reactive-terrain {
       position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;pointer-events:none;
     }
-    #world:is([data-theme="sanctuary"],[data-theme="cloister"],[data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::after {
+    #world:is([data-theme="polar-village"],[data-theme="natal-em-sao-paulo"])::after {
       position:absolute;inset:0;z-index:0;background:#000;opacity:var(--painted-shade,.12);pointer-events:none;content:"";
     }
-    .windows { fill:var(--amber);opacity:.78;filter:drop-shadow(0 0 7px var(--glow)); }
-    .water { fill:var(--water); }
-    .reflection { fill:var(--moon);opacity:.27; }
     #desktop-layout { position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none; }
     .icon-sanctuary { position:absolute;border:1px solid color-mix(in srgb,var(--sanctuary) 22%,transparent);border-radius:47% 53% 46% 54% / 53% 46% 54% 47%;background:radial-gradient(ellipse at 50% 48%,rgba(8,10,12,.42),rgba(8,10,12,.20) 55%,transparent 78%);opacity:.78;transition:left .85s ease,top .85s ease,width .85s ease,height .85s ease,opacity .6s ease;animation:sanctuary-breathe 15s ease-in-out infinite alternate; }
     .icon-sanctuary::before { content:"";position:absolute;inset:12% 8%;border:1px solid color-mix(in srgb,var(--sanctuary) 14%,transparent);border-radius:52% 48% 55% 45% / 47% 54% 46% 53%;transform:rotate(-5deg); }
@@ -88,36 +65,8 @@
   </style>
 </head>
 <body>
-  <main id="world" data-theme="city" data-paused="false" data-reduced="false" data-clearance="20" aria-hidden="true">
+  <main id="world" data-theme="lagoon" data-paused="false" data-reduced="false" data-clearance="20" aria-hidden="true">
     <div class="moon"></div><div class="mist"></div>
-    <svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" focusable="false">
-      <g class="horizon"><path d="M0 605 180 530 338 557 498 461 635 526 796 411 936 503 1072 450 1204 514 1378 390 1540 478 1728 410 1920 484V1080H0Z"/></g>
-      <g class="city">
-        <path d="M0 1080V675h95V552l42-54 42 54v123h58V479l46-57 46 57v196h59V603h58V485l42-54 42 54v190h70V390l54-72 54 72v285h48V540l43-55 43 55v135h72V428l55-73 55 73v252h63V505l44-58 44 58v177h73V405l53-71 53 71v213h83V490l45-58 45 58v190h76V421l52-67 52 67v272h74V564l44-57 44 57v116h102V482l44-58 44 58v208h112V1080Z"/>
-        <path d="M758 418V210l50-82 50 82v208Zm172 9V128l55-91 55 91v299Zm365 12V232l49-79 49 79v207Zm196 14V292l43-69 43 69v165Z"/>
-        <path class="windows" d="M110 725h13v27h-13zm228-88h13v28h-13zm155 64h12v26h-12zm238-107h13v27h-13zm97-92h13v28h-13zm170-91h13v28h-13zm125 130h13v28h-13zm198-67h13v28h-13zm141 104h13v27h-13zm173-55h13v28h-13zm150 82h13v27h-13z"/>
-        <path d="M0 950q290-45 570 0t570 0q290-46 780 0v130H0Z"/>
-      </g>
-      <g class="forest">
-        <path d="M0 700q360-92 710 14t610 4q260-74 600-5v367H0Z"/>
-        <path d="m25 1080 114-590 118 590Zm246 0 82-362 86 362Zm1230 0 156-706 154 706Zm-313 0 106-500 110 500Zm-693 0 83-391 84 391Z"/>
-        <path d="M738 1080q180-243 243-490 87 244 303 490Z" fill="#71654c" opacity=".48"/>
-        <circle class="windows" cx="915" cy="664" r="7"/><circle class="windows" cx="1020" cy="790" r="5"/><circle class="windows" cx="826" cy="826" r="5"/>
-      </g>
-      <g class="harbor">
-        <path d="M0 612 204 509l184 57 179-203 184 161 172-108 202 115 171-179 224 135 201-92 203 132v268H0Z"/>
-        <path d="M90 721v-91l34-42 34 42v91h75v-61l30-36 30 36v61h90v-112l39-49 39 49v112h77v-67l34-41 34 41v67h91V576l42-53 42 53v145h99v-69l34-41 34 41v69h92v-106l38-48 38 48v106h100v-77l33-40 33 40v77h113v-128l42-53 42 53v128h88v-68l32-38 32 38v68h114v-111l40-51 40 51v111h110v359H90Z"/>
-        <path class="water" d="M0 807q300 23 600 0t600 0q350 24 720 0v273H0Z"/>
-        <path class="reflection" d="M1378 807h34l175 273h-128Zm64 0h17l96 273h-58Zm-112 0h14l49 273h-48Z"/>
-      </g>
-      <g class="scriptorium">
-        <path d="M0 1080V250Q0 0 420 0h1080q420 0 420 250v830Z" fill="#30261b"/>
-        <path d="M560 1080V312q0-223 400-223t400 223v768Z" fill="#8c754d"/>
-        <path d="M620 1080V320q0-161 150-187v947Zm180 0V133q184 18 184 187v760Zm244 0V320q0-161 150-187v947Zm180 0V133q184 18 184 187v760Z" fill="#bd9753" opacity=".8"/>
-        <path d="M320 810h1280v32H320zm125 32h28v238h-28zm1000 0h28v238h-28z"/>
-        <path class="windows" d="M740 756h140v34H740zm166-45h132v45H906zm155 45h140v34h-140z"/>
-      </g>
-    </svg>
     <canvas id="ambient-motion" width="1" height="1"></canvas>
     <canvas id="reactive-terrain" width="1" height="1"></canvas>
     <div id="desktop-layout" aria-hidden="true"></div>
@@ -132,7 +81,7 @@
       const world = document.getElementById("world");
       const layoutLayer = document.getElementById("desktop-layout");
       const labelsLayer = document.getElementById("desktop-labels");
-      const themes = new Set(["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon", "polar-village", "natal-em-sao-paulo"]);
+      const themes = new Set(["lagoon", "polar-village", "natal-em-sao-paulo"]);
       const motion = createSceneMotion(document.getElementById("ambient-motion"), 24);
       const terrain = createReactiveTerrain(document.getElementById("reactive-terrain"));
       const systemMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

@@ -3,6 +3,7 @@ import { PET_CLIPS, PET_LEVELS, STAGE_SIZE } from "./pets-catalog";
 import { MAX_LEVEL, formIndexForLevel, nextEvolutionLevel, xpToNext } from "./pets-progress";
 import { PETS_XP_EVENT, awardPetXp, desktopPetFormIndex, importLegacyTaskbarProgress, readPetsState, writePetsState, type PetsState } from "./pets-state";
 import { PetStage, loadPetAssets, type PetAssets, type PetStageInfo } from "./pets-stage";
+import { createPetShowcase, type PetShowcaseController } from "./pets-showcase";
 
 /** Controle devolvido ao `main.ts` para pausar o desenho quando a aba Pets não está visível. */
 export interface PetsModuleController {
@@ -48,6 +49,8 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
   let state: PetsState = readPetsState();
   let active = false;
   let stage: PetStage | null = null;
+  /** Palco da patrulha e galeria de animações; criados quando a arte carrega. */
+  let showcase: PetShowcaseController | null = null;
   let frameHandle = 0;
   let lastTime = 0;
   let loading = false;
@@ -97,21 +100,12 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
   jumpActions.append(jumpSelect, jumpButton);
   jumpControls.append(jumpLabel, jumpActions);
 
-  const motionControls = el("section", "pets-tool-group");
-  const flipButton = button("Virar para a direita");
-  flipButton.setAttribute("aria-pressed", "false");
-  const clipRow = el("div", "pets-chips");
-  clipRow.setAttribute("role", "group");
-  clipRow.setAttribute("aria-label", "Animações");
-  const motionEmpty = el("p", "pets-note", "As animações de teste ficam disponíveis depois que o ovo nasce.");
-  motionControls.append(el("h3", "", "Animações"), motionEmpty, flipButton, clipRow);
-
   const tools = el("details", "surface pets-tools");
   const toolBody = el("div", "pets-tool-body");
   const progressTests = el("section", "pets-tool-group");
   progressTests.append(el("h3", "", "Progresso salvo"),
     el("p", "pets-note", "Estes testes alteram o nível e o XP do Pet do Desktop."), progressControls, jumpControls);
-  toolBody.append(progressTests, motionControls);
+  toolBody.append(progressTests);
   tools.append(el("summary", "", "Ferramentas de teste"), toolBody);
 
   const levelsCard = el("section", "surface pets-card");
@@ -186,9 +180,6 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     backButton.disabled = scene || (state.level === 0 && state.xp === 0);
     const nextLevel = nextEvolutionLevel(state.level);
     evolveButton.title = nextLevel === null ? "Já está na última forma" : `Sobe até o nível ${nextLevel} e toca a cena de evolução`;
-    motionEmpty.hidden = phase === "forma";
-    flipButton.hidden = phase !== "forma";
-    clipRow.hidden = phase !== "forma";
     // Marca a forma em exibição para leitura visual e por tecnologia assistiva.
     followLevel.setAttribute("aria-pressed", String(state.appearanceLevel === null));
     levelEntries.forEach(({ choice, card }, index) => {
@@ -197,27 +188,15 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
       else card.removeAttribute("aria-current");
       choice?.setAttribute("aria-pressed", String(state.appearanceLevel !== null && current));
     });
-    flipButton.setAttribute("aria-pressed", String(state.flip));
-  }
-
-  /** Monta os botões de animação conforme a forma atual (a humana não tem todas). */
-  function buildClips(): void {
-    clipRow.replaceChildren();
-    // Um botão por animação disponível na forma atual; o ativo fica marcado.
-    for (const clip of PET_CLIPS) {
-      if (stage && !stage.hasClip(clip)) continue;
-      const chip = el("button", "pets-chip", clip.label);
-      chip.type = "button";
-      chip.classList.toggle("is-active", clip.id === state.clip);
-      chip.addEventListener("click", () => {
-        state.clip = clip.id;
-        stage?.setClip(clip.id);
-        writePetsState(state);
-        buildClips();
-        draw();
-      });
-      clipRow.append(chip);
+    // Há um só pet na página: a patrulha na barra de tarefas. O palco do ovo e das cenas de nascer e evoluir
+    // aparece no lugar dela enquanto durarem.
+    if (showcase) {
+      portrait.hidden = phase === "forma";
+      showcase.patrolBody.hidden = phase !== "forma";
     }
+    // A patrulha e a galeria usam a forma em exibição; durante uma cena de nascer ou evoluir ficam como estavam.
+    if (phase === "forma") showcase?.setForm(PET_LEVELS[formIndex]?.form ?? null);
+    else if (phase === "ovo") showcase?.setForm(null);
   }
 
   /** Garante que a animação salva existe na forma mostrada; senão volta para Parada. */
@@ -266,7 +245,6 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
       }
     }
     writePetsState(state);
-    buildClips();
     refresh(stage?.info());
     announce(level === 0 ? "Pet voltou a ser um ovo." : `Pet no nível ${level}: ${PET_LEVELS[formIndexForLevel(level)]?.name ?? ""}.`);
     draw();
@@ -345,13 +323,6 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     gainXp(1);
   });
   backButton.addEventListener("click", () => jumpToLevel(0));
-  flipButton.addEventListener("click", () => {
-    state.flip = !state.flip;
-    stage?.setFlip(state.flip);
-    writePetsState(state);
-    refresh(stage?.info());
-    draw();
-  });
 
   /** Desenha um quadro estático (usado ao trocar de estado). */
   function draw(): void {
@@ -391,7 +362,6 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
         return;
       }
       validateClip();
-      buildClips();
       refresh(info);
       // XP que chegou durante a cena (ou com a aba fechada) pode ter outra cena pendente.
       if (formIndexForLevel(state.seenLevel) !== formIndexForLevel(state.level)) reconcile();
@@ -408,13 +378,17 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
     try {
       const assets: PetAssets = await loadPetAssets();
       stage = new PetStage(canvas, assets, onPhase);
+      // A patrulha entra no cartão da Succubus; a galeria fica entre as evoluções e as ferramentas de teste.
+      showcase = createPetShowcase(assets.sheets);
+      stageCard.insertBefore(showcase.patrolBody, progress);
+      layout.insertBefore(showcase.galleryCard, tools);
+      showcase.setActive(active);
       stage.setFlip(state.flip);
       // O palco começa na forma que o usuário viu por último; o que mudou desde então toca em `reconcile`.
       if (state.seenLevel > 0 || state.appearanceLevel !== null) {
         stage.showForm(state.appearanceLevel === null ? formIndexForLevel(state.seenLevel) : desktopPetFormIndex(state));
       }
       validateClip();
-      buildClips();
       reconcile();
     } catch {
       status.textContent = "Não foi possível carregar a arte da Succubus. Reinstale o app ou verifique a pasta pets.";
@@ -433,6 +407,7 @@ export function setupPetsModule(announce: (message: string) => void): PetsModule
   return {
     setActive(next: boolean): void {
       active = next;
+      showcase?.setActive(next);
       if (!next) {
         if (frameHandle) cancelAnimationFrame(frameHandle);
         frameHandle = 0;

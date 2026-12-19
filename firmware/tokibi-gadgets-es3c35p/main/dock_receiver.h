@@ -8,17 +8,59 @@ struct DockCard {
     char value[49];
 };
 
+/// Lado da capa do álbum recebida do PC (pacote 0x08), em pixels.
+constexpr int kDockCoverEdge = 112;
+
+/// Linha de lista de um cartão: discos, sessões, cotas, horas da previsão.
+struct DockRow {
+    char label[33];
+    int16_t value;
+    char text[17];
+    uint8_t flags;  ///< Só nos cartões de barras: bit 0 = ícone silencia, bit 1 = silenciada, bit 2 = sem toque.
+};
+
+/// Um bloco do layout próprio da placa: lugar na grade 4×3 e o que desenhar.
+struct DockBoardCard {
+    uint8_t col;      ///< Coluna de 0 a 3.
+    uint8_t row;      ///< Linha de 0 a 2.
+    uint8_t w;        ///< Largura em colunas.
+    uint8_t h;        ///< Altura em linhas.
+    int8_t percent;   ///< 0 a 100 para anel ou barra; -1 quando não se aplica.
+    bool live;        ///< Anima o ícone (tocando, jogando, agentes trabalhando...).
+    bool muted;       ///< Som do PC silenciado (cartões de música e volume).
+    char kind[10];    ///< Família do cartão ("media", "chart", "calendar"...).
+    char icon[14];    ///< Nome do desenho ("partly_cloudy", "cpu", "eq"...).
+    char label[41];   ///< Os textos abaixo são UTF-8 com acentos (Latin-1).
+    char value[65];
+    char sub[57];
+    char extra[41];
+    uint32_t accent;  ///< Cor de destaque 0xRRGGBB; 0 = a cor padrão da família.
+    uint32_t art;     ///< Capa da faixa (0 = sem capa).
+    uint32_t pos;     ///< Posição da mídia em segundos.
+    uint32_t dur;     ///< Duração da mídia em segundos (0 = desconhecida).
+    uint8_t row_count;
+    DockRow rows[8];  ///< Linhas de lista ou, no cartão de atalhos, as teclas (nome, ligada, cor).
+    uint8_t sample_count;
+    uint8_t samples[24];  ///< Histórico de 0 a 100, do mais antigo ao mais novo.
+};
+
 /// Último resumo TKB1 aceito. A tarefa USB publica uma cópia integral por vez.
 struct DockSnapshot {
     uint32_t sequence;  ///< Contador de recepções válidas desde o boot.
     int64_t received_us; ///< Instante monotônico em microssegundos.
     char page[37];
+    char page_icon[12];  ///< Nome do ícone desenhado ao lado do título ("game", "home"...); vazio = sem ícone.
     char clock[6];       ///< Hora do PC no envio, em HH:MM.
     uint8_t cpu;
     uint8_t memory;
     uint8_t outfit;      ///< Índice de 0 a 3 da paleta Tokibi.
     uint8_t count;       ///< Número de cartões válidos, de 0 a 6.
     DockCard cards[6];
+    bool has_board;      ///< O PC manda as páginas próprias da placa (mesmo vazias).
+    uint8_t board_count; ///< Blocos da página da placa, de 0 a 12.
+    uint8_t page_index;  ///< Posição da página entre as visíveis, para os pontos do cabeçalho.
+    uint8_t page_count;
+    DockBoardCard board[12];
 };
 
 /// Pedido de permissão de um agente (Claude Code, Codex) aguardando resposta neste deck.
@@ -97,6 +139,13 @@ DockReceiverState dock_receiver_state();
 /// @return Verdadeiro quando há um resumo completo disponível.
 bool latest_dock_snapshot(DockSnapshot &snapshot);
 
+/// Copia a capa do álbum quando chegou uma diferente da que o chamador já tem.
+/// @param[in,out] version Versão que o chamador tem; atualizada quando há capa nova.
+/// @param[out] id Identificador da capa, igual ao campo `art` do cartão de mídia.
+/// @param[out] pixels Buffer de `kDockCoverEdge²` posições RGB565.
+/// @return Verdadeiro quando `pixels` recebeu uma capa nova.
+bool latest_dock_cover(uint32_t &version, uint32_t &id, uint16_t *pixels);
+
 /// Copia a fila de pedidos de permissão sem aguardar USB.
 /// @param[out] state Objeto mutável do chamador preenchido no sucesso.
 /// @return Verdadeiro quando o PC já enviou pelo menos uma atualização da fila.
@@ -112,6 +161,11 @@ bool latest_agents_state(AgentsState &state);
 /// @param[in] allow Verdadeiro para permitir uma vez, falso para negar.
 /// @return Verdadeiro quando os bytes foram aceitos pelo driver USB.
 bool dock_send_permission_answer(uint64_t id, bool allow);
+
+/// Envia ao PC um toque em um cartão da placa (pacote TKB1 tipo 0x12).
+/// @param[in] json Ação em JSON curto, como {"a":"play"}; o PC só aceita uma lista fechada.
+/// @return Verdadeiro quando os bytes foram aceitos pelo driver USB.
+bool dock_send_board_action(const char *json);
 
 /// Copia o estado do pet sem aguardar USB.
 /// @param[out] state Objeto mutável do chamador preenchido no sucesso.

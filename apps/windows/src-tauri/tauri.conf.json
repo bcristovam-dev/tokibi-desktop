@@ -31,6 +31,8 @@
       "capabilities": [
         "main-window",
         "taskbar-window",
+        "desktop-area-window",
+        "desktop-edit-window",
         "top-notch-window"
       ]
     }

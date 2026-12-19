@@ -39,7 +39,7 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPersistedConfigV1,
     GadgetsQrPairingTicketV1, GadgetsShortcutActionV1, GadgetsShortcutV1,
     GadgetsSystemTelemetryV1, GadgetsTelemetryTickEventV1, GadgetsWeatherConfigV1,
-    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GADGETS_HUB_CONTRACT_ID,
+    GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetPlacementV1, GADGETS_HUB_CONTRACT_ID,
     GADGETS_HUB_SCHEMA_VERSION, GADGETS_HUB_STATE_EVENT,
     GADGETS_MEDIA_PLAYBACK_CONTRACT_ID, GADGETS_MEDIA_PLAYBACK_SCHEMA_VERSION,
     GADGETS_MEDIA_PLAYBACK_STATE_EVENT, GADGETS_MAX_CONFIG_BYTES, GADGETS_MAX_PAGES,
@@ -49,7 +49,10 @@ use tokibi_contracts::weather::{
     WeatherCityCandidate, WeatherLoadStatus, WeatherLocationMode, WeatherPreferencesUpdateV1,
     WeatherSnapshot,
 };
+use tokibi_core::esp32_board::{esp32_board_keys, esp32_board_page, esp32_neighbor_page};
 use tokibi_core::agent_deck::deck_board;
+use tokibi_core::deck_board_link::{board_actions, board_focus, set_board_feed, BoardAction, BoardFeed};
+use tokibi_core::esp32_board_deck::{board_keys_for, board_levels_for, BoardCmd, LevelTarget};
 use tokibi_core::deck_pet::{deck_pet, BoardPetEvent, PetSnapshot};
 use tokibi_core::gadgets_hub::{
     default_gadgets_config, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
@@ -126,7 +129,37 @@ struct EngineWebhookSink {
     server_ref: Arc<OnceLock<Weak<WebhookServerHandle>>>,
 }
 
+/// Código devolvido quando um comando de energia chega sem a permissão marcada no Painel.
+const POWER_OPT_IN_REQUIRED: &str = "power_opt_in_required";
+
+/// Indica se o atalho mexe na sessão ou energia do Windows e por isso exige a permissão.
+fn shortcut_controls_power(sc: &GadgetsShortcutV1) -> bool {
+    matches!(sc.action, GadgetsShortcutActionV1::Command)
+        && matches!(
+            sc.target.trim().to_ascii_lowercase().as_str(),
+            "tokibi:lock-workstation" | "builtin:lock"
+        )
+}
+
 impl EngineWebhookSink {
+    /// Recusa comandos remotos de energia enquanto a permissão estiver desmarcada, avisando o aparelho.
+    fn require_power_opt_in(&self) -> Result<(), &'static str> {
+        {
+            let mut guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+            if guard.engine.config().general.allow_power_opt_in {
+                return Ok(());
+            }
+            guard.bump_sync_event(
+                Some("Bloqueado: ative os controles de energia no Painel do PC"),
+                false,
+            );
+        }
+        if let Some(srv) = self.server_ref.get().and_then(|w| w.upgrade()) {
+            srv.notify_state_changed();
+        }
+        Err(POWER_OPT_IN_REQUIRED)
+    }
+
     /// Monta snapshot completo usando um status já lido do servidor HTTP/TLS evitando trava redundante.
     fn build_snapshot_with_status(
         &self,
@@ -366,6 +399,11 @@ impl WebhookCommandSink for EngineWebhookSink {
             "pages": pages,
             "shortcuts": shortcuts,
             "display": cfg.general.display,
+            "night": {
+                "enabled": cfg.general.night_enabled,
+                "start": cfg.general.night_start,
+                "end": cfg.general.night_end,
+            },
             "companion": cfg.general.companion,
             "weather": cfg.general.weather,
             "ai": cfg.general.ai,
@@ -374,6 +412,14 @@ impl WebhookCommandSink for EngineWebhookSink {
             "webhooks": guard.engine.webhooks(),
             "notifications": guard.engine.notifications(),
             "rulesPausedUntilEpoch": guard.engine.rules_paused_until_epoch(),
+            "paging": {
+                "pendingPageId": guard.engine.pending_page_switch().map(|p| p.page_id.clone()),
+                "pendingInSec": guard
+                    .engine
+                    .pending_page_switch()
+                    .map(|p| (p.fire_at - now_epoch).max(0)),
+                "holdRemainingSec": guard.engine.page_hold_remaining(now_epoch),
+            },
         }))
     }
 
@@ -412,7 +458,45 @@ impl WebhookCommandSink for EngineWebhookSink {
         Ok(resolved)
     }
 
+    fn apply_touch(&self) -> Result<bool, &'static str> {
+        let mut guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let cancelled = guard
+            .engine
+            .note_device_interaction(current_unix_epoch_seconds());
+        if cancelled {
+            guard.bump_sync_event(Some("Troca automática cancelada"), false);
+        }
+        Ok(cancelled)
+    }
+
+    fn apply_page_hold(&self) -> Result<Option<i64>, &'static str> {
+        let mut guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let held = guard.engine.toggle_page_hold(current_unix_epoch_seconds());
+        let toast = match held {
+            Some(seconds) => format!("Página travada por {} min", seconds / 60),
+            None if guard.engine.config().general.display.hold_max_min == 0 => {
+                "Bloqueio desativado no Painel".to_owned()
+            }
+            None => "Página destravada".to_owned(),
+        };
+        guard.bump_sync_event(Some(&toast), false);
+        Ok(held)
+    }
+
     fn apply_shortcut(&self, shortcut_id: &str) -> Result<String, &'static str> {
+        // A permissão é conferida antes do acionamento para não alternar o estado de uma tecla recusada.
+        let needs_power = {
+            let guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+            guard
+                .engine
+                .config()
+                .shortcuts
+                .iter()
+                .any(|s| s.id == shortcut_id && shortcut_controls_power(s))
+        };
+        if needs_power {
+            self.require_power_opt_in()?;
+        }
         let sc = {
             let mut guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
             guard.engine.trigger_shortcut(shortcut_id)?
@@ -563,6 +647,7 @@ impl WebhookCommandSink for EngineWebhookSink {
     }
 
     fn apply_power_plan(&self, plan_guid: &str) -> Result<(), &'static str> {
+        self.require_power_opt_in()?;
         self.telemetry.apply_power_plan(plan_guid)?;
         if let Ok(mut guard) = self.inner.lock() {
             guard.bump_sync_event(Some("Plano de energia alterado"), false);
@@ -688,6 +773,8 @@ impl WebhookCommandSink for EngineWebhookSink {
 
 /// Conteúdo interno sincronizado pelo mutex de `GadgetsHubRuntimeManager`.
 struct GadgetsHubManagerInner {
+    /// Página da placa escolhida por último no app (vazio = a primeira).
+    board_page_id: String,
     /// Núcleo de regras puras e validações em `tokibi-core`.
     engine: GadgetsHubEngine,
     /// Caminho fixo resolvido no backend em `AppLocalData` (`None` se diretório indisponível).
@@ -717,6 +804,9 @@ impl GadgetsHubManagerInner {
         signals.companion_burst_until_epoch_ms = self.companion_burst_until_epoch_ms;
         signals.sync_toast_seq = self.sync_toast_seq;
         signals.sync_toast_text = self.sync_toast_text.clone();
+        let focus = board_focus().status(current_unix_epoch_seconds());
+        signals.focus_phase = focus.phase.to_owned();
+        signals.focus_remaining_sec = focus.remaining;
     }
 
     /// Incrementa revisão sincronizada e atualiza opcionalmente toast ou reação do Companion.
@@ -737,9 +827,62 @@ impl GadgetsHubManagerInner {
 }
 
 impl GadgetsHubRuntimeManager {
+    /// Executa, a pedido de um widget, um atalho já cadastrado no Painel.
+    ///
+    /// Só aceita atalhos de programa ou link, sem alternância: comandos de energia, áudio, macros e
+    /// rotas internas ficam de fora, e o widget nunca informa caminho ou endereço, só o `id`.
+    ///
+    /// # Parâmetros
+    /// - `app`: aplicação Tauri usada pelas rotas internas dos atalhos.
+    /// - `shortcut_id`: identificador do atalho, já validado pelo comando.
+    ///
+    /// # Retorno
+    /// O rótulo do atalho executado, ou um código de erro fechado.
+    pub(crate) fn run_widget_shortcut(&self, app: &AppHandle, shortcut_id: &str) -> Result<String, &'static str> {
+        let sc = {
+            let mut guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+            let allowed = guard.engine.config().shortcuts.iter().any(|candidate| {
+                candidate.id == shortcut_id
+                    && !candidate.toggle
+                    && matches!(candidate.action, GadgetsShortcutActionV1::Program | GadgetsShortcutActionV1::Url)
+            });
+            if !allowed {
+                return Err("shortcut_not_allowed_for_widgets");
+            }
+            guard.engine.trigger_shortcut(shortcut_id)?
+        };
+        // A execução fica fora do bloqueio porque algumas rotas internas voltam a pedir o estado do Hub.
+        execute_shortcut_safely(app, &self.telemetry, &self.media_smtc, &self.inner, &sc)?;
+        Ok(sc.label)
+    }
+
     /// Lê somente os campos de telemetria usados pelos Notches.
     pub(crate) fn notch_metrics(&self) -> Option<crate::top_notch::WidgetMetrics> {
         self.telemetry.notch_metrics()
+    }
+
+    /// Lê somente cotas do Claude, PRs do GitHub e discos para os widgets da barra e da área de trabalho.
+    /// Usa o cache do coletor de IA (que renova sozinho quando vence) e a última amostra de telemetria;
+    /// não devolve configuração, sessões, caminhos nem tokens.
+    pub(crate) fn widget_glance(&self) -> crate::top_notch::WidgetGlance {
+        let ai_cfg = {
+            let guard = match self.inner.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.engine.config().general.ai.clone()
+        };
+        let ai = self.ai_telemetry.current_snapshot(&ai_cfg);
+        crate::top_notch::WidgetGlance::build(&ai.quotas, &ai.github, self.telemetry.notch_disks())
+    }
+
+    /// Diz se o monitoramento do GitHub está ligado em Geral › IA & Hooks (o widget de contribuições só consulta com ele ligado).
+    pub(crate) fn github_monitoring_enabled(&self) -> bool {
+        let guard = match self.inner.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.engine.config().general.ai.github_enabled
     }
 
     /// Carrega configurações salvas em `hub-config-v1.json`, consulta referência mascarada do Cofre e registra no Tauri.
@@ -815,6 +958,7 @@ impl GadgetsHubRuntimeManager {
             vault_summary,
             test_seq: 0,
             cached_dev_metrics: (0, 0, 0),
+            board_page_id: String::new(),
             state_revision: 1,
             companion_burst_until_epoch_ms: 0,
             sync_toast_seq: 0,
@@ -935,6 +1079,7 @@ impl GadgetsHubRuntimeManager {
                     active_rule_ids,
                     companion_anim: anim,
                     companion_badge: badge.to_owned(),
+                    active_page_id: guard.engine.active_page_id().to_owned(),
                     live_signals: Some(signals),
                 }
             };
@@ -1045,6 +1190,7 @@ impl GadgetsHubRuntimeManager {
                     active_rule_ids,
                     companion_anim: anim,
                     companion_badge: badge.to_owned(),
+                    active_page_id: guard.engine.active_page_id().to_owned(),
                     live_signals: Some(tick_signals),
                 };
                 let masked_ref = guard.vault_summary.masked_reference.clone();
@@ -1125,6 +1271,7 @@ impl GadgetsHubRuntimeManager {
             return Err("gadgets_hub_manager_registration_failed".to_owned());
         }
         spawn_deck_autopush(app.handle().clone());
+        spawn_paging_ticker(app.handle().clone());
         // Leitor local do OpenBot (só leitura, desligado por padrão): só age com a opção ligada.
         crate::openbot_adapter::spawn_openbot_adapter();
         Ok(())
@@ -1552,6 +1699,7 @@ fn execute_shortcut_safely(
             }
             if let Some(rest) = lower.strip_prefix("tokibi://focus/start/") {
                 let mins: u32 = rest.parse().unwrap_or(25);
+                board_focus().start(mins, current_unix_epoch_seconds());
                 return Ok(format!("Foco {mins}m"));
             }
             if lower.starts_with("tokibi://companion") {
@@ -1806,6 +1954,8 @@ fn collect_live_signals(
     smtc: Option<&SmtcMediaSnapshot>,
 ) -> GadgetsLiveSignalsV1 {
     let mut out = GadgetsLiveSignalsV1::default();
+    // Data local para o relógio e o calendário da placa.
+    out.local_date = current_local_date_and_time().0;
 
     if let Some(weather) = app.try_state::<WeatherRuntimeManager>() {
         let wsnap = weather.current_snapshot();
@@ -3393,11 +3543,13 @@ pub(crate) async fn install_gadgets_android_apk(
 
 /// Reúne os dados de um envio ao ESP32: página, configuração, sinais ao vivo, telemetria e relógio local.
 ///
-/// Usado pelo comando manual e pelo envio automático ao deck.
+/// Usado pelo comando manual e pelo envio automático ao deck. Com `board`, a página vem das páginas
+/// próprias da placa; `page_id` de uma delas passa a ser a escolhida para os próximos envios.
 fn collect_esp32_push_inputs(
     app: &AppHandle,
     mgr: &GadgetsHubRuntimeManager,
     page_id: Option<&str>,
+    board: bool,
 ) -> (
     GadgetsPageV1,
     GadgetsPersistedConfigV1,
@@ -3405,18 +3557,34 @@ fn collect_esp32_push_inputs(
     GadgetsSystemTelemetryV1,
     String,
 ) {
-    let cached_dev = {
+    let (cached_dev, ai_cfg) = {
         let guard = match mgr.inner.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        guard.cached_dev_metrics
+        (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
     };
     let smtc = mgr.media_smtc.current_snapshot();
     let mut signals = collect_live_signals(app, false, cached_dev, Some(&smtc));
-    let system = mgr.telemetry.current_snapshot();
+    let mut system = mgr.telemetry.current_snapshot();
     let (_, hhmm) = current_local_date_and_time();
     let now_epoch = current_unix_epoch_seconds();
+    // Mesmo enriquecimento que a tela do app recebe (cotas e sessões de IA, GitHub, tarefas de dev, letras, timer de
+    // sono, jogo do Steam): sem isso a placa só via os dados crus e vários cartões ficavam vazios.
+    enrich_wave2_telemetry_and_signals(
+        app,
+        &mgr.telemetry,
+        &mgr.lyrics_cache,
+        &mgr.dev_tasks,
+        &mgr.sleep_timer,
+        &mgr.ai_telemetry,
+        &ai_cfg,
+        &mgr.webhook_server.current_status(),
+        now_epoch,
+        &mut signals,
+        &mut system,
+        None,
+    );
     let day_code = current_local_day_code();
 
     let (page, config, anim, badge) = {
@@ -3430,19 +3598,49 @@ fn collect_esp32_push_inputs(
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         let cfg_snapshot = guard.engine.config().clone();
-        let target_id = requested_id.unwrap_or_else(|| guard.engine.active_page_id().to_owned());
-        let page = cfg_snapshot
-            .pages
-            .iter()
-            .find(|p| p.id == target_id)
-            .cloned()
-            .unwrap_or_else(|| cfg_snapshot.pages[0].clone());
-        let (_rules, anim, badge) =
+        let page = if board {
+            if let Some(id) = requested_id
+                .as_ref()
+                .filter(|id| cfg_snapshot.board_pages.iter().any(|p| &p.id == *id))
+            {
+                guard.board_page_id = id.clone();
+            }
+            esp32_board_page(&cfg_snapshot, &guard.board_page_id)
+        } else {
+            let target_id =
+                requested_id.unwrap_or_else(|| guard.engine.active_page_id().to_owned());
+            cfg_snapshot
+                .pages
+                .iter()
+                .find(|p| p.id == target_id)
+                .cloned()
+                .unwrap_or_else(|| cfg_snapshot.pages[0].clone())
+        };
+        let (rules, anim, badge) =
             guard
                 .engine
                 .evaluate_live_tick(now_epoch, &signals, &system, &hhmm, &day_code);
+        // Dados que os cartões de leitura da placa pegam do estado do app (avisos, valor enviado, regras).
+        set_board_feed(BoardFeed {
+            notifications: guard
+                .engine
+                .notifications()
+                .iter()
+                .take(5)
+                .map(|n| (n.title.clone(), n.text.clone(), n.level.clone()))
+                .collect(),
+            push: guard.engine.webhooks().first().map(|v| {
+                let value = if v.unit.is_empty() { v.value_display.clone() } else { format!("{} {}", v.value_display, v.unit) };
+                (v.key.clone(), value, v.sub.clone())
+            }),
+            rules_live: u32::try_from(rules.len()).unwrap_or(u32::MAX),
+        });
         (page, cfg_snapshot, anim, badge)
     };
+    if board {
+        // O Painel acompanha a página que a placa mostra, inclusive quando ela muda por um arrasto na própria placa.
+        mgr.device_bridges.set_esp32_board_page(&page.id);
+    }
     signals.companion_anim = anim;
     signals.companion_badge = badge.to_owned();
     (page, config, signals, system, hhmm)
@@ -3453,6 +3651,42 @@ fn collect_esp32_push_inputs(
 /// Sem isso, a placa só recebia dados quando alguém apertava o botão manual do Hub. Fica parado quando não
 /// há porta serial, quando o transporte é Wi-Fi ou quando existe a chave `deck-approvals-off.flag`
 /// (liberar a COM para gravar o firmware).
+fn spawn_paging_ticker(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("tokibi-paging".to_owned())
+        .spawn(move || {
+            // Um passo por segundo: precisão suficiente para a contagem regressiva e o retorno.
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let Ok(state) = hub_manager(&app) else {
+                    continue;
+                };
+                let mgr = state.inner().clone();
+                let changed = {
+                    let mut guard = match mgr.inner.lock() {
+                        Ok(g) => g,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    let now = current_unix_epoch_seconds();
+                    let mut changed = guard.engine.tick_paging(now);
+                    if changed {
+                        guard.bump_sync_event(None, false);
+                    }
+                    // O pomodoro avança sozinho: aqui ele avisa quando o foco ou a pausa terminam.
+                    let _ = board_focus().status(now);
+                    if let Some(notice) = board_focus().take_notice() {
+                        guard.bump_sync_event(Some(notice), false);
+                        changed = true;
+                    }
+                    changed
+                };
+                if changed {
+                    mgr.webhook_server.notify_state_changed();
+                }
+            }
+        });
+}
+
 fn spawn_deck_autopush(app: AppHandle) {
     let _ = std::thread::Builder::new()
         .name("tokibi-deck-autopush".to_owned())
@@ -3461,8 +3695,29 @@ fn spawn_deck_autopush(app: AppHandle) {
             let mut last_pet_version = u64::MAX;
             let mut last_push = std::time::Instant::now();
             let mut next_allowed = std::time::Instant::now();
+            // Segundo envio depois de um toque: o player e o Windows levam um instante para refletir a mudança.
+            let mut echo_at: Option<std::time::Instant> = None;
             loop {
-                std::thread::sleep(std::time::Duration::from_millis(250));
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                // Toques nos cartões da placa: executa e devolve o resultado sem esperar o próximo ciclo.
+                let actions = board_actions().take();
+                if !actions.is_empty() {
+                    if let Ok(state) = hub_manager(&app) {
+                        let mgr = state.inner().clone();
+                        for action in actions {
+                            run_board_action(&app, &mgr, action);
+                        }
+                        mgr.webhook_server.notify_state_changed();
+                        emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &mgr.build_snapshot(&app));
+                    }
+                    last_version = u64::MAX;
+                    next_allowed = std::time::Instant::now();
+                    echo_at = Some(next_allowed + std::time::Duration::from_millis(700));
+                }
+                if echo_at.is_some_and(|at| std::time::Instant::now() >= at) {
+                    echo_at = None;
+                    last_version = u64::MAX;
+                }
                 let now = std::time::Instant::now();
                 let version = deck_board().version();
                 let pet_version = deck_pet().version();
@@ -3489,7 +3744,7 @@ fn spawn_deck_autopush(app: AppHandle) {
                     next_allowed = now + std::time::Duration::from_secs(4);
                     continue;
                 }
-                let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, None);
+                let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, None, true);
                 last_version = version;
                 last_pet_version = pet_version;
                 last_push = std::time::Instant::now();
@@ -3504,6 +3759,261 @@ fn spawn_deck_autopush(app: AppHandle) {
         });
 }
 
+/// Executa o que um toque em um cartão da placa pediu, com as mesmas funções usadas pelo celular.
+///
+/// A placa só escolhe entre ações fixas; para atalhos ela manda a posição da tecla, e o PC resolve qual é
+/// pela configuração salva. Comandos de energia continuam exigindo a permissão marcada no Painel.
+fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, action: BoardAction) {
+    let toast = match action {
+        BoardAction::MediaPrevious => media_from_board(app, mgr, "prev", "Faixa anterior"),
+        BoardAction::MediaPlayPause => media_from_board(app, mgr, "playpause", "Reproduzir / Pausar"),
+        BoardAction::MediaNext => media_from_board(app, mgr, "next", "Próxima faixa"),
+        BoardAction::Volume(percent) => mgr
+            .telemetry
+            .apply_audio_control(GadgetsAudioControlCommandV1::MasterVolume { percent })
+            .map(|()| Some(format!("Volume PC: {percent}%"))),
+        BoardAction::Mute => {
+            let muted = !mgr.telemetry.current_snapshot().audio.master_muted;
+            mgr.telemetry
+                .apply_audio_control(GadgetsAudioControlCommandV1::MasterMute { muted })
+                .map(|()| Some(if muted { "Saída silenciada" } else { "Saída ativa" }.to_owned()))
+        }
+        BoardAction::FocusToggle => {
+            board_focus().toggle(current_unix_epoch_seconds());
+            Ok(None)
+        }
+        BoardAction::FocusReset => {
+            board_focus().reset();
+            Ok(None)
+        }
+        BoardAction::PagePrevious => board_page_step(mgr, -1),
+        BoardAction::PageNext => board_page_step(mgr, 1),
+        BoardAction::Key { page, col, row, index } => board_key(app, mgr, page, col, row, index),
+        BoardAction::Level { page, col, row, index, percent } => {
+            board_level(app, mgr, page, col, row, index, Some(percent))
+        }
+        BoardAction::LevelMute { page, col, row, index } => board_level(app, mgr, page, col, row, index, None),
+    };
+    if let Ok(mut guard) = mgr.inner.lock() {
+        match toast {
+            Ok(text) => guard.bump_sync_event(text.as_deref(), false),
+            Err(code) => guard.bump_sync_event(Some(&format!("Toque na placa falhou ({code})")), false),
+        }
+    }
+}
+
+/// Arrasto da tela da placa: passa para a página vizinha (dando a volta) e o próximo envio já leva a nova página.
+///
+/// # Parâmetros
+/// - `mgr`: gerenciador do Hub, dono da página que a placa mostra (entrada).
+/// - `step`: `1` para a seguinte, `-1` para a anterior (entrada).
+fn board_page_step(mgr: &GadgetsHubRuntimeManager, step: i32) -> Result<Option<String>, &'static str> {
+    let next = {
+        let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let config = guard.engine.config().clone();
+        let shown = esp32_board_page(&config, &guard.board_page_id);
+        let Some(next) = esp32_neighbor_page(&config, &shown.id, step) else {
+            return Ok(None);
+        };
+        guard.board_page_id.clone_from(&next);
+        next
+    };
+    mgr.device_bridges.set_esp32_board_page(&next);
+    Ok(None)
+}
+
+/// Controle de mídia pedido pela placa.
+fn media_from_board(
+    app: &AppHandle,
+    mgr: &GadgetsHubRuntimeManager,
+    action: &str,
+    toast: &str,
+) -> Result<Option<String>, &'static str> {
+    control_desktop_or_smtc_media(app, &mgr.media_smtc, action, None).map(|_| Some(toast.to_owned()))
+}
+
+/// Bloco da página em exibição na placa que fica na célula tocada, junto com a configuração e os dados atuais.
+///
+/// Devolve `Ok(None)` quando a página tocada já saiu da tela (o toque é ignorado).
+fn board_block_at(
+    app: &AppHandle,
+    mgr: &GadgetsHubRuntimeManager,
+    page: u8,
+    col: u8,
+    row: u8,
+) -> Result<
+    Option<(GadgetsWidgetPlacementV1, GadgetsPersistedConfigV1, GadgetsLiveSignalsV1, GadgetsSystemTelemetryV1)>,
+    &'static str,
+> {
+    let (block, config, cached_dev) = {
+        let guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let config = guard.engine.config().clone();
+        let shown = esp32_board_page(&config, &guard.board_page_id);
+        if config.board_pages.iter().position(|p| p.id == shown.id) != Some(usize::from(page)) {
+            return Ok(None);
+        }
+        let block = shown
+            .board_widgets
+            .iter()
+            .find(|w| w.col == col && w.row == row)
+            .cloned()
+            .ok_or("unknown_board_key")?;
+        (block, config, guard.cached_dev_metrics)
+    };
+    let smtc = mgr.media_smtc.current_snapshot();
+    let mut signals = collect_live_signals(app, false, cached_dev, Some(&smtc));
+    let mut system = mgr.telemetry.current_snapshot();
+    // Com o mesmo enriquecimento do desenho do cartão, para a posição tocada bater com a tecla exibida.
+    enrich_wave2_telemetry_and_signals(
+        app,
+        &mgr.telemetry,
+        &mgr.lyrics_cache,
+        &mgr.dev_tasks,
+        &mgr.sleep_timer,
+        &mgr.ai_telemetry,
+        &config.general.ai,
+        &mgr.webhook_server.current_status(),
+        current_unix_epoch_seconds(),
+        &mut signals,
+        &mut system,
+        None,
+    );
+    Ok(Some((block, config, signals, system)))
+}
+
+/// Executa um comando de uma tecla de Controle Deck (energia, áudio, janelas, mídia...).
+fn run_board_cmd(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, cmd: BoardCmd, label: &str) -> Result<Option<String>, &'static str> {
+    match cmd {
+        BoardCmd::Deck(deck) => {
+            let _ = execute_deck_command_with_deps(
+                app,
+                &mgr.inner,
+                &mgr.telemetry,
+                &mgr.media_smtc,
+                &mgr.dev_tasks,
+                &mgr.sleep_timer,
+                None,
+                deck,
+            )?;
+        }
+        BoardCmd::Audio(audio) => mgr.telemetry.apply_audio_control(audio)?,
+        BoardCmd::PowerPlan(guid) => {
+            let allowed = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config().general.allow_power_opt_in;
+            if !allowed {
+                return Err(POWER_OPT_IN_REQUIRED);
+            }
+            mgr.telemetry.apply_power_plan(&guid)?;
+        }
+        BoardCmd::Media(action) => {
+            control_desktop_or_smtc_media(app, &mgr.media_smtc, action, None)?;
+        }
+    }
+    Ok(Some(label.to_owned()))
+}
+
+/// Move a barra tocada (`percent` presente) ou liga/silencia a linha (`percent` ausente).
+fn board_level(
+    app: &AppHandle,
+    mgr: &GadgetsHubRuntimeManager,
+    page: u8,
+    col: u8,
+    row: u8,
+    index: u8,
+    percent: Option<u8>,
+) -> Result<Option<String>, &'static str> {
+    let Some((block, _config, signals, system)) = board_block_at(app, mgr, page, col, row)? else {
+        return Ok(None);
+    };
+    let levels = board_levels_for(&block, &system, &signals).ok_or("unknown_board_key")?;
+    let level = levels.get(usize::from(index)).ok_or("unknown_board_key")?;
+    let audio = &system.audio;
+    let telemetry = &mgr.telemetry;
+    match (&level.target, percent) {
+        (LevelTarget::Master, Some(p)) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MasterVolume { percent: p })?,
+        (LevelTarget::Master, None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MasterMute { muted: !audio.master_muted })?,
+        (LevelTarget::Mic, Some(p)) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MicVolume { percent: p })?,
+        (LevelTarget::Mic, None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MicMute { muted: !audio.mic_muted })?,
+        (LevelTarget::Device(id), Some(p)) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::DeviceVolume {
+            device_id: id.clone(),
+            percent: p,
+        })?,
+        (LevelTarget::Device(id), None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::DeviceMute {
+            device_id: id.clone(),
+            muted: !level.muted,
+        })?,
+        (LevelTarget::App(key), Some(p)) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::AppVolume {
+            session_key: key.clone(),
+            percent: p,
+        })?,
+        (LevelTarget::App(key), None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::AppMute {
+            session_key: key.clone(),
+            muted: !level.muted,
+        })?,
+        (LevelTarget::Display(id), Some(p)) => telemetry.apply_display_brightness(id, p)?,
+        (LevelTarget::Ducking { enabled }, Some(p)) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::SetDucking {
+            enabled: *enabled,
+            level_percent: p,
+        })?,
+        (LevelTarget::Ducking { enabled }, None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::SetDucking {
+            enabled: !enabled,
+            level_percent: audio.ducking_level_percent,
+        })?,
+        (LevelTarget::Seek { dur }, Some(p)) => {
+            let target = u32::try_from(u64::from(*dur) * u64::from(p) / 100).unwrap_or(0);
+            control_desktop_or_smtc_media(app, &mgr.media_smtc, "seek", Some(target))?;
+        }
+        _ => return Ok(None),
+    }
+    Ok(None)
+}
+
+/// Aciona a tecla de atalho tocada: confere a página em exibição, acha o cartão pela célula e a tecla pela posição.
+fn board_key(
+    app: &AppHandle,
+    mgr: &GadgetsHubRuntimeManager,
+    page: u8,
+    col: u8,
+    row: u8,
+    index: u8,
+) -> Result<Option<String>, &'static str> {
+    // Cartões do Controle Deck (energia, áudio, janelas...) rodam um comando fixo em vez de um atalho cadastrado.
+    if let Some((block, _config, signals, system)) = board_block_at(app, mgr, page, col, row)? {
+        if let Some(keys) = board_keys_for(&block, &system, &signals) {
+            let key = keys.get(usize::from(index)).ok_or("unknown_board_key")?;
+            return run_board_cmd(app, mgr, key.cmd.clone(), &key.label);
+        }
+    } else {
+        return Ok(None);
+    }
+    let sc = {
+        let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let config = guard.engine.config().clone();
+        let shown = esp32_board_page(&config, &guard.board_page_id);
+        // Toque em uma página que já saiu da tela é ignorado.
+        if config.board_pages.iter().position(|p| p.id == shown.id) != Some(usize::from(page)) {
+            return Ok(None);
+        }
+        let id = shown
+            .board_widgets
+            .iter()
+            .find(|w| w.col == col && w.row == row)
+            .and_then(|w| esp32_board_keys(w, &config.shortcuts).get(usize::from(index)).map(|s| s.id.clone()))
+            .ok_or("unknown_board_key")?;
+        if config.shortcuts.iter().any(|s| s.id == id && shortcut_controls_power(s))
+            && !config.general.allow_power_opt_in
+        {
+            return Err(POWER_OPT_IN_REQUIRED);
+        }
+        guard.engine.trigger_shortcut(&id)?
+    };
+    let detail = execute_shortcut_safely(app, &mgr.telemetry, &mgr.media_smtc, &mgr.inner, &sc)?;
+    Ok(Some(if detail.is_empty() {
+        format!("Atalho: {}", sc.label)
+    } else {
+        format!("Atalho: {} · {detail}", sc.label)
+    }))
+}
+
 /// Renderiza quadro `480×320 RGB565` (ou JSON `TKB1`) da página selecionada e envia via Serial COM ou Wi-Fi LAN para o ESP32-S3.
 #[tauri::command]
 pub(crate) async fn push_gadgets_esp32_frame(
@@ -3514,7 +4024,21 @@ pub(crate) async fn push_gadgets_esp32_frame(
 ) -> Result<GadgetsHubSnapshotV1, String> {
     require_allowed_window(&window, false)?;
     let mgr = hub_manager(&app)?.inner().clone();
-    let (page, config, signals, system, hhmm) = collect_esp32_push_inputs(&app, &mgr, page_id.as_deref());
+    // O estado em JSON é o das telas próprias da placa; o quadro em imagem continua sendo o do celular.
+    let format = frame_format
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let guard = match mgr.inner.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.engine.config().general.connection.esp32_frame_format.clone()
+        });
+    let board = format.trim().eq_ignore_ascii_case("state_json");
+    let (page, config, signals, system, hhmm) =
+        collect_esp32_push_inputs(&app, &mgr, page_id.as_deref(), board);
 
     let bridges = mgr.device_bridges.clone();
     tauri::async_runtime::spawn_blocking(move || {

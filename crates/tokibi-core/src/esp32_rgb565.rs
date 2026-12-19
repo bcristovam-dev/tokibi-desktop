@@ -2,6 +2,8 @@
 //! para a placa externa `Tokibi ESP32-S3 (3,5")` sobre Serial COM ou TCP LAN (`Onda 2 Frente 3`).
 
 use std::fmt::Write as _;
+
+use crate::esp32_board::board_json_for_esp32;
 use tokibi_contracts::gadgets_hub::{
     GadgetsLiveCompanionAnimV1, GadgetsLiveSignalsV1, GadgetsPageV1, GadgetsPersistedConfigV1,
     GadgetsSystemTelemetryV1, GadgetsWidgetPlacementV1,
@@ -231,13 +233,35 @@ fn glyph_5x7_columns(ch: char) -> [u8; 5] {
     }
 }
 
+/// Blocos que a placa mostra: o layout próprio dela, em ordem de leitura; sem ele, os do celular.
+///
+/// # Parâmetros
+/// - `page`: página com o layout do celular e, opcionalmente, o da placa (entrada).
+///
+/// # Retorno
+/// Referências aos blocos na ordem em que preenchem os cartões da placa.
+pub fn esp32_page_widgets(page: &GadgetsPageV1) -> Vec<&GadgetsWidgetPlacementV1> {
+    if page.board_widgets.is_empty() {
+        return page.widgets.iter().collect();
+    }
+    let mut ordered: Vec<&GadgetsWidgetPlacementV1> = page.board_widgets.iter().collect();
+    ordered.sort_by_key(|w| (w.row, w.col));
+    ordered
+}
+
 /// Resume um widget específico para o cartão compacto `480×320` do display `ESP32-S3`.
 fn summarize_widget_for_esp32(
     w: &GadgetsWidgetPlacementV1,
     signals: &GadgetsLiveSignalsV1,
     system: &GadgetsSystemTelemetryV1,
+    hhmm: &str,
 ) -> (String, String, u16) {
-    let hint = format!("{} {} {}", w.id, w.title, w.sub).to_ascii_lowercase();
+    let metric = w
+        .options
+        .get("metric")
+        .map(String::as_str)
+        .unwrap_or_default();
+    let hint = format!("{} {} {} {metric}", w.id, w.title, w.sub).to_ascii_lowercase();
     let mint = rgb888_to_rgb565(0x2E, 0xE0, 0xB6);
     let lime = rgb888_to_rgb565(0x84, 0xCC, 0x16);
     let violet = rgb888_to_rgb565(0xA7, 0x8B, 0xFA);
@@ -250,7 +274,11 @@ fn summarize_widget_for_esp32(
                 return ("GPU".to_owned(), format!("{}%", system.gpu_percent), lime);
             }
             if hint.contains("ram") || hint.contains("mem") {
-                return ("RAM".to_owned(), format!("{}%", system.memory_used_percent), violet);
+                return (
+                    "RAM".to_owned(),
+                    format!("{}%", system.memory_used_percent),
+                    violet,
+                );
             }
             if hint.contains("rede") || hint.contains("net") {
                 let val = if let Some(ms) = system.ping_ms.filter(|_| system.ping_ok) {
@@ -260,22 +288,33 @@ fn summarize_widget_for_esp32(
                 };
                 return ("REDE".to_owned(), val, amber);
             }
+            if hint.contains("battery") || hint.contains("bateria") {
+                let val = system
+                    .battery_percent
+                    .map_or_else(|| "--".to_owned(), |v| format!("{v}%"));
+                return ("BATERIA".to_owned(), val, lime);
+            }
             ("CPU".to_owned(), format!("{}%", system.cpu_percent), mint)
         }
-        "clock" => ("RELOGIO".to_owned(), signals.weather_city.clone(), sky),
+        "clock" => ("HORA".to_owned(), hhmm.to_owned(), sky),
         "weather" | "forecast" => {
             let t = signals
                 .weather_temp_c
                 .map_or_else(|| "--*C".to_owned(), |v| format!("{v}*C"));
-            ("CLIMA".to_owned(), format!("{t} {}", signals.weather_city), sky)
+            (
+                "CLIMA".to_owned(),
+                format!("{t} {}", signals.weather_city),
+                sky,
+            )
         }
         "media" => {
-            if let Some(game) = signals.steam_runtime.active_game.as_ref().filter(|_| !signals.music_playing) {
-                (
-                    "STEAM".to_owned(),
-                    game.title.clone(),
-                    mint,
-                )
+            if let Some(game) = signals
+                .steam_runtime
+                .active_game
+                .as_ref()
+                .filter(|_| !signals.music_playing)
+            {
+                ("STEAM".to_owned(), game.title.clone(), mint)
             } else {
                 (
                     "MIDIA".to_owned(),
@@ -291,11 +330,7 @@ fn summarize_widget_for_esp32(
         "steam-playing" => {
             if let Some(game) = signals.steam_runtime.active_game.as_ref() {
                 let mins = game.session_sec / 60;
-                (
-                    format!("STEAM {}m", mins),
-                    game.title.clone(),
-                    mint,
-                )
+                (format!("STEAM {}m", mins), game.title.clone(), mint)
             } else if let Some(last) = signals.steam_runtime.recent_games.first() {
                 ("STEAM".to_owned(), last.title.clone(), sky)
             } else {
@@ -307,10 +342,17 @@ fn summarize_widget_for_esp32(
             format!("{} jogos", signals.steam_runtime.installed_count),
             sky,
         ),
-        "pomodoro" => ("FOCO".to_owned(), format!("{}s", signals.focus_remaining_sec), amber),
+        "pomodoro" => (
+            "FOCO".to_owned(),
+            format!("{}s", signals.focus_remaining_sec),
+            amber,
+        ),
         "sessions" => (
             "AGENTES".to_owned(),
-            format!("{} atv {} esp", signals.dev_working_agents, signals.dev_waiting_agents),
+            format!(
+                "{} atv {} esp",
+                signals.dev_working_agents, signals.dev_waiting_agents
+            ),
             amber,
         ),
         "volume" => (
@@ -329,6 +371,9 @@ fn summarize_widget_for_esp32(
         ),
     }
 }
+
+/// Limite do payload JSON que o firmware do deck aceita.
+const ESP32_MAX_JSON_BYTES: usize = 8_192;
 
 /// Renderiza uma página do Hub em framebuffer determinístico `480×320 RGB565` (Little-Endian) para o `ESP32-S3`.
 ///
@@ -367,17 +412,26 @@ pub fn render_esp32_page_rgb565(
     canvas.fill_rect(0, 0, i32::from(ESP32_SCREEN_WIDTH), 3, accent);
     canvas.draw_text(14, 14, hhmm, txt_hi, 3);
     canvas.draw_text(124, 18, &page.name.to_ascii_uppercase(), accent, 2);
-    let top_stats = format!("CPU {}%  RAM {}%", system.cpu_percent, system.memory_used_percent);
+    let top_stats = format!(
+        "CPU {}%  RAM {}%",
+        system.cpu_percent, system.memory_used_percent
+    );
     canvas.draw_text(308, 22, &top_stats, txt_dim, 1);
 
     // 4 slots de cartões Bento à esquerda (`312 px`)
-    let card_coords = [(14, 54, 148, 108), (170, 54, 148, 108), (14, 170, 148, 108), (170, 170, 148, 108)];
+    let card_coords = [
+        (14, 54, 148, 108),
+        (170, 54, 148, 108),
+        (14, 170, 148, 108),
+        (170, 170, 148, 108),
+    ];
+    let board = esp32_page_widgets(page);
     for (idx, &(cx, cy, cw, ch)) in card_coords.iter().enumerate() {
         canvas.fill_rect(cx, cy, cw, ch, card_bg);
         canvas.stroke_rect(cx, cy, cw, ch, border_dim);
         canvas.fill_rect(cx, cy, cw, 2, accent);
-        if let Some(w) = page.widgets.get(idx) {
-            let (lbl, val, color) = summarize_widget_for_esp32(w, signals, system);
+        if let Some(&w) = board.get(idx) {
+            let (lbl, val, color) = summarize_widget_for_esp32(w, signals, system, hhmm);
             canvas.fill_rect(cx, cy, cw, 2, color);
             canvas.draw_text(cx + 10, cy + 12, &lbl, color, 1);
             let value_scale = if val.len() <= 7 { 2 } else { 1 };
@@ -394,7 +448,13 @@ pub fn render_esp32_page_rgb565(
     canvas.stroke_rect(328, 54, 138, 224, accent);
     canvas.draw_text(338, 66, "TOKIBI 1:1", accent, 1);
     let anim_label = companion_anim_code(signals.companion_anim);
-    canvas.draw_text(338, 86, &signals.companion_badge.to_ascii_uppercase(), txt_hi, 1);
+    canvas.draw_text(
+        338,
+        86,
+        &signals.companion_badge.to_ascii_uppercase(),
+        txt_hi,
+        1,
+    );
 
     // Emblema pixelado 1:1 no traje ativo (sem degradê)
     let outfit_rgb = match config.general.companion.outfit_id.as_str() {
@@ -410,7 +470,13 @@ pub fn render_esp32_page_rgb565(
     canvas.fill_rect(400, 135, 5, 5, bg);
     canvas.fill_rect(388, 150, 18, 12, accent);
     canvas.draw_text(338, 192, &format!("ANIM: {anim_label}"), txt_dim, 1);
-    canvas.draw_text(338, 212, &format!("TRAJE: {}", config.general.companion.outfit_id), txt_dim, 1);
+    canvas.draw_text(
+        338,
+        212,
+        &format!("TRAJE: {}", config.general.companion.outfit_id),
+        txt_dim,
+        1,
+    );
 
     // Barra de rodapé telemetria
     canvas.fill_rect(14, 286, 452, 24, card_bg);
@@ -419,7 +485,10 @@ pub fn render_esp32_page_rgb565(
         .ping_ms
         .filter(|_| system.ping_ok)
         .map_or_else(|| "PING --".to_owned(), |ms| format!("PING {ms}MS"));
-    let footer = format!("REDE {}K  {}  {} ", system.net_rx_kbps, ping_str, signals.weather_city);
+    let footer = format!(
+        "REDE {}K  {}  {} ",
+        system.net_rx_kbps, ping_str, signals.weather_city
+    );
     canvas.draw_text(22, 294, &footer, txt_dim, 1);
 
     debug_assert_eq!(canvas.buf.len(), ESP32_FRAMEBUFFER_BYTES);
@@ -482,7 +551,10 @@ pub fn build_esp32_wire_packet(
         json_buf.push_str(",\"pageId\":");
         push_json_string(&mut json_buf, &page.id);
         json_buf.push_str(",\"pageName\":");
-        push_json_string(&mut json_buf, &page.name);
+        // Nome só com o que a fonte da placa desenha, e o emoji vira o nome de um ícone desenhado por ela.
+        push_json_string(&mut json_buf, &crate::esp32_board::esp32_page_title(&page.name));
+        json_buf.push_str(",\"pageIcon\":");
+        push_json_string(&mut json_buf, crate::esp32_board::esp32_page_icon_code(&page.icon, &page.name));
         json_buf.push_str(",\"companionAnim\":");
         push_json_string(&mut json_buf, companion_anim_code(signals.companion_anim));
         json_buf.push_str(",\"companionBadge\":");
@@ -502,13 +574,23 @@ pub fn build_esp32_wire_packet(
         push_json_opt_display(&mut json_buf, ",\"weatherTempC\":", signals.weather_temp_c);
         json_buf.push_str(",\"weatherCity\":");
         push_json_string(&mut json_buf, &signals.weather_city);
+        // Página da placa vai em `board`; os cartões simples ficam para páginas do celular.
+        let board_index = config.board_pages.iter().position(|p| p.id == page.id);
+        let uses_board = board_index.is_some()
+            || config.board_pages.is_empty()
+            || !page.board_widgets.is_empty();
         json_buf.push_str(",\"widgets\":[");
         // Loop sobre até `6` widgets da página ativa serializando o resumo seguro em JSON compacto para ESP32.
-        for (idx, w) in page.widgets.iter().take(6).enumerate() {
+        let simple = if uses_board {
+            Vec::new()
+        } else {
+            esp32_page_widgets(page)
+        };
+        for (idx, w) in simple.into_iter().take(6).enumerate() {
             if idx > 0 {
                 json_buf.push(',');
             }
-            let (lbl, val, _) = summarize_widget_for_esp32(w, signals, system);
+            let (lbl, val, _) = summarize_widget_for_esp32(w, signals, system, hhmm);
             json_buf.push_str("{\"id\":");
             push_json_string(&mut json_buf, &w.id);
             json_buf.push_str(",\"type\":");
@@ -519,7 +601,22 @@ pub fn build_esp32_wire_packet(
             push_json_string(&mut json_buf, &val);
             json_buf.push('}');
         }
-        json_buf.push_str("]}");
+        json_buf.push(']');
+        if uses_board {
+            let _ = write!(
+                json_buf,
+                ",\"pageIndex\":{},\"pageCount\":{},\"board\":",
+                board_index.unwrap_or(0),
+                config.board_pages.len()
+            );
+            let remaining = config.general.ai.quota_display != "used";
+            let mut board = board_json_for_esp32(page, signals, system, hhmm, remaining, &config.shortcuts, true);
+            if json_buf.len() + board.len() + 1 > ESP32_MAX_JSON_BYTES {
+                board = board_json_for_esp32(page, signals, system, hhmm, remaining, &config.shortcuts, false);
+            }
+            json_buf.push_str(&board);
+        }
+        json_buf.push('}');
         let payload = json_buf.into_bytes();
         let crc = crc32_ieee(&payload);
         let len_u32 = u32::try_from(payload.len()).map_err(|_| "esp32_packet_too_large")?;
@@ -555,7 +652,7 @@ pub fn build_esp32_wire_packet(
 /// Escapa e acrescenta uma string JSON com aspas no buffer de saída do ESP32 sem depender de crate JSON externo.
 /// @param out Buffer UTF-8 mutável de saída (entrada/saída).
 /// @param raw Texto arbitrário a serializar entre aspas JSON (entrada).
-fn push_json_string(out: &mut String, raw: &str) {
+pub(crate) fn push_json_string(out: &mut String, raw: &str) {
     out.push('"');
     // Loop pelos caracteres UTF-8 escapando aspas, barras e caracteres de controle ASCII `< 0x20`.
     for ch in raw.chars() {
@@ -593,6 +690,7 @@ fn push_json_opt_display<T: std::fmt::Display>(
 mod tests {
     use super::*;
     use crate::gadgets_hub::default_gadgets_config;
+    use tokibi_contracts::gadgets_hub::GadgetsBoardPageV1;
 
     #[test]
     fn renderer_esp32_gera_framebuffer_480x320_rgb565_e_pacote_tkb1_com_crc32() {
@@ -606,8 +704,15 @@ mod tests {
             ping_ok: true,
             ..Default::default()
         };
-        let pkt = build_esp32_wire_packet("rgb565_full", &cfg.pages[0], &cfg, &signals, &system, "20:55")
-            .expect("pacote RGB565 deve montar");
+        let pkt = build_esp32_wire_packet(
+            "rgb565_full",
+            &cfg.pages[0],
+            &cfg,
+            &signals,
+            &system,
+            "20:55",
+        )
+        .expect("pacote RGB565 deve montar");
 
         assert_eq!(&pkt[0..4], b"TKB1");
         assert_eq!(pkt[4], ESP32_PKT_RGB565_FULL);
@@ -619,11 +724,99 @@ mod tests {
         let expected_crc = u32::from_le_bytes([pkt[15], pkt[16], pkt[17], pkt[18]]);
         assert_eq!(crc32_ieee(&pkt[19..]), expected_crc);
 
-        let json_pkt = build_esp32_wire_packet("state_json", &cfg.pages[0], &cfg, &signals, &system, "20:55")
-            .expect("pacote state_json deve montar");
+        let json_pkt = build_esp32_wire_packet(
+            "state_json",
+            &cfg.pages[0],
+            &cfg,
+            &signals,
+            &system,
+            "20:55",
+        )
+        .expect("pacote state_json deve montar");
         assert_eq!(&json_pkt[0..4], b"TKB1");
         assert_eq!(json_pkt[4], ESP32_PKT_STATE_JSON);
         let j_crc = u32::from_le_bytes([json_pkt[15], json_pkt[16], json_pkt[17], json_pkt[18]]);
         assert_eq!(crc32_ieee(&json_pkt[19..]), j_crc);
+    }
+
+    #[test]
+    fn layout_da_placa_vai_no_pacote_com_posicao_e_tamanho() {
+        let cfg = default_gadgets_config();
+        let mut page = cfg.pages[0].clone();
+        let mut block = page.widgets[0].clone();
+        block.widget_type = "weather".to_owned();
+        (block.col, block.row, block.w, block.h) = (1, 0, 2, 2);
+        page.board_widgets = vec![block; 1];
+        let signals = GadgetsLiveSignalsV1::default();
+        let system = GadgetsSystemTelemetryV1::default();
+        let pkt = build_esp32_wire_packet("state_json", &page, &cfg, &signals, &system, "12:00")
+            .expect("pacote state_json deve montar");
+        let json = std::str::from_utf8(&pkt[19..]).expect("JSON em UTF-8");
+
+        assert!(json.contains("\"board\":[{\"k\":\"weather\",\"c\":1,\"r\":0,\"w\":2,\"h\":2"));
+        assert!(json.len() <= ESP32_MAX_JSON_BYTES);
+    }
+
+    #[test]
+    fn pagina_da_placa_leva_posicao_na_lista_e_cartoes_ricos() {
+        let mut cfg = default_gadgets_config();
+        let types = [
+            "media", "clock", "stat", "meters", "quotas", "sessions", "forecast", "calendar",
+            "volume", "pomodoro", "chart", "gpu",
+        ];
+        let widgets = types
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let mut w = cfg.pages[0].widgets[0].clone();
+                w.id = format!("b{i}");
+                w.widget_type = (*t).to_owned();
+                (w.col, w.row, w.w, w.h) = ((i % 4) as u8, (i / 4) as u8, 1, 1);
+                w
+            })
+            .collect();
+        cfg.board_pages = vec![
+            GadgetsBoardPageV1 {
+                id: "um".into(),
+                name: "Um".into(),
+                icon: String::new(),
+                board_widgets: Vec::new(),
+            },
+            GadgetsBoardPageV1 {
+                id: "dois".into(),
+                name: "Dois".into(),
+                icon: "🎮".into(),
+                board_widgets: widgets,
+            },
+        ];
+        let mut page = cfg.pages[0].clone();
+        page.id = "dois".into();
+        page.name = "🎮 Dois".into();
+        page.icon = "🎮".into();
+        page.board_widgets = cfg.board_pages[1].board_widgets.clone();
+        let signals = GadgetsLiveSignalsV1 {
+            local_date: "2026-12-17".into(),
+            music_playing: true,
+            music_title: "Mendonça pede vista".into(),
+            music_artwork_data_url: Some("data:image/jpeg;base64,AAAA".into()),
+            music_dur_sec: Some(180),
+            ..Default::default()
+        };
+        let system = GadgetsSystemTelemetryV1 {
+            cpu_history: vec![40; 60],
+            gpu_history: vec![10; 60],
+            net_history_kbps: vec![900; 60],
+            ..Default::default()
+        };
+        let pkt = build_esp32_wire_packet("state_json", &page, &cfg, &signals, &system, "12:00")
+            .expect("pacote");
+        let json = std::str::from_utf8(&pkt[19..]).expect("JSON em UTF-8");
+        assert!(json.contains("\"pageIndex\":1,\"pageCount\":2"));
+        assert!(json.contains("Qui, 17 dez"));
+        assert!(json.contains("\"g\":"));
+        assert!(json.contains("\"widgets\":[]"));
+        assert!(json.contains("\"pageName\":\"Dois\",\"pageIcon\":\"game\""));
+        assert!(json.len() <= ESP32_MAX_JSON_BYTES, "{}", json.len());
+        println!("{json}");
     }
 }

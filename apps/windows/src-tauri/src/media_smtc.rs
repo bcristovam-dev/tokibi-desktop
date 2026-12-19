@@ -171,6 +171,9 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
             let mut artwork_key = String::new();
             let mut artwork = None;
             let mut artwork_checked_at: Option<Instant> = None;
+            // Releituras já feitas da capa da faixa atual: as primeiras são rápidas, porque o app costuma publicar
+            // a miniatura um instante depois do título.
+            let mut artwork_retries: u32 = 0;
             let mut icon_cache: HashMap<String, Option<String>> = HashMap::new();
             let wave_handle = crate::media_wave::start(app.clone());
             let manager = loop {
@@ -229,9 +232,13 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     .and_then(|state| state.0.lock().ok().map(|settings| settings.enabled))
                     .unwrap_or(false);
                 let taskbar_enabled = crate::taskbar::notch_is_enabled(&app);
+                // Widgets de mídia na barra também precisam da sessão, mesmo com o Notch inferior desligado.
+                let taskbar_data = crate::taskbar::data_surface_enabled(&app);
+                // Widgets na área de trabalho que leem mídia também mantêm a sessão ativa.
+                let area_data = crate::desktop_area::needs_data(&app);
                 let preview_enabled = crate::top_notch::preview_is_active(&app);
                 let gadgets_enabled = crate::gadgets_hub_engine::media_bridge_is_needed(&app);
-                let any_surface = notch_enabled || taskbar_enabled || preview_enabled || gadgets_enabled;
+                let any_surface = notch_enabled || taskbar_data || area_data || preview_enabled || gadgets_enabled;
                 if let Some(bridge) = app.try_state::<BrowserBridge>() {
                     bridge.set_enabled(any_surface);
                 }
@@ -243,6 +250,7 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     artwork = None;
                     artwork_key.clear();
                     artwork_checked_at = None;
+                    artwork_retries = 0;
                     icon_cache.clear();
                     current_target = ActiveTarget::None;
                     last_playing_was_local = false;
@@ -259,11 +267,16 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                     artwork = session.as_ref().and_then(read_artwork);
                     artwork_key = key;
                     artwork_checked_at = Some(Instant::now());
+                    artwork_retries = 0;
                 } else if artwork.is_none()
-                    && artwork_checked_at.is_none_or(|last_check| last_check.elapsed() >= Duration::from_secs(5))
+                    && artwork_checked_at.is_none_or(|last_check| {
+                        // Seis tentativas por segundo e depois a cada 5 s (faixas sem capa não ficam sondando).
+                        last_check.elapsed() >= Duration::from_secs(if artwork_retries < 6 { 1 } else { 5 })
+                    })
                 {
                     artwork = session.as_ref().and_then(read_artwork);
                     artwork_checked_at = Some(Instant::now());
+                    artwork_retries = artwork_retries.saturating_add(1);
                 }
                 let mut snapshot = session.as_ref().map(read_session).unwrap_or_default();
                 let smtc_source = session
@@ -350,9 +363,14 @@ pub(crate) fn start(app: AppHandle) -> MediaHandle {
                         *current = snapshot.clone();
                     }
                     let _ = app.emit_to(EventTarget::webview_window("tokibi-top-notch"), EVENT, &snapshot);
-                    if taskbar_enabled {
+                    if taskbar_data {
                         // Entrega a sessão de mídia a cada superfície da barra.
                         for label in crate::taskbar::surface_labels(&app) {
+                            let _ = app.emit_to(EventTarget::webview_window(label), EVENT, &snapshot);
+                        }
+                    }
+                    if area_data {
+                        for label in crate::desktop_area::area_labels(&app) {
                             let _ = app.emit_to(EventTarget::webview_window(label), EVENT, &snapshot);
                         }
                     }

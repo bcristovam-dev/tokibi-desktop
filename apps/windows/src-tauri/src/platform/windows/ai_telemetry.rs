@@ -3588,7 +3588,8 @@ fn resolve_agy_executable() -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
-fn resolve_gh_executable() -> Option<PathBuf> {
+/// Localiza o `gh.exe` (PATH, WinGet, instalação local ou Program Files).
+pub(crate) fn resolve_gh_executable() -> Option<PathBuf> {
     if let Some(p) = resolve_on_path("gh.exe") {
         return Some(p);
     }

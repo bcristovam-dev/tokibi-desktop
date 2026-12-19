@@ -10,6 +10,8 @@
 
 #include "bsp_display.h"
 #include "deck_art.h"
+#include "deck_board.h"
+#include "tk_fonts.h"
 #include "dock_receiver.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -112,6 +114,7 @@ struct Deck {
     char drop_name[15]{};
     int64_t drop_until_us{};
     lv_obj_t *pc{};              ///< Página Do PC.
+    lv_obj_t *pc_title{};
     lv_obj_t *pc_clock{};
     lv_obj_t *pc_note{};
     std::array<lv_obj_t *, 6> pc_tiles{};
@@ -542,7 +545,9 @@ void build_pc(lv_obj_t *root)
     surface(deck.pc, kBg, LV_OPA_COVER, 0, 0, 0);
     set_pos(deck.pc, 0, 0, 480, 320);
     lv_obj_clear_flag(deck.pc, LV_OBJ_FLAG_CLICKABLE);
-    label(deck.pc, "Do PC", 14, 10, 200, kText, &lv_font_montserrat_20);
+    deck.pc_title = label(deck.pc, "Do PC", 14, 10, 160, kText, &tk_font_18);
+    lv_obj_set_height(deck.pc_title, 24);  // altura fixa: nome comprido de página ganha reticências
+    deck_board_build(deck.pc);
     deck.pc_clock = label(deck.pc, "", 330, 14, 136, kMute);
     lv_obj_set_style_text_align(deck.pc_clock, LV_TEXT_ALIGN_RIGHT, 0);
     for (size_t i = 0; i < deck.pc_tiles.size(); ++i) {
@@ -552,7 +557,7 @@ void build_pc(lv_obj_t *root)
         deck.pc_values[i] = label(deck.pc_tiles[i], "", 12, 44, 124, kText, &lv_font_montserrat_28);
         lv_obj_add_flag(deck.pc_tiles[i], LV_OBJ_FLAG_HIDDEN);
     }
-    deck.pc_note = label(deck.pc, "Sem dados do PC.", 14, 120, 452, kMute);
+    deck.pc_note = label(deck.pc, "Sem dados do PC.", 14, 120, 452, kMute, &tk_font_14);
     center_text(deck.pc_note);
     lv_obj_add_flag(deck.pc, LV_OBJ_FLAG_HIDDEN);
 }
@@ -560,14 +565,40 @@ void build_pc(lv_obj_t *root)
 void refresh_pc(const DockSnapshot *snap)
 {
     if (!snap) {
+        lv_label_set_text(deck.pc_note, "Sem dados do PC.");
         lv_obj_clear_flag(deck.pc_note, LV_OBJ_FLAG_HIDDEN);
         for (auto *tile : deck.pc_tiles) lv_obj_add_flag(tile, LV_OBJ_FLAG_HIDDEN);
+        deck_board_hide();
+        lv_obj_set_x(deck.pc_title, 14);
+        lv_obj_set_width(deck.pc_title, 160);
+        lv_label_set_text(deck.pc_title, "Do PC");
         return;
     }
     if (snap->sequence == deck.pc_sequence) return;
     deck.pc_sequence = snap->sequence;
     lv_label_set_text(deck.pc_clock, snap->clock);
     lv_obj_add_flag(deck.pc_note, LV_OBJ_FLAG_HIDDEN);
+    // Páginas próprias da placa: nome da escolhida e os cartões onde o usuário os colocou.
+    if (snap->has_board) {
+        for (auto *tile : deck.pc_tiles) lv_obj_add_flag(tile, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(deck.pc_title, snap->page_count ? snap->page : "Do PC");
+        deck_board_show(*snap);
+        // Com ícone desenhado ao lado, o título começa mais à direita.
+        const bool with_icon = deck_board_head_icon_shown();
+        lv_obj_set_x(deck.pc_title, with_icon ? 40 : 14);
+        lv_obj_set_width(deck.pc_title, with_icon ? 134 : 160);
+        if (!snap->board_count) {
+            lv_label_set_text(deck.pc_note, snap->page_count
+                ? "Página vazia. Adicione widgets no app, em Painel > Placa ESP32."
+                : "Nenhuma página para a placa. Crie uma no app, em Painel > Placa ESP32.");
+            lv_obj_clear_flag(deck.pc_note, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    deck_board_hide();
+    lv_obj_set_x(deck.pc_title, 14);
+    lv_obj_set_width(deck.pc_title, 160);
+    lv_label_set_text(deck.pc_title, "Do PC");
     char cpu[8], mem[8];
     std::snprintf(cpu, sizeof(cpu), "%u%%", unsigned(snap->cpu));
     std::snprintf(mem, sizeof(mem), "%u%%", unsigned(snap->memory));
@@ -977,7 +1008,8 @@ void refresh(lv_timer_t *timer)
 {
     (void)timer;
     const int64_t now = esp_timer_get_time();
-    DockSnapshot snap{};
+    static DockSnapshot snap;  // fora da pilha do LVGL; só este timer usa
+    std::memset(&snap, 0, sizeof(snap));  // sem temporário de vários KB na pilha
     const bool have_snap = latest_dock_snapshot(snap);
     const bool link_ok = have_snap && now - snap.received_us < kLinkLostUs;
     AgentsState agents{};

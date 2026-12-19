@@ -11,6 +11,7 @@
     "core:window:allow-toggle-maximize",
     "allow-wallpaper-controls",
     "allow-taskbar-controls",
+    "allow-desktop-area-controls",
     "allow-top-notch-controls",
     "allow-agent-controls",
     "allow-routines-workspace",

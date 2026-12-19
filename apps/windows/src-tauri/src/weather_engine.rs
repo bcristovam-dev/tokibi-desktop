@@ -1127,13 +1127,13 @@ fn percent_encode_utf8(input: &str) -> String {
 /// Realiza uma consulta HTTPS GET estrita via WinHTTP apenas para os domínios permitidos.
 ///
 /// # Parâmetros
-/// - `host`: domínio fixo da allowlist (`api.open-meteo.com`, `geocoding-api.open-meteo.com`, `get.geojs.io` ou `ipwho.is`).
+/// - `host`: domínio fixo da allowlist (`api.open-meteo.com`, `geocoding-api.open-meteo.com`, `get.geojs.io`, `ipwho.is` ou, para o Conversor de moedas, `api.frankfurter.dev`).
 /// - `path_and_query`: caminho relativo começando em `/` com query string já codificada.
 ///
 /// # Retorno
 /// Corpo UTF-8/JSON limitado a `256 KiB` ou código de falha estável caso haja erro TLS, timeout ou status HTTP != 2xx.
 #[cfg(windows)]
-fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<u8>, &'static str> {
     use windows::core::PCWSTR;
     use windows::Win32::Networking::WinHttp::{
         WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -1144,7 +1144,7 @@ fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<u8>, &'stat
 
     if !matches!(
         host,
-        "api.open-meteo.com" | "geocoding-api.open-meteo.com" | "get.geojs.io" | "ipwho.is"
+        "api.open-meteo.com" | "geocoding-api.open-meteo.com" | "get.geojs.io" | "ipwho.is" | "api.frankfurter.dev"
     ) || !path_and_query.starts_with('/')
     {
         return Err("weather_http_host_forbidden");
@@ -1263,7 +1263,7 @@ fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<u8>, &'stat
 }
 
 #[cfg(not(windows))]
-fn https_get_bounded(_host: &str, _path_and_query: &str) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn https_get_bounded(_host: &str, _path_and_query: &str) -> Result<Vec<u8>, &'static str> {
     Err("weather_platform_unavailable")
 }
 

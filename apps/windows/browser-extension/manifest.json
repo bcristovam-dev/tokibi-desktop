@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tokibi Desktop · Mídia",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Mostra no Top Notch e no widget da barra o favicon e a capa da mídia da aba com áudio.",
   "icons": {
     "16": "icons/icon-16.png",

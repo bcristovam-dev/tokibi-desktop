@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-area-window",
+  "description": "As janelas de widgets da área de trabalho leem o próprio layout, aplicam o recorte clicável e consultam mídia, clima e métricas.",
+  "windows": ["tokibi-area-*"],
+  "permissions": [
+    "core:event:allow-listen",
+    "allow-desktop-area-surface",
+    "allow-taskbar-notch-data"
+  ]
+}

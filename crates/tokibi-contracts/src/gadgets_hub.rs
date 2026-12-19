@@ -27,6 +27,12 @@ pub const GADGETS_GRID_ROWS: u8 = 6;
 pub const GADGETS_MAX_PAGES: usize = 24;
 /// Limite defensivo de widgets simultâneos em uma página `12×6`.
 pub const GADGETS_MAX_WIDGETS_PER_PAGE: usize = 32;
+/// Colunas da grade própria da placa `ESP32-S3` (`480×320`).
+pub const GADGETS_BOARD_COLS: u8 = 4;
+/// Linhas da grade própria da placa `ESP32-S3`.
+pub const GADGETS_BOARD_ROWS: u8 = 3;
+/// Limite de blocos no layout da placa (grade `4×3` cheia).
+pub const GADGETS_MAX_BOARD_WIDGETS: usize = 12;
 /// Limite defensivo de atalhos cadastrados no Control Deck do Hub.
 pub const GADGETS_MAX_SHORTCUTS: usize = 48;
 /// Limite defensivo de regras de automação cadastradas no Hub.
@@ -156,6 +162,9 @@ pub struct GadgetsPageV1 {
     pub companion_mode: GadgetsCompanionModeV1,
     /// Lista ordenada de widgets validados sem sobreposição na grade `12×6`.
     pub widgets: Vec<GadgetsWidgetPlacementV1>,
+    /// Layout próprio da placa `ESP32-S3` em grade `4×3`; vazio = a placa usa os blocos do celular.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board_widgets: Vec<GadgetsWidgetPlacementV1>,
 }
 
 /// Tecla programável do Stream Deck local com execução permitida apenas por `id` cadastrado no PC.
@@ -651,6 +660,25 @@ pub struct GadgetsPersistedConfigV1 {
     pub rules: Vec<GadgetsRuleV1>,
     /// Preferências gerais sanitizadas sem tokens ou senhas.
     pub general: GadgetsGeneralConfigV1,
+    /// Páginas próprias da placa `ESP32-S3`, separadas das páginas do celular.
+    #[serde(default)]
+    pub board_pages: Vec<GadgetsBoardPageV1>,
+}
+
+/// Página criada para a placa: nome e blocos na grade `4×3`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GadgetsBoardPageV1 {
+    /// Identificador estável da página.
+    pub id: String,
+    /// Nome mostrado no alto da tela da placa (sem o emoji do começo, que vai em `icon`).
+    pub name: String,
+    /// Emoji da página, mostrado nas abas do app; a placa desenha um ícone parecido.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// Blocos posicionados na grade da placa.
+    #[serde(default)]
+    pub board_widgets: Vec<GadgetsWidgetPlacementV1>,
 }
 
 /// Registro sanitizado de um valor empurrado para exibição no Hub e nos widgets `push`.
@@ -870,6 +898,9 @@ pub struct GadgetsNotificationItemV1 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GadgetsLiveSignalsV1 {
+    /// Data local `"AAAA-MM-DD"`, usada pelo relógio e pelo calendário da placa.
+    #[serde(default)]
+    pub local_date: String,
     /// Rótulo curto da estação Windows sem revelar informações sensíveis.
     pub host_label: String,
     /// Versão atual do aplicativo Tokibi.
@@ -1347,6 +1378,7 @@ fn default_lyrics_status_slug() -> String {
 impl Default for GadgetsLiveSignalsV1 {
     fn default() -> Self {
         Self {
+            local_date: String::new(),
             host_label: "TOKIBI-PC".to_owned(),
             app_version: "0.1.5".to_owned(),
             focus_phase: "ready".to_owned(),
@@ -1474,6 +1506,9 @@ pub struct GadgetsDeviceBridgesStatusV1 {
     pub esp32_last_sync_status: String,
     /// Código estável opcional em caso de erro de escrita Serial/Wi-Fi.
     pub esp32_last_error_code: Option<String>,
+    /// Página da placa que o PC mandou por último (vazio até o primeiro envio). Muda também quando se arrasta a
+    /// tela da própria placa, para o Painel acompanhar.
+    pub esp32_board_page_id: String,
     /// `true` quando o pacote oficial `.apk` companheiro foi localizado pronto para `adb install -r`.
     #[serde(default)]
     pub apk_bundled: bool,
@@ -1889,6 +1924,9 @@ pub struct GadgetsTelemetryTickEventV1 {
     pub companion_anim: GadgetsLiveCompanionAnimV1,
     /// Etiqueta PT-BR correspondente ao estado do Companion.
     pub companion_badge: String,
+    /// Página ativa no momento, para a prévia acompanhar trocas automáticas.
+    #[serde(default)]
+    pub active_page_id: String,
     /// Sinais vivos opcionais atualizados no mesmo ciclo (mídia SMTC Windows, foco, eventos compartilhados).
     #[serde(default)]
     pub live_signals: Option<GadgetsLiveSignalsV1>,
