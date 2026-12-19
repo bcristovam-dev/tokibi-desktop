@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "npm run host:publish && npm run agent:publish && npm run build"
+    "beforeBuildCommand": "npm run version:check && npm run host:publish && npm run agent:publish && npm run build"
   },
   "bundle": {
     "active": true,

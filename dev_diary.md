@@ -1,3 +1,51 @@
+## 2026-12-19
+
+### SBOM do Tokibi Desktop para Windows x64
+
+- Adicionado `npm run sbom` em `apps/windows/package.json`, com gerador em `apps/windows/scripts/generate-sbom.mjs`. O CycloneDX 1.5 combina o grafo Rust alvo Windows x64, o lockfile npm de produção, o lockfile uv, o manifesto do host .NET e os metadados encontrados na publicação PyInstaller. Registra o APK, a DLL da barra, a extensão, o CPython e o requisito externo WebView2 Evergreen.
+- Gerado `target/sbom/tokibi-desktop-0.1.0-windows-x64.cdx.json` com 501 componentes, 497 registros no grafo e 22 distribuições Python observadas no publish. A cobertura declarada é parcial e o instalador NSIS local de 16/12 ficou fora da inspeção.
+- O procedimento e as fontes foram documentados em `docs/seguranca/sbom.md`, com referências no README, no glossário e no handoff. `CHANGELOG.md` atualizado em `0.1.0`, em desenvolvimento.
+- Verificado com `node --check`, `npm run sbom`, o esquema oficial CycloneDX 1.5, a integridade das referências do grafo, a conferência independente dos cinco SHA-256 e a busca de caminhos absolutos ou credenciais no JSON. Uma cópia isolada da configuração com recurso extra foi recusada e não produziu um SBOM.
+
+### Análise do SBOM com Grype
+
+- Executado Grype `0.124.0` para Windows x64 sobre o CycloneDX. O binário teve o SHA-256 conferido com o release da Anchore. A base local `v6.1.11`, construída em `2026-12-19T06:18:18Z`, passou em `grype db status`. Os relatórios JSON e texto foram gravados em `target/sbom/`.
+- O relatório bruto tem 142 correspondências, com aliases de avisos nas duas fontes. Seis correspondências se referem ao `Microsoft.NETCore.App.Runtime.win-x64` `10.0.15`, presente no manifesto da publicação do WallpaperHost. O Grype atribui uma severidade crítica e cinco altas a esse grupo e indica correção em `10.0.16`, versão confirmada nas [notas da Microsoft](https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.16/10.0.16.md). A análise confirma o pacote e a versão locais.
+- As 136 correspondências Python apontam para versões antigas condicionadas a interpretadores anteriores a `3.11` ou `3.11.5` no `uv.lock`. A DLL do sidecar publicado indica CPython `3.15.2`. A leitura estática de `PYZ.pyz` confirmou Pillow `13.0.0`, filelock `4.3.3`, Soup Sieve `4.1.4` e Tornado `6.6.2` nessa publicação.
+- O procedimento para repetir a análise foi adicionado a `docs/seguranca/sbom.md`. A cobertura é a do SBOM e das publicações locais conferidas. O instalador NSIS ficou fora desta análise.
+
+### Validação isolada da correção do runtime do WallpaperHost
+
+- Publicado o `TokibiWallpaperHost` em `target/wallpaper-dotnet-10.0.16/win-x64`, com `dotnet publish -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.16`, usando o SDK `11.0.100` e artefatos e cache NuGet na área de teste.
+- O `.deps.json` e o `.runtimeconfig.json` da publicação de teste confirmaram `Microsoft.NETCore.App` e `Microsoft.WindowsDesktop.App` em `10.0.16`. O Grype `0.124.0` analisou os dois PURLs e retornou zero correspondências e zero alertas ignorados. O resultado está em `target/wallpaper-dotnet-10.0.16/runtime-grype.json`.
+- A validação foi limitada ao build isolado do host e às versões dos runtime packs. O instalador local continua sendo o de 16/12.
+
+### Verificação do instalador NSIS recompilado com .NET 10.0.16
+
+- Bryan gerou o novo `Tokibi Desktop_0.1.0_x64-setup.exe` Windows x64. O pacote local tem 246.837.098 bytes e SHA-256 `28ecf37f126cccada00b6a38793cb41a3873f25e8df8a55fb4d8b1e5bbb87bab`.
+- A extração seletiva do NSIS confirmou `Microsoft.NETCore.App` e `Microsoft.WindowsDesktop.App` na versão `10.0.16`. Dez arquivos do pacote conferiram byte a byte por SHA-256 com suas origens, incluindo `coreclr.dll`, `System.Windows.Forms.dll` e os dois manifestos do WallpaperHost. O executável principal diferiu do binário de compilação apenas nos três bytes esperados do marcador NSIS do empacotador Tauri. [Código do Tauri](https://github.com/tauri-apps/tauri/blob/dev/crates/tauri-bundler/src/bundle.rs)
+- `npm run sbom` regenerou o CycloneDX 1.5 com 501 componentes. O esquema oficial e o grafo foram validados, e os cinco hashes de binários registrados no SBOM conferiram com os arquivos extraídos. SHA-256 do SBOM atualizado `fd59c9f13d2995168e6058f65b5723cd7a38106c188fa76d749fc5f9a15c76b2`.
+- Na mesma base, o Grype `0.124.0` passou de 142 para 136 correspondências. As seis correspondências .NET desapareceram e as 136 Python continuaram idênticas, associadas às variantes antigas do lockfile. O executável e a DLL do CPython do sidecar conferiram com os hashes da análise anterior. Os relatórios ativos estão em `target/sbom/` e os anteriores ficaram em `target/sbom/antes-do-patch-dotnet/`. A verificação do instalador foi por extração estática.
+
+### Triagem dos alertas Python do instalador Windows x64
+
+- Avaliados os marcadores das 136 correspondências do Grype para Windows com o CPython `3.15.2` observado no instalador. Todas apontam para variantes cuja condição é falsa nesse ambiente. As versões sinalizadas foram `filelock 4.1.0` (44 correspondências), `Pillow 12.3.0` (85), `Soup Sieve 2.10` (3) e `Tornado 6.5.10` (4).
+- O `PYZ.pyz` do executável extraído do NSIS confirmou `filelock 4.3.3`, `Pillow 13.0.0`, `Soup Sieve 4.1.4` e `Tornado 6.6.2`. A análise pelo Grype `0.124.0` desses quatro PURLs retornou zero correspondências e zero alertas ignorados. Relatório em `target/sbom/python-versoes-embutidas.grype.json`.
+
+### Inventário Python a partir do pacote PyInstaller
+
+- `apps/windows/scripts/generate-sbom.mjs` agora usa `inspect-agent-bundle.py` para o TokibiAgentHost. O inspetor lê o `PYZ` do executável e `_internal`, usa metadados publicados quando disponíveis e corrobora o vínculo com a distribuição instalada por bytecode ou hashes do `RECORD`. O runtime e os pacotes observados ficam relacionados ao sidecar na saída. Versões indeterminadas ficam visíveis como componentes e geram um aviso.
+- Regenerado o SBOM Windows x64 `0.1.0` com 389 componentes, dos quais 107 são distribuições Python com versão identificada. A comparação da árvore do sidecar confirmou SHA-256 idênticos para os 5.538 arquivos entre a publicação local e o novo NSIS. O instalador analisado manteve o SHA-256 registrado acima.
+- Passaram `node --check`, `npm run sbom`, a validação pelo esquema oficial CycloneDX 1.5, as verificações do grafo e dos hashes e os casos de dependência ausente, bytecode divergente, fonte divergente do `RECORD` e CPython incompatível.
+- Grype `0.124.0`, base `v6.1.11` de `2026-12-19T06:18:18Z`, retornou zero correspondências e zero ignoradas no novo SBOM. Os relatórios estão em `target/sbom/`. O inventário e os relatórios da análise com o lockfile universal ficaram em `target/sbom/antes-do-inventario-pyinstaller/`. README técnico, glossário, handoff e changelog atualizados com a nova fonte do inventário.
+
+### Preparação da v0.1.0 e versionamento persistente do Windows
+
+- Conferido via GitHub que a `main` aponta para `f845679262065375ed7d9145be801fab21c6b80f` e o repositório está sem tags e releases. A árvore desse commit é igual à de `348c760`, base local usada para o instalador Windows. A preparação ficou local e a seção `0.1.0` segue em desenvolvimento.
+- Preparado `target/release-prep/v0.1.0/` com uma cópia do instalador verificado, SBOM CycloneDX da build, `SHA256SUMS.txt` e notas para o formulário do GitHub. O passo a passo ficou em `docs/releases-windows.md`.
+- Criada a skill `skills/tokibi-versionamento/SKILL.md` e registrada no `AGENTS.md`. `apps/windows/scripts/desktop-version.mjs` sincroniza npm, Tauri, Cargo, lockfiles e `CHANGELOG.md`. O hook do bundle chama `npm run version:check` antes da compilação do NSIS. README e glossário foram atualizados.
+- Passaram `node --check`, `npm run version:check`, o validador da skill e os testes em cópia isolada. Os incrementos `patch`, `minor` e `major` preservaram as dependências, a data de uma versão já publicada e o histórico intermediário. Uma divergência de versão foi recusada e um bloqueio de escrita ativou a restauração dos arquivos originais. O instalador e o SBOM preparados conferiram com os hashes da área de release.
+
 ## 2026-12-18
 
 ### Wallpaper vivo: sem piscar quando o renderizador engasga (2026-12-19)

@@ -2,8 +2,7 @@
 
 Este arquivo registra as mudanças notáveis do projeto, começando pelas mais recentes. Cada versão publicada deve ter número, data, resumo curto e uma lista do que mudou.
 
-> Os manifestos do app Windows indicam `0.1.0`, mas não encontrei tags de release. Por isso, não atribuí versões nem datas retroativas.
-> **Regra persistente:** em toda mudança funcional do app, atualize a seção da versão vigente nesta mesma entrega. Mantenha mudanças não publicadas em desenvolvimento e registre versão e data reais somente quando houver publicação confirmada.
+> O primeiro instalador planejado para release usa `0.1.0`. Após a primeira release, cada entrega do app incrementa a versão e registra a mudança neste arquivo. A data da versão publicada vem da release confirmada no GitHub. [Procedimento de versionamento](skills/tokibi-versionamento/SKILL.md)
 
 ## [0.1.0] - Em desenvolvimento
 
@@ -11,6 +10,8 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 ### Adicionado
 
+- Comandos `npm run version:check` e `npm run version:bump` para conferir e sincronizar a versão do app Windows. O empacotamento NSIS confere a versão antes de compilar.
+- Comando `npm run sbom` para gerar o inventário CycloneDX 1.5 do Tokibi Desktop Windows x64 a partir dos lockfiles e das publicações locais dos hosts.
 - Modo de edição na área de trabalho (botão "Editar na área de trabalho" na aba Área de Trabalho): uma janela por cima do monitor escolhido, com o fundo esmaecido e a grade em pontos, onde se mexe nos widgets da área e da barra. Clique escolhe; alças nos cantos e laterais redimensionam entre os tamanhos que o widget aceita; arrastar move com o alvo "Soltar aqui" (vermelho quando o lugar está ocupado); a barra de ferramentas do widget tem tamanho, estilo dos cartões, opções e remover; Delete remove, setas movem, Esc volta. A Galeria fica numa gaveta à direita (busca, categorias, miniatura viva, botões "Área" e "Barra"). A barra de tarefas aparece numa faixa fiel (faixa esquerda, ícones do Windows e faixa direita), onde os widgets da barra também se escolhem, arrastam (inclusive para o outro lado dos ícones) e trocam de largura. Em edição os dados são de exemplo.
 - **Enfeites de Natal na faixa à esquerda dos ícones**: a caixa de widgets que fica antes dos ícones do Windows agora também recebe a guirlanda de luzes (com azevinho na ponta), como as demais molduras do estilo Natal.
 - **Widget à esquerda dos ícones sem precisar de limite**: na barra de tarefas dá para arrastar qualquer widget para antes dos ícones do Windows mesmo com espaço sobrando (ex.: 1 widget | ícones | 1 widget). Vale a posição do centro do widget arrastado, e a capa de mídia deixou de iniciar o "arrastar imagem" do navegador, que cancelava o gesto.
@@ -48,6 +49,8 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 ### Corrigido
 
+- O SBOM do Windows agora usa o conteúdo empacotado pelo PyInstaller para identificar as distribuições Python do TokibiAgentHost. As variantes universais do `uv.lock` ficam fora do inventário do instalador.
+- O instalador Windows x64 gerado em 19/12 incorpora o .NET `10.0.16` na publicação autocontida do WallpaperHost. A nova análise Grype do SBOM retornou zero correspondências para os runtimes .NET do pacote.
 - **Wallpaper vivo piscando:** o host não reinicia mais a cena quando o renderizador só demora a responder (carga alta) nem recarrega a página a cada queda da GPU. A recuperação agora tenta primeiro reenviar o estado e só recarrega se a página não responder. Pede republicar o host (`publish-wallpaper-host.ps1`).
 
 - Barra de tarefas: os enfeites de Natal e a Succubus, que ficam acima da barra, bloqueavam o clique em tudo o que estava atrás deles (por exemplo o campo de resposta de outro app). Agora, com o cursor sobre a guirlanda ou a pet, o recorte da janela deixou de ser uma faixa retangular: os enfeites de Natal (árvore, Papai Noel e fio de luzes) entram no recorte só pelos pixels desenhados, com o fundo totalmente transparente e clicável, e o clique passa a atravessar o espaço vazio entre as luzes. Sobre o próprio desenho (e sobre a Succubus) o recorte ganha um furo mínimo (4 × 4 px) na ponta do cursor, e o clique chega ao app de trás; os widgets, a cápsula do Notch e o painel aberto continuam clicáveis. A janela da barra lê o cursor a cada 40 ms só enquanto há enfeite ou pet visível. O limite de retângulos aceitos em `taskbar_layout` subiu de 64 para 2048 (o contorno do fio de luzes usa algumas centenas). É preciso recompilar o app.

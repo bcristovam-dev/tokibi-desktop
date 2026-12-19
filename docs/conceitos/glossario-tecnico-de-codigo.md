@@ -1,5 +1,16 @@
 # Glossário técnico do código
 
+## Versões e releases
+
+- **SemVer, tag e release.** SemVer (versionamento semântico) dá significado às partes de uma versão como `0.1.0`. A tag Git `v0.1.0` identifica um commit. A release do GitHub associa o instalador e as notas à tag. [Convenções do Tokibi](../releases-windows.md)
+- **`version:check` e `version:bump`.** Ambos usam `desktop-version.mjs`. O primeiro confere a versão vigente em npm, Tauri, Cargo e no changelog. O segundo recebe a parte a incrementar e um resumo da entrega em uma linha, sincroniza os arquivos e cria a seção em desenvolvimento. [Script](../../apps/windows/scripts/desktop-version.mjs)
+
+## Inventário de dependências
+
+- **SBOM e lockfile.** O SBOM é o inventário de software. Um lockfile registra as versões resolvidas pelo gerenciador de pacotes. O script de geração combina essas versões com os metadados dos hosts publicados para descrever o Tokibi Desktop Windows x64. [Cobertura do SBOM](../seguranca/sbom.md)
+- **`bom-ref` e `purl`.** O `bom-ref` liga componentes e relações dentro de um SBOM. A Package URL (`purl`) identifica um pacote por ecossistema, nome e versão, como `pkg:cargo/tauri@2.12.7`. O gerador cria as referências locais ao reunir as listas de vários ecossistemas no mesmo documento. [Gerador](../../apps/windows/scripts/generate-sbom.mjs)
+- **PYZ e RECORD.** O `PYZ` é o arquivo de módulos Python compilados que o PyInstaller coloca no executável do sidecar. O `RECORD` informa a quais distribuições pertencem os arquivos na `.venv`. O inspetor cruza esses dois registros e a pasta publicada `_internal` para vincular os componentes encontrados ao `TokibiAgentHost`. [Inspetor](../../apps/windows/scripts/inspect-agent-bundle.py)
+
 ## Rotinas e Windows-Use
 
 - **Tarefa da agenda.** Um registro manual tem identificador, título, dia no calendário local e estado de conclusão. `setupRoutinesModule(view, announce)` recebe a região que contém a lista e a função de avisos acessíveis. Grava o registro no armazenamento local da janela principal e devolve uma função para atualizar a data quando o usuário abrir a tela. [Lista diária](../../apps/windows/frontend/src/components/routines-module.ts)
