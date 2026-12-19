@@ -10,6 +10,7 @@ import {
   type GadgetsPersistedConfig,
   type GadgetsWidgetPlacement,
 } from "../state/gadgets-hub.js";
+import { applyAccentToMarkup, scaleInlineFontSizes } from "../state/gadgets-appearance.js";
 import { GADGETS_WIDGET_CATALOG, type GadgetsPageTemplateSpec } from "../state/gadgets-hub-catalog.js";
 import {
   makeInitialWeatherPickerState,
@@ -611,6 +612,21 @@ function renderLiveWidgetHtml(
   activePageId: string,
   liveCompanion: { anim: GadgetsLiveCompanionAnim; badge: string },
 ): string {
+  const markup = renderLiveWidgetMarkup(w, wIdx, snapshot, ui, activePageId, liveCompanion);
+  // Atalhos têm cor escolhida pelo usuário, então não recebem a cor de destaque.
+  const tinted = w.type === "shortcuts" ? markup : applyAccentToMarkup(markup, snapshot.config.general.display.accent);
+  return scaleInlineFontSizes(tinted);
+}
+
+/** Monta a marcação do widget antes de aplicar cor de destaque e escala de fonte. */
+function renderLiveWidgetMarkup(
+  w: GadgetsWidgetPlacement,
+  wIdx: number,
+  snapshot: GadgetsHubSnapshot,
+  ui: GadgetsLivePreviewUiState,
+  activePageId: string,
+  liveCompanion: { anim: GadgetsLiveCompanionAnim; badge: string },
+): string {
   const cfg = snapshot.config;
   const sig = snapshot.liveSignals;
   const sys = snapshot.system;
@@ -626,13 +642,15 @@ function renderLiveWidgetHtml(
     const wxUnit = cfg.general.weather?.temperatureUnit || sig.weatherTemperatureUnit || "celsius";
     const tempStr = sig.weatherTempC !== null ? formatWeatherTempValue(sig.weatherTempC, wxUnit) : "--°";
     const cityPlace = [sig.weatherCity || cfg.general.weather?.city || "São Paulo", sig.weatherRegion || ""].filter(Boolean).join(" · ");
+    // Altura (px) das linhas além da hora; o CSS desconta isso para a hora encolher em vez de cortar o resto.
+    const clockReserve = (showStatusLine ? 19 : 0) + (showDateLine ? 22 : 0) + (showWxLine ? 46 : 0) + (compact ? 6 : 0);
     const wxLabel = sig.weatherTempC !== null ? `${sig.weatherLabel} · ${cityPlace}` : `Clima em ${cityPlace}`;
     const batTxt = sys.batteryPresent && sys.batteryPercent !== null
       ? ` · Bat ${sys.batteryPercent}%${sys.batteryCharging ? " ⚡" : ""}`
       : "";
     return `
       <div class="gh-lp-w is-bare" style="${styleSpan}">
-        <div class="gh-lp-clock-wrap" style="${compact ? "justify-content:flex-start; padding-top:4px;" : ""}">
+        <div class="gh-lp-clock-wrap" style="--clock-reserve:${clockReserve}px; ${compact ? "justify-content:flex-start; padding-top:4px;" : ""}">
           ${showStatusLine ? `
             <div class="gh-lp-status">
               <span class="gh-lp-status-dot"></span>
@@ -641,7 +659,7 @@ function renderLiveWidgetHtml(
               <span style="color:#93c5fd; font-weight:600;">↑ v${escapeHubHtml(sig.appVersion)}${escapeHubHtml(batTxt)} · Windows Onda 2</span>
             </div>
           ` : ""}
-          <div class="gh-lp-clock-digits" style="${compact ? "font-size:48px; line-height:0.95;" : ""}">
+          <div class="gh-lp-clock-digits" style="${compact ? "--clock-max:48px; line-height:0.95;" : ""}">
             <span class="gh-lp-clock-hh">${clk.hh}</span><span class="gh-lp-clock-colon${clk.dimColon ? " is-dim" : ""}">:</span><span class="gh-lp-clock-mm">${clk.mm}</span>
             <span class="gh-lp-clock-sec">${clk.ss}</span>
             <span class="gh-lp-clock-ap">${clk.ap}</span>

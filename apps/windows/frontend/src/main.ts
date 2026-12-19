@@ -2,6 +2,13 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createDesktopPreview } from "./desktop-preview";
+import { setupAreaEditor } from "./desktop-widgets/area-editor";
+import { widgetById } from "./desktop-widgets/catalog";
+import { MAX_AREA_MONITORS, defaultAreaPreferences, parseAreaLayout, parseAreaPreferences, type AreaPreferences } from "./desktop-widgets/area-model";
+import { setupAreaModule } from "./desktop-widgets/area-module";
+import { createSampleFeeds } from "./desktop-widgets/bar-feeds";
+import { mountBarWidgets, type BarWidgetsHandle } from "./desktop-widgets/bar-widgets";
+import { BAR_PREVIEW_ROOM, defaultTaskbarWidgets, migrateLegacyBarWidgets, parseTaskbarWidgets, type TaskbarWidgetEntry } from "./desktop-widgets/model";
 import { allowsMotion, cancelMotion, playMotion, setMotionPreference } from "./interface-motion";
 import { setupWallpaperControls, type WallpaperMonitor } from "./wallpaper-controls";
 import { createSceneMotion, isPaintedScene } from "./scene-motion.js";
@@ -38,15 +45,23 @@ interface PreviewPreferences {
 }
 
 type TaskbarStyleId = "dark" | "glass" | "natal";
-type TaskbarFormatId = "enseada" | "obsidiana" | "prisma";
+type TaskbarFormatId = "enseada" | "obsidiana" | "prisma" | "mosaico";
 type TaskbarHeightId = "comfortable" | "compact";
+/** Tom dos blocos de ícone do formato Mosaico. */
+type TaskbarTileToneId = "branco" | "claro" | "azulado" | "grafite";
 
 interface AppModulePreferences {
   schemaVersion: 1;
   taskbarStyle: TaskbarStyleId;
   taskbarFormat: TaskbarFormatId;
   taskbarHeight: TaskbarHeightId;
+  taskbarTileTone: TaskbarTileToneId;
+  /** Chaves antigas (Música/Foco/Relógio), mantidas só para o Core de versões anteriores e para a migração. */
   widgets: { music: boolean; focus: boolean; clock: boolean };
+  /** Widgets da barra de tarefas, na ordem em que aparecem (Área de Trabalho › Barra de tarefas). */
+  taskbarWidgets: TaskbarWidgetEntry[];
+  /** Widgets da área de trabalho, com um layout por monitor (Área de Trabalho › Widgets na área). */
+  area: AreaPreferences;
   /** Succubus passeando em cima da barra de tarefas. */
   taskbarPet: boolean;
   gadgets: { weather: boolean; calendar: boolean };
@@ -76,7 +91,10 @@ const DEFAULT_APP_MODULE_PREFERENCES: AppModulePreferences = {
   taskbarStyle: "glass",
   taskbarFormat: "enseada",
   taskbarHeight: "comfortable",
+  taskbarTileTone: "azulado",
   widgets: { music: true, focus: true, clock: false },
+  taskbarWidgets: defaultTaskbarWidgets(),
+  area: defaultAreaPreferences(),
   taskbarPet: true,
   gadgets: { weather: false, calendar: false },
   notch: { ...DEFAULT_NOTCH_PREFERENCES },
@@ -121,18 +139,67 @@ const taskbarStyleOptions = Array.from(document.querySelectorAll<HTMLButtonEleme
 const taskbarStylePreviews = Array.from(document.querySelectorAll<HTMLElement>(".taskbar-style-preview[data-style]"));
 const taskbarFormatOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-format]"));
 const taskbarHeightOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-height]"));
+const taskbarTileToneOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-taskbar-tile-tone]"));
+const taskbarTileToneBlock = requireElement<HTMLElement>("#taskbar-tile-tone-block");
 const taskbarScenePreview = requireElement<HTMLElement>("#taskbar-scene-preview");
-const taskbarPreviews = [taskbarScenePreview, ...taskbarStylePreviews];
+/** Faixa da aba "Widgets na barra": mostra a barra com os widgets ligados, na mesma ordem da lista. */
+const taskbarBarStrip = requireElement<HTMLElement>("#area-bar-strip");
+const taskbarPreviews = [taskbarScenePreview, taskbarBarStrip, ...taskbarStylePreviews];
 const taskbarPreviewTemplate = requireElement<HTMLTemplateElement>("#taskbar-preview-template");
 for (const preview of taskbarPreviews) {
   preview.append(taskbarPreviewTemplate.content.cloneNode(true));
 }
-const taskbarPreviewWidgets = document.querySelectorAll<HTMLElement>("[data-preview-widget]");
 const taskbarSelectedStyle = requireElement<HTMLElement>("#taskbar-selected-style");
-const widgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-widget-option]"));
 const taskbarPetOption = document.querySelector<HTMLButtonElement>("[data-taskbar-pet]");
 const gadgetOptions = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-gadget-option]"));
 const appModulePreferences = loadAppModulePreferences();
+/** Widgets de exemplo das prévias: o cartão da cena mostra a lista inteira; os cartões de estilo, só o começo. */
+const taskbarPreviewWidgetHandles: Array<{ handle: BarWidgetsHandle; room: number }> = taskbarPreviews.flatMap((preview) => {
+  const host = preview.querySelector<HTMLElement>(".taskbar-preview-widgets");
+  return host ? [{ handle: mountBarWidgets(host, { feeds: createSampleFeeds(), interactive: false }), room: preview === taskbarScenePreview ? 340 : preview === taskbarBarStrip ? BAR_PREVIEW_ROOM : 90 }] : [];
+});
+/** Temporizador que agrupa mudanças seguidas da área de trabalho antes de enviá-las ao Core. */
+let areaPushTimer = 0;
+/**
+ * Envia ao Core o layout da área de trabalho (o Core valida, abre ou fecha as janelas dos monitores).
+ * Mudanças em sequência (arrastar, trocar tamanho) viram um só envio, 200 ms depois da última.
+ */
+function pushDesktopArea(): void {
+  if (!isTauri()) return;
+  window.clearTimeout(areaPushTimer);
+  areaPushTimer = window.setTimeout(() => {
+    void invoke("desktop_area_set", { area: appModulePreferences.area })
+      .catch(() => announce("Não foi possível atualizar os widgets da área de trabalho."));
+  }, 200);
+}
+/** Editor dos widgets da área de trabalho (miniatura do monitor); criado antes da aba, que o consulta. */
+const areaEditor = setupAreaEditor({
+  getPreferences: () => appModulePreferences.area,
+  setPreferences(next) {
+    appModulePreferences.area = next;
+    saveAppModulePreferences();
+    pushDesktopArea();
+  },
+  announce: (message) => announce(message),
+});
+/** Aba Área de Trabalho: sub-abas, lista de widgets da barra e Galeria. */
+const areaModule = setupAreaModule({
+  getEntries: () => appModulePreferences.taskbarWidgets,
+  setEntries(next) {
+    appModulePreferences.taskbarWidgets = next;
+    syncAppModuleControls();
+    saveAppModulePreferences();
+  },
+  announce: (message) => announce(message),
+  addToArea: (id, choice) => areaEditor.add(id, choice),
+  areaReason: (id) => areaEditor.blockedReason(id),
+  areaCount: (id) => areaEditor.count(id),
+  removeFromArea: (id) => areaEditor.removeAll(id),
+  areaMonitor: () => areaEditor.monitorLabel(),
+  onRoute: () => areaEditor.syncVisibility(),
+});
+// Se os widgets da área estavam ligados na última sessão, abre as janelas dos monitores agora.
+if (appModulePreferences.area.visible) pushDesktopArea();
 const taskbarToggle = requireElement<HTMLButtonElement>("#desktop-taskbar-toggle");
 const taskbarNote = requireElement<HTMLElement>("#desktop-taskbar-note");
 let taskbarEnabled = false;
@@ -190,7 +257,6 @@ function syncPanelRoute(destination?: GadgetsSettingsDestination): void {
     panelPetsModule.hidden = panelRoute !== "pet";
     panelDeckPetHost.hidden = !deckPet;
     panelDevices.hidden = !deck && !android;
-    panelDeviceNav.hidden = !deck && !android;
     panelAndroid.hidden = !android;
     panelDeckHost.hidden = !deck;
     const deckHost = deckPet ? panelDeckPetHost : panelDeckHost;
@@ -199,7 +265,9 @@ function syncPanelRoute(destination?: GadgetsSettingsDestination): void {
     const panelSection = deckPet ? "pet" : android ? "devices" : panelRoute;
     // Sincroniza o menu principal e os seletores internos de Pet e Dispositivos com a rota atual.
     document.querySelectorAll<HTMLButtonElement>("[data-panel-route]").forEach((button) => {
-      const selected = button.dataset.panelRoute === (button.parentElement === panelNav ? panelSection : panelRoute);
+      // Os botões do menu principal (inclusive "Dispositivos", que agora vem dentro do seu bloco) seguem a seção;
+      // ESP32 Deck e Android, no submenu, seguem a rota.
+      const selected = button.dataset.panelRoute === (panelNav.contains(button) && !panelDeviceNav.contains(button) ? panelSection : panelRoute);
       if (selected) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
@@ -284,14 +352,17 @@ function requireElement<T extends Element>(selector: string): T {
 }
 
 /** Publica a mensagem no leitor de tela e, quando necessário, em um aviso breve. */
-function announce(message: string, showNotice = true): void {
+function announce(message: string, showNotice = true, isError = false): void {
   liveRegion.textContent = message;
   if (!showNotice) return;
 
   window.clearTimeout(noticeTimer);
+  // Repetir a mesma mensagem de erro não pode tirar o destaque vermelho.
+  const error = isError || (!appNotice.hidden && appNotice.textContent === message && appNotice.classList.contains("is-err"));
+  appNotice.classList.toggle("is-err", error);
   appNotice.textContent = message;
   appNotice.hidden = false;
-  noticeTimer = window.setTimeout(() => { appNotice.hidden = true; }, 4200);
+  noticeTimer = window.setTimeout(() => { appNotice.hidden = true; }, error ? 6500 : 4200);
 }
 
 function finishSceneTransition(): void {
@@ -475,10 +546,19 @@ function readVisualPreferences(key: string): PreviewPreferences | undefined {
   }
 }
 
+/**
+ * Lê as preferências dos módulos salvas neste dispositivo e valida cada campo.
+ * A lista de widgets da barra (`taskbarWidgets`) vem da versão nova; quem só tinha as chaves antigas
+ * (Música, Foco, Relógio) recebe a migração para "Tocando agora", "Pomodoro" e "Relógio".
+ *
+ * @returns Preferências válidas; qualquer campo ausente ou corrompido volta ao padrão.
+ */
 function loadAppModulePreferences(): AppModulePreferences {
   const fallback: AppModulePreferences = {
     ...DEFAULT_APP_MODULE_PREFERENCES,
     widgets: { ...DEFAULT_APP_MODULE_PREFERENCES.widgets },
+    taskbarWidgets: defaultTaskbarWidgets(),
+    area: defaultAreaPreferences(),
     gadgets: { ...DEFAULT_APP_MODULE_PREFERENCES.gadgets },
     notch: { ...DEFAULT_APP_MODULE_PREFERENCES.notch },
   };
@@ -496,8 +576,17 @@ function loadAppModulePreferences(): AppModulePreferences {
       ? value.gadgets as Record<string, unknown>
       : {};
     const styles: readonly TaskbarStyleId[] = ["dark", "glass", "natal"];
-    const formats: readonly TaskbarFormatId[] = ["enseada", "obsidiana", "prisma"];
+    const formats: readonly TaskbarFormatId[] = ["enseada", "obsidiana", "prisma", "mosaico"];
     const heights: readonly TaskbarHeightId[] = ["comfortable", "compact"];
+    const tileTones: readonly TaskbarTileToneId[] = ["branco", "claro", "azulado", "grafite"];
+    const legacyWidgets = {
+      music: typeof widgets.music === "boolean" ? widgets.music : fallback.widgets.music,
+      focus: typeof widgets.focus === "boolean" ? widgets.focus : fallback.widgets.focus,
+      clock: typeof widgets.clock === "boolean" ? widgets.clock : fallback.widgets.clock,
+    };
+    // Lista nova salva > migração das três chaves antigas (quem já tinha preferências) > lista padrão.
+    const taskbarWidgets = parseTaskbarWidgets(value.taskbarWidgets)
+      ?? (value.widgets && typeof value.widgets === "object" ? migrateLegacyBarWidgets(legacyWidgets) : fallback.taskbarWidgets);
 
     return {
       schemaVersion: 1,
@@ -510,11 +599,12 @@ function loadAppModulePreferences(): AppModulePreferences {
       taskbarHeight: heights.includes(value.taskbarHeight as TaskbarHeightId)
         ? value.taskbarHeight as TaskbarHeightId
         : fallback.taskbarHeight,
-      widgets: {
-        music: typeof widgets.music === "boolean" ? widgets.music : fallback.widgets.music,
-        focus: typeof widgets.focus === "boolean" ? widgets.focus : fallback.widgets.focus,
-        clock: typeof widgets.clock === "boolean" ? widgets.clock : fallback.widgets.clock,
-      },
+      taskbarTileTone: tileTones.includes(value.taskbarTileTone as TaskbarTileToneId)
+        ? value.taskbarTileTone as TaskbarTileToneId
+        : fallback.taskbarTileTone,
+      widgets: legacyWidgets,
+      taskbarWidgets,
+      area: parseAreaPreferences(value.area),
       taskbarPet: typeof value.taskbarPet === "boolean" ? value.taskbarPet : fallback.taskbarPet,
       gadgets: {
         weather: typeof gadgets.weather === "boolean" ? gadgets.weather : fallback.gadgets.weather,
@@ -527,6 +617,11 @@ function loadAppModulePreferences(): AppModulePreferences {
   }
 }
 
+/**
+ * Grava as preferências dos módulos (inclusive a lista de widgets da barra) no armazenamento local.
+ *
+ * @returns `true` se gravou; `false` (com aviso ao usuário) se o armazenamento recusou.
+ */
 function saveAppModulePreferences(): boolean {
   try {
     window.localStorage.setItem(APP_MODULE_PREFERENCES_KEY, JSON.stringify(appModulePreferences));
@@ -537,22 +632,26 @@ function saveAppModulePreferences(): boolean {
   }
 }
 
-function isWidgetPreferenceKey(value: string | undefined): value is keyof AppModulePreferences["widgets"] {
-  return value === "music" || value === "focus" || value === "clock";
-}
-
 function isGadgetPreferenceKey(value: string | undefined): value is keyof AppModulePreferences["gadgets"] {
   return value === "weather" || value === "calendar";
 }
 
 function isTaskbarFormat(value: string | undefined): value is TaskbarFormatId {
-  return value === "enseada" || value === "obsidiana" || value === "prisma";
+  return value === "enseada" || value === "obsidiana" || value === "prisma" || value === "mosaico";
 }
 
 function isTaskbarHeight(value: string | undefined): value is TaskbarHeightId {
   return value === "comfortable" || value === "compact";
 }
 
+function isTaskbarTileTone(value: string | undefined): value is TaskbarTileToneId {
+  return value === "branco" || value === "claro" || value === "azulado" || value === "grafite";
+}
+
+/**
+ * Reflete as preferências nos controles, nas prévias (inclusive os widgets de exemplo e a lista da aba
+ * Área de Trabalho) e reenvia a configuração à barra real quando ela está ativa.
+ */
 function syncAppModuleControls(): void {
   for (const button of taskbarStyleOptions) {
     button.setAttribute("aria-pressed", String(button.dataset.taskbarStyle === appModulePreferences.taskbarStyle));
@@ -560,25 +659,26 @@ function syncAppModuleControls(): void {
   const selectedStyleButton = taskbarStyleOptions.find(({ dataset }) => dataset.taskbarStyle === appModulePreferences.taskbarStyle);
   taskbarSelectedStyle.textContent = selectedStyleButton?.querySelector(".taskbar-style-copy strong")?.textContent?.trim() ?? "Glass";
   taskbarScenePreview.dataset.style = appModulePreferences.taskbarStyle;
+  taskbarBarStrip.dataset.style = appModulePreferences.taskbarStyle;
   for (const preview of taskbarPreviews) {
     preview.dataset.format = appModulePreferences.taskbarFormat;
     preview.dataset.height = appModulePreferences.taskbarHeight;
+    preview.dataset.tileTone = appModulePreferences.taskbarTileTone;
   }
-  for (const sampleWidget of taskbarPreviewWidgets) {
-    const key = sampleWidget.dataset.previewWidget;
-    if (isWidgetPreferenceKey(key)) sampleWidget.hidden = !appModulePreferences.widgets[key];
+  // O tom dos blocos só existe no Mosaico; nos outros formatos a opção fica escondida.
+  taskbarTileToneBlock.hidden = appModulePreferences.taskbarFormat !== "mosaico";
+  for (const button of taskbarTileToneOptions) {
+    button.setAttribute("aria-pressed", String(button.dataset.taskbarTileTone === appModulePreferences.taskbarTileTone));
   }
+  // As prévias usam dados de exemplo; a barra real recebe a mesma lista pelo Core.
+  for (const { handle, room } of taskbarPreviewWidgetHandles) handle.update(appModulePreferences.taskbarWidgets, room);
+  areaModule.sync();
   syncTaskbarWallpaperPreviews();
   for (const button of taskbarFormatOptions) {
     button.setAttribute("aria-pressed", String(button.dataset.taskbarFormat === appModulePreferences.taskbarFormat));
   }
   for (const button of taskbarHeightOptions) {
     button.setAttribute("aria-pressed", String(button.dataset.taskbarHeight === appModulePreferences.taskbarHeight));
-  }
-  for (const button of widgetOptions) {
-    const key = button.dataset.widgetOption;
-    if (!isWidgetPreferenceKey(key)) continue;
-    button.setAttribute("aria-pressed", String(appModulePreferences.widgets[key]));
   }
   for (const button of gadgetOptions) {
     const key = button.dataset.gadgetOption;
@@ -660,6 +760,26 @@ async function setupTaskbarWindow(): Promise<void> {
     taskbarEnabled = false;
     updateToggle();
   });
+  // O usuário arrastou widgets na própria barra: a ordem e o lado novos entram na lista guardada aqui.
+  await listen<Array<{ id: string; side?: string | null }>>("taskbar-widgets-moved", ({ payload }) => {
+    if (!Array.isArray(payload)) return;
+    const current = appModulePreferences.taskbarWidgets;
+    const byId = new Map(current.map((entry) => [entry.id, entry] as const));
+    const next: TaskbarWidgetEntry[] = [];
+    for (const item of payload) {
+      const entry = byId.get(item.id);
+      if (!entry) continue;
+      byId.delete(item.id);
+      const { side: _previous, ...plain } = entry;
+      next.push(item.side === "left" ? { ...plain, side: "left" } : plain);
+    }
+    // Itens que o aviso não trazia (adicionados enquanto isso) ficam no fim, na ordem em que já estavam.
+    for (const entry of current) if (byId.has(entry.id)) next.push(entry);
+    appModulePreferences.taskbarWidgets = next;
+    syncAppModuleControls();
+    saveAppModulePreferences();
+    announce("Ordem dos widgets da barra atualizada.");
+  });
   await listen("taskbar-ready", () => {
     const wasEnabled = taskbarEnabled;
     taskbarEnabled = true;
@@ -674,8 +794,10 @@ async function setupTaskbarWindow(): Promise<void> {
   // Mantém os destinos fixos do evento da barra. O atalho de widgets foca o título da seção no Painel.
   await listen<string>("taskbar-open-module", ({ payload }) => {
     if (payload === "widgets") {
-      openPanel("taskbar-widgets");
-      requireElement<HTMLElement>("#widgets-heading").focus();
+      const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
+      if (tab) selectView(tab);
+      areaModule.openRoute("gallery");
+      requireElement<HTMLElement>("#area-gallery-heading").focus();
       return;
     }
     if (payload === "gadgets") {
@@ -687,6 +809,19 @@ async function setupTaskbarWindow(): Promise<void> {
       const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
       if (tab) selectView(tab);
     }
+  });
+  // Clique num widget ainda sem configuração: o Core traz a janela para a frente e diz qual widget e de onde veio.
+  await listen<{ id?: unknown; target?: unknown; uid?: unknown }>("widget-open-settings", ({ payload }) => {
+    const id = typeof payload.id === "string" ? payload.id : "";
+    if (!widgetById(id)) return;
+    const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
+    if (tab) selectView(tab);
+    if (payload.target === "area") {
+      areaModule.openRoute("area");
+      if (typeof payload.uid === "string" && /^[a-z0-9]{1,24}$/.test(payload.uid)) areaEditor.selectCard(payload.uid);
+      return;
+    }
+    areaModule.openBarConfig(id);
   });
   taskbarEnabled = await invoke<boolean>("taskbar_status");
   updateToggle();
@@ -796,6 +931,8 @@ function showView(viewId: string, activeTab: HTMLButtonElement | null, destinati
     }
   }
   syncPanelRoute(destination);
+  // O editor da área só desenha enquanto a sua seção está à vista.
+  areaEditor.syncVisibility();
   if (viewId === "routines") refreshRoutines();
   if (isTaskbar) scene.dispatchEvent(new CustomEvent("tokibi-view-changed"));
   viewport.scrollTop = 0;
@@ -899,6 +1036,14 @@ taskbarHeightOptions.forEach((button) => button.addEventListener("click", () => 
   const label = button.textContent?.trim() ?? height;
   if (saveAppModulePreferences()) announce(`Altura ${label} salva nas preferências do Tokibi.`);
 }));
+taskbarTileToneOptions.forEach((button) => button.addEventListener("click", () => {
+  const tone = button.dataset.taskbarTileTone;
+  if (!isTaskbarTileTone(tone)) return;
+  appModulePreferences.taskbarTileTone = tone;
+  syncAppModuleControls();
+  const label = button.textContent?.trim() ?? tone;
+  if (saveAppModulePreferences()) announce(`Tom dos blocos ${label} salvo nas preferências do Tokibi.`);
+}));
 document.querySelectorAll<HTMLButtonElement>("[data-go-page]").forEach((button) => {
   // Leva o foco à navegação principal quando o atalho fecha a página de origem.
   button.addEventListener("click", () => {
@@ -916,6 +1061,8 @@ document.querySelectorAll<HTMLButtonElement>("[data-panel-route]").forEach((butt
     const route = button.dataset.panelRoute;
     if (route === "pages" || route === "map" || route === "taskbar-widgets" || route === "pet" || route === "deck-pet" || route === "devices" || route === "android") {
       openPanel(route);
+      // Escolher no submenu de Dispositivos o fecha (ele abre ao passar o mouse ou ao focar a aba).
+      if (panelDeviceNav.contains(button)) button.blur();
     }
   });
 });
@@ -931,13 +1078,11 @@ panelBack.addEventListener("click", () => {
   const previous = panelReturnFocus?.id ? document.getElementById(panelReturnFocus.id) : panelReturnFocus;
   (previous?.getClientRects().length ? previous : panelSettings).focus();
 });
-widgetOptions.forEach((button) => button.addEventListener("click", () => {
-  const key = button.dataset.widgetOption;
-  if (!isWidgetPreferenceKey(key)) return;
-  appModulePreferences.widgets[key] = !appModulePreferences.widgets[key];
-  syncAppModuleControls();
-  const label = button.querySelector(".toggle-copy strong")?.textContent?.trim() ?? "Widget";
-  if (saveAppModulePreferences()) announce(`${label} ${appModulePreferences.widgets[key] ? "ativado" : "desativado"} nas preferências do Tokibi.`);
+// Atalho do Painel antigo: leva à aba Área de Trabalho, na seção pedida.
+document.querySelectorAll<HTMLElement>("[data-open-area]").forEach((trigger) => trigger.addEventListener("click", () => {
+  const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
+  if (tab) selectView(tab);
+  areaModule.openRoute(trigger.dataset.openArea === "gallery" ? "gallery" : "bar");
 }));
 taskbarPetOption?.addEventListener("click", () => {
   appModulePreferences.taskbarPet = !appModulePreferences.taskbarPet;
@@ -1053,3 +1198,120 @@ deckController = setupDeckModule(
 );
 syncPanelRoute();
 setupPetsXpSources(isTauri());
+if (isTauri()) void setupDesktopEdit().catch(() => announce("A edição na área de trabalho está indisponível nesta sessão."));
+
+/**
+ * Liga o modo de edição na área de trabalho: os botões "Editar na área de trabalho" abrem uma janela por cima do
+ * monitor escolhido (o Core a cria), onde o usuário mexe nos widgets da área e da barra. Esta janela guarda o que
+ * a edição manda, no mesmo formato das outras telas, e volta para a frente quando a edição fecha.
+ */
+async function setupDesktopEdit(): Promise<void> {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-edit-desktop]"));
+  /** Monitor aberto na edição; só mudanças dele são aceitas. */
+  let editedMonitor = "";
+  let editing = false;
+
+  /** Liga ou desliga os botões conforme a edição esteja aberta. */
+  function syncButtons(): void {
+    for (const button of buttons) {
+      button.hidden = false;
+      button.disabled = editing;
+    }
+  }
+
+  /** Traz a janela principal de volta depois da edição. */
+  async function restoreMain(): Promise<void> {
+    const appWindow = getCurrentWindow();
+    try {
+      await appWindow.unminimize();
+      await appWindow.setFocus();
+    } catch {
+      /* sem janela para restaurar */
+    }
+  }
+
+  /** Abre a edição no monitor escolhido na aba Área de Trabalho. */
+  async function start(): Promise<void> {
+    if (editing) return;
+    const target = await areaEditor.editTarget();
+    if (!target) {
+      announce("Não foi possível ler os monitores para editar.");
+      return;
+    }
+    editing = true;
+    editedMonitor = target.id;
+    syncButtons();
+    try {
+      await invoke("desktop_edit_open", {
+        monitor: target.id,
+        state: {
+          monitor: target,
+          layout: appModulePreferences.area.layouts[target.id] ?? { style: "vidro", widgets: [] },
+          bar: appModulePreferences.taskbarWidgets,
+          barLook: {
+            style: appModulePreferences.taskbarStyle,
+            format: appModulePreferences.taskbarFormat,
+            height: appModulePreferences.taskbarHeight,
+            tone: appModulePreferences.taskbarTileTone,
+          },
+        },
+      });
+      // O Core minimiza os programas (e esta janela) antes de abrir a edição.
+    } catch {
+      editing = false;
+      syncButtons();
+      announce("Não foi possível abrir a edição na área de trabalho.");
+    }
+  }
+
+  /**
+   * Guarda uma mudança vinda da edição. O conteúdo vem de outra janela, então tudo passa pela validação de sempre.
+   * @param payload Mudança enviada pela edição.
+   */
+  function accept(payload: unknown): void {
+    if (!payload || typeof payload !== "object") return;
+    const change = payload as Record<string, unknown>;
+    if (change.kind === "area" && change.monitor === editedMonitor && editedMonitor) {
+      const layout = parseAreaLayout(change.layout);
+      const area = appModulePreferences.area;
+      if (!(editedMonitor in area.layouts) && Object.keys(area.layouts).length >= MAX_AREA_MONITORS) return;
+      // Quem põe widgets na edição quer vê-los na área de trabalho: o primeiro widget liga a exibição.
+      appModulePreferences.area = { ...area, visible: area.visible || layout.widgets.length > 0, layouts: { ...area.layouts, [editedMonitor]: layout } };
+      saveAppModulePreferences();
+      pushDesktopArea();
+      areaEditor.refresh();
+      return;
+    }
+    if (change.kind === "bar") {
+      const widgets = parseTaskbarWidgets(change.widgets);
+      if (!widgets) return;
+      appModulePreferences.taskbarWidgets = widgets;
+      syncAppModuleControls();
+      saveAppModulePreferences();
+      return;
+    }
+    if (change.kind === "options" && typeof change.id === "string" && widgetById(change.id)) {
+      // Os ajustes do widget ficam na janela principal: fecha a edição e abre o formulário dele.
+      void invoke("desktop_edit_close").catch(() => undefined);
+      const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
+      if (tab) selectView(tab);
+      if (change.target === "area") {
+        areaModule.openRoute("area");
+        if (typeof change.uid === "string" && /^[a-z0-9]{1,24}$/.test(change.uid)) areaEditor.selectCard(change.uid);
+        return;
+      }
+      areaModule.openBarConfig(change.id);
+    }
+  }
+
+  await listen<unknown>("desktop-edit-commit", ({ payload }) => accept(payload));
+  await listen("desktop-edit-closed", () => {
+    editing = false;
+    editedMonitor = "";
+    syncButtons();
+    areaEditor.refresh();
+    void restoreMain();
+  });
+  for (const button of buttons) button.addEventListener("click", () => void start());
+  syncButtons();
+}

@@ -49,7 +49,13 @@ pub(crate) struct Forecast {
     wind: Option<f64>,
     sunrise: Option<String>,
     sunset: Option<String>,
+    /// Sensação térmica atual, em °C.
+    feels: Option<f64>,
+    /// Índice UV máximo previsto para hoje.
+    uv: Option<f64>,
     hourly: Vec<Point>,
+    /// As próximas nove horas (a atual primeiro), para o cartão "Clima agora" mostrar uma a cada duas.
+    hourly_ahead: Vec<Point>,
     daily: Vec<Point>,
 }
 
@@ -96,9 +102,9 @@ pub(crate) fn query(query: Query) -> Result<Reply, &'static str> {
             url.query_pairs_mut().append_pair("latitude", &format!("{latitude:.4}"))
                 .append_pair("longitude", &format!("{longitude:.4}"))
                 .append_pair("timezone", "auto").append_pair("forecast_days", "5")
-                .append_pair("current", "temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m")
+                .append_pair("current", "temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m,apparent_temperature")
                 .append_pair("hourly", "temperature_2m,weather_code,is_day,precipitation_probability")
-                .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset");
+                .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max");
             parse_forecast(&get_json(&url)?).map(Reply::Forecast)
         }
     }
@@ -123,7 +129,7 @@ fn city(row: &Value, name: &str, region: &str) -> Option<City> {
     Some(City { name, region: clean(region), country: clean("country"), latitude, longitude })
 }
 
-/// Extrai a leitura atual e apenas as próximas seis horas e cinco datas do catálogo.
+/// Extrai a leitura atual, as próximas seis horas (e nove, para o cartão da área) e cinco datas do catálogo.
 ///
 /// # Parâmetros
 /// - `root`: resposta Open-Meteo limitada pelo transporte.
@@ -137,10 +143,12 @@ fn parse_forecast(root: &Value) -> Result<Forecast, &'static str> {
     let start_hour = now.get(..13).ok_or("weather_data_invalid")?;
     let hours = hourly["time"].as_array().ok_or("weather_data_invalid")?;
     let start = hours.iter().position(|value| value.as_str().and_then(|stamp| stamp.get(..13)) == Some(start_hour)).unwrap_or(0);
-    let hourly_points = hours.iter().enumerate().skip(start).take(6).filter_map(|(i, time)| {
+    let hour_point = |(i, time): (usize, &Value)| -> Option<Point> {
         Some(Point { time: time.as_str()?.get(11..16)?.to_owned(), code: code(&hourly["weather_code"][i]),
             temperature: hourly["temperature_2m"][i].as_f64(), low: None, is_day: hourly["is_day"][i].as_u64() != Some(0) })
-    }).collect();
+    };
+    let hourly_points = hours.iter().enumerate().skip(start).take(6).filter_map(&hour_point).collect();
+    let hourly_ahead = hours.iter().enumerate().skip(start).take(9).filter_map(&hour_point).collect();
     let daily_points = daily["time"].as_array().ok_or("weather_data_invalid")?.iter().take(5)
         .enumerate().filter_map(|(i, time)| Some(Point {
             time: time.as_str()?.get(..10)?.to_owned(), code: code(&daily["weather_code"][i]),
@@ -154,7 +162,9 @@ fn parse_forecast(root: &Value) -> Result<Forecast, &'static str> {
         wind: current["wind_speed_10m"].as_f64(),
         sunrise: daily["sunrise"][0].as_str().and_then(|value| value.get(11..16)).map(str::to_owned),
         sunset: daily["sunset"][0].as_str().and_then(|value| value.get(11..16)).map(str::to_owned),
-        hourly: hourly_points, daily: daily_points,
+        feels: current["apparent_temperature"].as_f64(),
+        uv: daily["uv_index_max"][0].as_f64(),
+        hourly: hourly_points, hourly_ahead, daily: daily_points,
     })
 }
 

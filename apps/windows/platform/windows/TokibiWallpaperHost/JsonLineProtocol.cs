@@ -22,7 +22,7 @@ internal sealed class JsonLineProtocol
     private const int MaximumLineLength = 16384;
     // O protocolo aceita somente cenas cujos recursos o host conhece.
     private static readonly HashSet<string> ThemeIds =
-        ["city", "scriptorium", "forest", "harbor", "sanctuary", "cloister", "lagoon", "polar-village", "natal-em-sao-paulo"];
+        ["lagoon", "polar-village", "natal-em-sao-paulo"];
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private readonly object outputLock = new();
     private readonly JsonSerializerOptions outputOptions = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };

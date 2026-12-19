@@ -286,7 +286,7 @@ export function setupNotchSettings(
     const format = formatButton?.dataset.taskbarFormat ?? "enseada";
     taskbarBar.dataset.format = format;
     const canSplit = preferences.bottomEnabled
-      && (format === "enseada" || format === "obsidiana")
+      && (format === "enseada" || format === "obsidiana" || format === "mosaico")
       && preferences.bottomPosition !== "side";
     const sampleIcons = [
       { label: "📁", tone: "slate" },

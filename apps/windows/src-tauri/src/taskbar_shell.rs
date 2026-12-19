@@ -336,6 +336,12 @@ pub struct NativeGeometry {
     pub tray_controls: Vec<[i32; 2]>,
     /// Limites dos grupos que recebem as molduras visuais do Tokibi.
     pub intervals: Vec<[i32; 2]>,
+    /// Retângulo de cada botão de aplicativo (sem a bandeja), para os formatos que desenham um bloco por ícone.
+    #[serde(default)]
+    pub buttons: Vec<[i32; 2]>,
+    /// Fim, relativo ao início da barra, do botão de Widgets do Windows quando ele fica antes dos ícones; 0 se não há.
+    #[serde(default)]
+    pub left_limit: i32,
 }
 
 impl NativeGeometry {
@@ -458,6 +464,8 @@ mod layout_tests {
             tray_height: 48,
             tray_controls: vec![[0, 246]],
             intervals: groups,
+            buttons: Vec::new(),
+            left_limit: 0,
         };
         let mut pending = None;
         assert!(confirm_control_layout(None, &mut pending, &applied, now));
@@ -1141,6 +1149,10 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         }
     }
     let group_gap = (height / 2).max(16);
+    // Guarda cada botão antes de unir os vizinhos em grupos; repetições exatas saem para não gerar dois blocos no mesmo ícone.
+    let mut buttons = app_controls.clone();
+    buttons.sort_unstable();
+    buttons.dedup();
     let app_controls = merge_intervals(app_controls, group_gap);
     let tray_controls_in_bar = merge_intervals(tray_controls_in_bar, group_gap);
     if app_controls.is_empty() || (bar.primary && (tray_controls_in_bar.is_empty() || tray_height <= 0)) {
@@ -1162,6 +1174,12 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         .into_iter()
         .map(|[left, right]| [left - tray_offset, right - tray_offset])
         .collect();
+    // O botão de Widgets do Windows (clima) à esquerda dos ícones: a faixa livre do Tokibi começa depois dele.
+    let first_icon = intervals.first().map_or(0, |interval| interval[0]);
+    let left_limit = widgets_bounds
+        .map(|[_, right]| right - bounds.left)
+        .filter(|&right| right > 0 && right <= first_icon)
+        .unwrap_or(0);
     let monitor_handle = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTOPRIMARY) };
     let mut monitor = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
@@ -1184,6 +1202,8 @@ fn native_geometry(automation: &IUIAutomation, bar: &ShellBar) -> Option<NativeG
         tray_height,
         tray_controls,
         intervals,
+        buttons,
+        left_limit,
     })
 }
 

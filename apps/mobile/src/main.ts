@@ -1,4 +1,14 @@
 import {
+  burnInOffset,
+  nextDarkState,
+  overlayOpacityFor,
+  resolveScreenPolicy,
+  trackSleepTimer,
+  type SleepTimerWatch,
+} from "./device-policy";
+import { createPagingControls, type PagingDto } from "./paging-controls";
+import { applyAccentToMarkup, fontScale, scaleInlineFontSizes } from "../../windows/frontend/src/state/gadgets-appearance.js";
+import {
   makeInitialWeatherPickerState,
   normalizeWeatherKind,
   renderAgendaSoonWidgetInnerHtml,
@@ -58,6 +68,8 @@ interface TokibiAndroidNativeBridge {
   setKeepScreenOn(enabled: boolean): void;
   /** Solicita recarregamento apontando explicitamente para a URL configurada no app nativo. */
   navigateToConfiguredHost(): void;
+  /** Aplica brilho, orientação, teclas de volume e sensores pedidos por `Aparência & Tela`. */
+  applyDevicePolicy?(policyJson: string): void;
 }
 
 declare global {
@@ -65,6 +77,9 @@ declare global {
     TokibiAndroidBridge?: TokibiAndroidNativeBridge;
     __tokibiOnNativeHttp?: (reqId: string, jsonPayload: string) => void;
     __tokibiOnHostUpdated?: (pageId: string, pairCode?: string) => void;
+    __tokibiOnAmbient?: (lux: number) => void;
+    __tokibiOnProximity?: (near: boolean) => void;
+    __tokibiOnVolumeKey?: (direction: number) => void;
   }
 }
 
@@ -153,6 +168,24 @@ interface HubMobileStateResponse {
     pageBarSide?: string;
     artTint?: boolean;
     controlsTop?: boolean;
+    cornerRadius?: number;
+    burnInShift?: boolean;
+    vibrate?: boolean;
+    finishToast?: boolean;
+    volumeKeys?: boolean;
+    autoBrightness?: boolean;
+    nightWhenDark?: boolean;
+    nightWhenUnreachable?: boolean;
+    proximityWake?: boolean;
+    orientation?: string;
+    unreachableNightDelayMin?: number;
+    idleDimMin?: number;
+    nightBrightnessPercent?: number;
+  };
+  night?: {
+    enabled?: boolean;
+    start?: string;
+    end?: string;
   };
   companion?: {
     characterId?: string;
@@ -319,6 +352,7 @@ interface HubMobileStateResponse {
   webhooks?: Array<{ key: string; valueDisplay: string; unit: string; sub: string; level: string; updatedAt: string }>;
   notifications?: Array<{ title: string; text: string; level: string; at: string }>;
   activeRuleIds?: string[];
+  paging?: PagingDto;
   rulesPausedUntilEpoch?: number | null;
   stateRevision?: number;
 }
@@ -578,7 +612,7 @@ function resolveAppearanceStyleVars(
   const font = fontMap[d?.font || "original"] || fontMap.original;
   const themeBg = themeBgMap[d?.theme || "default"] || themeBgMap.default;
 
-  let radiusPx = 14;
+  let radiusPx = Math.max(0, Math.min(24, Math.round(Number(d?.cornerRadius ?? 14))));
   let cardBg = "rgba(255, 255, 255, 0.036)";
   let borderRule = "1px solid rgba(255, 255, 255, 0.085)";
   const surface = d?.surface || "inherit";
@@ -607,7 +641,7 @@ function resolveAppearanceStyleVars(
   else if (d?.border === "hairline") borderRule = "1px solid rgba(255, 255, 255, 0.16)";
   else if (d?.border === "accent") borderRule = `1px solid ${accent}`;
 
-  const shadowRule = d?.shadow === "soft" ? "0 8px 20px rgba(0, 0, 0, 0.45)" : "none";
+  const shadowRule = d?.shadow === "soft" ? "0 8px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1)" : "none";
   const gapPx = typeof d?.widgetGap === "number" && Number.isFinite(d.widgetGap) ? Math.max(0, Math.min(24, Math.round(d.widgetGap))) : 8;
   const padPx = typeof d?.widgetPadding === "number" && Number.isFinite(d.widgetPadding) ? Math.max(4, Math.min(24, Math.round(d.widgetPadding))) : 10;
   const pp = typeof d?.pagePadding === "number" && Number.isFinite(d.pagePadding) ? Math.max(4, Math.min(32, Math.round(d.pagePadding))) : 10;
@@ -616,6 +650,8 @@ function resolveAppearanceStyleVars(
     `--lp-font:${font}`,
     `--lp-theme-bg:${themeBg}`,
     `--lp-accent:${accent}`,
+    `--tm-mint:${accent}`,
+    `--lp-fs:${fontScale(d?.fontSize)}`,
     `--lp-radius:${radiusPx}px`,
     `--lp-card-bg:${cardBg}`,
     `--lp-border:${borderRule}`,
@@ -885,11 +921,11 @@ function renderMobileDeckActionHtml(
 }
 
 /** Resolve a classe CSS externa do container `.tm-widget` idêntica à prévia `780×360` do Desktop. */
-function widgetContainerClass(w: MobileWidgetDto): string {
+function widgetContainerClass(w: MobileWidgetDto, controlsTop = false): string {
   if (w.type === "clock" || w.type === "quotas" || w.type === "codexbar") return "tm-widget is-bare";
   if (w.type === "shortcuts" && w.w >= 8 && w.h >= 4) return "tm-widget is-bare";
   if (w.type === "stat") return "tm-widget tm-card tm-stat";
-  if (w.type === "media") return "tm-widget tm-card tm-media";
+  if (w.type === "media") return `tm-widget tm-card tm-media${controlsTop ? " is-controls-top" : ""}`;
   if (w.type === "processes" || w.type === "topprocs") return "tm-widget tm-card tm-procs";
   return "tm-widget tm-card";
 }
@@ -904,6 +940,21 @@ function widgetContainerClass(w: MobileWidgetDto): string {
  * @returns Marcação HTML interna do widget.
  */
 function renderMobileWidgetInner(
+  w: MobileWidgetDto,
+  state: HubMobileStateResponse,
+  phoneBat: { present: boolean; percent: number; charging: boolean } | null,
+  tick: number,
+  companionBurstUntil: number,
+  extras: MobileRenderExtras,
+): string {
+  const markup = renderMobileWidgetMarkup(w, state, phoneBat, tick, companionBurstUntil, extras);
+  // Atalhos têm cor escolhida pelo usuário, então não recebem a cor de destaque.
+  const tinted = w.type === "shortcuts" ? markup : applyAccentToMarkup(markup, state.display?.accent);
+  return scaleInlineFontSizes(tinted);
+}
+
+/** Monta a marcação do widget antes de aplicar cor de destaque e escala de fonte. */
+function renderMobileWidgetMarkup(
   w: MobileWidgetDto,
   state: HubMobileStateResponse,
   phoneBat: { present: boolean; percent: number; charging: boolean } | null,
@@ -2236,7 +2287,7 @@ function renderMobileWidget(
 ): string {
   const span = `grid-column:${w.col + 1} / span ${w.w}; grid-row:${w.row + 1} / span ${w.h};`;
   const inner = renderMobileWidgetInner(w, state, phoneBat, tick, companionBurstUntil, extras);
-  return `<div class="${widgetContainerClass(w)}" data-tm-wid="${escapeHtml(w.id)}" style="${span}">${inner}</div>`;
+  return `<div class="${widgetContainerClass(w, Boolean(state.display?.controlsTop))}" data-tm-wid="${escapeHtml(w.id)}" style="${span}">${inner}</div>`;
 }
 
 /** Valida que o caminho de destino pertence exclusivamente às rotas fechadas da API do Tokibi Hub.
@@ -2266,6 +2317,8 @@ function sanitizeMobileApiPath(pathAndQuery: string): string {
     basePath === "/api/deck" ||
     basePath === "/api/companion/interact" ||
     basePath === "/api/rules/pause" ||
+    basePath === "/api/touch" ||
+    basePath === "/api/hold" ||
     basePath === "/api/weather/refresh" ||
     basePath === "/api/weather/search" ||
     basePath === "/api/weather/select" ||
@@ -2420,6 +2473,9 @@ function parseQrPairingInput(raw: string): { hostUrl: string; pairCode: string; 
   return null;
 }
 
+/** Aviso quando o PC recusa um comando de energia sem a permissão marcada. */
+const POWER_BLOCKED_TOAST = "Bloqueado: ative os controles de energia no Painel do PC";
+
 /** Inicializa o aplicativo móvel Tokibi (PWA + WebView do `.apk` Android) sincronizado com `/api/state`. */
 function bootstrapTokibiMobile(): void {
   const rootEl = document.querySelector<HTMLElement>("#tokibi-mobile-app");
@@ -2464,6 +2520,8 @@ function bootstrapTokibiMobile(): void {
   let renderedOverviewSig = "";
   let currentStateRevision = 0;
   let lastServerActivePageId = state.activePageId || "";
+  /** Toques, contagem de troca e bloqueio de página; criado junto com a camada de brilho. */
+  let pagingControls: ReturnType<typeof createPagingControls> | null = null;
   let lastAppliedToastSeq = -1;
   let lastSparkSampleAt = 0;
   let volumeDraggingUntil = 0;
@@ -2996,6 +3054,7 @@ function bootstrapTokibiMobile(): void {
 
   /** Emite pulso háptico curto compatível com Android APK ou browser móvel. */
   const hapticPulse = () => {
+    if (state.display?.vibrate === false) return;
     try {
       window.TokibiAndroidBridge?.vibrateShort();
     } catch {
@@ -3071,6 +3130,7 @@ function bootstrapTokibiMobile(): void {
     } catch {
       // Ignorado se WebView impedir gravação em armazenamento local.
     }
+    pagingControls?.update(next.paging);
     render();
   };
 
@@ -3359,6 +3419,8 @@ function bootstrapTokibiMobile(): void {
     if (res.ok) {
       showToast("Plano de energia alterado");
       if (!activeSse && window.TokibiAndroidBridge) void pollHostState(true);
+    } else if (res.status === 403) {
+      showToast(POWER_BLOCKED_TOAST);
     } else if (res.status > 0) {
       showToast(`Falha plano (${res.status})`);
     }
@@ -3428,6 +3490,8 @@ function bootstrapTokibiMobile(): void {
     if (res.ok) {
       showToast(parsed.message || `Atalho "${shortcutId}" acionado no Hub`);
       if (!activeSse) void pollHostState(true);
+    } else if (parsed.error === "power_opt_in_required") {
+      showToast(POWER_BLOCKED_TOAST);
     } else if (res.status > 0) {
       showToast(`Falha no atalho (${parsed.error || res.status})`);
     } else {
@@ -3653,6 +3717,7 @@ function bootstrapTokibiMobile(): void {
     const structureSig = [
       d.pageBar || "dots",
       d.pageBarSide || "bottom",
+      d.controlsTop ? "controls-top" : "",
       (state.shortcuts || []).map((s) => s.id).join(","),
       ...shownPages.map((pg) =>
         `${pg.id}:${pg.companionMode || ""}:${(pg.widgets || []).map((w) => `${w.id}.${w.type}.${w.col}.${w.row}.${w.w}.${w.h}`).join(",")}`,
@@ -3889,6 +3954,118 @@ function bootstrapTokibiMobile(): void {
     renderPairModal(false);
   }
 
+  // Estado do controlador de tela (`Aparência & Tela`).
+  let lastActivityMs = Date.now();
+  let disconnectedSinceMs: number | null = null;
+  let ambientLux: number | null = null;
+  let ambientDark = false;
+  let lastNativePolicy = "";
+  let swallowNextClick = false;
+  let screenMode = "normal";
+  let sleepWatch: SleepTimerWatch = { endsAtMs: null };
+
+  const dimLayer = document.createElement("div");
+  dimLayer.id = "tm-dim";
+  dimLayer.setAttribute("aria-hidden", "true");
+  root.appendChild(dimLayer);
+
+  pagingControls = createPagingControls({
+    root,
+    post: (path) => {
+      const base = normalizeHostBaseUrl(prefs.hostUrl);
+      if (!base || !connected) return;
+      void performHostRequest(base, path, "POST", prefs.bearerToken, "{}");
+    },
+    pageName: (pageId) => state.pages?.find((p) => p.id === pageId)?.name ?? pageId,
+    haptic: hapticPulse,
+  });
+
+  /** Aplica brilho, modo noturno, anti burn-in, orientação e sensores conforme a configuração atual. */
+  const applyDevicePolicy = (): void => {
+    const d = state.display || {};
+    const night = state.night || {};
+    const now = new Date();
+    const nowMs = now.getTime();
+    if (connected) disconnectedSinceMs = null;
+    else if (disconnectedSinceMs === null) disconnectedSinceMs = nowMs;
+
+    // Com o pareamento aberto a tela nunca escurece.
+    if (pairingOpen) lastActivityMs = nowMs;
+    const policy = resolveScreenPolicy(d, night, {
+      nowMs,
+      minuteOfDay: now.getHours() * 60 + now.getMinutes(),
+      lux: ambientLux,
+      dark: ambientDark,
+      disconnectedSinceMs,
+      lastActivityMs,
+    });
+    screenMode = policy.mode;
+
+    const native = window.TokibiAndroidBridge?.applyDevicePolicy ? window.TokibiAndroidBridge : null;
+    if (native) {
+      const payload = JSON.stringify({
+        brightness: Math.round(policy.brightness * 100) / 100,
+        orientation: d.orientation || "landscape",
+        volumeKeys: Boolean(d.volumeKeys),
+        lightSensor: Boolean(d.autoBrightness || d.nightWhenDark),
+        proximitySensor: d.proximityWake !== false && (policy.mode !== "normal" || Number(d.idleDimMin ?? 0) > 0),
+      });
+      if (payload !== lastNativePolicy) {
+        lastNativePolicy = payload;
+        try {
+          native.applyDevicePolicy?.(payload);
+        } catch {
+          // Wrapper antigo sem a ponte continua usando o véu escuro.
+        }
+      }
+    }
+    const veil = native ? 0 : overlayOpacityFor(policy);
+    dimLayer.style.opacity = String(veil);
+
+    const [dx, dy] = d.burnInShift ? burnInOffset(nowMs) : [0, 0];
+    stageSlot.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : "";
+
+    const sleep = trackSleepTimer(sleepWatch, state.liveSignals?.musicSleepRemainingSec, nowMs);
+    sleepWatch = sleep.watch;
+    if (sleep.finished && connected && d.finishToast !== false) {
+      showToast("Timer para dormir concluído");
+      hapticPulse();
+    }
+  };
+
+  window.__tokibiOnAmbient = (lux: number) => {
+    ambientLux = Number.isFinite(lux) ? lux : null;
+    ambientDark = ambientLux !== null && nextDarkState(ambientDark, ambientLux);
+    applyDevicePolicy();
+  };
+  window.__tokibiOnProximity = (near: boolean) => {
+    if (!near || state.display?.proximityWake === false) return;
+    lastActivityMs = Date.now();
+    applyDevicePolicy();
+  };
+  window.__tokibiOnVolumeKey = (direction: number) => {
+    if (!connected || !state.display?.volumeKeys) return;
+    const current = Number(state.systemSummary?.audioMasterVolume ?? 50);
+    const level = Math.max(0, Math.min(100, Math.round(current) + (direction > 0 ? 5 : -5)));
+    // Atualiza localmente para que toques repetidos se acumulem antes da resposta do PC.
+    if (state.systemSummary) state.systemSummary.audioMasterVolume = level;
+    showToast(`Volume do PC ${level}%`);
+    void triggerVolumeControl({ level });
+  };
+
+  // O primeiro toque com a tela escurecida apenas acorda, sem acionar o botão que está embaixo.
+  root.addEventListener("pointerdown", () => {
+    swallowNextClick = screenMode !== "normal";
+    lastActivityMs = Date.now();
+    applyDevicePolicy();
+  }, { capture: true, passive: true });
+  root.addEventListener("click", (ev) => {
+    if (!swallowNextClick) return;
+    swallowNextClick = false;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, { capture: true });
+
   render();
   if (initialPairCode) {
     void exchangeQrPairCode(prefs.hostUrl, initialPairCode, prefs.tlsFingerprint);
@@ -3898,8 +4075,12 @@ function bootstrapTokibiMobile(): void {
   void syncNativeBatteryIfEnabled();
   window.setInterval(() => { void syncNativeBatteryIfEnabled(); }, 15_000);
   window.setInterval(() => {
+    // Sem conexão não há contagem nem bloqueio confiáveis para mostrar.
+    if (!connected) pagingControls?.update(undefined);
     if (!pairingOpen) renderStage();
+    applyDevicePolicy();
   }, 1_000);
+  applyDevicePolicy();
   window.setInterval(() => {
     tick = (tick + 1) % 576;
     syncCompanionSpritesInPlace();

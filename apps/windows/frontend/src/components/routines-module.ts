@@ -129,6 +129,15 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
     renderCount();
   }
 
+  // Os widgets de tarefas também marcam "feito"; quando outra janela grava, relê a lista para não sobrescrevê-la depois.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && event.key !== STORAGE_KEY) return;
+    tasks = readTasks();
+    // Se o usuário está editando uma linha, mantém a tela como está e só atualiza os dados.
+    if (list.contains(document.activeElement)) return;
+    render();
+  });
+
   // Reorganiza a exibição por data; limpar o seletor volta ao dia local.
   day.addEventListener("change", () => {
     if (!day.value) day.value = today;
@@ -152,6 +161,9 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
 
   /** Avança o seletor se ele acompanhava o dia anterior e respeita uma data escolhida manualmente. */
   return () => {
+    // Ao abrir a página, relê as tarefas: um widget pode tê-las alterado enquanto ela estava fechada.
+    tasks = readTasks();
+    render();
     const next = localDay();
     if (next !== today && day.value === today) {
       day.value = next;

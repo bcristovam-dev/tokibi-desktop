@@ -15,7 +15,22 @@ commands.allow = ["taskbar_set", "taskbar_status", "taskbar_windows_preferences_
 [[permission]]
 identifier = "allow-taskbar-surface"
 description = "A janela da barra aplica o layout e aciona os atalhos definidos pelo Core."
-commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_notch_bounds", "taskbar_action", "taskbar_geometry"]
+commands.allow = ["taskbar_settings", "taskbar_layout", "taskbar_notch_bounds", "taskbar_action", "taskbar_geometry", "taskbar_widgets_move"]
+
+[[permission]]
+identifier = "allow-desktop-area-controls"
+description = "A janela principal lista os monitores e envia ao Core os widgets da área de trabalho."
+commands.allow = ["desktop_area_monitors", "desktop_area_set", "desktop_edit_open", "desktop_edit_close"]
+
+[[permission]]
+identifier = "allow-desktop-area-surface"
+description = "A janela dos widgets da área de trabalho lê o layout do seu monitor e aplica o recorte clicável."
+commands.allow = ["desktop_area_settings", "desktop_area_layout"]
+
+[[permission]]
+identifier = "allow-desktop-edit-surface"
+description = "A janela do modo de edição lê o estado entregue pela janela principal, devolve mudanças a ela e se fecha."
+commands.allow = ["desktop_edit_state", "desktop_edit_commit", "desktop_edit_close"]
 
 [[permission]]
 identifier = "allow-top-notch-controls"
@@ -36,8 +51,8 @@ commands.allow = [
 
 [[permission]]
 identifier = "allow-taskbar-notch-data"
-description = "O Notch da barra consulta mídia e clima e opera os controles da sessão atual."
-commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_widget_metrics"]
+description = "O Notch e os widgets da barra consultam mídia, clima, métricas e o resumo de IA, GitHub e discos, e operam os controles da sessão atual."
+commands.allow = ["top_notch_weather", "top_notch_media_control", "top_notch_media_snapshot", "top_notch_widget_metrics", "top_notch_widget_glance", "widget_run_shortcut", "widget_open_folder", "top_notch_widget_recent", "widget_open_recent", "widget_copy_emoji", "top_notch_widget_shots", "widget_open_shot", "widget_start_capture", "widget_open_shelf", "widget_keyboard_lock", "widget_pick_color", "widget_copy_color", "widget_clipboard_state", "widget_clipboard_paste", "widget_clipboard_control", "top_notch_widget_contrib", "widget_currency_rates", "widget_open_settings"]
 
 [[permission]]
 identifier = "allow-top-notch-surface"

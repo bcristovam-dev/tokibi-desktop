@@ -539,11 +539,13 @@ fn wake_media_worker(app: &tauri::AppHandle) {
     }
 }
 
-/// Autoriza apenas as superfícies que exibem mídia e clima do Notch.
-/// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado e `main` só acessa enquanto a prévia está aberta.
+/// Autoriza apenas as superfícies que exibem mídia, clima e métricas.
+/// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado ou um widget que leia esses dados, uma janela de widgets da área de trabalho só acessa com um widget desses ligado, e `main` só acessa enquanto a prévia está aberta.
 fn require_data_surface(window: &WebviewWindow) -> Result<(), String> {
     if (crate::taskbar::is_surface_label(window.label())
-        && crate::taskbar::notch_is_enabled(window.app_handle()))
+        && crate::taskbar::data_surface_enabled(window.app_handle()))
+        || (crate::desktop_area::is_area_label(window.label())
+            && crate::desktop_area::needs_data(window.app_handle()))
         || (window.label() == "main" && preview_is_active(window.app_handle()))
     {
         Ok(())
@@ -718,8 +720,295 @@ pub struct WidgetMetrics {
     pub cpu: u8,
     pub gpu: Option<u8>,
     pub ram_mib: u64,
+    /// Memória física total, em MiB (o cartão Atividade a usa para calcular a porcentagem da RAM).
+    pub ram_total_mib: u64,
     pub rx_kib: u32,
     pub tx_kib: u32,
+    /// Carga da bateria de 0 a 100; `None` em desktop sem bateria.
+    pub battery_percent: Option<u8>,
+    /// `true` enquanto a bateria carrega.
+    pub battery_charging: bool,
+}
+
+/// Abre a janela principal na configuração do widget em que o usuário clicou (o cartão ainda não está configurado).
+/// A janela só diz qual widget; se foi na barra ou na área vem do rótulo da própria janela, não do que ela enviar.
+///
+/// # Parâmetros
+/// - `window`: barra do Tokibi ou janela de widgets da área de trabalho.
+/// - `id`: id do widget no catálogo (letras minúsculas e números).
+/// - `uid`: cartão da área, quando o clique veio dela.
+#[tauri::command]
+pub fn widget_open_settings(window: WebviewWindow, id: String, uid: Option<String>) -> Result<(), String> {
+    let target = if crate::taskbar::is_surface_label(window.label()) {
+        "bar"
+    } else if crate::desktop_area::is_area_label(window.label()) {
+        "area"
+    } else {
+        return Err("Superfície não autorizada.".into());
+    };
+    widget_cooldown()?;
+    let id_ok = (1..=16).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
+    let uid_ok = uid.as_deref().is_none_or(crate::desktop_area::valid_uid);
+    if !id_ok || !uid_ok {
+        return Err("Widget inválido.".into());
+    }
+    let main = window.app_handle().get_webview_window("main").ok_or("Janela principal indisponível.")?;
+    main.show()
+        .and_then(|_| main.unminimize())
+        .and_then(|_| main.set_focus())
+        .map_err(|error| error.to_string())?;
+    main.emit("widget-open-settings", serde_json::json!({ "id": id, "target": target, "uid": uid }))
+        .map_err(|error| error.to_string())
+}
+
+/// Calendário de contribuições do GitHub (só contagens por dia) para o widget Gráfico de contribuições.
+/// Só consulta com o monitoramento do GitHub ligado no Painel; usa o `gh` que o usuário já autenticou.
+///
+/// # Parâmetros
+/// - `window`: janela de widgets da área de trabalho autorizada a ler dados.
+#[tauri::command]
+pub async fn top_notch_widget_contrib(window: WebviewWindow) -> Result<crate::github_contrib::ContribSnapshot, String> {
+    require_data_surface(&window)?;
+    let enabled = window
+        .app_handle()
+        .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+        .is_some_and(|hub| hub.github_monitoring_enabled());
+    if !enabled {
+        return Ok(crate::github_contrib::ContribSnapshot::empty("disabled"));
+    }
+    tauri::async_runtime::spawn_blocking(crate::github_contrib::snapshot)
+        .await
+        .map_err(|_| "Não foi possível ler as contribuições.".to_owned())
+}
+
+/// Cotações do dia (euro como base) para o Conversor de moedas, de um servidor fixo e com cache de 1 hora.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área de trabalho autorizada a ler dados.
+#[tauri::command]
+pub async fn widget_currency_rates(window: WebviewWindow) -> Result<crate::currency_rates::RatesSnapshot, String> {
+    require_data_surface(&window)?;
+    tauri::async_runtime::spawn_blocking(crate::currency_rates::snapshot)
+        .await
+        .map_err(|_| "Não foi possível ler as cotações.".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Atualiza e devolve o histórico curto da área de transferência (widget Área de transferência): prévias e números
+/// de item, nunca o texto inteiro. O histórico só vive na memória e respeita os avisos de "não registrar".
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+#[tauri::command]
+pub fn widget_clipboard_state(window: WebviewWindow) -> Result<crate::clipboard_history::ClipSnapshot, String> {
+    require_data_surface(&window)?;
+    Ok(crate::clipboard_history::snapshot())
+}
+
+/// Copia de volta o item `id` do histórico para a área de transferência; o usuário cola com Ctrl + V.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `id`: número do item, como listado por `widget_clipboard_state`.
+#[tauri::command]
+pub fn widget_clipboard_paste(window: WebviewWindow, id: u64) -> Result<(), String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    crate::clipboard_history::copy_back(id)
+}
+
+/// Pausa, retoma ou limpa o histórico da área de transferência.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `action`: `pause`, `resume` ou `clear`.
+#[tauri::command]
+pub fn widget_clipboard_control(window: WebviewWindow, action: String) -> Result<(), String> {
+    require_data_surface(&window)?;
+    crate::clipboard_history::control(&action).map_err(str::to_owned)
+}
+
+/// Indica uma escolha de cor em andamento, para só existir uma espera por vez.
+static PICKING_COLOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Tempo, em segundos, que o Conta-gotas dá para apontar o cursor antes de ler o pixel.
+const PICK_DELAY_SECONDS: u64 = 3;
+
+/// Espera alguns segundos e devolve a cor do pixel sob o cursor (widget Conta-gotas).
+/// A espera acontece aqui, no Core: a janela não consegue ler a tela quando quiser, só uma vez por pedido e uma por vez.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+///
+/// # Retorno
+/// A cor em `#RRGGBB`, ou uma frase curta de erro.
+#[tauri::command]
+pub async fn widget_pick_color(window: WebviewWindow) -> Result<String, String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    // Só uma escolha de cada vez; a marca é solta ao fim, mesmo com erro.
+    if PICKING_COLOR.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("Já estou esperando uma cor.".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(|| {
+        std::thread::sleep(std::time::Duration::from_secs(PICK_DELAY_SECONDS));
+        crate::widget_launch::pick_color_under_cursor()
+    })
+    .await;
+    PICKING_COLOR.store(false, std::sync::atomic::Ordering::SeqCst);
+    match result {
+        Ok(Ok(color)) => Ok(color),
+        Ok(Err(error)) => Err(error.to_owned()),
+        Err(_) => Err("Não foi possível ler a cor.".to_owned()),
+    }
+}
+
+/// Copia para a área de transferência uma cor do histórico do Conta-gotas.
+/// Só o formato exato `#RRGGBB` é aceito, então o widget não serve para pôr outro texto na área de transferência.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `hex`: cor no formato `#RRGGBB`.
+#[tauri::command]
+pub fn widget_copy_color(window: WebviewWindow, hex: String) -> Result<(), String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    crate::widget_launch::copy_color(&hex)
+}
+
+/// Trava ou destrava o teclado (widget Trava do teclado).
+/// A duração vem da configuração guardada pelo Core e é limitada a 5 minutos; a janela só diz se quer travar ou destravar.
+/// Destravar nunca exige configuração nem espera.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `uid`: identificador do cartão na área; vazio na barra.
+/// - `lock`: `true` para travar; `false` para destravar.
+///
+/// # Retorno
+/// Segundos de trava quando travou; `0` quando destravou.
+#[tauri::command]
+pub fn widget_keyboard_lock(window: WebviewWindow, uid: Option<String>, lock: bool) -> Result<u32, String> {
+    require_data_surface(&window)?;
+    if !lock {
+        crate::keyboard_lock::stop();
+        return Ok(0);
+    }
+    let app = window.app_handle();
+    let config = if crate::desktop_area::is_area_label(window.label()) {
+        let uid = uid.ok_or("Cartão não informado.")?;
+        crate::desktop_area::card_config(app, window.label(), &uid, "kbd")
+    } else if crate::taskbar::is_surface_label(window.label()) {
+        crate::taskbar::bar_widget_config(app, "kbd")
+    } else {
+        None
+    };
+    widget_cooldown()?;
+    let seconds = crate::keyboard_lock::seconds_from_config(config.as_deref().unwrap_or("{}"));
+    crate::keyboard_lock::start(seconds).map_err(str::to_owned)
+}
+
+/// Abre o arquivo da posição `index` da Prateleira.
+/// O caminho vem da configuração guardada pelo Core e é revalidado (unidade local, sem `..`, sem programas ou scripts);
+/// a janela só informa a posição.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `uid`: identificador do cartão na área; vazio na barra.
+/// - `index`: posição do arquivo na lista, de 0 a 4.
+#[tauri::command]
+pub fn widget_open_shelf(window: WebviewWindow, uid: Option<String>, index: u8) -> Result<(), String> {
+    require_data_surface(&window)?;
+    let app = window.app_handle();
+    let config = (if crate::desktop_area::is_area_label(window.label()) {
+        let uid = uid.ok_or("Cartão não informado.")?;
+        crate::desktop_area::card_config(app, window.label(), &uid, "shelf")
+    } else if crate::taskbar::is_surface_label(window.label()) {
+        crate::taskbar::bar_widget_config(app, "shelf")
+    } else {
+        None
+    })
+    .ok_or("Prateleira não configurada.")?;
+    widget_cooldown()?;
+    crate::widget_launch::open_shelf_file(&config, usize::from(index))
+}
+
+/// Lista as capturas de tela mais recentes (só nome e hora) para o widget Capturas de tela.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+#[tauri::command]
+pub fn top_notch_widget_shots(window: WebviewWindow) -> Result<Vec<crate::widget_launch::RecentFile>, String> {
+    require_data_surface(&window)?;
+    Ok(crate::widget_launch::list_shots())
+}
+
+/// Abre uma captura pelo nome que o próprio Core listou; o nome é revalidado e procurado na pasta de capturas.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `name`: nome do arquivo como mostrado pelo widget.
+#[tauri::command]
+pub fn widget_open_shot(window: WebviewWindow, name: String) -> Result<(), String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    crate::widget_launch::open_shot(&name)
+}
+
+/// Abre a ferramenta de recorte do Windows; nada vem da janela do widget.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+#[tauri::command]
+pub fn widget_start_capture(window: WebviewWindow) -> Result<(), String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    crate::widget_launch::start_capture()
+}
+
+/// Copia para a área de transferência o emoji da posição `index` do widget Emoji.
+/// O texto vem da configuração guardada pelo Core e é revalidado como emoji; a janela só informa a posição.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `uid`: identificador do cartão na área; vazio na barra.
+/// - `index`: posição do emoji na lista, de 0 a 7.
+#[tauri::command]
+pub fn widget_copy_emoji(window: WebviewWindow, uid: Option<String>, index: u8) -> Result<(), String> {
+    require_data_surface(&window)?;
+    let app = window.app_handle();
+    let config = (if crate::desktop_area::is_area_label(window.label()) {
+        let uid = uid.ok_or("Cartão não informado.")?;
+        crate::desktop_area::card_config(app, window.label(), &uid, "emoji")
+    } else if crate::taskbar::is_surface_label(window.label()) {
+        crate::taskbar::bar_widget_config(app, "emoji")
+    } else {
+        None
+    })
+    .ok_or("Emojis não configurados.")?;
+    widget_cooldown()?;
+    crate::widget_launch::copy_emoji(&config, usize::from(index))
+}
+
+/// Lista os itens abertos recentemente (só nome e hora) para o widget Arquivos recentes.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área; a janela principal usa dados de exemplo.
+#[tauri::command]
+pub fn top_notch_widget_recent(window: WebviewWindow) -> Result<Vec<crate::widget_launch::RecentFile>, String> {
+    require_data_surface(&window)?;
+    Ok(crate::widget_launch::list_recent())
+}
+
+/// Abre um item recente pelo nome que o próprio Core listou; o nome é revalidado e procurado na pasta Recent.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área.
+/// - `name`: nome do item como mostrado pelo widget.
+#[tauri::command]
+pub fn widget_open_recent(window: WebviewWindow, name: String) -> Result<(), String> {
+    require_data_surface(&window)?;
+    widget_cooldown()?;
+    crate::widget_launch::open_recent(&name)
 }
 
 /// Lê a amostra em memória do Hub, sem acionar coleta nem expor a configuração do Painel.
@@ -731,6 +1020,236 @@ pub fn top_notch_widget_metrics(window: WebviewWindow) -> Result<Option<WidgetMe
     require_data_surface(&window)?;
     Ok(window.app_handle().try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
         .and_then(|hub| hub.notch_metrics()))
+}
+
+/// Máximo de janelas de cota devolvidas ao widget do Claude.
+const GLANCE_MAX_WINDOWS: usize = 4;
+/// Máximo de pull requests devolvidos em cada lista do GitHub.
+const GLANCE_MAX_PRS: usize = 4;
+/// Máximo de discos devolvidos ao widget de armazenamento.
+pub(crate) const GLANCE_MAX_DISKS: usize = 8;
+
+/// Janela de consumo do Claude (5 horas, semanal) pronta para o widget.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlanceWindow {
+    pub id: String,
+    pub label: String,
+    pub used_percent: u8,
+    pub resets_at_epoch: Option<i64>,
+}
+
+/// Cotas do Claude: estado da leitura, plano e janelas de consumo, sem sessões, modelos ou caminhos.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlanceClaude {
+    pub status: String,
+    pub plan: String,
+    pub session_tokens: u64,
+    pub windows: Vec<GlanceWindow>,
+}
+
+/// Pull request resumido: repositório, número, título e estado dos checks.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlancePr {
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub ci_state: String,
+}
+
+/// Resumo do GitHub: contagens e as listas curtas de PRs, sem usuário, notificações ou token.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlanceGithub {
+    pub status: String,
+    pub review_requested: u32,
+    pub open_prs: u32,
+    pub review_requests: Vec<GlancePr>,
+    pub my_prs: Vec<GlancePr>,
+}
+
+/// Volume local: letra, nome curto e ocupação.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlanceDisk {
+    pub mount: String,
+    pub label: String,
+    pub used_gb_tenths: u32,
+    pub total_gb_tenths: u32,
+    pub used_percent: u8,
+}
+
+/// Tudo o que os widgets Limites do Claude, Pull requests, Esperando você e Armazenamento leem do Hub.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetGlance {
+    pub claude: Option<GlanceClaude>,
+    pub github: GlanceGithub,
+    pub disks: Vec<GlanceDisk>,
+}
+
+/// Corta um texto no número de caracteres indicado.
+///
+/// # Parâmetros
+/// - `text`: texto de origem (entrada).
+/// - `limit`: máximo de caracteres mantidos (entrada).
+fn clip(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
+
+/// Reduz uma lista de PRs do Hub aos campos exibidos e ao limite da interface.
+///
+/// # Parâmetros
+/// - `items`: PRs vindos do coletor de GitHub (entrada).
+fn glance_prs(items: &[tokibi_contracts::gadgets_hub::GadgetsGithubPrItemV1]) -> Vec<GlancePr> {
+    items
+        .iter()
+        .take(GLANCE_MAX_PRS)
+        .map(|item| GlancePr {
+            repo: clip(&item.repo, 40),
+            number: item.number,
+            title: clip(&item.title, 72),
+            ci_state: clip(&item.ci_state, 12),
+        })
+        .collect()
+}
+
+impl WidgetGlance {
+    /// Monta o resumo enxuto a partir do que o Hub já guarda em memória.
+    ///
+    /// # Parâmetros
+    /// - `quotas`: cotas atuais por provedor de IA (entrada); só o Claude é usado.
+    /// - `github`: resumo do GitHub (entrada).
+    /// - `disks`: volumes já reduzidos pelo coletor de telemetria (entrada).
+    pub(crate) fn build(
+        quotas: &[tokibi_contracts::gadgets_hub::GadgetsAiProviderQuotaV1],
+        github: &tokibi_contracts::gadgets_hub::GadgetsGithubSummaryV1,
+        disks: Vec<GlanceDisk>,
+    ) -> Self {
+        let claude = quotas.iter().find(|quota| quota.provider == "claude").map(|quota| GlanceClaude {
+            status: clip(&quota.status, 16),
+            plan: clip(&quota.plan_label, 16),
+            session_tokens: quota.session_total_tokens,
+            windows: quota
+                .windows
+                .iter()
+                .take(GLANCE_MAX_WINDOWS)
+                .map(|window| GlanceWindow {
+                    id: clip(&window.id, 16),
+                    label: clip(&window.label, 24),
+                    used_percent: window.used_percent.min(100),
+                    resets_at_epoch: window.resets_at_epoch,
+                })
+                .collect(),
+        });
+        Self {
+            claude,
+            github: GlanceGithub {
+                status: clip(&github.status, 16),
+                review_requested: github.review_requested_count,
+                open_prs: github.open_prs_count,
+                review_requests: glance_prs(&github.review_requests),
+                my_prs: glance_prs(&github.my_prs),
+            },
+            disks,
+        }
+    }
+}
+
+/// Lê, do cache do Hub, as cotas do Claude, os PRs do GitHub e os discos, sem acionar coleta nova nem expor a configuração do Painel.
+///
+/// # Parâmetros
+/// - `window`: WebView da barra, da área de trabalho ou do Notch autorizada a ler dados.
+///
+/// # Retorno
+/// Resumo enxuto, ou `None` enquanto o Hub não estiver instalado.
+#[tauri::command]
+pub fn top_notch_widget_glance(window: WebviewWindow) -> Result<Option<WidgetGlance>, String> {
+    require_data_surface(&window)?;
+    Ok(window
+        .app_handle()
+        .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+        .map(|hub| hub.widget_glance()))
+}
+
+/// Intervalo mínimo entre dois atalhos disparados por widgets, para um clique repetido não abrir dezenas de janelas.
+const WIDGET_SHORTCUT_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(600);
+/// Instante do último atalho disparado por um widget.
+static LAST_WIDGET_SHORTCUT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Aplica o intervalo mínimo entre ações de widgets (atalhos e pastas).
+/// Devolve erro se a última ação foi há menos de `WIDGET_SHORTCUT_COOLDOWN`.
+fn widget_cooldown() -> Result<(), String> {
+    let mut last = LAST_WIDGET_SHORTCUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = std::time::Instant::now();
+    if last.is_some_and(|previous| now.duration_since(previous) < WIDGET_SHORTCUT_COOLDOWN) {
+        return Err("Aguarde um instante.".into());
+    }
+    *last = Some(now);
+    Ok(())
+}
+
+/// Confere se `id` tem o formato de um id de atalho: 1 a 40 caracteres ASCII entre letras, números, `-` e `_`.
+/// `id` vem de uma janela de widgets e não é confiável.
+fn shortcut_id_is_valid(id: &str) -> bool {
+    (1..=40).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Executa o atalho cadastrado no Painel que um widget Atalho aponta.
+///
+/// O widget só envia o `id`; quem decide o que abrir é o Core, que recusa tudo o que não for atalho de
+/// programa ou link sem alternância (ver `run_widget_shortcut`).
+///
+/// # Parâmetros
+/// - `window`: barra, janela de widgets da área ou `main` com a prévia ativa.
+/// - `id`: identificador do atalho no Painel.
+///
+/// # Retorno
+/// O rótulo do atalho executado, ou uma frase de erro para mostrar ao usuário.
+#[tauri::command]
+pub fn widget_run_shortcut(window: WebviewWindow, id: String) -> Result<String, String> {
+    require_data_surface(&window)?;
+    if !shortcut_id_is_valid(&id) {
+        return Err("Atalho inválido.".into());
+    }
+    widget_cooldown()?;
+    let app = window.app_handle();
+    let hub = app
+        .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+        .ok_or("O Hub ainda não está pronto.")?;
+    hub.run_widget_shortcut(app, &id).map_err(|code| match code {
+        "unknown_shortcut_id" => "Atalho não encontrado no Painel.".to_owned(),
+        "shortcut_not_allowed_for_widgets" => "Só atalhos de programa ou link podem ir para um widget.".to_owned(),
+        other => format!("Não foi possível abrir ({other})."),
+    })
+}
+
+/// Abre no Explorer uma das Pastas favoritas de um widget.
+///
+/// O widget informa só a posição (`index`) e, na área de trabalho, o `uid` do cartão. O caminho vem da
+/// configuração que o Core já guarda (item da barra ou cartão deste monitor), e só pastas locais que existem são abertas.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets da área; a janela principal não abre pastas por aqui.
+/// - `uid`: identificador do cartão na área; vazio na barra.
+/// - `index`: posição da pasta na lista, de 0 a 4.
+#[tauri::command]
+pub fn widget_open_folder(window: WebviewWindow, uid: Option<String>, index: u8) -> Result<(), String> {
+    require_data_surface(&window)?;
+    let app = window.app_handle();
+    let config = (if crate::desktop_area::is_area_label(window.label()) {
+        let uid = uid.ok_or("Cartão não informado.")?;
+        crate::desktop_area::card_config(app, window.label(), &uid, "favs")
+    } else if crate::taskbar::is_surface_label(window.label()) {
+        crate::taskbar::bar_widget_config(app, "favs")
+    } else {
+        None
+    })
+    .ok_or("Pastas favoritas não configuradas.")?;
+    widget_cooldown()?;
+    crate::widget_launch::open_folder(&config, usize::from(index))
 }
 
 /// Devolve as preferências atuais apenas à janela flutuante autorizada.
@@ -965,8 +1484,54 @@ pub fn top_notch_agent_focus(window: WebviewWindow, focused: bool) -> Result<(),
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn widget_shortcut_id_accepts_only_safe_identifiers() {
+        assert!(super::shortcut_id_is_valid("abrir-vscode_2"));
+        assert!(!super::shortcut_id_is_valid(""));
+        assert!(!super::shortcut_id_is_valid("a b"));
+        assert!(!super::shortcut_id_is_valid("..\\calc"));
+        assert!(!super::shortcut_id_is_valid(&"a".repeat(41)));
+    }
+
     use super::*;
     use TabId::BuiltIn;
+
+    /// O resumo dos widgets de IA e GitHub só leva o Claude, corta listas e limita percentuais e textos.
+    #[test]
+    fn widget_glance_keeps_only_claude_and_limits_lists() {
+        use tokibi_contracts::gadgets_hub::{
+            GadgetsAiProviderQuotaV1, GadgetsAiQuotaWindowV1, GadgetsGithubPrItemV1, GadgetsGithubSummaryV1,
+        };
+        let window = |id: &str, used: u8| GadgetsAiQuotaWindowV1 {
+            id: id.to_owned(),
+            label: "5 horas".to_owned(),
+            used_percent: used,
+            ..Default::default()
+        };
+        let quotas = vec![
+            GadgetsAiProviderQuotaV1 { provider: "codex".to_owned(), ..Default::default() },
+            GadgetsAiProviderQuotaV1 {
+                provider: "claude".to_owned(),
+                status: "ready".to_owned(),
+                windows: vec![window("5h", 40), window("weekly", 250), window("a", 1), window("b", 2), window("c", 3)],
+                ..Default::default()
+            },
+        ];
+        let pr = GadgetsGithubPrItemV1 { title: "x".repeat(200), ..Default::default() };
+        let github = GadgetsGithubSummaryV1 {
+            status: "ready".to_owned(),
+            my_prs: vec![pr.clone(), pr.clone(), pr.clone(), pr.clone(), pr.clone(), pr],
+            ..Default::default()
+        };
+        let glance = WidgetGlance::build(&quotas, &github, Vec::new());
+        let claude = glance.claude.expect("o Claude deve estar presente");
+        assert_eq!(claude.windows.len(), GLANCE_MAX_WINDOWS);
+        assert_eq!(claude.windows[1].used_percent, 100);
+        assert_eq!(glance.github.my_prs.len(), GLANCE_MAX_PRS);
+        assert_eq!(glance.github.my_prs[0].title.chars().count(), 72);
+        let none = WidgetGlance::build(&[], &github, Vec::new());
+        assert!(none.claude.is_none());
+    }
 
     /// Preserva a aba inicial dos payloads sem perfil.
     #[test]

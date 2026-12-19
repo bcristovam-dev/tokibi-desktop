@@ -20,6 +20,7 @@ import {
 } from "../state/gadgets-hub-catalog.js";
 import { formatWeatherTempValue, type WeatherCityCandidate } from "../state/weather.js";
 import { createMapDemo, mapExampleTitle, widgetTone } from "./widget-map-demo.js";
+import { BOARD_TYPES, boardSizeFor, esp32Link, renderBoardCatalogPreviewHtml } from "./gadgets-board-editor.js";
 import {
   renderWidgetDependenciesHtml,
   renderWidgetOptionsEditorHtml,
@@ -59,6 +60,14 @@ export interface GadgetsSectionsRenderState {
   advancedJsonErr: string;
   qrTicket: GadgetsQrPairingTicket | null;
   qrMode: "android" | "web";
+  /** Mantém aberta a ajuda de conexão do celular entre atualizações da tela. */
+  lanHelpOpen?: boolean;
+  /** Mantém aberta a área de chave e comandos entre atualizações da tela. */
+  lanAdvancedOpen?: boolean;
+  /** Mantém abertos os detalhes técnicos das integrações entre atualizações da tela. */
+  webhooksTechOpen?: boolean;
+  /** Mantém aberta a lista de exemplos de comando entre atualizações da tela. */
+  webhooksExamplesOpen?: boolean;
   tick: number;
   aiHookPreview: GadgetsAiHookPreview | null;
   aiHookBusyProvider: string;
@@ -74,6 +83,8 @@ export interface GadgetsSectionsRenderState {
   mapPreviewMode?: "focus" | "grid" | "esp32";
   /** Dimensão usada na prévia lateral do Mapa (`"default"` recomendado ou `"min"` compacto). */
   mapPreviewSize?: "default" | "min";
+  /** Página da placa que recebe o "Adicionar" quando a prévia está em ESP32-S3. */
+  mapBoardPageId?: string;
   /** Rascunho de opções editadas no painel lateral do Mapa por tipo de widget (`widgetType -> opções`). */
   mapDraftOptions?: Record<string, Record<string, string>>;
   /** ID da dependência atualmente em instalação via `winget`, quando ativa. */
@@ -454,22 +465,274 @@ export function renderRulesSectionHtml(snapshot: GadgetsHubSnapshot, ui?: Gadget
   `;
 }
 
+/** Converte o identificador enviado por um script em um nome legível, como `phone_battery` em "Bateria do celular".
+ * @param key Identificador do valor, como chegou pela API (entrada).
+ * @returns Nome para exibição; o identificador original continua disponível no card.
+ */
+function formatWebhookValueName(key: string): string {
+  if (key === "phone_battery") return "Bateria do celular";
+  const words = key.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+
+/** Encurta a data `AAAA-MM-DD HH:MM` para `DD/MM HH:MM`; outros textos passam sem alteração.
+ * @param value Data ou descrição informada pelo Hub (entrada).
+ * @returns Texto curto para o canto do item.
+ */
+function formatWebhookTime(value: string): string {
+  return value.replace(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2}:\d{2}).*$/, "$2/$1 $3");
+}
+
+/** Renderiza os valores e avisos que chegaram ao Painel, com o valor em destaque.
+ * @param snapshot Estado atual do Hub, com valores e notificações em memória (entrada).
+ * @returns HTML do card.
+ */
+function renderReceivedValuesCardHtml(snapshot: GadgetsHubSnapshot): string {
+  const values = snapshot.webhooks.map((wh) => `
+          <div class="gh-wh-val-row">
+            <div class="gh-wh-val-head">
+              <span>${escapeHubHtml(formatWebhookValueName(wh.key))}</span>
+              <code title="Identificador usado pelos scripts">${escapeHubHtml(wh.key)}</code>
+            </div>
+            <button type="button" class="gh-btn is-sm is-red" data-gh-wh-del="${escapeHubHtml(wh.key)}" aria-label="Excluir ${escapeHubHtml(formatWebhookValueName(wh.key))}">Excluir</button>
+            <strong class="gh-wh-val-number">${escapeHubHtml(`${wh.valueDisplay}${wh.unit}`)}</strong>
+            <span class="gh-wh-val-meta">${escapeHubHtml([wh.sub, formatWebhookTime(wh.updatedAt)].filter(Boolean).join(" · "))}</span>
+          </div>
+        `).join("");
+  // Só os cinco avisos mais recentes, na ordem recebida do Hub.
+  const notices = snapshot.notifications.slice(0, 5).map((nt) => `
+          <div class="gh-row-pill">
+            <span class="gh-sc-hint"><strong>${escapeHubHtml(nt.title)}</strong>: ${escapeHubHtml(nt.text)}</span>
+            <span class="gh-sc-hint">${escapeHubHtml(formatWebhookTime(nt.at))}</span>
+          </div>
+        `).join("");
+
+  return `
+        <div class="gh-card">
+          <div class="gh-wh-card-head">
+            <strong style="font-size:13.5px;">Recebidos pelo Painel</strong>
+            <button type="button" class="gh-btn is-sm is-red" id="gh-btn-wh-clear" ${snapshot.webhooks.length === 0 ? "disabled" : ""}>Limpar valores</button>
+          </div>
+          <span class="gh-sc-hint">Informações que programas e aparelhos enviaram para o Tokibi.</span>
+          <span class="gh-wh-group-title">Valores (${snapshot.webhooks.length})</span>
+          <div class="gh-wh-vals-list">
+            ${values || `<span class="gh-sc-hint">Nenhum valor ainda. Use <strong>Enviar valor de teste</strong> para ver como aparece.</span>`}
+          </div>
+          <span class="gh-wh-group-title">Avisos (${snapshot.notifications.length})</span>
+          ${notices || `<span class="gh-sc-hint">Nenhum aviso ainda.</span>`}
+        </div>`;
+}
+
+/** Renderiza os comandos prontos em uma área recolhida, voltada a quem escreve scripts.
+ * @param examples Rótulo e comando de cada exemplo, na ordem de exibição (entrada).
+ * @param ui Estado visual que informa se a lista está aberta; pode faltar (entrada).
+ * @returns HTML do card.
+ */
+function renderApiExamplesCardHtml(examples: { label: string; cmd: string }[], ui?: GadgetsSectionsRenderState): string {
+  return `
+        <div class="gh-card">
+          <strong style="font-size:13.5px;">Para quem cria automações</strong>
+          <span class="gh-sc-hint">Comandos prontos para enviar informações ao Painel a partir deste computador. Para o uso comum, não é preciso mexer aqui.</span>
+          <details class="gh-pair-more" data-gh-wh-examples ${ui?.webhooksExamplesOpen ? "open" : ""}>
+            <summary>Ver ${examples.length} exemplos de comando</summary>
+            <div class="gh-wh-examples-list">
+              ${examples.map((ex, i) => `
+                <button type="button" class="gh-wh-example" data-gh-wh-copy="${i}">
+                  <span class="gh-wh-example-head"><span>${escapeHubHtml(ex.label)}</span><span class="gh-wh-example-copy">Copiar</span></span>
+                  <code>${escapeHubHtml(ex.cmd)}</code>
+                </button>
+              `).join("")}
+            </div>
+          </details>
+        </div>`;
+}
+
+/** Renderiza o resumo das integrações: situação do acesso, testes rápidos e detalhes técnicos recolhidos.
+ * @param snapshot Estado atual do Hub, com os servidores local e de rede e seus contadores (entrada).
+ * @param ui Estado visual que informa se os detalhes técnicos estão abertos; pode faltar (entrada).
+ * @returns HTML do card de resumo.
+ */
+function renderWebhooksOverviewHtml(snapshot: GadgetsHubSnapshot, ui?: GadgetsSectionsRenderState): string {
+  const ws = snapshot.webhookServer;
+  const port = ws.loopbackPort || snapshot.config.general.webhookPort;
+  const lanPort = ws.lanPort || port + 1;
+  const lanHost = ws.lanHostIp || "127.0.0.1";
+
+  // Cada bloco traz a situação em palavras; o endereço fica como informação secundária.
+  const local = ws.loopbackActive
+    ? { tone: "is-ok", title: "Funcionando", note: `http://127.0.0.1:${port}` }
+    : { tone: "is-warn", title: "Indisponível", note: ws.loopbackError || "Iniciando" };
+  const lan = ws.lanActive
+    ? { tone: "is-ok", title: "Ligado", note: `https://${lanHost}:${lanPort}` }
+    : ws.lanEnabled
+      ? { tone: "is-warn", title: "Com erro", note: ws.lanError || "Erro de TLS" }
+      : { tone: "", title: "Desligado", note: "Ligue no card Conectar celular" };
+  const tiles = [
+    { label: "Neste computador", ...local },
+    { label: "Pelo Wi-Fi", ...lan },
+    {
+      label: "Pedidos recebidos",
+      tone: "",
+      title: String(ws.requestsAccepted),
+      note: ws.requestsRejected === 1 ? "1 recusado" : `${ws.requestsRejected} recusados`,
+    },
+  ];
+
+  return `
+    <div class="gh-card gh-wh-header-card">
+      <div>
+        <strong style="font-size:15px;">Integrações e automações</strong>
+        <div class="gh-sc-hint">Outros programas e scripts podem enviar valores e avisos para aparecer no Painel.</div>
+      </div>
+      <div class="gh-wh-status-grid">
+        ${tiles.map((tile) => `
+          <div class="gh-wh-status-tile ${tile.tone}">
+            <span class="gh-sc-hint">${tile.label}</span>
+            <strong>${escapeHubHtml(tile.title)}</strong>
+            <span class="gh-wh-status-note">${escapeHubHtml(tile.note)}</span>
+          </div>
+        `).join("")}
+      </div>
+      <div class="gh-wh-header-foot">
+        <span class="gh-sc-hint">Faça um teste: o resultado aparece em <strong>Valores atuais</strong> e <strong>Notificações</strong>.</span>
+        <div class="gh-controls-row">
+          <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wh-notify">Enviar notificação de teste</button>
+          <button type="button" class="gh-btn is-sm" id="gh-btn-wh-demo">Enviar valor de teste</button>
+          <button type="button" class="gh-btn is-sm" id="gh-btn-wh-refresh">Atualizar</button>
+        </div>
+      </div>
+      <details class="gh-pair-more" data-gh-wh-tech ${ui?.webhooksTechOpen ? "open" : ""}>
+        <summary>Detalhes técnicos</summary>
+        <ul>
+          <li>O acesso neste computador (<code>127.0.0.1</code>) é protegido contra CSRF e DNS rebinding.</li>
+          <li>O acesso pelo Wi-Fi usa TLS (<code>rustls</code>) e exige uma chave Bearer, guardada no <code>Credential Manager</code> do Windows.</li>
+          <li>Última rota: <code>${escapeHubHtml(ws.lastEventLabel || "nenhuma")}</code></li>
+        </ul>
+      </details>
+    </div>`;
+}
+
+/** Renderiza o pareamento do celular pelo Wi-Fi em três passos, deixando chave e comandos em uma área recolhida.
+ * @param snapshot Estado atual do Hub, usado para saber se o acesso pela rede está ligado (entrada).
+ * @param ui Estado visual com o QR emitido, o tipo de celular e as áreas abertas; pode faltar (entrada).
+ * @returns HTML do card de pareamento.
+ */
+function renderPhonePairingCardHtml(snapshot: GadgetsHubSnapshot, ui?: GadgetsSectionsRenderState): string {
+  const ws = snapshot.webhookServer;
+  const lanPort = ws.lanPort || (ws.loopbackPort || snapshot.config.general.webhookPort) + 1;
+  const lanHost = ws.lanHostIp || "127.0.0.1";
+  const enabled = snapshot.config.general.webhookLanEnabled;
+  const online = enabled && ws.lanActive;
+  const android = ui?.qrMode !== "web";
+  // O QR só aparece depois de emitido e com o servidor aceitando conexões.
+  const ticket = online ? ui?.qrTicket ?? null : null;
+  const qrUrl = ticket ? (android ? ticket.androidAppUrl : ticket.webPwaUrl) : "";
+  const remoteCmd = `curl.exe -k -X POST https://${lanHost}:${lanPort}/api/push/temperature -H "Authorization: Bearer ${snapshot.maskedWebhookToken}" -d 21.5`;
+
+  const accessText = online
+    ? "Pronto. O computador está aceitando o celular."
+    : enabled
+      ? `O acesso não iniciou (${escapeHubHtml(ws.lanError || "erro de TLS")}). Desligue e ligue de novo.`
+      : "Permite que um celular autorizado, na sua rede, acesse o Painel.";
+
+  const scanHtml = !online
+    ? `<p class="gh-pair-text">Disponível depois de ligar o acesso no passo 1.</p>`
+    : !ticket
+      ? `<p class="gh-pair-text">O código vale por 2 minutos e funciona uma única vez.</p>
+         <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wh-pair-qr">Mostrar QR Code</button>`
+      : `<div class="gh-pair-scan">
+           <div class="gh-qr-frame" id="gh-wh-qr-box" role="img" aria-label="QR Code para conectar o celular">${renderQrSvg(qrUrl, 176)}</div>
+           <div class="gh-pair-body">
+             ${android
+    ? `<p class="gh-pair-text">Abra a câmera, aponte para o código e toque no link para abrir o app Tokibi.</p>
+               <p class="gh-pair-text">Se o app pedir para confirmar o código de segurança, compare com o de <strong>Opções avançadas</strong>.</p>`
+    : `<p class="gh-pair-text">Aponte a câmera para o código e abra o link.</p>
+               <p class="gh-pair-text">Se aparecer um aviso de conexão não privada, confira se o endereço é <strong>${escapeHubHtml(lanHost)}</strong> e escolha continuar. O certificado é criado pelo Tokibi neste computador.</p>
+               <p class="gh-pair-text">No iPhone, toque em Compartilhar e em <strong>Adicionar à Tela de Início</strong>.</p>`}
+             <button type="button" class="gh-btn is-sm" id="gh-btn-wh-pair-qr">Gerar outro código</button>
+           </div>
+         </div>`;
+
+  return `
+      <div class="gh-card">
+        <div class="gh-wh-card-head">
+          <strong style="font-size:13.5px;">Conectar celular pelo Wi-Fi</strong>
+          <span class="gh-wave-pill ${online ? "is-w1" : enabled ? "is-w3" : ""}">${online ? "● Ligado" : enabled ? "Com erro" : "Desligado"}</span>
+        </div>
+        <span class="gh-sc-hint">Use o Painel no celular, sem cabo. O celular precisa estar na mesma rede Wi-Fi do computador.</span>
+
+        <ol class="gh-pair-steps">
+          <li class="gh-pair-step ${online ? "is-done" : ""}">
+            <span class="gh-pair-num" aria-hidden="true">${online ? "✓" : "1"}</span>
+            <div class="gh-pair-body">
+              <strong>Ligue o acesso pelo Wi-Fi</strong>
+              <p class="gh-pair-text">${accessText}</p>
+              <button type="button" class="gh-btn is-sm ${enabled ? "" : "is-mint"}" id="gh-btn-wh-lan-toggle" aria-pressed="${enabled}">${enabled ? "Desligar" : "Ligar agora"}</button>
+            </div>
+          </li>
+          <li class="gh-pair-step">
+            <span class="gh-pair-num" aria-hidden="true">2</span>
+            <div class="gh-pair-body">
+              <strong>Escolha o seu celular</strong>
+              <div class="gh-seg-group">
+                <button type="button" class="gh-seg-btn" data-gh-qr-mode="android" aria-pressed="${android}">Android</button>
+                <button type="button" class="gh-seg-btn" data-gh-qr-mode="web" aria-pressed="${!android}">iPhone ou navegador</button>
+              </div>
+              <p class="gh-pair-text">${android
+    ? "Usa o app Tokibi. Se ele ainda não está no celular, instale uma vez pelo cabo USB em <strong>Dispositivos › Android</strong>."
+    : "Não precisa instalar nada: o Painel abre no navegador."}</p>
+            </div>
+          </li>
+          <li class="gh-pair-step ${online ? "" : "is-waiting"}">
+            <span class="gh-pair-num" aria-hidden="true">3</span>
+            <div class="gh-pair-body">
+              <strong>Leia o QR Code com a câmera</strong>
+              ${scanHtml}
+            </div>
+          </li>
+        </ol>
+
+        <details class="gh-pair-more" data-gh-pair-help ${ui?.lanHelpOpen ? "open" : ""}>
+          <summary>O celular não conectou?</summary>
+          <ul>
+            <li>Confira se os dois estão na mesma rede. Dados móveis e redes de convidados não funcionam.</li>
+            <li>Se o Windows perguntar sobre o Firewall, permita o Tokibi em redes privadas.</li>
+            <li>O código expirou ou já foi usado? Gere outro.</li>
+            <li>Tem um cabo USB? No Android, <strong>Dispositivos › Android</strong> conecta sem Wi-Fi e sem senha.</li>
+          </ul>
+        </details>
+
+        <details class="gh-pair-more" data-gh-pair-advanced ${ui?.lanAdvancedOpen ? "open" : ""}>
+          <summary>Opções avançadas (chave e comandos)</summary>
+          <div class="gh-wh-vault-bar">
+            <div class="gh-controls-row">
+              <span class="gh-wave-pill ${snapshot.vaultBackendReady ? "is-w1" : "is-w3"}">${snapshot.vaultBackendReady ? "Cofre Windows ativo" : "Modo fallback"}</span>
+              <code id="gh-wh-masked-token" class="gh-wh-token-pill">${escapeHubHtml(snapshot.maskedWebhookToken)}</code>
+            </div>
+            <div class="gh-controls-row">
+              <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wh-copy-key">Copiar chave</button>
+              <button type="button" class="gh-btn is-sm" id="gh-btn-wh-rotate">Nova chave</button>
+            </div>
+          </div>
+          <span class="gh-sc-hint">Gerar uma nova chave desconecta os celulares já pareados.</span>
+          ${enabled ? `
+            <div class="gh-wh-tech-block">
+              <span class="gh-sc-hint">Exemplo de comando para scripts (clique para copiar e troque a chave mascarada pela sua):</span>
+              <button type="button" class="gh-wh-cmdline" data-gh-wh-copy-raw="1">${escapeHubHtml(remoteCmd)}</button>
+              ${ws.lanCertFingerprint ? `<div class="gh-wh-fp-row"><span class="gh-sc-hint">Código de segurança (SHA-256 TLS):</span><code class="gh-wh-fp">${escapeHubHtml(ws.lanCertFingerprint)}</code></div>` : ""}
+            </div>
+          ` : ""}
+        </details>
+      </div>`;
+}
+
 /** Renderiza `Webhooks` com listeners reais (`127.0.0.1` + LAN HTTPS `rustls`), Cofre Windows, QR seguro e exclusão de chaves.
  * @param snapshot Estado completo atual do Hub (entrada).
  * @returns HTML completo da seção `Webhooks`.
  */
 export function renderWebhooksSectionHtml(snapshot: GadgetsHubSnapshot, ui?: GadgetsSectionsRenderState): string {
   const ws = snapshot.webhookServer;
-  const port = ws.loopbackPort || snapshot.config.general.webhookPort;
-  const lanPort = ws.lanPort || port + 1;
-  const lanHost = ws.lanHostIp || "127.0.0.1";
-  const lanEnabled = snapshot.config.general.webhookLanEnabled;
-  const lanHealthUrl = `https://${lanHost}:${lanPort}/`;
-  const qrMode = ui?.qrMode === "web" ? "web" : "android";
-  const activeQrUrl = ui?.qrTicket
-    ? (qrMode === "android" ? ui.qrTicket.androidAppUrl : ui.qrTicket.webPwaUrl)
-    : lanHealthUrl;
-  const qrSvg = lanEnabled && ws.lanActive ? renderQrSvg(activeQrUrl, 128) : "";
+  const port = ws.loopbackPort || snapshot.config.general.webhookPort;
   const examples = [
     { label: "Um número (POST)", cmd: `curl.exe -X POST http://127.0.0.1:${port}/api/push/temperature -d 21.5` },
     { label: "Consultar valor (GET)", cmd: `curl.exe http://127.0.0.1:${port}/api/push/temperature` },
@@ -481,132 +744,16 @@ export function renderWebhooksSectionHtml(snapshot: GadgetsHubSnapshot, ui?: Gad
     { label: "Atualizar regras", cmd: `curl.exe -X POST http://127.0.0.1:${port}/api/refresh` },
     { label: "PowerShell", cmd: `Invoke-RestMethod -Method Post http://127.0.0.1:${port}/api/push/cpu-fan -Body 1450` },
   ];
-  const remoteCmd = `curl.exe -k -X POST https://${lanHost}:${lanPort}/api/push/temperature -H "Authorization: Bearer ${snapshot.maskedWebhookToken}" -d 21.5`;
 
   return `
-    <div class="gh-card gh-wh-header-card">
-      <div class="gh-wh-header-top">
-        <div>
-          <strong style="font-size:15px;">Webhooks Locais &amp; LAN HTTPS (Onda 2)</strong>
-          <div class="gh-sc-hint">
-            Loopback protegido contra CSRF/DNS-rebinding (<code>127.0.0.1</code>) e servidor TLS opcional (<code>rustls</code>) autenticado por chave Bearer no <code>Credential Manager</code>.
-          </div>
-        </div>
-        <div class="gh-controls-row">
-          <span class="gh-wave-pill ${ws.loopbackActive ? "is-w1" : "is-w3"}">
-            ${ws.loopbackActive ? `● HTTP http://127.0.0.1:${port}` : `Loopback offline (${escapeHubHtml(ws.loopbackError || "iniciando")})`}
-          </span>
-          <span class="gh-wave-pill ${ws.lanActive ? "is-w1" : "is-w3"}">
-            ${ws.lanActive ? `● HTTPS ${escapeHubHtml(lanHost)}:${lanPort}` : (ws.lanEnabled ? `LAN erro (${escapeHubHtml(ws.lanError || "tls")})` : "LAN HTTPS desligada")}
-          </span>
-        </div>
-      </div>
-      <div class="gh-wh-header-foot">
-        <div class="gh-sc-hint">
-          Aceitas: <strong>${ws.requestsAccepted}</strong> · Rejeitadas: <strong>${ws.requestsRejected}</strong>
-          ${ws.lastEventLabel ? ` · Última rota: <code>${escapeHubHtml(ws.lastEventLabel)}</code>` : ""}
-        </div>
-        <div class="gh-controls-row">
-          <span class="gh-sc-hint">Testes rápidos:</span>
-          <button type="button" class="gh-btn is-sm" id="gh-btn-wh-notify">Enviar notificação de teste</button>
-          <button type="button" class="gh-btn is-sm" id="gh-btn-wh-demo">Enviar valor de teste ("demo")</button>
-          <button type="button" class="gh-btn is-sm" id="gh-btn-wh-refresh">Atualizar snapshot</button>
-        </div>
-      </div>
-    </div>
+    ${renderWebhooksOverviewHtml(snapshot, ui)}
 
     <div class="gh-wh-workspace">
-      <div class="gh-card">
-        <div class="gh-wh-card-head">
-          <strong style="font-size:13.5px;">Acesso LAN, Cofre &amp; QR Code</strong>
-          <button type="button" class="gh-btn is-sm ${lanEnabled ? "is-mint" : ""}" id="gh-btn-wh-lan-toggle" aria-pressed="${lanEnabled}">
-            ${lanEnabled ? "Desativar HTTPS LAN" : "Ativar HTTPS LAN"}
-          </button>
-        </div>
-
-        <div class="gh-wh-vault-bar">
-          <div class="gh-controls-row">
-            <span class="gh-wave-pill ${snapshot.vaultBackendReady ? "is-w1" : "is-w3"}">${snapshot.vaultBackendReady ? "Cofre Windows ativo" : "Modo fallback"}</span>
-            <code id="gh-wh-masked-token" class="gh-wh-token-pill">${escapeHubHtml(snapshot.maskedWebhookToken)}</code>
-          </div>
-          <div class="gh-controls-row">
-            <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wh-copy-key">Copiar chave</button>
-            <button type="button" class="gh-btn is-sm" id="gh-btn-wh-rotate">Nova chave</button>
-          </div>
-        </div>
-
-        ${lanEnabled ? `
-          <div class="gh-wh-qr-panel">
-            <div class="gh-wh-qr-info">
-              <div class="gh-seg-group">
-                <button type="button" class="gh-seg-btn" data-gh-qr-mode="android" aria-pressed="${qrMode === "android"}">QR App Android (.apk)</button>
-                <button type="button" class="gh-seg-btn" data-gh-qr-mode="web" aria-pressed="${qrMode === "web"}">QR iPhone / Web (PWA)</button>
-              </div>
-              ${ui?.qrTicket
-                ? `<span class="gh-wave-pill is-w1" style="justify-self:start;">● Login direto ativo (120s · uso único)</span>`
-                : `<span class="gh-sc-hint">Gere um QR temporário (2 min) para parear o celular sem digitar a chave.</span>`}
-              <span class="gh-sc-hint">
-                ${ui?.qrTicket
-                  ? (qrMode === "android"
-                    ? "Aponte a câmera no Android para entrar direto no APK com chave temporária e SHA-256 TLS preenchidos. Pelo cabo USB (<code>127.0.0.1</code>) não precisa senha."
-                    : "Aponte a câmera do iPhone/Safari (ou navegador Android) para autenticar direto sem digitar chave e escolha <strong>Adicionar à Tela de Início</strong>.")
-                  : "No cabo USB (Ponte ADB) a conexão local não exige chave nem Wi-Fi."}
-              </span>
-              ${ws.lanActive ? `<div><button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wh-pair-qr">${ui?.qrTicket ? "Gerar novo QR (2 min)" : "Gerar QR Login Direto (2 min)"}</button></div>` : ""}
-            </div>
-            ${qrSvg ? `<div class="gh-qr-frame" id="gh-wh-qr-box" title="${escapeHubHtml(activeQrUrl)}">${qrSvg}</div>` : ""}
-          </div>
-
-          <div class="gh-wh-tech-block">
-            <span class="gh-sc-hint">Endpoint LAN (HTTPS P-256 · clique para copiar):</span>
-            <button type="button" class="gh-wh-cmdline" data-gh-wh-copy-raw="1">${escapeHubHtml(remoteCmd)}</button>
-            ${ws.lanCertFingerprint ? `<div class="gh-wh-fp-row"><span class="gh-sc-hint">SHA-256 TLS:</span><code class="gh-wh-fp">${escapeHubHtml(ws.lanCertFingerprint)}</code></div>` : ""}
-          </div>
-        ` : `<span class="gh-sc-hint">Ative o HTTPS LAN acima para abrir a porta <code>${lanPort}</code> autenticada para celulares/scripts na mesma rede Wi-Fi (ou use o cabo USB em <strong>Geral › Ponte USB ADB</strong> sem precisar de Wi-Fi/chave).</span>`}
-      </div>
+      ${renderPhonePairingCardHtml(snapshot, ui)}
 
       <div class="gh-wh-side-col">
-        <div class="gh-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size:13.5px;">Valores atuais (${snapshot.webhooks.length}) · Notificações (${snapshot.notifications.length})</strong>
-            <button type="button" class="gh-btn is-sm is-red" id="gh-btn-wh-clear" ${snapshot.webhooks.length === 0 ? "disabled" : ""}>Excluir tudo</button>
-          </div>
-          <div class="gh-wh-vals-list">
-            ${snapshot.webhooks.map((wh) => `
-              <div class="gh-wh-val-row">
-                <code style="color:var(--gh-mint);">${escapeHubHtml(wh.key)}</code>
-                <code>${escapeHubHtml(`${wh.valueDisplay}${wh.unit}${wh.sub ? ` · ${wh.sub}` : ""}`)}</code>
-                <span class="gh-sc-hint">${escapeHubHtml(wh.updatedAt)}</span>
-                <button type="button" class="gh-btn is-sm is-red" data-gh-wh-del="${escapeHubHtml(wh.key)}">Excluir</button>
-              </div>
-            `).join("") || `<span class="gh-sc-hint">Nenhum valor push em memória. Envie via HTTP POST ou clique em "Enviar valor de teste".</span>`}
-          </div>
-          ${snapshot.notifications.length > 0 ? `
-            <div style="display:grid; gap:5px; margin-top:4px;">
-              ${snapshot.notifications.slice(0, 5).map((nt) => `
-                <div class="gh-row-pill">
-                  <span class="gh-sc-hint"><strong>${escapeHubHtml(nt.title)}</strong>: ${escapeHubHtml(nt.text)}</span>
-                  <span class="gh-sc-hint">${escapeHubHtml(nt.at)}</span>
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-        </div>
-
-        <div class="gh-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size:13.5px;">Exemplos de API</strong>
-            <span class="gh-sc-hint">Clique no comando para copiar</span>
-          </div>
-          <div class="gh-wh-examples-list">
-            ${examples.map((ex, i) => `
-              <div class="gh-wh-row">
-                <span class="gh-sc-hint">${escapeHubHtml(ex.label)}</span>
-                <button type="button" class="gh-wh-cmdline" data-gh-wh-copy="${i}">${escapeHubHtml(ex.cmd)}</button>
-              </div>
-            `).join("")}
-          </div>
-        </div>
+        ${renderReceivedValuesCardHtml(snapshot)}
+        ${renderApiExamplesCardHtml(examples, ui)}
       </div>
     </div>
   `;
@@ -934,7 +1081,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
             <div class="gh-gen-card-head">
               <div>
                 <strong style="font-size:14px;">Aparência &amp; Estilo Global</strong>
-                <div class="gh-sc-hint">Estilo padrão aplicado às páginas (páginas individuais podem sobrescrever em Opções).</div>
+                <div class="gh-sc-hint">Vale na prévia e no celular depois de <strong>Salvar</strong>. No ESP32-S3 só o tema de fundo e a cor de destaque mudam.</div>
               </div>
               <div class="gh-controls-row">
                 <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-app-jump-preview">Abrir prévia ↗</button>
@@ -1021,7 +1168,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                 </select>
               </label>
               <label class="gh-sc-field">
-                <span class="gh-sc-label">Idioma / Orientação</span>
+                <span class="gh-sc-label">Idioma das datas / Orientação (app Android)</span>
                 <div class="gh-gen-pair-inline">
                   <select class="gh-input" id="gh-sel-scr-lang" data-gh-gen-str="display.language" aria-label="Idioma do painel">
                     <option value="pt-BR" ${d.language === "pt-BR" ? "selected" : ""}>PT-BR</option>
@@ -1054,6 +1201,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
 
           <div class="gh-card" data-gh-card="screen">
             <strong style="font-size:14px;">Tela, Proteção OLED &amp; Modo Noturno</strong>
+            <div class="gh-sc-hint">Vale no celular depois de <strong>Salvar</strong>. Itens com <strong>(APK)</strong> usam sensores ou botões e só funcionam no app Android; no iPhone o escurecimento é simulado na tela.</div>
             <div class="gh-gen-groups3">
               <div class="gh-gen-subcard">
                 <span class="gh-gen-subcard-title">Relógio &amp; Mídia</span>
@@ -1067,10 +1215,10 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                 <span class="gh-gen-subcard-title">Dispositivo &amp; OLED</span>
                 <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.burnInShift" ${d.burnInShift ? "checked" : ""} /><span>Deslocamento anti burn-in OLED</span></label>
                 <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.vibrate" ${d.vibrate ? "checked" : ""} /><span>Vibração háptica ao tocar</span></label>
-                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.finishToast" ${d.finishToast ? "checked" : ""} /><span>Aviso ao concluir temporizadores</span></label>
-                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.volumeKeys" ${d.volumeKeys ? "checked" : ""} /><span>Botões físicos de volume</span></label>
-                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.autoBrightness" ${d.autoBrightness ? "checked" : ""} /><span>Brilho automático ambiente</span></label>
-                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.proximityWake" ${d.proximityWake ? "checked" : ""} /><span>Acordar tela por proximidade</span></label>
+                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.finishToast" ${d.finishToast ? "checked" : ""} /><span>Avisar quando o timer para dormir terminar</span></label>
+                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.volumeKeys" ${d.volumeKeys ? "checked" : ""} /><span>Botões de volume mudam o som do PC (APK)</span></label>
+                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.autoBrightness" ${d.autoBrightness ? "checked" : ""} /><span>Brilho automático ambiente (APK)</span></label>
+                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.proximityWake" ${d.proximityWake ? "checked" : ""} /><span>Acordar tela por proximidade (APK)</span></label>
                 <label class="gh-sc-field" style="margin-top:4px;"><span class="gh-sc-label">Esmaecer após ociosidade (min, 0=nunca)</span><input type="number" class="gh-input" min="0" max="1440" data-gh-gen-num="display.idleDimMin" value="${d.idleDimMin}" /></label>
               </div>
 
@@ -1081,7 +1229,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                   <label class="gh-sc-field"><span class="gh-sc-label">De</span><input type="time" class="gh-input" data-gh-gen-top="nightStart" value="${escapeHubHtml(g.nightStart)}" /></label>
                   <label class="gh-sc-field"><span class="gh-sc-label">Até</span><input type="time" class="gh-input" data-gh-gen-top="nightEnd" value="${escapeHubHtml(g.nightEnd)}" /></label>
                 </div>
-                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.nightWhenDark" ${d.nightWhenDark ? "checked" : ""} /><span>Ativar automaticamente no escuro</span></label>
+                <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.nightWhenDark" ${d.nightWhenDark ? "checked" : ""} /><span>Ativar automaticamente no escuro (APK)</span></label>
                 <label class="gh-gen-check"><input type="checkbox" data-gh-gen-bool="display.nightWhenUnreachable" ${d.nightWhenUnreachable ? "checked" : ""} /><span>Ativar se o PC ficar offline</span></label>
                 <label class="gh-sc-field"><span class="gh-sc-label">Atraso se PC offline (min)</span><input type="number" class="gh-input" min="1" max="30" data-gh-gen-num="display.unreachableNightDelayMin" value="${d.unreachableNightDelayMin}" /></label>
                 <label class="gh-sc-field"><span class="gh-sc-label" data-gh-night-pct-label>Brilho noturno (${d.nightBrightnessPercent}%)</span><input type="range" min="1" max="30" data-gh-gen-num="display.nightBrightnessPercent" value="${d.nightBrightnessPercent}" style="--range-fill:${(((Math.max(1, Math.min(30, d.nightBrightnessPercent)) - 1) / 29) * 100).toFixed(2)}%;" /></label>
@@ -1124,6 +1272,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                 <input type="number" class="gh-input" id="gh-inp-pg-holdmax" min="0" max="1440" data-gh-gen-num="display.holdMaxMin" value="${d.holdMaxMin}" />
               </label>
             </div>
+            <div class="gh-sc-hint">No aparelho, segure o título, o ponto da página atual ou o botão ⊞ para travar ou destravar. 0 no bloqueio desativa o gesto. O retorno por página é escolhido em cada página.</div>
           </div>
         ` : ""}
 
@@ -1492,7 +1641,7 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
                 <div class="gh-gen-subcard-title">Permissões Opt-in &amp; Rede Local</div>
                 <div class="gh-dev-optin-list">
                   <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowProcessKillOptIn" ${g.allowProcessKillOptIn ? "checked" : ""} /><span>Permitir encerrar processos pelo celular</span></label>
-                  <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowPowerOptIn" ${g.allowPowerOptIn ? "checked" : ""} /><span>Permitir controles de energia do Windows</span></label>
+                  <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowPowerOptIn" ${g.allowPowerOptIn ? "checked" : ""} /><span>Permitir controles de energia do Windows (trocar plano e bloquear pelo celular)</span></label>
                   <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowTrackpadOptIn" ${g.allowTrackpadOptIn ? "checked" : ""} /><span>Permitir trackpad remoto</span></label>
                 </div>
                 <div class="gh-dev-net-row">
@@ -1662,6 +1811,22 @@ export function renderWidgetMapPreviewCardInnerHtml(
     feedback: ui.depFeedback,
   });
 
+  const onBoard = pvMode === "esp32";
+  const boardSize = boardSizeFor(effW, effH);
+  const pages = snapshot.config.boardPages ?? [];
+  const boardPage = pages.find((p) => p.id === ui.mapBoardPageId) ?? pages[0];
+  const boardSupported = BOARD_TYPES.includes(selectedItem.type);
+  const boardConnected = esp32Link(snapshot, Math.floor(Date.now() / 1000)).connected;
+  let addLabel = activePageName
+    ? `+ Adicionar em "${escapeHubHtml(activePageName)}" (${effW}×${effH})`
+    : `+ Adicionar na página ativa (${effW}×${effH})`;
+  if (onBoard) {
+    if (!boardSupported) addLabel = "Ainda não funciona na placa";
+    else if (!boardConnected) addLabel = "Conecte a placa ESP32 para adicionar";
+    else if (boardPage) addLabel = `+ Adicionar na placa em "${escapeHubHtml(boardPage.name)}" (${boardSize.w}×${boardSize.h})`;
+    else addLabel = `+ Criar página na placa e adicionar (${boardSize.w}×${boardSize.h})`;
+  }
+
   return `
     <div class="gh-map-pv-toolbar">
       <strong>Prévia do widget</strong>
@@ -1673,12 +1838,14 @@ export function renderWidgetMapPreviewCardInnerHtml(
     </div>
 
     <div id="gh-map-pv-host">
-      ${renderSingleWidgetPreviewHtml(snapshot, selectedItem, previewUi, { mode: pvMode, sizeMode: pvSize, previewOptions: draftOpts, expanded: ui.mapExpanded, demo })}
+      ${onBoard
+        ? renderBoardCatalogPreviewHtml(snapshot, draftWidget, new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))
+        : renderSingleWidgetPreviewHtml(snapshot, selectedItem, previewUi, { mode: pvMode, sizeMode: pvSize, previewOptions: draftOpts, expanded: ui.mapExpanded, demo })}
     </div>
 
     <div class="gh-map-pv-caption">
       <span>${pvMode === "esp32"
-        ? `Simulação 3,5″ (480×320) · ${escapeHubHtml(selectedItem.espFit)}`
+        ? (boardSupported ? `Na placa ocupa ${boardSize.w}×${boardSize.h} da grade 4×3` : "Sem versão para a placa")
         : `Ocupa ${cellsUsed} de 72 células (${screenPct}% da tela 12×6)`}</span>
       <span>${pvMode === "focus" ? (ui.mapExpanded === false ? "Notch compacto" : "Notch aberto") : (pvMode === "grid" ? "12 colunas × 6 linhas" : "Visor compacto")}</span>
     </div>
@@ -1743,8 +1910,8 @@ export function renderWidgetMapPreviewCardInnerHtml(
     ` : ""}
     </details>` : ""}
 
-    <button type="button" class="gh-btn is-mint gh-map-add-cta" data-gh-map-add="${escapeHubHtml(selectedItem.type)}" data-gh-map-add-w="${effW}" data-gh-map-add-h="${effH}">
-      ${activePageName ? `+ Adicionar em "${escapeHubHtml(activePageName)}" (${effW}×${effH})` : `+ Adicionar na página ativa (${effW}×${effH})`}
+    <button type="button" class="gh-btn is-mint gh-map-add-cta" data-gh-map-add="${escapeHubHtml(selectedItem.type)}" data-gh-map-add-w="${effW}" data-gh-map-add-h="${effH}" ${onBoard && (!boardSupported || !boardConnected) ? "disabled" : ""}>
+      ${addLabel}
     </button>
   `;
 }

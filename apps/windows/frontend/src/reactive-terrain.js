@@ -19,23 +19,14 @@ const cloudSprites = [
   { left: 0, top: 0, width: 512, height: 165 },
 ];
 const palettes = {
-  sanctuary: {
-    texture: new URL("./assets/sanctuary-stone.jpg", import.meta.url).href,
+  lagoon: {
+    texture: cloudTexture,
     rocks: ["#30494b", "#3c5657", "#4c6560", "#425d60", "#566c68"],
     accent: "#8293659c", facet: "#a7b49c58", shadedRock: "#071e2a62",
     depth: "#176c7045", outerRim: "#66c6ba0c", innerRim: "#74cfc525", wall: "#162d35",
     light: "#c3f3ff", glow: "#58cbe477", transparentGlow: "#50c8e000", core: "#bff6fc",
     wash: ["#89a89321", "#183d451b", "#061e2c70"],
     fallback: ["#4d6967", "#2a4348", "#203943"], stroke: "#72958b42",
-  },
-  cloister: {
-    texture: new URL("./assets/cloister-stone.jpg", import.meta.url).href,
-    rocks: ["#3a343b", "#51464a", "#524b53", "#65535a", "#726263"],
-    accent: "#984853a0", facet: "#d0b6a761", shadedRock: "#1c101969",
-    depth: "#140b17a5", outerRim: "#100c1624", innerRim: "#5c354848", wall: "#1e151f",
-    light: "#ffe1af", glow: "#d5935785", transparentGlow: "#b44a3600", core: "#ffdeb0",
-    wash: ["#ac795c25", "#4f24393a", "#1b102779"],
-    fallback: ["#56505a", "#413744", "#2b2232"], stroke: "#94597161",
   },
   "polar-village": {
     texture: new URL("./assets/virada-calcada.jpg", import.meta.url).href,
@@ -47,7 +38,7 @@ const palettes = {
     fallback: ["#8a7259", "#6b5749", "#4c4039"], stroke: "#e8bd9166",
   },
 };
-/** @typedef {typeof palettes.sanctuary} TerrainPalette */
+/** @typedef {typeof palettes.lagoon} TerrainPalette */
 
 /** @param {Point} a @param {Point} b @param {Point} c */
 const turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -130,13 +121,7 @@ function drawLantern(ctx, point, opacity, palette) {
   ctx.fillStyle = glow;
   ctx.fillRect(x - 15, y - 18, 30, 30);
   ctx.fillStyle = palette.core;
-  if (palette === palettes.cloister) {
-    ctx.beginPath();
-    ctx.ellipse(x, y - 3, 1.5, 2.5, .2, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.fillRect(x - 1.5, y - 5, 3, 4);
-  }
+  ctx.fillRect(x - 1.5, y - 5, 3, 4);
   ctx.restore();
 }
 
@@ -470,7 +455,7 @@ export function createReactiveTerrain(canvas, art = canvas) {
   let activeTheme = null;
   /** @type {ReturnType<typeof projectLagoonCoast> | null} */
   let shore = null;
-  let palette = palettes.sanctuary;
+  let palette = palettes.lagoon;
 
   /** @param {string} url */
   function loadTexture(url) {

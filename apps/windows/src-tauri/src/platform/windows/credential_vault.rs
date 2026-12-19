@@ -328,7 +328,7 @@ pub(crate) fn save_lan_tls_pkcs8_b64(pkcs8_b64: &str) -> Result<(), &'static str
 }
 
 #[cfg(windows)]
-struct ClipboardGuard(bool);
+pub(crate) struct ClipboardGuard(pub(crate) bool);
 
 #[cfg(windows)]
 impl Drop for ClipboardGuard {
@@ -345,7 +345,7 @@ impl Drop for ClipboardGuard {
 
 /// Copia bytes brutos em memória global móvel para um formato específico do Clipboard Win32.
 #[cfg(windows)]
-fn set_clipboard_raw_bytes(format_id: u32, payload: &[u8]) -> Result<(), &'static str> {
+pub(crate) fn set_clipboard_raw_bytes(format_id: u32, payload: &[u8]) -> Result<(), &'static str> {
     use windows::Win32::Foundation::{GlobalFree, HGLOBAL};
     // SAFETY: aloca bloco `GMEM_MOVEABLE` exatamente do tamanho de `payload` e transfere posse ao sistema em `SetClipboardData`.
     unsafe {

@@ -10,18 +10,22 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 namespace {
 constexpr const char *kTag = "tokibi_usb";
 constexpr char kMagic[] = "TKB1";
 constexpr size_t kHeaderSize = 19;
-constexpr size_t kMaxPayload = 4096;
+constexpr size_t kMaxPayload = 8192;
+/// Pacote 0x08: identificador da capa (4 bytes) seguido dos pixels RGB565.
+constexpr uint32_t kCoverBytes = 4 + kDockCoverEdge * kDockCoverEdge * 2;
 constexpr uint32_t kFullFrameBytes = 480 * 320 * 2;
 constexpr int64_t kTimeoutUs = 800000;
 
@@ -33,7 +37,7 @@ struct Receiver {
     size_t payload_used;
     uint32_t payload_size;
     uint32_t discard; ///< Bytes restantes de um pacote legado RGB565 ignorado.
-    uint8_t kind;     ///< Tipo do pacote em montagem: 3 estado, 4 pedido, 5 encerramento.
+    uint8_t kind;     ///< Tipo do pacote em montagem: 3 estado, 4 pedido, 5 encerramento, 8 capa.
     uint32_t sequence;
     uint32_t accepted;
     uint32_t rejected;
@@ -42,6 +46,11 @@ struct Receiver {
 };
 
 Receiver receiver{};
+uint8_t *cover_incoming{};  ///< Capa em recepção (PSRAM); só a tarefa USB usa.
+uint8_t *cover_ready{};     ///< Última capa conferida, protegida por `cover_lock`.
+SemaphoreHandle_t cover_lock{};
+uint32_t cover_ready_id{};
+std::atomic<uint32_t> cover_ready_version{0};
 QueueHandle_t inbox;
 QueueHandle_t perm_inbox;
 QueueHandle_t agents_inbox;
@@ -306,11 +315,165 @@ bool publish_pet(const cJSON *root)
     return true;
 }
 
+/// Lê um inteiro dentro de uma faixa fechada.
+/// @param[in] object Objeto JSON emprestado.
+/// @param[in] name Nome literal do campo.
+/// @param[in] min Menor valor aceito.
+/// @param[in] max Maior valor aceito.
+/// @param[out] value Preenchido no sucesso.
+bool ranged_int(const cJSON *object, const char *name, int min, int max, int &value)
+{
+    const auto *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    if (!cJSON_IsNumber(item) || item->valuedouble < min || item->valuedouble > max) return false;
+    value = item->valueint;
+    return true;
+}
+
+/// Troca "*C" por "°C": a fonte não tem acentos, mas tem o grau. Só usar em blocos de clima.
+/// @param[in,out] value Texto do cartão, ajustado no próprio lugar quando couber.
+template <size_t N>
+void degree_sign(char (&value)[N])
+{
+    char *mark = std::strstr(value, "*C");
+    if (!mark || std::strlen(value) + 1 >= N) return;
+    std::memmove(mark + 2, mark + 1, std::strlen(mark + 1) + 1);
+    mark[0] = '\xC2';
+    mark[1] = '\xB0';
+}
+
+/// Copia um texto com acentos para as fontes da placa: mantém ASCII e Latin-1 em UTF-8.
+/// @param[in] source Texto UTF-8 emprestado, ou nulo.
+/// @param[out] dest Buffer fixo do chamador, terminado em NUL; vazio quando não há texto.
+template <size_t Capacity>
+void copy_latin(const char *source, char (&dest)[Capacity])
+{
+    const auto *p = reinterpret_cast<const uint8_t *>(source);
+    size_t written = 0;
+    // Nunca corta um caractere de dois bytes ao meio.
+    while (p && *p && written + 1 < Capacity) {
+        const auto c = *p++;
+        if (c < 0x80) {
+            dest[written++] = c < 32 ? ' ' : static_cast<char>(c);
+        } else if ((c == 0xC2 || c == 0xC3) && (*p & 0xC0) == 0x80 && !(c == 0xC2 && *p < 0xA0)) {
+            if (written + 2 >= Capacity) break;
+            dest[written++] = static_cast<char>(c);
+            dest[written++] = static_cast<char>(*p++);
+        } else if (c >= 0xC0) {
+            dest[written++] = '?';
+        }
+    }
+    dest[written] = '\0';
+}
+
+/// Mesma cópia, a partir de um campo do objeto JSON.
+template <size_t Capacity>
+void copy_latin(const cJSON *object, const char *name, char (&dest)[Capacity])
+{
+    copy_latin(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, name)), dest);
+}
+
+/// Lê as linhas de lista (`x`) e o histórico (`n`) de um cartão.
+void read_series(const cJSON *item, DockBoardCard &card)
+{
+    const cJSON *entry = nullptr;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(item, "x"))
+    {
+        if (card.row_count >= sizeof(card.rows) / sizeof(card.rows[0])) break;
+        const auto *label = cJSON_GetStringValue(cJSON_GetArrayItem(entry, 0));
+        const auto *value = cJSON_GetArrayItem(entry, 1);
+        const auto *text = cJSON_GetStringValue(cJSON_GetArrayItem(entry, 2));
+        if (!label || !text || !cJSON_IsNumber(value)) continue;
+        DockRow &row = card.rows[card.row_count++];
+        copy_latin(label, row.label);
+        copy_latin(text, row.text);
+        const double number = value->valuedouble;
+        row.value = static_cast<int16_t>(number < -999 ? -999 : (number > 999 ? 999 : number));
+        const auto *flags = cJSON_GetArrayItem(entry, 3);
+        row.flags = cJSON_IsNumber(flags) && flags->valuedouble >= 0 && flags->valuedouble <= 7
+            ? static_cast<uint8_t>(flags->valuedouble) : 0;
+    }
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(item, "n"))
+    {
+        if (card.sample_count >= sizeof(card.samples) || !cJSON_IsNumber(entry)) break;
+        const double number = entry->valuedouble;
+        card.samples[card.sample_count++] = static_cast<uint8_t>(number < 0 ? 0 : (number > 100 ? 100 : number));
+    }
+}
+
+/// Lê o layout próprio da placa ("board"). Blocos fora da grade são descartados um a um.
+/// @param[in] root Objeto JSON do resumo.
+/// @param[out] snapshot Recebe os blocos válidos; fica com zero quando o campo não veio.
+void read_board(const cJSON *root, DockSnapshot &snapshot)
+{
+    const auto *board = cJSON_GetObjectItemCaseSensitive(root, "board");
+    if (!cJSON_IsArray(board)) return;
+    int number = 0;
+    if (ranged_int(root, "pageIndex", 0, 63, number)) snapshot.page_index = static_cast<uint8_t>(number);
+    if (ranged_int(root, "pageCount", 0, 64, number)) snapshot.page_count = static_cast<uint8_t>(number);
+    snapshot.has_board = true;
+    const cJSON *item = nullptr;
+    // Cada bloco precisa caber na grade 4×3 e dizer a família do cartão.
+    cJSON_ArrayForEach(item, board)
+    {
+        if (snapshot.board_count >= sizeof(snapshot.board) / sizeof(snapshot.board[0])) break;
+        DockBoardCard &card = snapshot.board[snapshot.board_count];
+        int col = 0, row = 0, w = 0, h = 0, share = -1, number = 0;
+        if (!cJSON_IsObject(item) || !ranged_int(item, "c", 0, 3, col) || !ranged_int(item, "r", 0, 2, row) ||
+            !ranged_int(item, "w", 1, 4, w) || !ranged_int(item, "h", 1, 3, h) || col + w > 4 || row + h > 3 ||
+            !copy_text(item, "k", card.kind)) continue;
+        card.col = static_cast<uint8_t>(col);
+        card.row = static_cast<uint8_t>(row);
+        card.w = static_cast<uint8_t>(w);
+        card.h = static_cast<uint8_t>(h);
+        card.percent = ranged_int(item, "p", 0, 100, share) ? static_cast<int8_t>(share) : -1;
+        card.live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "a"));
+        card.muted = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "u"));
+        copy_latin(item, "t", card.icon);
+        copy_latin(item, "l", card.label);
+        copy_latin(item, "v", card.value);
+        copy_latin(item, "s", card.sub);
+        copy_latin(item, "e", card.extra);
+        // Cor de destaque "#RRGGBB"; qualquer outra coisa mantém a cor da família.
+        const auto *accent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "z"));
+        card.accent = 0;
+        if (accent && std::strlen(accent) == 7 && accent[0] == '#') {
+            char *end = nullptr;
+            const unsigned long color = std::strtoul(accent + 1, &end, 16);
+            if (end && *end == 0) card.accent = static_cast<uint32_t>(color);
+        }
+        const auto *art = cJSON_GetObjectItemCaseSensitive(item, "g");
+        card.art = cJSON_IsNumber(art) && art->valuedouble >= 1 && art->valuedouble <= 4294967295.0
+            ? static_cast<uint32_t>(art->valuedouble) : 0;
+        card.pos = ranged_int(item, "o", 0, 86400, number) ? static_cast<uint32_t>(number) : 0;
+        card.dur = ranged_int(item, "d", 0, 86400, number) ? static_cast<uint32_t>(number) : 0;
+        read_series(item, card);
+        ++snapshot.board_count;
+    }
+}
+
+/// Publica a capa conferida para a tela.
+bool publish_cover(Receiver &rx)
+{
+    if (!cover_incoming || !cover_ready || !cover_lock ||
+        esp_rom_crc32_le(0, cover_incoming, rx.payload_size) != le32(rx.header + 15)) {
+        ESP_LOGW(kTag, "event=cover_rejected reason=%s", cover_ready && cover_lock ? "crc" : "no_memory");
+        return false;
+    }
+    xSemaphoreTake(cover_lock, portMAX_DELAY);
+    std::memcpy(cover_ready, cover_incoming, rx.payload_size);
+    cover_ready_id = le32(cover_ready);
+    cover_ready_version.fetch_add(1);
+    xSemaphoreGive(cover_lock);
+    ESP_LOGI(kTag, "event=cover_ready id=%u", unsigned(cover_ready_id));
+    return true;
+}
+
 /// Valida o payload inteiro e publica um resumo somente quando todos os campos passam.
 /// @param[in,out] rx Leitor com cabeçalho e payload completos. Atualiza a sequência.
 /// @return Verdadeiro quando o snapshot foi publicado.
 bool publish(Receiver &rx)
 {
+    if (rx.kind == 8) return publish_cover(rx);
     if (esp_rom_crc32_le(0, rx.payload, rx.payload_size) != le32(rx.header + 15) ||
         !bounded_json(rx.payload, rx.payload_size)) return false;
     rx.payload[rx.payload_size] = 0;
@@ -321,9 +484,11 @@ bool publish(Receiver &rx)
     if (rx.kind == 5) return clear_permission(root.get());
     if (rx.kind == 6) return publish_agents(root.get());
     if (rx.kind == 7) return publish_pet(root.get());
-    DockSnapshot snapshot{};
+    // Fora da pilha: o resumo com o layout da placa passa de 1 KB e só a tarefa USB o monta.
+    static DockSnapshot snapshot;
+    std::memset(&snapshot, 0, sizeof(snapshot));  // sem temporário de vários KB na pilha
     if (!cJSON_IsObject(root.get()) ||
-        !copy_text(root.get(), "pageName", snapshot.page) ||
+        !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(root.get(), "pageName")) ||
         !percent(root.get(), "cpuPercent", snapshot.cpu) ||
         !percent(root.get(), "memoryUsedPercent", snapshot.memory)) return false;
     const auto *clock = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root.get(), "clock"));
@@ -338,6 +503,15 @@ bool publish(Receiver &rx)
         if (!cJSON_IsObject(widget) || !copy_text(widget, "label", snapshot.cards[i].label) ||
             !copy_text(widget, "value", snapshot.cards[i].value)) return false;
     }
+    copy_latin(root.get(), "pageName", snapshot.page);
+    // O resumo é reaproveitado entre leituras: sem o campo, o ícone da página anterior não pode ficar.
+    snapshot.page_icon[0] = '\0';
+    copy_text(root.get(), "pageIcon", snapshot.page_icon);
+    // Os cartões simples também mostram o grau na temperatura.
+    for (int i = 0; i < count; ++i) {
+        if (std::strcmp(snapshot.cards[i].label, "CLIMA") == 0) degree_sign(snapshot.cards[i].value);
+    }
+    read_board(root.get(), snapshot);
     snapshot.sequence = ++rx.sequence;
     snapshot.received_us = esp_timer_get_time();
     snapshot.outfit = rx.header[9];
@@ -370,6 +544,15 @@ void consume(Receiver &rx, uint8_t byte)
                 ++rx.legacy;
                 return;
             }
+            if (type == 8 && size == kCoverBytes && cover_incoming) {
+                rx.kind = type;
+                rx.payload_size = size;
+                return;
+            }
+            if (type == 8) {
+                ESP_LOGW(kTag, "event=cover_rejected reason=%s size=%u", cover_incoming ? "size" : "no_memory",
+                         unsigned(size));
+            }
             if ((type == 3 || type == 4 || type == 5 || type == 6 || type == 7) && size && size <= kMaxPayload &&
                 rx.header[9] <= 3 && rx.header[10] <= 5) {
                 rx.kind = type;
@@ -381,7 +564,8 @@ void consume(Receiver &rx, uint8_t byte)
         reset_frame(rx);
         return;
     }
-    rx.payload[rx.payload_used++] = byte;
+    if (rx.kind == 8) cover_incoming[rx.payload_used++] = byte;
+    else rx.payload[rx.payload_used++] = byte;
     if (rx.payload_used == rx.payload_size) {
         if (publish(rx)) ++rx.accepted;
         else ++rx.rejected;
@@ -438,6 +622,15 @@ void start_dock_receiver()
     perm_inbox = xQueueCreate(1, sizeof(PermState));
     agents_inbox = xQueueCreate(1, sizeof(AgentsState));
     pet_inbox = xQueueCreate(1, sizeof(PetState));
+    // A capa fica na PSRAM; sem memória, os cartões de mídia seguem sem imagem.
+    cover_incoming = static_cast<uint8_t *>(heap_caps_malloc(kCoverBytes, MALLOC_CAP_SPIRAM));
+    cover_ready = static_cast<uint8_t *>(heap_caps_malloc(kCoverBytes, MALLOC_CAP_SPIRAM));
+    cover_lock = xSemaphoreCreateMutex();
+    if (!cover_ready || !cover_lock) {
+        heap_caps_free(cover_incoming);
+        cover_incoming = nullptr;
+        ESP_LOGW(kTag, "event=cover_unavailable reason=no_memory");
+    }
     if (inbox && perm_inbox && agents_inbox && pet_inbox && xTaskCreatePinnedToCore(receive_task, "dock_usb", 8192, nullptr, 3, nullptr, 0)
                     == pdPASS) return;
     if (inbox) vQueueDelete(inbox);
@@ -463,6 +656,18 @@ DockReceiverState dock_receiver_state()
 bool latest_dock_snapshot(DockSnapshot &snapshot)
 {
     return inbox && xQueuePeek(inbox, &snapshot, 0) == pdPASS;
+}
+
+/// Copia a capa nova, se houver, sem esperar a recepção em andamento.
+bool latest_dock_cover(uint32_t &version, uint32_t &id, uint16_t *pixels)
+{
+    if (!cover_lock || cover_ready_version.load() == version || !pixels) return false;
+    if (xSemaphoreTake(cover_lock, 0) != pdTRUE) return false;
+    version = cover_ready_version.load();
+    id = cover_ready_id;
+    std::memcpy(pixels, cover_ready + 4, kCoverBytes - 4);
+    xSemaphoreGive(cover_lock);
+    return true;
 }
 
 /// Consulta a fila de pedidos sem bloquear.
@@ -514,14 +719,15 @@ bool dock_send_permission_answer(uint64_t id, bool allow)
     return usb_serial_jtag_write_bytes(packet, total, pdMS_TO_TICKS(100)) == total;
 }
 
-/// Monta e envia um pacote TKB1 tipo 0x11 (placa -> PC) com o JSON dado.
+/// Monta e envia um pacote TKB1 (placa -> PC) com o JSON dado.
+/// @param[in] type 0x11 para o pet, 0x12 para toques nos cartões.
 /// @param[in] wait Quanto esperar o driver USB; 0 não bloqueia (usado no `hello`, que vai mesmo sem PC ligado).
-static bool send_pet_payload(const char *payload, int length, TickType_t wait)
+static bool send_packet(uint8_t type, const char *payload, int length, TickType_t wait)
 {
     if (state.load() != DockReceiverState::Ready || length <= 0 || length > 120) return false;
     uint8_t packet[kHeaderSize + 120];
     std::memcpy(packet, kMagic, 4);
-    packet[4] = 0x11;
+    packet[4] = type;
     packet[5] = 480 & 0xff, packet[6] = 480 >> 8;
     packet[7] = 320 & 0xff, packet[8] = 320 >> 8;
     packet[9] = 0, packet[10] = 0;
@@ -534,6 +740,17 @@ static bool send_pet_payload(const char *payload, int length, TickType_t wait)
     std::memcpy(packet + kHeaderSize, payload, size);
     const int total = static_cast<int>(kHeaderSize + size);
     return usb_serial_jtag_write_bytes(packet, total, wait) == total;
+}
+
+/// Pacote do pet (0x11).
+static bool send_pet_payload(const char *payload, int length, TickType_t wait)
+{
+    return send_packet(0x11, payload, length, wait);
+}
+
+bool dock_send_board_action(const char *json)
+{
+    return json && send_packet(0x12, json, static_cast<int>(std::strlen(json)), pdMS_TO_TICKS(50));
 }
 
 /// Envia ao PC um toque no pet (ou o fim do Brincar). O PC é quem decide o resultado e devolve o estado novo (pacote 0x07).

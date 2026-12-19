@@ -167,7 +167,7 @@
 }
 [data-format="obsidiana"] .taskbar-preview-dock { grid-column: 1; justify-self: start; }
 [data-format="obsidiana"] .taskbar-preview-tray { grid-column: 2; }
-[data-format="enseada"] > .taskbar-preview { --bar-radius: calc(18 * var(--bar-unit)); }
+:is([data-format="enseada"], [data-format="mosaico"]) > .taskbar-preview { --bar-radius: calc(18 * var(--bar-unit)); }
 [data-format="prisma"] > .taskbar-preview { --bar-radius: calc(6 * var(--bar-unit)); }
 [data-format="prisma"] .taskbar-preview-dock { gap: calc(10 * var(--bar-unit)); padding: 0; }
 [data-format="prisma"] .taskbar-preview-apps, [data-format="prisma"] .taskbar-preview-add {
@@ -179,14 +179,14 @@
 [data-format="prisma"] .taskbar-preview-widgets { padding: 0; border: 0; }
 
 :is(
-  [data-format="enseada"] :is(.taskbar-preview-dock, .taskbar-preview-tray),
+  :is([data-format="enseada"], [data-format="mosaico"]) :is(.taskbar-preview-dock, .taskbar-preview-tray),
   [data-format="obsidiana"] > .taskbar-preview,
   [data-format="prisma"] :is(.taskbar-preview-apps, .taskbar-preview-add, .taskbar-preview-tray)
 ) {
   isolation: isolate;
 }
 :is(
-  [data-format="enseada"] :is(.taskbar-preview-dock, .taskbar-preview-tray),
+  :is([data-format="enseada"], [data-format="mosaico"]) :is(.taskbar-preview-dock, .taskbar-preview-tray),
   [data-format="obsidiana"] > .taskbar-preview,
   [data-format="prisma"] :is(.taskbar-preview-apps, .taskbar-preview-add, .taskbar-preview-tray)
 )::before {
@@ -211,7 +211,7 @@
   --presents: url("../assets/taskbar/christmas-tray-presents.png");
 }
 :is(
-  [data-style="natal"][data-format="enseada"] .taskbar-preview-dock,
+  [data-style="natal"]:is([data-format="enseada"], [data-format="mosaico"]) .taskbar-preview-dock,
   [data-style="natal"][data-format="obsidiana"] > .taskbar-preview,
   [data-style="natal"][data-format="prisma"] .taskbar-preview-apps,
   [data-style="natal"]:not([data-format="obsidiana"]) .taskbar-preview-tray
@@ -247,4 +247,117 @@
 }
 @container (max-width: 330px) {
   .taskbar-scene-preview > .taskbar-preview { --bar-unit: .46px; }
+}
+
+/* Mosaico: barra contínua como a Obsidiana, com um bloco claro por ícone e os widgets em blocos escuros. */
+[data-style="dark"] > .taskbar-preview {
+}
+[data-style="glass"] > .taskbar-preview {
+}
+[data-style="natal"] > .taskbar-preview {
+}
+[data-format="mosaico"] .taskbar-preview-apps { gap: calc(6 * var(--bar-unit)); }
+[data-format="mosaico"] .taskbar-preview-slot,
+[data-format="mosaico"] .taskbar-preview-add {
+  width: calc(var(--bar-slot) - 6 * var(--bar-unit));
+  height: calc(var(--bar-slot) - 6 * var(--bar-unit));
+  border: 1px solid var(--tile-edge);
+  border-radius: calc(10 * var(--bar-unit));
+  background: var(--tile-fill);
+  box-shadow: 0 1px 3px #0000005c, inset 0 1px #ffffff55;
+  color: var(--tile-ink);
+}
+[data-format="mosaico"] .taskbar-preview-slot > svg {
+  width: calc(20 * var(--bar-unit));
+  height: calc(20 * var(--bar-unit));
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+[data-format="mosaico"] .taskbar-preview-brand::after { bottom: calc(-6 * var(--bar-unit)); }
+[data-format="mosaico"] .taskbar-preview-widgets { gap: calc(6 * var(--bar-unit)); padding: 0; border: 0; }
+[data-format="mosaico"] .taskbar-preview-widget {
+  min-height: calc(var(--bar-slot) - 6 * var(--bar-unit));
+  border-color: #ffffff1f;
+  border-radius: calc(10 * var(--bar-unit));
+  background: #1b1d22;
+  box-shadow: 0 1px 3px #0000005c;
+}
+
+/* Mosaico claro: a barra inteira é vidro fosco claro; os blocos de ícone são brancos e os widgets e a bandeja ficam em blocos escuros. */
+[data-format="mosaico"][data-style="dark"] > .taskbar-preview {
+  --chrome: linear-gradient(180deg, #f4eee3f0, #e3dacaf2);
+  --chrome-edge: #ffffffc4;
+  --sheen: inset 0 1px #fffffff0, inset 0 -1px #5a4b3a24;
+}
+[data-format="mosaico"][data-style="glass"] > .taskbar-preview {
+  --chrome: linear-gradient(180deg, #eef4faeb, #d8e3efe6);
+  --chrome-edge: #ffffffb8;
+  --sheen: inset 0 1px #fffffff0, inset 0 -1px #2a3f5a22;
+}
+[data-format="mosaico"][data-style="natal"] > .taskbar-preview {
+  --chrome: linear-gradient(180deg, #f9f1deee, #e8dbbff0);
+  --chrome-edge: #fff4d6c8;
+  --sheen: inset 0 1px #fffbecf0, inset 0 -1px #6b4f2426;
+}
+[data-format="mosaico"] > .taskbar-preview {
+  --signal: #3f87e6;
+  --widget-fill: #1b1d22;
+  --widget-edge: #ffffff1f;
+}
+[data-format="mosaico"] .taskbar-preview-slot,
+[data-format="mosaico"] .taskbar-preview-add {
+  border: 1px solid var(--tile-edge);
+  background: var(--tile-fill);
+  box-shadow: 0 1px 3px #3b2f2438, 0 0 0 1px #3b2f2410;
+  color: var(--tile-ink);
+}
+[data-format="mosaico"] .taskbar-preview-slot > svg {
+  width: calc(22 * var(--bar-unit));
+  height: calc(22 * var(--bar-unit));
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-format="mosaico"] [data-taskbar-action="apps"] { color: #2f7be5; }
+[data-format="mosaico"] [data-taskbar-action="files"] { color: #e5a220; }
+[data-format="mosaico"] [data-taskbar-action="browser"] { color: #1f8fd6; }
+[data-format="mosaico"] [data-taskbar-action="music"].taskbar-preview-slot { color: #d6457a; }
+[data-format="mosaico"] .taskbar-preview-add { color: var(--tile-ink); }
+[data-format="mosaico"] .taskbar-preview-brand::after { background: var(--signal); }
+[data-format="mosaico"] .taskbar-preview-widgets { border-inline-start: 0; }
+[data-format="mosaico"] .taskbar-preview-widget { color: #f4f1e9; box-shadow: 0 1px 3px #3b2f2455; }
+/* A moldura da bandeja é escura para os ícones claros do Windows continuarem legíveis. */
+[data-format="mosaico"] .taskbar-preview-tray::before {
+  border-color: #ffffff1f;
+  background: #1b1d22;
+}
+
+/* Tom dos blocos de ícone do Mosaico (preferência do usuário), independente do acabamento da barra. */
+[data-format="mosaico"][data-tile-tone="branco"] > .taskbar-preview,
+[data-format="mosaico"][data-tile-tone="branco"] {
+  --tile-fill: linear-gradient(180deg, #ffffff, #f1ede5);
+  --tile-edge: #ffffffd9;
+  --tile-ink: #2a2622;
+}
+[data-format="mosaico"][data-tile-tone="claro"] > .taskbar-preview,
+[data-format="mosaico"][data-tile-tone="claro"] {
+  --tile-fill: linear-gradient(180deg, #dfe4ea, #c3cbd6);
+  --tile-edge: #ffffffa0;
+  --tile-ink: #2a2622;
+}
+[data-format="mosaico"][data-tile-tone="azulado"] > .taskbar-preview,
+[data-format="mosaico"][data-tile-tone="azulado"] {
+  --tile-fill: linear-gradient(180deg, #b7c2d1, #97a5b8);
+  --tile-edge: #ffffff80;
+  --tile-ink: #1c2633;
+}
+[data-format="mosaico"][data-tile-tone="grafite"] > .taskbar-preview,
+[data-format="mosaico"][data-tile-tone="grafite"] {
+  --tile-fill: linear-gradient(180deg, #4a505a, #343942);
+  --tile-edge: #ffffff26;
+  --tile-ink: #f3f1ec;
 }

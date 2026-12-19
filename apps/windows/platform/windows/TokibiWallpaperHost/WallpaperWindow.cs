@@ -38,6 +38,8 @@ internal sealed class WallpaperWindow : Form
     private DateTime gpuFailureWindowStart;
     private int gpuFailureCount;
     private bool gpuRecovering;
+    private DateTime unresponsiveWindowStart;
+    private int unresponsiveCount;
     private (string Phase, WallpaperDiagnostics? Diagnostics)? lastPlaybackReport;
     private bool reducedMotionEnabled;
     private string? monitorId;
@@ -259,28 +261,52 @@ internal sealed class WallpaperWindow : Form
         StartDesktopLayoutFeed();
     }
 
-    /// <summary>Encerra ou recupera o WebView2 conforme a gravidade da falha do subprocesso.</summary>
+    /// <summary>Recupera o WebView2 no próprio host sempre que possível, para não reiniciar o processo e piscar a tela.</summary>
     /// <param name="sender">WebView2 que emitiu a notificação.</param>
     /// <param name="args">Classificação de falha fornecida pelo WebView2.</param>
     private void OnRendererProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs args)
     {
         if (!IsHandleCreated || IsDisposed) return;
-        if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited
-            or CoreWebView2ProcessFailedKind.RenderProcessExited
-            or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
-            or CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
+        switch (args.ProcessFailedKind)
         {
-            BeginInvoke(new Action(() => EndWithError("renderer_unavailable")));
-            return;
-        }
-        if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited)
-        {
-            BeginInvoke(new Action(() => _ = RecoverGpuSurfaceAsync()));
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                // Sem o processo do navegador não há o que recuperar aqui: o Core reinicia o host.
+                BeginInvoke(new Action(() => EndWithError("renderer_unavailable")));
+                break;
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+            case CoreWebView2ProcessFailedKind.FrameRenderProcessExited:
+                // A página caiu de verdade: recarrega só a cena, sem derrubar o host e a camada do desktop.
+                BeginInvoke(new Action(() => _ = RecoverRendererAsync(reload: true)));
+                break;
+            case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
+                // Lentidão por carga alta (jogo, compilação) não é queda: o WebView2 volta sozinho.
+                // Só desiste se a página continuar travada em eventos seguidos.
+                BeginInvoke(new Action(OnRendererUnresponsive));
+                break;
+            case CoreWebView2ProcessFailedKind.GpuProcessExited:
+                // O Chromium recria o processo de GPU sozinho; recarregar a página só entra se ela não responder.
+                BeginInvoke(new Action(() => _ = RecoverRendererAsync(reload: false)));
+                break;
         }
     }
 
-    /// <summary>Recarrega a cena e restaura a superfície layered após queda transitória do processo de GPU.</summary>
-    private async Task RecoverGpuSurfaceAsync()
+    /// <summary>Tolera travadas curtas do renderizador e encerra só quando elas se repetem sem trégua.</summary>
+    private void OnRendererUnresponsive()
+    {
+        if (!isStarted || IsDisposed) return;
+        var now = DateTime.UtcNow;
+        if ((now - unresponsiveWindowStart).TotalSeconds > 90)
+        {
+            unresponsiveWindowStart = now;
+            unresponsiveCount = 0;
+        }
+        if (++unresponsiveCount >= 4)
+            EndWithError("renderer_unavailable");
+    }
+
+    /// <summary>Restaura a superfície do wallpaper após queda de subprocesso do WebView2, recarregando a cena só se preciso.</summary>
+    /// <param name="reload">Quando verdadeiro, recarrega a página de imediato; quando falso, tenta antes só recompor e reenviar o estado.</param>
+    private async Task RecoverRendererAsync(bool reload)
     {
         if (!isStarted || IsDisposed || !IsHandleCreated || gpuRecovering) return;
         var now = DateTime.UtcNow;
@@ -303,6 +329,13 @@ internal sealed class WallpaperWindow : Form
             if (!isStarted || IsDisposed || !IsHandleCreated || browser.CoreWebView2 is not { } web) return;
             EnsureBrowserSurface(forceRepaint: true);
 
+            // Recuperação suave: a página continua viva, então basta reenviar o estado e conferir que ela responde.
+            if (!reload && await TryApplyStateAsync(web, TimeSpan.FromSeconds(3)))
+            {
+                EnsureBrowserSurface(forceRepaint: true);
+                return;
+            }
+
             var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
             {
@@ -324,31 +357,13 @@ internal sealed class WallpaperWindow : Form
                 web.NavigationCompleted -= OnNavigationCompleted;
             }
 
-            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnStateApplied(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+            if (!await TryApplyStateAsync(web, TimeSpan.FromSeconds(5)))
             {
-                if (args.WebMessageAsJson == "\"tokibi-state-applied-v1\"") rendered.TrySetResult();
+                EndWithError("renderer_unavailable");
+                return;
             }
-            web.WebMessageReceived += OnStateApplied;
-            try
-            {
-                qhdArtwork = null;
-                PublishArtworkQuality();
-                await PostStateAsync(
-                    themeId: activeTheme,
-                    intensity: activeIntensity,
-                    clearance: activeClearance,
-                    paused: animationPaused,
-                    reducedMotion: reducedMotionEnabled,
-                    groupTitles: activeGroupTitles);
-                await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                EnsureBrowserSurface(forceRepaint: true);
-                StartDesktopLayoutFeed();
-            }
-            finally
-            {
-                web.WebMessageReceived -= OnStateApplied;
-            }
+            EnsureBrowserSurface(forceRepaint: true);
+            StartDesktopLayoutFeed();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
         {
@@ -358,6 +373,42 @@ internal sealed class WallpaperWindow : Form
         {
             gpuRecovering = false;
             commandGate.Release();
+        }
+    }
+
+    /// <summary>Reenvia o estado atual à página e espera a confirmação de que ela o aplicou.</summary>
+    /// <param name="web">WebView2 que hospeda a cena.</param>
+    /// <param name="timeout">Tempo máximo de espera pela confirmação.</param>
+    /// <returns><c>true</c> se a página confirmou o estado; <c>false</c> se não respondeu a tempo.</returns>
+    private async Task<bool> TryApplyStateAsync(CoreWebView2 web, TimeSpan timeout)
+    {
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnStateApplied(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            if (args.WebMessageAsJson == "\"tokibi-state-applied-v1\"") rendered.TrySetResult();
+        }
+        web.WebMessageReceived += OnStateApplied;
+        try
+        {
+            qhdArtwork = null;
+            PublishArtworkQuality();
+            await PostStateAsync(
+                themeId: activeTheme,
+                intensity: activeIntensity,
+                clearance: activeClearance,
+                paused: animationPaused,
+                reducedMotion: reducedMotionEnabled,
+                groupTitles: activeGroupTitles);
+            await rendered.Task.WaitAsync(timeout);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        finally
+        {
+            web.WebMessageReceived -= OnStateApplied;
         }
     }
 
@@ -516,7 +567,7 @@ internal sealed class WallpaperWindow : Form
         WallpaperDiagnostics? diagnostics = null;
         if (TargetScreen is { } screen)
         {
-            var artwork = activeTheme is "lagoon" or "sanctuary" or "cloister" or "polar-village" or "natal-em-sao-paulo"
+            var artwork = activeTheme is "lagoon" or "polar-village" or "natal-em-sao-paulo"
                 ? (qhdArtwork == true ? "qhd" : "standard")
                 : "procedural";
             diagnostics = new(screen.Bounds.Width, screen.Bounds.Height, artwork, animationPaused && !manuallyPaused);
@@ -619,7 +670,7 @@ internal sealed class WallpaperWindow : Form
     /// <summary>Limita a projeção do arraste às cenas com terreno reativo e descarta o arraste ao desativá-la.</summary>
     private void RefreshDragWatch()
     {
-        dragWatch.Enabled = isStarted && activeTheme is ("sanctuary" or "cloister" or "lagoon" or "polar-village" or "natal-em-sao-paulo")
+        dragWatch.Enabled = isStarted && activeTheme is ("lagoon" or "polar-village" or "natal-em-sao-paulo")
             && !animationPaused && !reducedMotionEnabled;
         if (dragWatch.Enabled) return;
         dragTracker.Reset();

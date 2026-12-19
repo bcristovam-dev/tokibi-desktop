@@ -424,7 +424,8 @@ void build_dock()
 /// Aplica um snapshot novo e marca os dados antigos após dois minutos.
 void refresh_dock()
 {
-    DockSnapshot snapshot{};
+    static DockSnapshot snapshot;  // fora da pilha: o layout da placa deixou o resumo maior
+    std::memset(&snapshot, 0, sizeof(snapshot));  // sem temporário de vários KB na pilha
     const bool present = latest_dock_snapshot(snapshot);
     const bool stale = present && esp_timer_get_time() - snapshot.received_us >= kDockStaleUs;
     const uint8_t status = present ? stale ? 4 : 3 : uint8_t(dock_receiver_state());

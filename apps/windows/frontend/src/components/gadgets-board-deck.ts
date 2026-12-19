@@ -1,0 +1,514 @@
+/**
+ * Cartões da placa ESP32-S3 para os widgets do Control Deck e os de leitura que o celular já mostra.
+ * Espelho de `crates/tokibi-core/src/esp32_board_deck.rs`: mudou lá, mude aqui (rótulos, cores e ordem das teclas
+ * e das barras precisam ser idênticos, porque o PC resolve o toque pela posição).
+ */
+import type { GadgetsHubSnapshot, GadgetsWidgetPlacement } from "../state/gadgets-hub.js";
+import type { BoardCard, BoardRow } from "./gadgets-board-screen.js";
+
+const BLUE = "#58A6FF", MINT = "#2EE0B6", AMBER = "#F4A83E", VIOLET = "#B280FF", RED = "#E84A58", GREEN = "#40D67E";
+const MAX_ROWS = 5;
+const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
+const clamp = (value: string, max: number): string => [...value].slice(0, max).join("");
+const percentOf = (used: number, total: number): number =>
+  total > 0 ? Math.max(0, Math.min(100, Math.floor((used * 100) / total))) : 0;
+
+/** Tecla de um cartão de comandos. */
+export interface DeckKey {
+  label: string;
+  on: boolean;
+  color: string;
+}
+
+/** Linha de um cartão de barras: bit 0 = ícone silencia, bit 1 = silenciada, bit 2 = sem toque. */
+export interface DeckLevel {
+  label: string;
+  percent: number;
+  text: string;
+  mutable: boolean;
+  muted: boolean;
+  locked: boolean;
+}
+
+/** Linhas de barra que cabem num cartão com `h` linhas da grade (mesma conta do firmware e do Rust). */
+export function boardLevelCapacity(h: number): number {
+  return h <= 1 ? 1 : h === 2 ? 3 : 5;
+}
+
+/** Colunas e teclas que cabem num cartão (igual a `esp32_key_layout`). */
+function keyCapacity(w: number, h: number): number {
+  if (h <= 1) return [1, 3, 4, 6][Math.max(1, Math.min(4, w)) - 1];
+  return Math.min(Math.max(1, Math.min(4, w)) * h, 8);
+}
+
+const key = (label: string, on: boolean, color: string): DeckKey => ({ label: clamp(label, 14), on, color });
+
+/**
+ * Teclas que aparecem no cartão: as que cabem no tamanho do bloco, com a tecla ligada sempre à vista
+ * (mesma regra de `board_keys_for` no Rust). Devolve `null` quando o tipo não é desse grupo.
+ */
+export function boardDeckKeys(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot): DeckKey[] | null {
+  const keys = allDeckKeys(block, snapshot);
+  if (!keys) return null;
+  const capacity = keyCapacity(block.w, block.h);
+  if (keys.length <= capacity) return keys;
+  const firstOn = Math.max(0, keys.findIndex((k) => k.on));
+  const start = Math.max(0, firstOn + 1 - capacity);
+  return keys.slice(start, start + capacity);
+}
+
+/** Todas as teclas de um widget de comandos, sem corte por tamanho. */
+function allDeckKeys(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot): DeckKey[] | null {
+  const sys = snapshot.system;
+  const audio = sys.audio;
+  const sig = snapshot.liveSignals;
+  const fixed = (list: ReadonlyArray<readonly [string, string]>, color: string): DeckKey[] =>
+    list.map(([, label]) => key(label, false, color));
+  switch (block.type) {
+    case "power-plans": return sys.powerPlans.map((p) => key(p.name, p.active, AMBER));
+    case "audio-profiles": {
+      const current = audio.activeProfileId || "balanced";
+      return [["balanced", "Equilibrado"], ["call_focus", "Chamadas"], ["music_hi", "Música"], ["silent_night", "Noturno"]]
+        .map(([id, label]) => key(label, id === current, BLUE));
+    }
+    case "display-profiles":
+      return fixed([["night", "Noite 25%"], ["reading", "Leitura 50%"], ["work", "Trabalho 80%"], ["bright", "Claro 100%"]], AMBER);
+    case "desktops":
+      return fixed([["prev", "Anterior"], ["next", "Próxima"], ["new", "Nova área"], ["taskview", "Visão geral"]], BLUE);
+    case "window-layouts":
+      return fixed([
+        ["left", "Esq. 50%"], ["right", "Dir. 50%"], ["max", "Maximizar"], ["center", "Centro"],
+        ["top_left", "Sup. esq."], ["top_right", "Sup. dir."],
+      ], MINT);
+    case "presentation":
+      return fixed([
+        ["prev", "Slide ant."], ["next", "Próximo"], ["start", "Iniciar"], ["blank", "Tela escura"], ["end", "Sair"],
+      ], AMBER);
+    case "soundboard":
+      return fixed([
+        ["chime", "Sino"], ["bell", "Chamada"], ["success", "Vitória"], ["alert", "Alerta"], ["fanfare", "Fanfarra"],
+        ["click", "Clique"],
+      ], VIOLET);
+    case "app-console":
+      return fixed([
+        ["palette", "Paleta"], ["save", "Salvar"], ["find", "Buscar"], ["term", "Terminal"], ["prev_tab", "Aba ant."],
+        ["next_tab", "Próx. aba"], ["zoom_out", "Zoom -"], ["zoom_in", "Zoom +"],
+      ], BLUE);
+    case "media-modes":
+      return [
+        key("Aleatório", sig.musicShuffle === true, VIOLET),
+        key("Repetir", !["", "none"].includes(sig.musicRepeat ?? ""), VIOLET),
+        key("Player", false, VIOLET),
+      ];
+    case "media-sleep":
+      return [
+        key("15 min", false, VIOLET), key("30 min", false, VIOLET), key("60 min", false, VIOLET),
+        key("Parar", sig.musicSleepRemainingSec !== null && sig.musicSleepRemainingSec !== undefined, RED),
+      ];
+    case "media-sources":
+      return (sig.mediaSessions ?? []).map((s) => {
+        const info = s as unknown as { appName?: string; label?: string; provider?: string; selected?: boolean; active?: boolean };
+        return key(info.appName || info.label || info.provider || "", info.selected ?? info.active ?? false, VIOLET);
+      });
+    case "media-remote":
+      return [
+        key("Anterior", false, VIOLET),
+        key(sig.musicPlaying ? "Pausar" : "Tocar", sig.musicPlaying, VIOLET),
+        key("Parar", false, VIOLET),
+        key("Próxima", false, VIOLET),
+      ];
+    case "task-runner":
+    case "dev-servers": {
+      const servers = block.type === "dev-servers";
+      return (sys.devTasks ?? []).filter((t) => (t.kind === "server") === servers)
+        .map((t) => key(t.label, t.running, servers ? GREEN : BLUE));
+    }
+    case "panic-mute": {
+      const both = audio.masterMuted && (!audio.micAvailable || audio.micMuted);
+      return [key(both ? "Restaurar som" : "Silenciar tudo", both, RED)];
+    }
+    case "push-to-talk": {
+      const active = audio.pushToTalkActive === true;
+      return [key(active ? "Falando" : "Falar", active, RED)];
+    }
+    case "audio-routing": {
+      const mode = audio.appRoutingMode || "normal";
+      const keys = [key("Normal", mode === "normal", BLUE)];
+      keys.push(...audio.appSessions.slice(0, 7).map((s) =>
+        key(s.appName, mode === "solo" && audio.appRoutingTargetKey === s.sessionKey, BLUE)));
+      return keys;
+    }
+    default: return null;
+  }
+}
+
+const level = (label: string, percent: number, text: string, mutable: boolean, muted: boolean, locked = false): DeckLevel => ({
+  label: clamp(label, 26), percent: Math.max(0, Math.min(100, Math.round(percent))), text, mutable, muted, locked,
+});
+const percentText = (value: number, muted: boolean): string => (muted ? "Mudo" : `${value}%`);
+const minutes = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** Linhas de controle de um widget de barras, ou `null` quando o tipo não é desse grupo. */
+export function boardDeckLevels(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot): DeckLevel[] | null {
+  const sys = snapshot.system;
+  const audio = sys.audio;
+  const sig = snapshot.liveSignals;
+  switch (block.type) {
+    case "audio-mixer":
+    case "app-volume":
+      return audio.appSessions.map((s) => level(s.appName, s.volumePercent, percentText(s.volumePercent, s.muted), true, s.muted));
+    case "audio-outputs":
+    case "audio-inputs":
+      return (block.type === "audio-outputs" ? audio.outputs : audio.inputs)
+        .map((d) => level(d.name, d.volumePercent, percentText(d.volumePercent, d.muted), true, d.muted));
+    case "device-volume": {
+      const wanted = String(block.options?.device ?? "");
+      const picked = audio.outputs.find((d) => wanted !== "" && (d.id === wanted || d.name === wanted))
+        ?? audio.outputs.find((d) => d.isDefault) ?? audio.outputs[0];
+      if (picked) return [level(picked.name, picked.volumePercent, percentText(picked.volumePercent, picked.muted), true, picked.muted)];
+      return [level(
+        audio.defaultOutputName || "Saída padrão", audio.masterVolumePercent,
+        percentText(audio.masterVolumePercent, audio.masterMuted), true, audio.masterMuted,
+      )];
+    }
+    case "microphone":
+      return [level(
+        audio.defaultInputName || "Microfone", audio.micVolumePercent,
+        audio.micInUse && !audio.micMuted ? "Em uso" : percentText(audio.micVolumePercent, audio.micMuted),
+        audio.micAvailable, audio.micMuted, !audio.micAvailable,
+      )];
+    case "brightness":
+      return sys.displays.map((d) => level(
+        d.name, d.brightnessPercent, d.supportsControl ? `${d.brightnessPercent}%` : "Leitura", false, false, !d.supportsControl,
+      ));
+    case "audio-ducking": {
+      const enabled = audio.duckingEnabled === true;
+      const value = audio.duckingLevelPercent ?? 30;
+      return [level("Ducking", value, enabled ? `${value}%` : "Desligado", true, !enabled)];
+    }
+    case "media-seek": {
+      const dur = sig.musicDurSec ?? 0;
+      const pos = Math.min(sig.musicPosSec ?? 0, dur);
+      return [level(
+        sig.musicTitle || "Posição", dur === 0 ? 0 : percentOf(pos, dur),
+        dur === 0 ? "--" : `${minutes(pos)}/${minutes(dur)}`, false, false, !(dur > 0 && sig.musicCanSeek === true),
+      )];
+    }
+    default: return null;
+  }
+}
+
+/** Dias desde 1970-01-01 de uma data do calendário gregoriano (`month` de 1 a 12). */
+function daysFromCivil(year: number, month: number, day: number): number {
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+/** Minutos desde a meia-noite de `"HH:MM"`. */
+function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map((v) => Number.parseInt(v, 10));
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+/** Fase da lua: nome, porcentagem iluminada e idade em dias. */
+function moonPhase(year: number, month: number, day: number): { name: string; lit: number; age: number } {
+  const cycle = 29.530588;
+  const days = daysFromCivil(year, month, day) - daysFromCivil(2000, 1, 6);
+  const age = ((days % cycle) + cycle) % cycle;
+  const lit = (1 - Math.cos((2 * Math.PI * age) / cycle)) / 2;
+  const name = age < 1.85 ? "Lua nova" : age < 5.54 ? "Crescente" : age < 9.23 ? "Quarto cresc."
+    : age < 12.92 ? "Gibosa cresc." : age < 16.61 ? "Lua cheia" : age < 20.3 ? "Gibosa ming."
+    : age < 23.99 ? "Quarto ming." : age < 27.68 ? "Minguante" : "Lua nova";
+  return { name, lit: Math.round(lit * 100), age };
+}
+
+/** Argumentos de `deckBoardCard`. */
+export interface DeckCardInput {
+  block: GadgetsWidgetPlacement;
+  snapshot: GadgetsHubSnapshot;
+  clock: string;
+  today: Date;
+  card: BoardCard;
+  /** Preenche um cartão de métrica (a mesma função usada pelos blocos de CPU, GPU e rede). */
+  metric: (card: BoardCard, metric: string) => void;
+}
+
+const rowOf = (label: string, value: number, text: string, flags = 0): BoardRow =>
+  (flags ? { label, value, text, flags } : { label, value, text });
+
+/** Preenche o cartão de um widget do Control Deck ou de leitura. Devolve `false` quando o tipo não é daqui. */
+export function deckBoardCard(input: DeckCardInput): boolean {
+  const { block, snapshot, clock, today, card } = input;
+  const sys = snapshot.system;
+  const sig = snapshot.liveSignals;
+  const keys = boardDeckKeys(block, snapshot);
+  if (keys) {
+    card.kind = "keys";
+    card.value = keys.length === 0 ? "Nada para mostrar" : "";
+    card.rows = keys.map((k) => rowOf(clamp(k.label, 20), k.on ? 1 : 0, k.color));
+    return true;
+  }
+  const levels = boardDeckLevels(block, snapshot);
+  if (levels) {
+    card.kind = "levels";
+    card.accent = block.type === "microphone" ? RED : block.type === "brightness" ? AMBER
+      : block.type === "media-seek" || block.type === "audio-ducking" ? VIOLET : MINT;
+    card.value = levels.length === 0 ? "Nada para mostrar" : "";
+    card.rows = levels.slice(0, boardLevelCapacity(block.h)).map((l) =>
+      rowOf(clamp(l.label, 24), l.percent, clamp(l.text, 14),
+        (l.mutable ? 1 : 0) | (l.muted ? 2 : 0) | (l.locked ? 4 : 0)));
+    return true;
+  }
+  const year = today.getFullYear();
+  const month = today.getMonth() + 1;
+  const day = today.getDate();
+  switch (block.type) {
+    case "gauge": {
+      const hint = `${block.id} ${block.title} ${block.sub} ${block.options?.metric ?? ""}`.toLowerCase();
+      const metric = hint.includes("gpu") ? "gpu" : hint.includes("ram") || hint.includes("mem") ? "ram"
+        : hint.includes("bat") ? "battery" : "cpu";
+      input.metric(card, metric);
+      card.samples = [];
+      return true;
+    }
+    case "battery":
+    case "batteries":
+    case "chargecare":
+      input.metric(card, "battery");
+      card.sub = sys.batteryPresent ? (sys.batteryCharging ? "Carregando" : "Em bateria") : "Desktop na tomada";
+      return true;
+    case "topprocs":
+    case "processes":
+      card.kind = "list";
+      card.icon = "cpu";
+      card.label = "PROCESSOS";
+      card.value = `CPU ${sys.cpuPercent}%`;
+      card.sub = `Memória ${sys.memoryUsedPercent}%`;
+      card.rows = sys.topProcesses.slice(0, MAX_ROWS).map((p) =>
+        rowOf(clamp(p.name, 26), 0, `${Math.floor(p.cpuPercentTenths / 10)},${p.cpuPercentTenths % 10}%`));
+      card.live = true;
+      return true;
+    case "audio-meter":
+    case "spectrum":
+      card.kind = "chart";
+      card.icon = "eq";
+      card.label = "ÁUDIO";
+      card.value = `L ${sys.audio.leftPeakPercent} · R ${sys.audio.rightPeakPercent}`;
+      card.sub = clamp(sys.audio.defaultOutputName ?? "", 40);
+      card.samples = sys.audio.peakHistory.slice(-24).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+      card.live = true;
+      return true;
+    case "audio-balance":
+      card.kind = "meters";
+      card.label = "BALANÇO";
+      card.value = "Canais L e R";
+      card.rows = [rowOf("L", sys.audio.leftPeakPercent, ""), rowOf("R", sys.audio.rightPeakPercent, "")];
+      return true;
+    case "push": {
+      card.kind = "info";
+      const pushed = snapshot.webhooks[0];
+      if (pushed) {
+        card.label = clamp(`PUSH · ${pushed.key}`.toUpperCase(), 32);
+        card.value = clamp(pushed.unit ? `${pushed.valueDisplay} ${pushed.unit}` : pushed.valueDisplay, 48);
+        card.sub = clamp(pushed.sub, 48);
+      } else {
+        card.label = "VALOR ENVIADO";
+        card.value = "--";
+        card.sub = "Aguardando o envio";
+      }
+      return true;
+    }
+    case "inbox": {
+      const items = snapshot.notifications.slice(0, MAX_ROWS);
+      card.kind = "list";
+      card.icon = "note";
+      card.label = "NOTIFICAÇÕES";
+      const total = snapshot.notifications.length;
+      card.value = total === 0 ? "Nenhuma" : total === 1 ? "1 aviso" : `${Math.min(total, 5)} avisos`;
+      card.rows = items.map((n) => rowOf(clamp(`${n.title} · ${n.text}`, 30), 0, ""));
+      return true;
+    }
+    case "github": {
+      const g = sig.githubSummary;
+      card.kind = "list";
+      card.icon = "library";
+      card.label = "GITHUB";
+      if (!g) {
+        card.value = "Sem dados";
+        return true;
+      }
+      card.value = g.status === "ready" || g.status === "ok" ? `${g.reviewRequestedCount} para revisar`
+        : g.statusNote ? clamp(g.statusNote, 40) : "Sem dados";
+      card.sub = `${g.openPrsCount} PRs abertos · ${g.unreadNotifications} avisos`;
+      card.rows = [...g.reviewRequests, ...g.myPrs].slice(0, MAX_ROWS).map((p) =>
+        rowOf(clamp(`#${p.number} ${p.title}`, 28), 0, clamp(p.ciLabel, 14)));
+      return true;
+    }
+    case "rules":
+      card.kind = "info";
+      card.label = "REGRAS AO VIVO";
+      card.value = String(snapshot.activeRuleIds.length);
+      card.sub = "Regras valendo agora";
+      return true;
+    case "onair": {
+      const on = sys.audio.micInUse;
+      card.kind = "info";
+      card.icon = on ? "eq" : "dot";
+      card.label = "NO AR";
+      card.value = on ? "ON AIR" : "LIVRE";
+      card.sub = clamp(sys.audio.defaultInputName, 40);
+      card.live = on;
+      return true;
+    }
+    case "lyrics": {
+      card.kind = "info";
+      card.icon = "note";
+      card.label = clamp(sig.musicTitle ? sig.musicTitle.toUpperCase() : "LETRAS", 32);
+      card.live = sig.musicPlaying;
+      const now = (sig.musicPosSec ?? 0) * 1000;
+      const lines = sig.lyricsLines ?? [];
+      let current = "";
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (typeof line.timeMs === "number" && line.timeMs <= now && line.text.trim()) {
+          current = line.text;
+          break;
+        }
+      }
+      card.value = current ? clamp(current, 60)
+        : sig.lyricsStatus === "searching" ? "Buscando a letra…"
+        : sig.lyricsStatus === "instrumental" ? "Faixa instrumental"
+        : sig.lyricsStatus === "unavailable" ? "Letra indisponível" : "Toque uma música no PC";
+      return true;
+    }
+    case "sun":
+      card.kind = "info";
+      card.icon = "clear_day";
+      card.label = "SOL";
+      card.value = `${sig.weatherSunriseLabel ?? ""} – ${sig.weatherSunsetLabel ?? ""}`;
+      card.sub = sig.weatherDaylightLabel ? `Luz do dia ${sig.weatherDaylightLabel}` : "Nascer e pôr do sol";
+      return true;
+    case "moon": {
+      const m = moonPhase(year, month, day);
+      card.kind = "info";
+      card.icon = "clear_night";
+      card.label = "LUA";
+      card.value = m.name;
+      card.sub = `${m.lit}% iluminada · ${Math.round(m.age)} dias`;
+      return true;
+    }
+    case "progress": {
+      const now = minutesOf(clock);
+      const dim = new Date(year, month, 0).getDate();
+      const weekday = (today.getDay() + 6) % 7;
+      const ordinal = daysFromCivil(year, month, day) - daysFromCivil(year, 1, 1);
+      const leap = daysFromCivil(year + 1, 1, 1) - daysFromCivil(year, 1, 1);
+      const rows: Array<[string, number]> = [
+        ["Dia", Math.floor((now * 100) / 1440)],
+        ["Sem.", Math.floor(((weekday * 1440 + now) * 100) / (7 * 1440))],
+        ["Mês", Math.floor((((day - 1) * 1440 + now) * 100) / (dim * 1440))],
+      ];
+      if (block.options?.showYear !== "false") rows.push(["Ano", Math.floor(((ordinal * 1440 + now) * 100) / (leap * 1440))]);
+      card.kind = "meters";
+      card.label = "PROGRESSO";
+      card.value = "Dia, semana, mês e ano";
+      card.rows = rows.map(([label, value]) => rowOf(label, Math.max(0, Math.min(100, value)), ""));
+      return true;
+    }
+    case "countdown": {
+      card.kind = "info";
+      card.icon = "clock";
+      const label = String(block.options?.label ?? "");
+      card.label = clamp(label ? label.toUpperCase() : "CONTAGEM", 32);
+      const target = String(block.options?.target ?? "");
+      const [dayPart, timePart = "00:00"] = target.split(" ");
+      const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayPart);
+      if (!parsed) {
+        card.value = "Defina a data";
+        return true;
+      }
+      const left = (daysFromCivil(Number(parsed[1]), Number(parsed[2]), Number(parsed[3])) - daysFromCivil(year, month, day)) * 1440
+        + minutesOf(timePart) - minutesOf(clock);
+      if (left <= 0) {
+        card.value = "Chegou!";
+      } else if (left >= 1440) {
+        const days = Math.floor(left / 1440);
+        card.value = `${days} ${days === 1 ? "dia" : "dias"}`;
+        card.sub = block.options?.showHours === "false" ? ""
+          : `e ${Math.floor((left % 1440) / 60)}h${String(left % 60).padStart(2, "0")}`;
+      } else {
+        card.value = `${Math.floor(left / 60)}h${String(left % 60).padStart(2, "0")}`;
+        card.live = true;
+      }
+      return true;
+    }
+    case "note":
+    case "label":
+      card.kind = "info";
+      card.label = block.type === "note" ? "NOTA" : "";
+      card.value = clamp(String(block.options?.text ?? "").replace(/\n/g, " "), 60);
+      return true;
+    case "checklist":
+      card.kind = "info";
+      card.icon = "focus";
+      card.label = "RITUAL DIÁRIO";
+      card.value = `${sig.ritualDone}/${sig.ritualTotal}`;
+      card.sub = "Conclusões de hoje";
+      card.percent = sig.ritualTotal > 0 ? percentOf(sig.ritualDone, sig.ritualTotal) : null;
+      return true;
+    case "wordclock": {
+      card.kind = "info";
+      card.icon = "clock";
+      card.label = "HORA POR EXTENSO";
+      const total = minutesOf(clock);
+      // Arredonda para o múltiplo de 5 minutos mais próximo, como o catálogo promete.
+      const rounded = (Math.floor((total + 2) / 5) * 5) % 1440;
+      const hour = Math.floor(rounded / 60), minute = rounded % 60;
+      const hours = ["", "uma", "duas", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze"];
+      const nameOf = (h: number): string => (h % 12 === 0 ? (h % 24 === 0 ? "meia-noite" : "meio-dia") : hours[h % 12]);
+      const minuteNames: Record<number, string> = { 5: "cinco", 10: "dez", 15: "quinze", 20: "vinte", 25: "vinte e cinco", 30: "meia" };
+      // Até a meia hora: "dez e quinze"; depois: "onze menos vinte" (hora seguinte menos o que falta).
+      const spoken = minute === 0 ? (hour % 12 === 0 ? nameOf(hour) : `${nameOf(hour)} em ponto`)
+        : minute <= 30 ? `${nameOf(hour)} e ${minuteNames[minute]}`
+        : `${nameOf(hour + 1)} menos ${minuteNames[60 - minute]}`;
+      card.value = clamp(spoken, 48);
+      if (block.options?.showPeriod !== "false") {
+        const part = Math.floor(total / 60);
+        card.sub = part <= 5 ? "Madrugada" : part <= 11 ? "Manhã" : part <= 17 ? "Tarde" : "Noite";
+      }
+      return true;
+    }
+    case "quote":
+    case "companion": {
+      card.kind = "info";
+      card.icon = "dot";
+      const custom = String(block.options?.quotes ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+      if (block.type === "quote" && custom.length) {
+        // A frase troca a cada `minutes` minutos, na ordem da lista.
+        const parsed = Number.parseInt(String(block.options?.minutes ?? "30"), 10);
+        const step = Math.max(1, Math.min(1440, Number.isFinite(parsed) ? parsed : 30));
+        const line = custom[Math.floor(minutesOf(clock) / step) % custom.length];
+        const at = line.indexOf(" — ");
+        card.label = "FRASE";
+        card.value = clamp(at >= 0 ? line.slice(0, at) : line, 60);
+        card.sub = clamp(at >= 0 ? line.slice(at + 3) : "", 48);
+      } else {
+        card.label = "COMPANION TOKIBI";
+        card.value = sig.companionBadge ? clamp(sig.companionBadge, 48) : "Pronto";
+        card.sub = `Ritual ${sig.ritualDone}/${sig.ritualTotal} · Commits ${sig.devCommitsToday ?? 0}`;
+      }
+      return true;
+    }
+    case "analog": {
+      card.kind = "time";
+      card.icon = "clock";
+      const label = String(block.options?.label ?? "");
+      card.label = label ? clamp(label.toUpperCase(), 32) : "RELÓGIO";
+      card.value = clock;
+      card.sub = `${WEEKDAYS[today.getDay()].slice(0, 3)}, ${day}`;
+      card.live = true;
+      return true;
+    }
+    default: return false;
+  }
+}

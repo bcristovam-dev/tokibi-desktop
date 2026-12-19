@@ -1,4 +1,5 @@
 import type { WeatherDailyPoint, WeatherHourlyPoint } from "./weather.js";
+import { fontScale } from "./gadgets-appearance.js";
 
 /** Identificador estável do contrato versionado do módulo Tokibi Gadgets Hub. */
 export const GADGETS_HUB_CONTRACT_ID = "tokibi.gadgets.hub";
@@ -111,6 +112,15 @@ export interface GadgetsWidgetPlacement {
 }
 
 /** Página configurável do dispositivo móvel ou `ESP32-S3` com controle por página do Companion `1:1`. */
+/** Página própria da placa `ESP32-S3`, separada das páginas do celular. */
+export interface GadgetsBoardPage {
+  id: string;
+  name: string;
+  /** Emoji da página, mostrado nas abas; a placa desenha um ícone parecido. */
+  icon?: string;
+  boardWidgets?: GadgetsWidgetPlacement[];
+}
+
 export interface GadgetsPageConfig {
   id: string;
   name: string;
@@ -119,6 +129,8 @@ export interface GadgetsPageConfig {
   idleReturn: string;
   companionMode: GadgetsCompanionMode;
   widgets: GadgetsWidgetPlacement[];
+  /** Layout próprio da placa ESP32 (grade 4×3); ausente = a placa usa os blocos do celular. */
+  boardWidgets?: GadgetsWidgetPlacement[];
 }
 
 /** Atalho local acionado exclusivamente pelo `id` enviado pelos dispositivos. */
@@ -381,6 +393,8 @@ export interface GadgetsGeneralConfig {
 export interface GadgetsPersistedConfig {
   schemaVersion: number;
   pages: GadgetsPageConfig[];
+  /** Telas da placa `ESP32-S3`, na ordem em que aparecem nela. */
+  boardPages?: GadgetsBoardPage[];
   shortcuts: GadgetsShortcutConfig[];
   rules: GadgetsRuleConfig[];
   general: GadgetsGeneralConfig;
@@ -845,6 +859,8 @@ export interface GadgetsTelemetryTickEvent {
   activeRuleIds: string[];
   companionAnim: GadgetsLiveCompanionAnim;
   companionBadge: string;
+  /** Página ativa no motor, para a prévia acompanhar trocas automáticas. */
+  activePageId?: string;
   liveSignals?: GadgetsLiveSignals | null;
 }
 
@@ -908,6 +924,8 @@ export interface GadgetsDeviceBridgesStatus {
   esp32LastBytes: number;
   esp32LastSyncStatus: string;
   esp32LastErrorCode: string | null;
+  /** Página da placa em exibição (muda também quando a pessoa arrasta a tela da própria placa). */
+  esp32BoardPageId?: string;
   apkBundled: boolean;
   apkInstalledOnTarget: boolean;
   apkInstallStatus: string;
@@ -930,6 +948,7 @@ export function makeDefaultDeviceBridgesStatus(): GadgetsDeviceBridgesStatus {
     esp32LastBytes: 0,
     esp32LastSyncStatus: "idle",
     esp32LastErrorCode: null,
+    esp32BoardPageId: "",
     apkBundled: false,
     apkInstalledOnTarget: false,
     apkInstallStatus: "idle",
@@ -1648,11 +1667,13 @@ export function resolveLiveAppearanceStyle(display: GadgetsDisplayConfig): strin
   else if (display.border === "hairline") borderRule = "1px solid rgba(255, 255, 255, 0.16)";
   else if (display.border === "accent") borderRule = `1px solid ${accent}`;
 
-  const shadowRule = display.shadow === "soft" ? "0 8px 20px rgba(0, 0, 0, 0.45)" : "none";
+  const shadowRule = display.shadow === "soft" ? "0 8px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1)" : "none";
   const parts = [
     `--lp-font:${font}`,
     `--lp-theme-bg:${themeBg}`,
     `--lp-accent:${accent}`,
+    `--gh-mint:${accent}`,
+    `--lp-fs:${fontScale(display.fontSize)}`,
     `--lp-radius:${radiusPx}px`,
     `--lp-screen-radius:${Math.min(20, radiusPx)}px`,
     `--lp-card-bg:${cardBg}`,

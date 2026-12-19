@@ -29,6 +29,16 @@ Os dois perfis foram compilados com ESP-IDF 5.4.5. Cada aplicação tem 460.816 
 
 Ambos usam duas faixas de DMA de 15 KiB em SRAM. O semáforo impede reutilizar a faixa em voo. Uma falha de envio ou espera superior a 100 ms interrompe a execução com erro, mantendo a regra de posse do buffer.
 
+## Perfil do deck (o que roda na placa do Tokibi Desktop)
+
+Os perfis acima são só de medição. O firmware do deck (cartões do Painel, pet, boot da Succubus) liga `TOKIBI_DECK`, `TOKIBI_HUB`, `TOKIBI_BOOT_ANIMATION` e `TOKIBI_BOOT_SUCCUBUS`; compilado sem eles, a placa grava a tela de demonstração. A raiz é o repositório `tokibi-desktop`:
+
+```bat
+set "TOKIBI_ROOT=H:\.Projetos\tokibi-desktop"
+cd /d "%TOKIBI_ROOT%"
+idf.py -C firmware\tokibi-gadgets-es3c35p -B "%TOKIBI_ROOT%\target\es3c35p-deck-succubus" -DTOKIBI_FULL_FRAME=OFF -DTOKIBI_DECK=ON -DTOKIBI_HUB=ON -DTOKIBI_BOOT_ANIMATION=ON -DTOKIBI_BOOT_SUCCUBUS=ON -p COM3 flash monitor
+```
+
 ## Medir no hardware
 
 Confira a porta no Gerenciador de Dispositivos e guarde o backup da flash original antes de gravar. Após aprovação da gravação, use o comando do perfil no mesmo terminal. O exemplo usa a COM3. Para fechar o monitor, pressione **Ctrl+]**.

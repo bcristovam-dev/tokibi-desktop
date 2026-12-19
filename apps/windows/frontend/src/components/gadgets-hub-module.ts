@@ -80,6 +80,7 @@ import {
   validateSerialPortInput,
   type GadgetsCompanionMode,
   type GadgetsHubSnapshot,
+  type GadgetsBoardPage,
   type GadgetsPageConfig,
   type GadgetsPersistedConfig,
   type GadgetsRuleActionKind,
@@ -104,6 +105,14 @@ import {
   waveBadgeClass,
   type GadgetsLivePreviewUiState,
 } from "./gadgets-hub-live-preview.js";
+import { pageLabelHtml, renderPageSettingsHtml, renderPageStageHeaderHtml, splitPageName, stripLeadingEmoji } from "./gadgets-page-editor.js";
+import {
+  BOARD_MAX_BLOCKS, BOARD_MAX_PAGES, BOARD_SIZES, BOARD_TYPES, boardFits, boardResizeRect, boardSizeFor, boardWidgetsOf,
+  copyPhoneLayoutToBoard, esp32Link, findBoardSlot, moveBoardWidget, renderBoardSectionHtml, renderBoardStageHtml,
+  resizeBoardWidget, summarizeBoardBlock, type BoardStageModel,
+} from "./gadgets-board-editor.js";
+import { renderBoardTileInner } from "./gadgets-board-screen.js";
+import { blockSizePresets, renderAddTabHtml, renderBlockTabHtml, renderSideTabsHtml, widgetLabel, type SideTab } from "./gadgets-page-side.js";
 import {
   GADGETS_RULE_PRESET_DEFS,
   renderAdbBridgeInnerHtml,
@@ -313,6 +322,31 @@ function makeEmptyFallbackSnapshot(): GadgetsHubSnapshot {
   };
 }
 
+/** Põe, troca ou tira o emoji da página nas abas, no título da página e no botão de ícone, sem refazer o painel. */
+function syncPageIconInPlace(panel: HTMLElement, tabSelector: string, boardTitleSelector: string | null, icon: string | undefined): void {
+  const shown = icon && icon !== "◻" ? icon : "";
+  const put = (host: Element | null, iconClass: string, anchor: string): void => {
+    if (!host) return;
+    let el = host.querySelector<HTMLElement>(`.${iconClass}`);
+    if (!shown) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("span");
+      el.className = iconClass;
+      el.setAttribute("aria-hidden", "true");
+      host.insertBefore(el, host.querySelector(anchor));
+    }
+    el.textContent = shown;
+  };
+  put(panel.querySelector(tabSelector), "gh-pg-ico", ".gh-pg-lbl");
+  put(panel.querySelector(".gh-stage-name"), "gh-stage-ico", "#gh-stage-name-lbl");
+  if (boardTitleSelector) put(panel.querySelector(boardTitleSelector), "gh-board-title-ico", ".gh-board-title-txt");
+  const button = panel.querySelector<HTMLElement>("#gh-btn-page-icon span");
+  if (button) button.textContent = shown || "◻";
+}
+
 /** Monta o editor, o catálogo e as configurações do Painel com um único rascunho.
  * @param announce Emissor acessível de mensagens curtas na janela principal (entrada).
  * @param openPages Reabre o editor a partir de uma configuração.
@@ -320,7 +354,7 @@ function makeEmptyFallbackSnapshot(): GadgetsHubSnapshot {
  * @returns Controlador que troca o destino do mesmo painel e suspende a telemetria nas demais páginas.
  */
 export function setupGadgetsHubModule(
-  announce: (message: string) => void,
+  announce: (message: string, showNotice?: boolean, isError?: boolean) => void,
   openPages: () => void,
   openShortcuts: () => void,
 ): GadgetsHubModuleController {
@@ -328,14 +362,13 @@ export function setupGadgetsHubModule(
   const editorHost = panelEl?.parentElement;
   const mapHost = document.querySelector<HTMLElement>("#widgets-map-host");
   const actions = document.querySelector<HTMLElement>("#panel-hub-actions");
-  const status = actions?.querySelector<HTMLElement>("#gh-status-msg");
   const save = actions?.querySelector<HTMLButtonElement>("#gh-btn-save");
   const discard = actions?.querySelector<HTMLButtonElement>("#gh-btn-revert");
-  if (!panelEl || !editorHost || !mapHost || !actions || !status || !save || !discard) {
+  if (!panelEl || !editorHost || !mapHost || !actions || !save || !discard) {
     return { setSurface: () => { } };
   }
   const panel: HTMLElement = panelEl;
-  const header = { actions, status, save, discard };
+  const header = { actions, save, discard };
   let surface: "pages" | "map" | "settings" | null = null;
 
   let isActive = false;
@@ -353,9 +386,14 @@ export function setupGadgetsHubModule(
   let templateModalMode: "new" | "replace" = "new";
   let templateSearch = "";
   let templateWave = "Todos";
-  let pageOptionsOpen = false;
-  let statusText = "Pronto para editar.";
-  let statusIsError = false;
+  let sideTab: SideTab = "add";
+  let catalogMoreCats = false;
+  let blockAdvancedOpen = false;
+  let pageIconPickerOpen = false;
+  let headerPageId = "";
+  /** Exclusão ou limpeza aguardando o segundo clique. */
+  let pageConfirm: { pageId: string; action: "delete" | "clear" } | null = null;
+  let pageConfirmTimer = 0;
   let cleanupPointerDrag: (() => void) | null = null;
   let suppressDragClickUntilMs = 0;
   let toastTimer = 0;
@@ -366,6 +404,14 @@ export function setupGadgetsHubModule(
   let lastKnownBridgeSig = "";
   let activeRangeDrag = false;
   let resizeObserver: ResizeObserver | null = null;
+  let selectedBoardId = "";
+  let activeBoardPageId = "";
+  /** Última página que a placa informou mostrar (`null` até a primeira leitura), para notar o arrasto feito nela. */
+  let lastBoardPageSeen: string | null = null;
+  let boardPollTimer = 0;
+  let boardConnecting = false;
+  /** Porta procurada uma vez ao abrir a tela da placa. */
+  let boardPortsProbed = false;
   let pagesDockObserver: ResizeObserver | null = null;
   let mapNextDemoAtMs = 0;
   let pendingPanelReveal = false;
@@ -483,7 +529,7 @@ export function setupGadgetsHubModule(
       items: T[];
       itemId: string;
       selector: string;
-      datasetKey: "ghPage" | "ghScPick";
+      datasetKey: "ghPage" | "ghScPick" | "ghBoardPage";
       axis: "vertical" | "grid";
       pillLabel: string;
       onCommit: (fromIdx: number, toIdx: number, movedItem: T) => void;
@@ -624,44 +670,30 @@ export function setupGadgetsHubModule(
     if (page && !page.widgets.some((w) => w.id === selectedWidgetId)) {
       selectedWidgetId = page.widgets[0]?.id ?? "";
     }
+    const boardPages = workingSnapshot.config.boardPages ?? [];
+    if (!boardPages.some((p) => p.id === activeBoardPageId)) {
+      activeBoardPageId = boardPages[0]?.id ?? "";
+    }
     const shortcuts = workingSnapshot.config.shortcuts;
     if (shortcuts.length && !shortcuts.some((s) => s.id === sectionsUi.selectedShortcutId)) {
       sectionsUi.selectedShortcutId = shortcuts[0].id;
     }
   }
 
-  /** Verifica se a mensagem de status atual deve ficar visível no cabeçalho compacto do Hub. */
-  function shouldShowHeaderStatus(text: string, isError: boolean): boolean {
-    if (isError || dirty) return true;
-    return text !== "Pronto para editar." && text !== "Sincronizado com o motor Rust.";
-  }
-
-  /** Formata o texto curto de status exibido ao lado dos botões do cabeçalho. */
-  function formatHeaderStatusText(text: string, isError: boolean): string {
-    if (!isError && dirty && (text === "Pronto para editar." || text === "Sincronizado com o motor Rust.")) {
-      return "Alterações pendentes";
-    }
-    return text;
-  }
-
-  /** Atualiza as ações fixas do cabeçalho com o estado do rascunho e a última mensagem do Hub. */
+  /** Mostra ou esconde as ações do cabeçalho conforme o Hub está ativo. */
   function syncHeaderActions(): void {
     header.actions.hidden = !isActive;
     header.discard.disabled = !dirty;
-    header.status.hidden = !shouldShowHeaderStatus(statusText, statusIsError);
-    const message = formatHeaderStatusText(statusText, statusIsError);
-    if (header.status.textContent !== message) header.status.textContent = message;
-    header.status.classList.toggle("is-err", statusIsError);
   }
 
-  /** Registra o resultado da operação e atualiza o cabeçalho, sem redesenhar o editor.
-   * @param text Mensagem a apresentar no cabeçalho.
+  /** Registra o resultado de uma operação e o mostra como notificação flutuante.
+   * @param text Mensagem da notificação; avisos de rotina (pronto/sincronizado) não aparecem.
    * @param isError Indica se a mensagem representa uma falha.
    */
   function setStatus(text: string, isError = false): void {
-    statusText = text;
-    statusIsError = isError;
     syncHeaderActions();
+    const routine = text === "Pronto para editar." || text === "Sincronizado com o motor Rust.";
+    if (isActive && (isError || !routine)) announce(text, true, isError);
   }
 
   function showPreviewToast(text: string): void {
@@ -686,6 +718,64 @@ export function setupGadgetsHubModule(
     const cw = screen.clientWidth;
     const ratio = cw > 0 ? Math.max(0.32, Math.min(1.15, cw / 780)) : 1;
     viewport.style.transform = `scale(${ratio.toFixed(4)})`;
+  }
+
+  /** HTML da tela do celular só com a página em edição, mesmo que ela esteja escondida das demais. */
+  function renderEditDeviceHtml(page: GadgetsPageConfig): string {
+    const onlyThisPage = {
+      ...workingSnapshot,
+      config: { ...workingSnapshot.config, pages: [{ ...page, shown: true }] },
+    };
+    return renderLivePreviewDeviceHtml(onlyThisPage, page, {
+      ...previewUi,
+      device: "android",
+      overviewOpen: false,
+      toastText: "",
+      weatherPicker: previewUi.weatherPicker ? { ...previewUi.weatherPicker, open: false } : previewUi.weatherPicker,
+    });
+  }
+
+  /** Desliga a interação do conteúdo real na edição: quem recebe cliques e arrastes é a grade por cima. */
+  function freezeEditContent(host: HTMLElement, page: GadgetsPageConfig): void {
+    host.querySelectorAll<HTMLElement>(".gh-lp-grid, .gh-lp-comp-anchor, .gh-lp-comp-corner, .gh-lp-dots")
+      .forEach((el) => el.setAttribute("inert", ""));
+    // Página vazia mostra só as células livres, sem o aviso da prévia.
+    if (!page.widgets.length) host.querySelector(".gh-lp-grid")?.replaceChildren();
+    syncAllRangeFills(host);
+  }
+
+  /** Monta a tela real e encaixa a grade de edição dentro dela, para as duas terem as mesmas medidas. */
+  function mountEditCanvas(page: GadgetsPageConfig): void {
+    const host = panel.querySelector<HTMLElement>("#gh-edit-host");
+    const grid = panel.querySelector<HTMLElement>("#gh-grid-12x6");
+    if (!host || !grid) return;
+    host.innerHTML = renderEditDeviceHtml(page);
+    freezeEditContent(host, page);
+    host.querySelector(".gh-lp-page")?.append(grid);
+    watchPreviewScale();
+  }
+
+  /** Troca só o conteúdo dos blocos, sem tirar a grade de edição do lugar (mantém foco e cliques). */
+  function refreshEditContent(): void {
+    const host = panel.querySelector<HTMLElement>("#gh-edit-host");
+    const page = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
+    if (!host || !page || cleanupPointerDrag) return;
+    const next = document.createElement("template");
+    next.innerHTML = renderEditDeviceHtml(page);
+    const freshGrid = next.content.querySelector(".gh-lp-grid");
+    if (freshGrid) host.querySelector(".gh-lp-grid")?.replaceWith(freshGrid);
+    freezeEditContent(host, page);
+  }
+
+  /** Mantém a tela 780×360 na escala da área disponível. */
+  function watchPreviewScale(): void {
+    const screen = panel.querySelector<HTMLElement>("#gh-lp-screen");
+    syncPreviewScale();
+    if (screen && typeof ResizeObserver === "function") {
+      resizeObserver?.disconnect();
+      resizeObserver = new ResizeObserver(syncPreviewScale);
+      resizeObserver.observe(screen);
+    }
   }
 
   /** Atualiza apenas indicadores dinâmicos no DOM sem destruir inputs, selects ou menus abertos. */
@@ -772,7 +862,7 @@ export function setupGadgetsHubModule(
 
   /** Verifica se o usuário está editando algum campo ou com popover/modal aberto no painel. */
   function isUserInteractingInPanel(): boolean {
-    if (templateModalOpen || sectionsUi.rulePresetsOpen || pageOptionsOpen || activeRangeDrag) {
+    if (templateModalOpen || sectionsUi.rulePresetsOpen || pageIconPickerOpen || activeRangeDrag) {
       return true;
     }
     const activeEl = document.activeElement as HTMLElement | null;
@@ -792,7 +882,11 @@ export function setupGadgetsHubModule(
     const configChanged = prevConfigJson !== nextConfigJson;
     authoritativeSnapshot = nextSnap;
     if (!preserveDraftIfDirty || !dirty) {
+      // Sem mudança na configuração, o rascunho continua sendo o mesmo objeto: os botões já montados na tela guardam
+      // referências a ele, e trocar por uma cópia fazia o primeiro clique editar um objeto descartado.
+      const keptConfig = configChanged ? null : workingSnapshot.config;
       workingSnapshot = cloneHubData(nextSnap);
+      if (keptConfig) workingSnapshot.config = keptConfig;
       dirty = false;
     } else {
       workingSnapshot = {
@@ -812,8 +906,10 @@ export function setupGadgetsHubModule(
       };
     }
     const nextRemotePage = nextSnap.webhookServer?.activePageId;
+    // Só a prévia acompanha o aparelho: no editor de grade a troca automática tiraria a pessoa do que edita.
     if (
-      nextRemotePage
+      editorMode === "preview"
+      && nextRemotePage
       && nextRemotePage !== prevRemotePage
       && workingSnapshot.config.pages.some((p) => p.id === nextRemotePage)
     ) {
@@ -842,7 +938,7 @@ export function setupGadgetsHubModule(
       if (isActive && section === "geral" && sectionsUi.generalCategory === "devices" && prevBridgeSig !== nextBridgeSig) {
         syncAdbCardInPlace();
       }
-      if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag) {
+      if (isActive && section === "paginas" && !activeRangeDrag) {
         const wxPickerBusy = Boolean(previewUi.weatherPicker?.open || document.activeElement?.id === "gh-lp-wx-city-input");
         if (!wxPickerBusy) rerenderLivePreviewInPlace(false);
       } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
@@ -871,11 +967,16 @@ export function setupGadgetsHubModule(
   async function persistCurrentConfig(): Promise<void> {
     const activeNameInput = panel.querySelector<HTMLInputElement>("#gh-inp-page-name");
     if (activeNameInput && section === "paginas") {
-      const curPage = workingSnapshot.config.pages.find((p) => p.id === activePageId)
-        ?? workingSnapshot.config.pages[0];
+      const curPage = previewUi.device === "esp32"
+        ? currentBoardPage()
+        : workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
       const normalized = activeNameInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48);
       if (curPage && normalized) {
-        curPage.name = normalized;
+        // Emoji colado no nome (digitado agora ou vindo de uma versão antiga) vira o ícone da página.
+        const stored = splitPageName(curPage.name, curPage.icon);
+        const typed = splitPageName(normalized, stored.icon);
+        curPage.icon = typed.icon || curPage.icon || "";
+        curPage.name = typed.name || normalized;
       }
     }
     try {
@@ -1015,7 +1116,7 @@ export function setupGadgetsHubModule(
       workingSnapshot.config.pages.push({
         id: newId,
         name: tpl.id === "blank" ? `Página ${workingSnapshot.config.pages.length + 1}` : tpl.title,
-        icon: tpl.icon || "◻",
+        icon: tpl.id === "blank" ? "📄" : tpl.icon || "◻",
         shown: true,
         idleReturn: "default",
         companionMode: tpl.id === "home" ? "anchored" : tpl.id === "focus" ? "corner" : "hidden",
@@ -1030,28 +1131,577 @@ export function setupGadgetsHubModule(
     renderModule();
   }
 
-  /** Renderiza a aba `Páginas` com faixa horizontal de páginas e estúdio em duas colunas (grade/prévia à esquerda e catálogo à direita). */
+  /** Página da placa aberta no editor, ou `null` quando nenhuma foi criada. */
+  function currentBoardPage(): GadgetsBoardPage | null {
+    const pages = workingSnapshot.config.boardPages ?? [];
+    return pages.find((p) => p.id === activeBoardPageId) ?? pages[0] ?? null;
+  }
+
+  /** Dados da tela da placa. */
+  function boardStageModel(): BoardStageModel {
+    const link = esp32Link(workingSnapshot, Math.floor(Date.now() / 1000));
+    const page = currentBoardPage();
+    const phone = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
+    return {
+      snapshot: workingSnapshot,
+      page,
+      selectedId: selectedBoardId || boardWidgetsOf(page)[0]?.id || "",
+      editable: editorMode === "layout",
+      connected: link.connected,
+      target: link.target,
+      connecting: boardConnecting,
+      clock: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      phonePageName: phone && copyPhoneLayoutToBoard(phone.widgets).widgets.length ? phone.name : "",
+    };
+  }
+
+  /** Guarda só o estado das bridges de uma leitura do motor, sem mexer no rascunho. */
+  function adoptDeviceBridges(deviceBridges: GadgetsHubSnapshot["deviceBridges"]): void {
+    authoritativeSnapshot = { ...authoritativeSnapshot, deviceBridges };
+    workingSnapshot = { ...workingSnapshot, deviceBridges };
+  }
+
+  /** Redesenha a tela da placa quando a conexão ou os valores mudam, sem interromper arraste ou digitação. */
+  async function pollBoardLink(): Promise<void> {
+    if (!isActive || section !== "paginas" || previewUi.device !== "esp32" || document.hidden) return;
+    try {
+      const next = await getGadgetsHubState();
+      adoptDeviceBridges(next.deviceBridges);
+      // Valores ao vivo acompanham a placa; o rascunho da configuração fica como está.
+      workingSnapshot = { ...workingSnapshot, liveSignals: next.liveSignals, system: next.system };
+    } catch {
+      return;
+    }
+    const busy = cleanupPointerDrag !== null || (document.activeElement instanceof HTMLElement
+      && panel.contains(document.activeElement) && document.activeElement.matches("input, select"));
+    const host = panel.querySelector<HTMLElement>('[data-gh-canvas="board"]');
+    if (busy || !host) return;
+    // A pessoa arrastou a tela da placa para outra página: o Painel passa a mostrar a mesma página.
+    const shownOnBoard = workingSnapshot.deviceBridges.esp32BoardPageId ?? "";
+    if (shownOnBoard !== lastBoardPageSeen) {
+      const firstReading = lastBoardPageSeen === null;
+      lastBoardPageSeen = shownOnBoard;
+      const known = (workingSnapshot.config.boardPages ?? []).some((p) => p.id === shownOnBoard);
+      if (!firstReading && known && shownOnBoard !== activeBoardPageId) {
+        activeBoardPageId = shownOnBoard;
+        selectedBoardId = "";
+        pageConfirm = null;
+        renderModule();
+        return;
+      }
+    }
+    const model = boardStageModel();
+    const wasConnected = !host.querySelector(".gh-board-connect");
+    // A troca entre conectada e desconectada muda ações e dica, então redesenha tudo.
+    if (model.connected !== wasConnected) {
+      renderModule();
+      return;
+    }
+    if (model.connected) {
+      host.innerHTML = renderBoardStageHtml(model);
+      if (model.page) bindBoardCanvas(model.page);
+    }
+  }
+
+  /** Liga a atualização da tela da placa somente enquanto ela está aberta. */
+  function syncBoardPolling(): void {
+    const open = isActive && section === "paginas" && previewUi.device === "esp32";
+    if (!open) {
+      window.clearInterval(boardPollTimer);
+      boardPollTimer = 0;
+      boardPortsProbed = false;
+      return;
+    }
+    if (!boardPollTimer) boardPollTimer = window.setInterval(() => void pollBoardLink(), 3000);
+    if (!boardPortsProbed) {
+      boardPortsProbed = true;
+      void rescanBoardPorts();
+    }
+  }
+
+  /** Atualiza a lista de portas seriais e a situação da conexão. */
+  async function rescanBoardPorts(): Promise<void> {
+    try {
+      const next = await probeGadgetsDeviceBridges();
+      adoptDeviceBridges(next.deviceBridges);
+      if (isActive && section === "paginas" && previewUi.device === "esp32") renderModule();
+    } catch (err) {
+      setStatus(`Não foi possível procurar as portas (${stableNativeErrorCode(err)}).`, true);
+    }
+  }
+
+  /** Salva o rascunho (se preciso) e mostra na placa a página dela aberta aqui; `true` quando chegou. */
+  async function sendPageToBoard(okMessage: string): Promise<boolean> {
+    try {
+      if (dirty) {
+        const saved = await saveGadgetsHubConfig(workingSnapshot.config);
+        dirty = false;
+        applyAuthoritativeSnapshot(saved, false);
+      }
+      const next = await pushGadgetsEsp32Frame(currentBoardPage()?.id ?? "", "state_json");
+      adoptDeviceBridges(next.deviceBridges);
+      // Com a porta em "Auto" o PC só envia quando o botão é apertado. Depois de um envio que deu certo, guarda a
+      // porta usada para o envio automático (a cada ~1,5 s) voltar sozinho ao reiniciar o PC ou ao ficar inativo.
+      const connection = workingSnapshot.config.general.connection;
+      const usedPort = next.deviceBridges.esp32LastTarget.trim().toUpperCase();
+      if (!connection.esp32SerialPort && next.deviceBridges.esp32LastTransport === "serial" && /^COM\d{1,3}$/.test(usedPort)) {
+        connection.esp32SerialPort = usedPort;
+        const kept = await saveGadgetsHubConfig(workingSnapshot.config);
+        applyAuthoritativeSnapshot(kept, false);
+        setStatus(`${okMessage} Porta ${usedPort} guardada para a placa atualizar sozinha.`, false);
+        return true;
+      }
+      setStatus(okMessage, false);
+      return true;
+    } catch (err) {
+      setStatus(`Não foi possível falar com a placa (${stableNativeErrorCode(err)}).`, true);
+      return false;
+    }
+  }
+
+  /** Ao trocar de página, a placa acompanha sem salvar nada; com rascunho pendente ela espera o salvar. */
+  function followBoardPage(): void {
+    if (dirty || !activeBoardPageId || !boardStageModel().connected) return;
+    void pushGadgetsEsp32Frame(activeBoardPageId, "state_json")
+      .then((next) => adoptDeviceBridges(next.deviceBridges))
+      .catch(() => { });
+  }
+
+  /** Arraste e seleção dos blocos na tela da placa. */
+  function bindBoardCanvas(page: GadgetsBoardPage): void {
+    const grid = panel.querySelector<HTMLElement>("#gh-board-grid");
+    if (!grid) return;
+    /** Célula sob o ponteiro, considerando o tamanho real da grade na tela. */
+    const cellAt = (x: number, y: number): { col: number; row: number } => {
+      const r = grid.getBoundingClientRect();
+      return {
+        col: Math.max(0, Math.min(3, Math.floor(((x - r.left) / Math.max(1, r.width)) * 4))),
+        row: Math.max(0, Math.min(2, Math.floor(((y - r.top) / Math.max(1, r.height)) * 3))),
+      };
+    };
+    const select = (id: string) => {
+      selectedBoardId = id;
+      sideTab = "block";
+      renderModule();
+    };
+    panel.querySelectorAll<HTMLElement>("[data-gh-bwid]").forEach((tile) => {
+      const id = tile.dataset.ghBwid || "";
+      tile.addEventListener("click", () => {
+        if (Date.now() < suppressDragClickUntilMs) return;
+        select(id);
+      });
+      tile.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          select(id);
+        }
+      });
+      // Puxar o canto muda largura e altura, mostrando o resultado enquanto o dedo ou o mouse se move.
+      tile.querySelector<HTMLElement>("[data-gh-bresize]")?.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const block = boardWidgetsOf(page).find((w) => w.id === id);
+        if (!block) return;
+        const original = tile.innerHTML;
+        const originalStyle = tile.getAttribute("style") || "";
+        const card = summarizeBoardBlock(workingSnapshot, block, boardStageModel().clock);
+        let rect = { col: block.col, row: block.row, w: block.w, h: block.h };
+        startPointerDragSession(e, {
+          pillLabel: `${block.w} × ${block.h}`,
+          onStart: () => tile.classList.add("is-resizing"),
+          onMove: (ev, pill) => {
+            const cell = cellAt(ev.clientX, ev.clientY);
+            const next = boardResizeRect(block, cell.col, cell.row);
+            const fits = boardFits(boardWidgetsOf(page), next, id);
+            if (next.w !== rect.w || next.h !== rect.h) {
+              rect = next;
+              tile.style.gridColumn = `${next.col + 1} / span ${next.w}`;
+              tile.style.gridRow = `${next.row + 1} / span ${next.h}`;
+              tile.innerHTML = renderBoardTileInner(card, next.w, next.h, block.id);
+            }
+            tile.classList.toggle("is-invalid", !fits);
+            moveDragPill(pill, ev.clientX, ev.clientY, fits ? `${next.w} × ${next.h}` : "Sem espaço", !fits);
+          },
+          onDrop: () => {
+            if (rect.w === block.w && rect.h === block.h) return;
+            if (boardFits(boardWidgetsOf(page), rect, id)) {
+              Object.assign(block, rect);
+              selectedBoardId = id;
+              sideTab = "block";
+              dirty = true;
+            } else {
+              setStatus("Não há espaço para esse tamanho. Remova ou diminua o bloco ao lado.", true);
+            }
+            renderModule();
+          },
+          onCleanup: () => {
+            tile.classList.remove("is-resizing", "is-invalid");
+            tile.setAttribute("style", originalStyle);
+            tile.innerHTML = original;
+          },
+        });
+      });
+      tile.addEventListener("pointerdown", (e) => {
+        const block = boardWidgetsOf(page).find((w) => w.id === id);
+        if (!block) return;
+        const start = cellAt(e.clientX, e.clientY);
+        const offset = { col: start.col - block.col, row: start.row - block.row };
+        startPointerDragSession(e, {
+          pillLabel: block.title,
+          onStart: () => tile.classList.add("is-dragging"),
+          onMove: (ev, pill) => moveDragPill(pill, ev.clientX, ev.clientY, block.title, false),
+          onDrop: (ev) => {
+            if (!isPointInsideRect(grid.getBoundingClientRect(), ev.clientX, ev.clientY)) return;
+            const cell = cellAt(ev.clientX, ev.clientY);
+            if (moveBoardWidget(boardWidgetsOf(page), id, cell.col - offset.col, cell.row - offset.row)) {
+              selectedBoardId = id;
+              dirty = true;
+            } else {
+              setStatus("Não há espaço para o bloco nesse lugar.", true);
+            }
+            renderModule();
+          },
+        });
+      });
+    });
+  }
+
+  /** Coloca um widget do Mapa na página da placa aberta (criando a primeira, se preciso). */
+  function insertBoardWidget(widgetType: string, size: { w: number; h: number }, options: Record<string, string> | null): void {
+    const spec = findCatalogSpec(widgetType);
+    if (!BOARD_TYPES.includes(widgetType)) {
+      setStatus(`"${spec.name}" ainda não funciona na placa ESP32.`, true);
+      return;
+    }
+    if (!esp32Link(workingSnapshot, Math.floor(Date.now() / 1000)).connected) {
+      setStatus("Conecte a placa ESP32 para montar as telas dela.", true);
+      return;
+    }
+    const pages = workingSnapshot.config.boardPages ?? [];
+    let page = currentBoardPage();
+    if (!page) {
+      page = { id: `board_${Date.now()}`, name: "Placa 1", boardWidgets: [] };
+      workingSnapshot.config.boardPages = [...pages, page];
+      activeBoardPageId = page.id;
+    }
+    const list = boardWidgetsOf(page);
+    const wanted = boardSizeFor(size.w, size.h);
+    // Sem espaço no tamanho escolhido, tenta versões menores do mesmo cartão.
+    const slot = list.length < BOARD_MAX_BLOCKS
+      ? findBoardSlot(list, wanted.w, wanted.h) ?? findBoardSlot(list, Math.min(2, wanted.w), 1) ?? findBoardSlot(list, 1, 1)
+      : null;
+    if (!slot) {
+      setStatus(`A página "${page.name}" da placa está cheia. Crie outra página ou remova um widget.`, true);
+      return;
+    }
+    const block: GadgetsWidgetPlacement = {
+      id: `b_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      type: widgetType,
+      title: spec.name,
+      sub: "",
+      options: options ? cloneHubData(options) : {},
+      ...slot,
+    };
+    page.boardWidgets = [...list, block];
+    selectedBoardId = block.id;
+    dirty = true;
+    setStatus(`"${spec.name}" adicionado na placa, página "${page.name}" (${slot.w}×${slot.h}). Clique em Salvar para enviar.`, false);
+  }
+
+  /** Cria uma página da placa (vazia ou com os blocos informados) e abre ela. */
+  function addBoardPage(name: string, widgets: GadgetsWidgetPlacement[]): void {
+    const pages = workingSnapshot.config.boardPages ?? [];
+    if (pages.length >= BOARD_MAX_PAGES) {
+      setStatus(`A placa guarda até ${BOARD_MAX_PAGES} páginas.`, true);
+      return;
+    }
+    const created: GadgetsBoardPage = { id: `board_${Date.now()}`, name: name.slice(0, 48), boardWidgets: widgets };
+    workingSnapshot.config.boardPages = [...pages, created];
+    activeBoardPageId = created.id;
+    selectedBoardId = widgets[0]?.id ?? "";
+    sideTab = widgets.length ? "block" : "add";
+    dirty = true;
+    setStatus(`Página "${created.name}" criada para a placa.`, false);
+    renderModule();
+  }
+
+  /** Nome, ordem, cópia e exclusão da página da placa aberta. */
+  function bindBoardPageEvents(page: GadgetsBoardPage): void {
+    const pages = workingSnapshot.config.boardPages ?? [];
+    const index = pages.findIndex((p) => p.id === page.id);
+    const nameInput = panel.querySelector<HTMLInputElement>("#gh-inp-page-name");
+    if (nameInput) {
+      const original = splitPageName(page.name, page.icon).name;
+      // Só os rótulos mudam durante a digitação, para o campo não perder o foco.
+      const apply = (value: string): void => {
+        page.name = value;
+        const tab = Array.from(panel.querySelectorAll<HTMLElement>("[data-gh-board-page]"))
+          .find((el) => el.dataset.ghBoardPage === page.id);
+        const label = tab?.querySelector<HTMLElement>(".gh-pg-lbl");
+        if (label) label.textContent = value;
+        const stage = panel.querySelector<HTMLElement>("#gh-stage-name-lbl");
+        if (stage) stage.textContent = value;
+        const title = panel.querySelector<HTMLElement>(".gh-board-title-txt");
+        if (title) title.textContent = value;
+      };
+      /** Emoji digitado no começo do nome vira o ícone da página e sai do texto. */
+      const commitName = (): void => {
+        const typed = splitPageName(clean() || original, page.icon);
+        page.name = typed.name || original;
+        page.icon = typed.icon;
+        if (nameInput.value !== page.name) nameInput.value = page.name;
+        apply(page.name);
+        // Atualiza no lugar (sem refazer o painel) para não engolir o clique em Salvar que causou o `change`.
+        syncPageIconInPlace(panel, `[data-gh-board-page="${CSS.escape(page.id)}"]`, ".gh-board-title", page.icon);
+        dirty = true;
+        setStatus("Alterações pendentes", false);
+      };
+      const clean = (): string => nameInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48);
+      nameInput.addEventListener("input", () => {
+        apply(clean() || original);
+        dirty = true;
+        setStatus("Alterações pendentes", false);
+      });
+      nameInput.addEventListener("change", commitName);
+      nameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          nameInput.blur();
+          void persistCurrentConfig();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          apply(original);
+          nameInput.value = original;
+          nameInput.blur();
+        }
+      });
+    }
+    panel.querySelector("#gh-btn-page-icon")?.addEventListener("click", () => {
+      pageIconPickerOpen = !pageIconPickerOpen;
+      renderModule();
+    });
+    panel.querySelectorAll<HTMLElement>("[data-gh-page-icon]").forEach((choice) => {
+      choice.addEventListener("click", () => {
+        // O nome digitado ainda no campo vale; o emoji que estava colado nele sai.
+        page.name = splitPageName(page.name).name;
+        page.icon = choice.dataset.ghPageIcon || page.icon;
+        pageIconPickerOpen = false;
+        dirty = true;
+        setStatus("Alterações pendentes", false);
+        renderModule();
+      });
+    });
+    const move = (to: number): void => {
+      if (to < 0 || to >= pages.length) return;
+      [pages[index], pages[to]] = [pages[to], pages[index]];
+      dirty = true;
+      renderModule();
+    };
+    panel.querySelector("#gh-btn-board-page-left")?.addEventListener("click", () => move(index - 1));
+    panel.querySelector("#gh-btn-board-page-right")?.addEventListener("click", () => move(index + 1));
+    panel.querySelector("#gh-btn-board-page-dup")?.addEventListener("click", () => {
+      const widgets = boardWidgetsOf(page).map((w, i) => ({ ...cloneHubData(w), id: `b_${Date.now()}_${i}` }));
+      addBoardPage(`${page.name} (cópia)`, widgets);
+    });
+    panel.querySelector("#gh-btn-board-page-rem")?.addEventListener("click", () => {
+      window.clearTimeout(pageConfirmTimer);
+      if (pageConfirm?.pageId !== page.id || pageConfirm.action !== "delete") {
+        pageConfirm = { pageId: page.id, action: "delete" };
+        pageConfirmTimer = window.setTimeout(() => { pageConfirm = null; renderModule(); }, 4000);
+      } else {
+        pageConfirm = null;
+        workingSnapshot.config.boardPages = pages.filter((p) => p.id !== page.id);
+        selectedBoardId = "";
+        dirty = true;
+        reconcileSelection();
+        setStatus(`Página "${page.name}" apagada da placa.`, false);
+      }
+      renderModule();
+    });
+  }
+
+  /** Eventos da área da placa: páginas dela, tela e painel lateral. */
+  function bindBoardSectionEvents(): void {
+    const page = currentBoardPage();
+    bindPagesDockNav();
+
+    panel.querySelectorAll<HTMLElement>("[data-gh-board-page]").forEach((btn) => {
+      const id = btn.dataset.ghBoardPage || "";
+      btn.addEventListener("click", () => {
+        if (Date.now() < suppressDragClickUntilMs) return;
+        activeBoardPageId = id;
+        selectedBoardId = "";
+        pageConfirm = null;
+        renderModule();
+        followBoardPage();
+      });
+      btn.addEventListener("pointerdown", (e) => {
+        const pages = workingSnapshot.config.boardPages ?? [];
+        const item = pages.find((p) => p.id === id);
+        if (!item) return;
+        startReorderPointerDrag(e, {
+          items: pages,
+          itemId: id,
+          selector: "[data-gh-board-page]",
+          datasetKey: "ghBoardPage",
+          axis: "grid",
+          pillLabel: item.name,
+          onCommit: (_fromIdx, toIdx, moved) => {
+            activeBoardPageId = moved.id;
+            dirty = true;
+            setStatus(`Página "${moved.name}" movida para a posição ${toIdx + 1}.`, false);
+            renderModule();
+          },
+        });
+      });
+    });
+    panel.querySelectorAll("#gh-btn-board-new-page, #gh-btn-board-first-page").forEach((btn) => btn.addEventListener("click", () => {
+      addBoardPage(`Página ${(workingSnapshot.config.boardPages?.length ?? 0) + 1}`, []);
+    }));
+
+    bindSidePanelCommonEvents();
+    panel.querySelector("#gh-btn-dev-android")?.addEventListener("click", () => { previewUi.device = "android"; renderModule(); });
+    panel.querySelector("#gh-btn-mode-layout")?.addEventListener("click", () => { editorMode = "layout"; renderModule(); });
+    panel.querySelector("#gh-btn-mode-preview")?.addEventListener("click", () => { editorMode = "preview"; renderModule(); });
+    panel.querySelector("#gh-btn-board-rescan")?.addEventListener("click", () => void rescanBoardPorts());
+    panel.querySelector("#gh-btn-board-connect")?.addEventListener("click", async () => {
+      const port = panel.querySelector<HTMLSelectElement>("#gh-sel-board-port")?.value || "";
+      if (!port) return;
+      const connection = workingSnapshot.config.general.connection;
+      if (connection.esp32SerialPort !== port || connection.esp32Transport !== "serial") {
+        connection.esp32SerialPort = port;
+        connection.esp32Transport = "serial";
+        dirty = true;
+      }
+      boardConnecting = true;
+      renderModule();
+      await sendPageToBoard(`Placa conectada em ${port}.`);
+      boardConnecting = false;
+      renderModule();
+    });
+    panel.querySelector("#gh-btn-board-send")?.addEventListener("click", async () => {
+      await sendPageToBoard("Página salva e mostrada na placa.");
+      renderModule();
+    });
+    panel.querySelector("#gh-btn-board-copy")?.addEventListener("click", () => {
+      const phone = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
+      const { widgets, skipped } = copyPhoneLayoutToBoard(phone.widgets);
+      if (!widgets.length) return;
+      addBoardPage(phone.name, widgets);
+      if (skipped) setStatus(`Página copiada. ${skipped} bloco(s) do celular não existem na placa.`, false);
+    });
+    if (!page) return;
+    bindBoardPageEvents(page);
+    bindBoardCanvas(page);
+    const selected = boardWidgetsOf(page).find((w) => w.id === selectedBoardId) ?? null;
+
+    panel.querySelectorAll<HTMLElement>("[data-gh-badd]").forEach((btn) => btn.addEventListener("click", () => {
+      const type = btn.dataset.ghBadd || "";
+      const def = GADGETS_WIDGET_CATALOG.find((x) => x.type === type);
+      if (!def) return;
+      const list = boardWidgetsOf(page);
+      const slot = list.length < BOARD_MAX_BLOCKS ? findBoardSlot(list, 1, 1) : null;
+      if (!slot) {
+        setStatus("A tela da placa está cheia. Remova ou diminua um bloco.", true);
+        return;
+      }
+      const block: GadgetsWidgetPlacement = {
+        id: `b_${Date.now()}`, type, title: def.name, sub: "", ...slot, options: {},
+      };
+      page.boardWidgets = [...list, block];
+      selectedBoardId = block.id;
+      dirty = true;
+      setStatus(`"${def.name}" adicionado à tela da placa.`, false);
+      renderModule();
+    }));
+
+    if (!selected) return;
+    const resize = (w: number, h: number) => {
+      if (!resizeBoardWidget(boardWidgetsOf(page), selected.id, w, h)) {
+        setStatus("Não há espaço para esse tamanho. Remova ou diminua outro bloco.", true);
+        return;
+      }
+      dirty = true;
+      renderModule();
+    };
+    panel.querySelectorAll<HTMLElement>("[data-gh-bsize]").forEach((btn) => btn.addEventListener("click", () => {
+      const size = BOARD_SIZES.find((s) => s.id === btn.dataset.ghBsize);
+      if (size) resize(size.w, size.h);
+    }));
+    panel.querySelectorAll<HTMLElement>("[data-gh-bw]").forEach((btn) => btn.addEventListener("click", () =>
+      resize(Number(btn.dataset.ghBw), selected.h)));
+    panel.querySelectorAll<HTMLElement>("[data-gh-bh]").forEach((btn) => btn.addEventListener("click", () =>
+      resize(selected.w, Number(btn.dataset.ghBh))));
+    panel.querySelector<HTMLSelectElement>("#gh-sel-board-metric")?.addEventListener("change", (e) => {
+      const metric = (e.target as HTMLSelectElement).value;
+      // O subtítulo antigo também influencia a métrica na placa, por isso é limpo junto.
+      selected.sub = "";
+      selected.title = "Bloco de métrica";
+      selected.options = { ...selected.options, metric };
+      dirty = true;
+      (e.target as HTMLSelectElement).blur();
+      renderModule();
+    });
+    panel.querySelector<HTMLSelectElement>("#gh-sel-board-shortcut")?.addEventListener("change", (e) => {
+      selected.options = { ...selected.options, id: (e.target as HTMLSelectElement).value };
+      dirty = true;
+      (e.target as HTMLSelectElement).blur();
+      renderModule();
+    });
+    panel.querySelector("#gh-btn-board-dup")?.addEventListener("click", () => {
+      const list = boardWidgetsOf(page);
+      const slot = list.length < BOARD_MAX_BLOCKS
+        ? findBoardSlot(list, selected.w, selected.h) ?? findBoardSlot(list, 1, 1)
+        : null;
+      if (!slot) {
+        setStatus("Sem espaço livre na tela da placa.", true);
+        return;
+      }
+      const copy = { ...cloneHubData(selected), id: `b_${Date.now()}`, ...slot };
+      page.boardWidgets = [...list, copy];
+      selectedBoardId = copy.id;
+      dirty = true;
+      renderModule();
+    });
+    panel.querySelector("#gh-btn-board-rem")?.addEventListener("click", () => {
+      page.boardWidgets = boardWidgetsOf(page).filter((w) => w.id !== selected.id);
+      selectedBoardId = "";
+      dirty = true;
+      renderModule();
+    });
+  }
+
+  /** Área da placa: só as páginas criadas para ela. */
+  function renderBoardPagesHtml(): string {
+    const model = boardStageModel();
+    const widgets = boardWidgetsOf(model.page);
+    if (!widgets.some((w) => w.id === selectedBoardId)) selectedBoardId = widgets[0]?.id ?? "";
+    return renderBoardSectionHtml({
+      ...model,
+      selectedId: selectedBoardId,
+      sideTab,
+      sideTabsHtml: renderSideTabsHtml(sideTab),
+      addTabHtml: sideTab === "add" ? renderAddTabHtml(widgetSearch, widgetCategory, catalogMoreCats, BOARD_TYPES) : "",
+      confirmRemovePage: pageConfirm?.pageId === model.page?.id && pageConfirm?.action === "delete",
+      iconPickerOpen: pageIconPickerOpen,
+    });
+  }
+
+  /** Renderiza a aba `Páginas`: faixa de páginas, tela do celular à esquerda e painel Adicionar/Bloco/Página à direita. */
   function renderPagesSectionHtml(): string {
+    if (previewUi.device === "esp32") return renderBoardPagesHtml();
     const pages = workingSnapshot.config.pages;
     const page = pages.find((p) => p.id === activePageId) ?? pages[0];
+    // Trocar de página fecha o seletor de ícone e cancela confirmações pendentes.
+    if (page.id !== headerPageId) {
+      headerPageId = page.id;
+      pageIconPickerOpen = false;
+      pageConfirm = null;
+    }
     const pageIdx = pages.findIndex((p) => p.id === page.id);
     const selWidget = page.widgets.find((w) => w.id === selectedWidgetId) ?? page.widgets[0] ?? null;
     const selDef = selWidget ? GADGETS_WIDGET_CATALOG.find((x) => x.type === selWidget.type) : null;
     const isHomePage = workingSnapshot.config.general.display.homePage === page.id;
-
-    const query = widgetSearch.trim().toLowerCase();
-    const catCounts: Record<string, number> = { Todas: GADGETS_WIDGET_CATALOG.length };
-    // Contabiliza itens por categoria do catálogo para chips de filtro sem duplicar lógica.
-    for (let i = 0; i < GADGETS_WIDGET_CATALOG.length; i += 1) {
-      const c = GADGETS_WIDGET_CATALOG[i].cat;
-      catCounts[c] = (catCounts[c] || 0) + 1;
-    }
-    const categories = ["Todas", "Tempo", "Pessoal", "Clima & Céu", "Computador", "Web & Dados", "IA & Código", "Layout", "Control Deck"];
-    const filteredCatalog = GADGETS_WIDGET_CATALOG.filter((item) => {
-      const catOk = widgetCategory === "Todas" || item.cat === widgetCategory;
-      const qOk = !query || `${item.cat} ${item.name} ${item.desc} ${item.type}`.toLowerCase().includes(query);
-      return catOk && qOk;
-    });
 
     const guideCells: string[] = [];
     // Desenha células pontilhadas apenas nas coordenadas livres da grade 12×6.
@@ -1063,21 +1713,49 @@ export function setupGadgetsHubModule(
       }
     }
 
+    const pageModel = {
+      device: previewUi.device,
+      page,
+      pageIndex: pageIdx,
+      pageCount: pages.length,
+      isHome: isHomePage,
+      mode: editorMode,
+      iconPickerOpen: pageIconPickerOpen,
+      confirm: pageConfirm?.pageId === page.id ? pageConfirm.action : null,
+      idleReturnSec: workingSnapshot.config.general.display.idleReturnSec,
+      cornerRadius: workingSnapshot.config.general.display.cornerRadius,
+    };
+    const sideBody = sideTab === "add"
+      ? renderAddTabHtml(widgetSearch, widgetCategory, catalogMoreCats)
+      : sideTab === "page"
+        ? renderPageSettingsHtml(pageModel)
+        : renderBlockTabHtml({
+          widgets: page.widgets,
+          selected: selWidget,
+          advancedOpen: blockAdvancedOpen,
+          canResetOptions: Object.keys(selWidget?.options || {}).length > 0,
+          extraHtml: selWidget ? renderWidgetDependenciesHtml(selWidget.type, workingSnapshot, {
+            installingId: sectionsUi.installingDepId,
+            probing: sectionsUi.probingDeps,
+            feedback: sectionsUi.depFeedback,
+          }) : "",
+          optionsHtml: selWidget ? renderWidgetOptionsEditorHtml(selWidget, selDef ?? undefined, workingSnapshot) : "",
+        });
+    const sideKey = `${previewUi.device}:${sideTab}:${page.id}:${sideTab === "block" ? selWidget?.id ?? "" : ""}`;
+
     return `
       <div class="gh-pages-dock gh-card" aria-label="Páginas da grade 12×6">
         <button type="button" class="gh-dock-nav-btn" id="gh-btn-pages-prev" aria-label="Rolar páginas para a esquerda" title="Mover para a esquerda (ou Shift + Scroll)">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="gh-pages-track" role="list" title="Use os botões &lt; &gt; ou Shift + Scroll para navegar entre as páginas">
-          ${pages.map((p, i) => {
+          ${pages.map((p) => {
       const pIsHome = workingSnapshot.config.general.display.homePage === p.id;
       return `
-              <button type="button" role="listitem" class="gh-page-item ${p.shown === false ? "is-hidden-pg" : ""}" data-gh-page="${escapeHubHtml(p.id)}" aria-pressed="${p.id === page.id}" title="${escapeHubHtml(p.name)} (${p.widgets.length} widgets)">
-                <span class="gh-pg-idx">${i + 1}</span>
-                <span aria-hidden="true">${escapeHubHtml(p.icon || "◻")}</span>
-                <span class="gh-pg-lbl">${escapeHubHtml(p.name)}</span>
+              <button type="button" role="listitem" class="gh-page-item ${p.shown === false ? "is-hidden-pg" : ""}" data-gh-page="${escapeHubHtml(p.id)}" aria-pressed="${p.id === page.id}" title="${escapeHubHtml(p.name)} · ${p.widgets.length} blocos · arraste para mudar a ordem">
+                ${pageLabelHtml(p.icon, p.name)}
                 ${pIsHome ? `<span class="gh-pg-home-mark" title="Página inicial">★</span>` : ""}
-                <span class="gh-pg-count">${p.widgets.length}</span>
+                ${p.shown === false ? `<span class="gh-pg-off">escondida</span>` : ""}
               </button>
             `;
     }).join("")}
@@ -1085,164 +1763,46 @@ export function setupGadgetsHubModule(
         <button type="button" class="gh-dock-nav-btn" id="gh-btn-pages-next" aria-label="Rolar páginas para a direita" title="Mover para a direita (ou Shift + Scroll)">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="gh-dock-sep" aria-hidden="true"></div>
         <button type="button" class="gh-btn is-sm gh-pages-new-btn" id="gh-btn-new-page">+ Nova página</button>
       </div>
 
-      <div class="gh-pages-workspace">
-        <div class="gh-pages-main">
-          <div class="gh-card">
-            <div class="gh-pg-head-bar">
-              <div class="gh-pg-head-id">
-                <span class="gh-pg-icon-box" aria-hidden="true">${escapeHubHtml(page.icon || "◻")}</span>
-                <input type="text" class="gh-input gh-pg-name-input" id="gh-inp-page-name" maxlength="48" value="${escapeHubHtml(page.name)}" aria-label="Nome da página" title="Editar nome da página (Enter para salvar)" />
-                <button type="button" class="gh-btn is-sm ${isHomePage ? "is-mint" : ""}" id="gh-btn-make-home" aria-pressed="${isHomePage}">${isHomePage ? "★ Inicial" : "Definir inicial"}</button>
-                <button type="button" class="gh-btn is-sm" id="gh-btn-toggle-shown" aria-pressed="${page.shown}">${page.shown ? "● Exibida" : "○ Oculta"}</button>
-              </div>
-              <div class="gh-controls-row gh-pg-head-actions">
-                <div class="gh-seg-group">
-                  <button type="button" class="gh-seg-btn" id="gh-btn-mode-layout" aria-pressed="${editorMode === "layout"}">Grade 12×6</button>
-                  <button type="button" class="gh-seg-btn" id="gh-btn-mode-preview" aria-pressed="${editorMode === "preview"}">Pré-visualização</button>
-                </div>
-                <button type="button" class="gh-btn is-sm ${pageOptionsOpen ? "is-mint" : ""}" id="gh-btn-page-options" aria-expanded="${pageOptionsOpen}">⚙ Opções</button>
-                ${page.widgets.some((widget) => widget.type === "shortcuts")
-                  ? '<button type="button" class="gh-btn is-sm" id="gh-btn-open-shortcuts">Configurar atalhos</button>' : ""}
-              </div>
-            </div>
-
-            ${pageOptionsOpen ? `
-              <div class="gh-pg-options-drawer">
-                <div class="gh-pg-options-row">
-                  <div class="gh-controls-row">
-                    <button type="button" class="gh-btn is-sm" id="gh-btn-replace-tpl">Substituir modelo...</button>
-                    <button type="button" class="gh-btn is-sm" id="gh-btn-dup-page">Duplicar</button>
-                    <button type="button" class="gh-btn is-sm" id="gh-btn-clear-page">Limpar grade</button>
-                    <button type="button" class="gh-btn is-sm" id="gh-btn-page-up" title="Mover página para trás" ${pageIdx <= 0 ? "disabled" : ""}>← Mover</button>
-                    <button type="button" class="gh-btn is-sm" id="gh-btn-page-down" title="Mover página para frente" ${pageIdx >= pages.length - 1 ? "disabled" : ""}>Mover →</button>
-                  </div>
-                  <button type="button" class="gh-btn is-sm is-red" id="gh-btn-del-page" ${pages.length <= 1 ? "disabled" : ""}>Excluir página</button>
-                </div>
-                <div class="gh-pg-options-row">
-                  <label class="gh-pg-pref-field">
-                    <span class="gh-sc-hint">Retorno:</span>
-                    <select class="gh-input gh-select-compact" id="gh-sel-idle-ret">
-                      <option value="default" ${page.idleReturn === "default" ? "selected" : ""}>padrão (${workingSnapshot.config.general.display.idleReturnSec}s)</option>
-                      <option value="30" ${page.idleReturn === "30" ? "selected" : ""}>30 s</option>
-                      <option value="180" ${page.idleReturn === "180" ? "selected" : ""}>3 min</option>
-                      <option value="never" ${page.idleReturn === "never" ? "selected" : ""}>nunca voltar</option>
-                    </select>
-                  </label>
-                  <label class="gh-pg-pref-field">
-                    <span class="gh-sc-hint">Companion:</span>
-                    <select class="gh-input gh-select-compact" id="gh-sel-page-companion">
-                      <option value="anchored" ${page.companionMode === "anchored" ? "selected" : ""}>Ancorado 1:1</option>
-                      <option value="corner" ${page.companionMode === "corner" ? "selected" : ""}>Flutuante canto</option>
-                      <option value="hidden" ${page.companionMode === "hidden" ? "selected" : ""}>Oculto</option>
-                    </select>
-                  </label>
-                  <label class="gh-pg-pref-field">
-                    <span class="gh-sc-hint">Cantos (${workingSnapshot.config.general.display.cornerRadius}px · OLED):</span>
-                    <input type="range" min="0" max="24" value="${workingSnapshot.config.general.display.cornerRadius}" id="gh-rng-radius" />
-                  </label>
-                </div>
-              </div>
-            ` : ""}
+      <div class="gh-studio">
+        <div class="gh-card gh-studio-stage">
+            ${renderPageStageHeaderHtml(pageModel)}
 
             ${editorMode === "preview" ? `
               <div class="gh-pg-mode-bar">
                 <span class="gh-sc-hint">Simulação em tempo real · clique para interagir</span>
                 <div class="gh-controls-row">
                   <button type="button" class="gh-btn is-sm" id="gh-btn-lp-media-tog">${previewUi.media.overrideActive && previewUi.media.playing ? "Mídia: Simulação ativa" : "Mídia: Telemetria real (SMTC)"}</button>
-                  <div class="gh-seg-group">
-                    <button type="button" class="gh-seg-btn" id="gh-btn-dev-android" aria-pressed="${previewUi.device === "android"}">Celular 780×360</button>
-                    <button type="button" class="gh-seg-btn" id="gh-btn-dev-esp32" aria-pressed="${previewUi.device === "esp32"}">ESP32-S3 (480×320)</button>
-                  </div>
                 </div>
               </div>
             ` : ""}
 
+            <div class="gh-studio-canvas" data-gh-canvas="${editorMode === "layout" ? "grid" : previewUi.device}">
             ${editorMode === "layout" ? `
-              <div class="gh-grid-12x6" id="gh-grid-12x6" style="border-radius:${workingSnapshot.config.general.display.cornerRadius}px;">
+              <div id="gh-edit-host"></div>
+              <div class="gh-grid-12x6" id="gh-grid-12x6">
                 ${guideCells.join("")}
                 <div id="gh-drop-ghost" class="gh-drop-ghost" hidden></div>
                 ${page.widgets.map((w) => `
-                  <div role="button" tabindex="0" class="gh-widget-tile ${selWidget?.id === w.id ? "is-selected" : ""}" data-gh-wid="${escapeHubHtml(w.id)}" style="grid-column:${w.col + 1} / span ${w.w}; grid-row:${w.row + 1} / span ${w.h};">
-                    <span class="gh-tile-ico" aria-hidden="true">${getWidgetSvgIcon(w.type)}</span>
-                    <div style="min-width:0; max-width:100%;"><strong style="font-size:12px;">${escapeHubHtml(w.title)}</strong><br><small style="color:var(--gh-dim); font-size:10.5px;">${escapeHubHtml(w.sub)} (${w.w}×${w.h})</small></div>
+                  <div role="button" tabindex="0" class="gh-widget-tile ${selWidget?.id === w.id ? "is-selected" : ""}" data-gh-wid="${escapeHubHtml(w.id)}" aria-label="${escapeHubHtml(widgetLabel(w, page.widgets))}" aria-pressed="${selWidget?.id === w.id}" style="grid-column:${w.col + 1} / span ${w.w}; grid-row:${w.row + 1} / span ${w.h};">
+                    <span class="gh-tile-tag" aria-hidden="true">${getWidgetSvgIcon(w.type)}<span>${escapeHubHtml(widgetLabel(w, page.widgets))}</span></span>
                     <span class="gh-resize-handle" data-gh-resize="${escapeHubHtml(w.id)}" title="Redimensionar"></span>
                   </div>
                 `).join("")}
               </div>
             ` : `<div id="gh-lp-preview-host">${renderLivePreviewDeviceHtml(workingSnapshot, page, previewUi)}</div>`}
-          </div>
-
-          <div class="gh-card gh-selected-widget-bar">
-            ${page.widgets.length > 1 ? `
-              <div class="gh-wopt-switcher" role="tablist" aria-label="Widgets desta página">
-                ${page.widgets.map((pw) => `
-                  <button type="button" role="tab" class="gh-cat-chip" data-gh-pick-placed="${escapeHubHtml(pw.id)}" aria-selected="${selWidget?.id === pw.id}" aria-pressed="${selWidget?.id === pw.id}">
-                    ${escapeHubHtml(pw.title)} <small style="opacity:0.65;">${pw.w}×${pw.h}</small>
-                  </button>
-                `).join("")}
-              </div>
-            ` : ""}
-            <div class="gh-selected-widget-head">
-              <div class="gh-selected-widget-title">
-                <strong>Widget selecionado · ${selWidget ? escapeHubHtml(selWidget.title) : "Nenhum"}</strong>
-                ${selDef ? `<span class="gh-wave-pill ${waveBadgeClass(selDef.wave)}">${escapeHubHtml(selDef.wave)}</span>` : ""}
-                ${selWidget ? `<span class="gh-sc-hint">${escapeHubHtml(selDef ? selDef.desc : selWidget.sub)}</span>` : ""}
-              </div>
-              ${selWidget ? `
-                <div class="gh-controls-row">
-                  <button type="button" class="gh-btn is-sm" id="gh-btn-dup-widget">Duplicar</button>
-                  <button type="button" class="gh-btn is-sm is-red" id="gh-btn-rem-widget">Remover</button>
-                </div>
-              ` : ""}
             </div>
-            ${selWidget ? `
-              <div class="gh-selected-widget-fields">
-                <label class="gh-sc-hint">Coluna<input type="number" class="gh-input" id="gh-inp-w-col" min="0" max="11" value="${selWidget.col}" /></label>
-                <label class="gh-sc-hint">Linha<input type="number" class="gh-input" id="gh-inp-w-row" min="0" max="5" value="${selWidget.row}" /></label>
-                <label class="gh-sc-hint">Largura<input type="number" class="gh-input" id="gh-inp-w-w" min="1" max="12" value="${selWidget.w}" /></label>
-                <label class="gh-sc-hint">Altura<input type="number" class="gh-input" id="gh-inp-w-h" min="1" max="6" value="${selWidget.h}" /></label>
-              </div>
-              ${renderWidgetDependenciesHtml(selWidget.type, workingSnapshot, {
-      installingId: sectionsUi.installingDepId,
-      probing: sectionsUi.probingDeps,
-      feedback: sectionsUi.depFeedback,
-    })}
-              <div class="gh-wopt-panel">
-                <div class="gh-wopt-head">
-                  <div class="gh-controls-row">
-                    <strong>Configurações do widget</strong>
-                    <span class="gh-rules-count-pill">${selDef?.options.length || 0} ${(selDef?.options.length || 0) === 1 ? "opção" : "opções"}</span>
-                  </div>
-                  ${Object.keys(selWidget.options || {}).length > 0 ? `<button type="button" class="gh-btn is-sm" id="gh-btn-reset-wopts">Restaurar padrões</button>` : ""}
-                </div>
-                ${renderWidgetOptionsEditorHtml(selWidget, selDef ?? undefined, workingSnapshot)}
-              </div>
-            ` : `<span class="gh-sc-hint">Selecione um bloco na grade ou clique em <code>+ Add</code> no catálogo ao lado.</span>`}
-          </div>
+            <p class="gh-studio-hint">${editorMode === "layout"
+        ? "Arraste para mudar de lugar. Clique em um bloco para ajustar."
+        : "Assim a página aparece no celular. Para mover os blocos, volte para “Editar blocos”."}</p>
         </div>
 
-        <aside class="gh-card gh-catalog-card" aria-label="Catálogo de widgets">
-          <div class="gh-catalog-head">
-            <strong>Adicionar widget <small style="color:var(--gh-mint);">(${filteredCatalog.length}/${GADGETS_WIDGET_CATALOG.length})</small></strong>
-          </div>
-          <input type="text" class="gh-input" id="gh-inp-w-search" value="${escapeHubHtml(widgetSearch)}" placeholder="Buscar entre ${GADGETS_WIDGET_CATALOG.length} widgets..." />
-          <div class="gh-cat-chips">
-            ${categories.map((c) => `<button type="button" class="gh-cat-chip" data-gh-wcat="${escapeHubHtml(c)}" aria-pressed="${widgetCategory === c}">${escapeHubHtml(c)} (${catCounts[c] || 0})</button>`).join("")}
-          </div>
-          <div class="gh-catalog-list">
-            ${filteredCatalog.map((item) => `
-              <div class="gh-row-pill gh-catalog-draggable" data-gh-catalog-type="${escapeHubHtml(item.type)}">
-                <div style="min-width:0; flex:1;">
-                  <strong>${escapeHubHtml(item.name)}</strong> <small style="color:var(--gh-dim);">${item.w}×${item.h}</small><br>
-                  <small style="color:var(--gh-dim);">${escapeHubHtml(item.desc)}</small>
-                </div>
-                <button type="button" class="gh-btn is-sm" data-gh-addw="${escapeHubHtml(item.type)}">+ Add</button>
-              </div>
-            `).join("")}
+        <aside class="gh-card gh-studio-side" aria-label="Editar a página">
+          ${renderSideTabsHtml(sideTab)}
+          <div class="gh-side-body ${sideTab === "add" ? "is-add" : ""} ${sideTab === "block" ? "gh-selected-widget-bar" : ""}" data-gh-side-key="${escapeHubHtml(sideKey)}">
+            ${sideBody}
           </div>
         </aside>
       </div>
@@ -1297,6 +1857,7 @@ export function setupGadgetsHubModule(
     if (section === "geral") return renderGeneralSectionHtml(workingSnapshot, sectionsUi);
     if (section === "avancado") return renderAdvancedSectionHtml(workingSnapshot, sectionsUi);
     const activePageName = (workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0])?.name ?? "";
+    sectionsUi.mapBoardPageId = currentBoardPage()?.id ?? "";
     return renderWidgetMapSectionHtml(sectionsUi, workingSnapshot, previewUi, activePageName);
   }
 
@@ -1317,6 +1878,9 @@ export function setupGadgetsHubModule(
     const prevContentScroll = panel.querySelector<HTMLElement>(".gh-content")?.scrollTop ?? 0;
     const prevParentScroll = panel.parentElement?.scrollTop ?? 0;
     const prevCatalogScroll = panel.querySelector<HTMLElement>(".gh-catalog-list")?.scrollTop ?? 0;
+    const prevSide = panel.querySelector<HTMLElement>(".gh-side-body");
+    const prevSideKey = prevSide?.dataset.ghSideKey;
+    const prevSideScroll = prevSide?.scrollTop ?? 0;
     const prevPagesTrackScroll = panel.querySelector<HTMLElement>(".gh-pages-track")?.scrollLeft ?? 0;
     const prevAdapterScroll = panel.querySelector<HTMLElement>("#gh-net-adapter-list")?.scrollTop ?? 0;
     const prevMapScroll = panel.querySelector<HTMLElement>(".gh-map-wrap")?.scrollTop ?? 0;
@@ -1332,6 +1896,7 @@ export function setupGadgetsHubModule(
       ${renderTemplateModalHtml()}
     `;
     bindPanelEvents();
+    syncBoardPolling();
     const nextContent = panel.querySelector<HTMLElement>(".gh-content");
     const nextCatalog = panel.querySelector<HTMLElement>(".gh-catalog-list");
     const nextPagesTrack = panel.querySelector<HTMLElement>(".gh-pages-track");
@@ -1339,6 +1904,9 @@ export function setupGadgetsHubModule(
     const nextMapWrap = panel.querySelector<HTMLElement>(".gh-map-wrap");
     if (nextContent && prevContentScroll > 0) nextContent.scrollTop = prevContentScroll;
     if (nextCatalog && prevCatalogScroll > 0) nextCatalog.scrollTop = prevCatalogScroll;
+    const nextSide = panel.querySelector<HTMLElement>(".gh-side-body");
+    // Só devolve a rolagem quando o painel lateral continua mostrando o mesmo assunto.
+    if (nextSide && prevSideScroll > 0 && nextSide.dataset.ghSideKey === prevSideKey) nextSide.scrollTop = prevSideScroll;
     if (nextPagesTrack && prevPagesTrackScroll > 0) nextPagesTrack.scrollLeft = prevPagesTrackScroll;
     if (nextAdapterList && prevAdapterScroll > 0) nextAdapterList.scrollTop = prevAdapterScroll;
     if (nextMapWrap && prevMapScroll > 0) nextMapWrap.scrollTop = prevMapScroll;
@@ -1375,11 +1943,14 @@ export function setupGadgetsHubModule(
   function pointerToGridCell(gridEl: HTMLElement, clientX: number, clientY: number): { col: number; row: number } {
     const r = gridEl.getBoundingClientRect();
     if (!r || r.width <= 0 || r.height <= 0) return { col: 0, row: 0 };
-    const pad = 12;
-    const innerW = Math.max(1, r.width - pad * 2);
-    const innerH = Math.max(1, r.height - pad * 2);
-    const col = Math.floor(((clientX - r.left - pad) / innerW) * GADGETS_GRID_COLS);
-    const row = Math.floor(((clientY - r.top - pad) / innerH) * GADGETS_GRID_ROWS);
+    const style = getComputedStyle(gridEl);
+    const scale = gridEl.offsetWidth > 0 ? r.width / gridEl.offsetWidth : 1;
+    const left = (parseFloat(style.paddingLeft) || 0) * scale;
+    const top = (parseFloat(style.paddingTop) || 0) * scale;
+    const innerW = Math.max(1, r.width - left - (parseFloat(style.paddingRight) || 0) * scale);
+    const innerH = Math.max(1, r.height - top - (parseFloat(style.paddingBottom) || 0) * scale);
+    const col = Math.floor(((clientX - r.left - left) / innerW) * GADGETS_GRID_COLS);
+    const row = Math.floor(((clientY - r.top - top) / innerH) * GADGETS_GRID_ROWS);
     return { col: Math.max(0, Math.min(GADGETS_GRID_COLS - 1, col)), row: Math.max(0, Math.min(GADGETS_GRID_ROWS - 1, row)) };
   }
 
@@ -1395,7 +1966,10 @@ export function setupGadgetsHubModule(
       }),
     );
 
-    if (section === "paginas") bindPagesEvents();
+    if (section === "paginas") {
+      if (previewUi.device === "esp32") bindBoardSectionEvents();
+      else bindPagesEvents();
+    }
     else if (section === "atalhos") bindShortcutsEvents();
     else if (section === "regras") bindRulesEvents();
     else if (section === "webhooks") bindWebhooksEvents();
@@ -1424,11 +1998,8 @@ export function setupGadgetsHubModule(
     syncAllRangeFills(panel);
   }
 
-  function bindPagesEvents(): void {
-    const pages = workingSnapshot.config.pages;
-    const page = pages.find((p) => p.id === activePageId) ?? pages[0];
-    const selWidget = page.widgets.find((w) => w.id === selectedWidgetId) ?? page.widgets[0] ?? null;
-
+  /** Setas, rolagem e esmaecimento da faixa de páginas. */
+  function bindPagesDockNav(): void {
     const pagesTrack = panel.querySelector<HTMLElement>(".gh-pages-track");
     const pagesPrevBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-pages-prev");
     const pagesNextBtn = panel.querySelector<HTMLButtonElement>("#gh-btn-pages-next");
@@ -1476,6 +2047,39 @@ export function setupGadgetsHubModule(
         pagesTrack.scrollBy({ left: 240, behavior: "smooth" });
       });
     }
+  }
+
+  /** Abas do painel lateral, busca e categorias: iguais no celular e na placa. */
+  function bindSidePanelCommonEvents(): void {
+    panel.querySelectorAll<HTMLElement>("[data-gh-side]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        sideTab = tab.dataset.ghSide as SideTab;
+        renderModule();
+        panel.querySelector<HTMLButtonElement>(`[data-gh-side="${sideTab}"]`)?.focus({ preventScroll: true });
+      });
+    });
+    panel.querySelector("#gh-inp-w-search")?.addEventListener("input", (e) => {
+      widgetSearch = (e.target as HTMLInputElement).value;
+      renderModule();
+      panel.querySelector<HTMLInputElement>("#gh-inp-w-search")?.focus();
+    });
+    panel.querySelector("#gh-btn-more-cats")?.addEventListener("click", (e) => {
+      const open = (e.currentTarget as HTMLElement).getAttribute("aria-expanded") === "true";
+      catalogMoreCats = !open;
+      if (open && widgetCategory !== "Todas") widgetCategory = "Todas";
+      renderModule();
+    });
+    panel.querySelectorAll<HTMLElement>("[data-gh-wcat]").forEach((b) =>
+      b.addEventListener("click", () => { widgetCategory = b.dataset.ghWcat || "Todas"; renderModule(); }),
+    );
+  }
+
+  function bindPagesEvents(): void {
+    const pages = workingSnapshot.config.pages;
+    const page = pages.find((p) => p.id === activePageId) ?? pages[0];
+    const selWidget = page.widgets.find((w) => w.id === selectedWidgetId) ?? page.widgets[0] ?? null;
+
+    bindPagesDockNav();
 
     panel.querySelectorAll<HTMLElement>("[data-gh-page]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1524,8 +2128,16 @@ export function setupGadgetsHubModule(
       // Atualiza nome, rótulo da pílula e status sem reconstruir o DOM para nunca perder foco nem engolir cliques no botão Salvar.
       const syncPageNameInPlace = (commitBlankFallback: boolean): void => {
         const cleaned = pageNameInput.value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48);
+        let iconFromName = false;
         if (cleaned) {
-          page.name = cleaned;
+          // Ao confirmar, o emoji do começo do nome vira o ícone da página.
+          const typed = commitBlankFallback ? splitPageName(cleaned, page.icon) : null;
+          page.name = typed ? typed.name || cleaned : cleaned;
+          if (typed?.icon && typed.icon !== page.icon) {
+            page.icon = typed.icon;
+            iconFromName = true;
+          }
+          if (typed && pageNameInput.value !== page.name) pageNameInput.value = page.name;
         } else if (commitBlankFallback) {
           pageNameInput.value = page.name || originalPageName;
         }
@@ -1535,7 +2147,11 @@ export function setupGadgetsHubModule(
           .find((el) => el.dataset.ghPage === page.id);
         const pillLabel = pill?.querySelector<HTMLElement>(".gh-pg-lbl");
         if (pillLabel) pillLabel.textContent = page.name;
-        if (pill) pill.title = `${page.name} (${page.widgets.length} widgets)`;
+        const stageLabel = panel.querySelector<HTMLElement>("#gh-stage-name-lbl");
+        if (stageLabel) stageLabel.textContent = page.name;
+        if (pill) pill.title = `${page.name} · ${page.widgets.length} blocos · arraste para mudar a ordem`;
+        // O ícone novo aparece nas abas e no título sem refazer o painel (o clique em Salvar não pode se perder).
+        if (iconFromName) syncPageIconInPlace(panel, `[data-gh-page="${CSS.escape(page.id)}"]`, null, page.icon);
       };
 
       pageNameInput.addEventListener("input", () => syncPageNameInPlace(false));
@@ -1554,6 +2170,8 @@ export function setupGadgetsHubModule(
             .find((el) => el.dataset.ghPage === page.id)
             ?.querySelector<HTMLElement>(".gh-pg-lbl");
           if (pillLabel) pillLabel.textContent = originalPageName;
+          const stageLabel = panel.querySelector<HTMLElement>("#gh-stage-name-lbl");
+          if (stageLabel) stageLabel.textContent = originalPageName;
           pageNameInput.blur();
         }
       });
@@ -1584,8 +2202,38 @@ export function setupGadgetsHubModule(
         renderModule();
       }
     });
+    /** Pede um segundo clique antes de apagar; devolve `true` quando já foi confirmado. */
+    const confirmPageAction = (action: "delete" | "clear"): boolean => {
+      window.clearTimeout(pageConfirmTimer);
+      if (pageConfirm?.pageId === page.id && pageConfirm.action === action) {
+        pageConfirm = null;
+        return true;
+      }
+      pageConfirm = { pageId: page.id, action };
+      pageConfirmTimer = window.setTimeout(() => {
+        pageConfirm = null;
+        renderModule();
+      }, 4_000);
+      renderModule();
+      return false;
+    };
+    panel.querySelector("#gh-btn-page-icon")?.addEventListener("click", () => {
+      pageIconPickerOpen = !pageIconPickerOpen;
+      renderModule();
+    });
+    panel.querySelectorAll<HTMLElement>("[data-gh-page-icon]").forEach((choice) => {
+      choice.addEventListener("click", () => {
+        page.icon = choice.dataset.ghPageIcon || page.icon;
+        // Quem digitou um emoji no nome para servir de ícone não precisa vê-lo duas vezes.
+        page.name = stripLeadingEmoji(page.name);
+        pageIconPickerOpen = false;
+        dirty = true;
+        setStatus("Alterações pendentes", false);
+        renderModule();
+      });
+    });
     panel.querySelector("#gh-btn-del-page")?.addEventListener("click", () => {
-      if (pages.length <= 1) return;
+      if (pages.length <= 1 || !confirmPageAction("delete")) return;
       workingSnapshot.config.pages = pages.filter((p) => p.id !== page.id);
       dirty = true;
       reconcileSelection();
@@ -1602,6 +2250,7 @@ export function setupGadgetsHubModule(
       renderModule();
     });
     panel.querySelector("#gh-btn-clear-page")?.addEventListener("click", () => {
+      if (!confirmPageAction("clear")) return;
       page.widgets = [];
       selectedWidgetId = "";
       dirty = true;
@@ -1616,15 +2265,16 @@ export function setupGadgetsHubModule(
       dirty = true;
       renderModule();
     });
-    panel.querySelector("#gh-btn-page-options")?.addEventListener("click", () => {
-      pageOptionsOpen = !pageOptionsOpen;
-      renderModule();
-    });
+    bindSidePanelCommonEvents();
     panel.querySelector("#gh-rng-radius")?.addEventListener("input", (e) => {
-      workingSnapshot.config.general.display.cornerRadius = Number((e.target as HTMLInputElement).value);
+      // Só o número muda durante o arraste: redesenhar o painel soltaria o controle da mão.
+      const radius = Number((e.target as HTMLInputElement).value);
+      workingSnapshot.config.general.display.cornerRadius = radius;
+      const label = panel.querySelector("#gh-radius-val");
+      if (label) label.textContent = `${radius} px`;
       dirty = true;
-      renderModule();
     });
+    panel.querySelector("#gh-rng-radius")?.addEventListener("change", () => renderModule());
     panel.querySelector("#gh-btn-mode-layout")?.addEventListener("click", () => { editorMode = "layout"; renderModule(); });
     panel.querySelector("#gh-btn-mode-preview")?.addEventListener("click", () => { editorMode = "preview"; renderModule(); });
     panel.querySelector("#gh-btn-dev-android")?.addEventListener("click", () => { previewUi.device = "android"; renderModule(); });
@@ -1655,6 +2305,7 @@ export function setupGadgetsHubModule(
       tile.addEventListener("click", () => {
         if (Date.now() < suppressDragClickUntilMs) return;
         selectedWidgetId = tile.dataset.ghWid || "";
+        sideTab = "block";
         renderModule();
       });
       tile.addEventListener("pointerdown", (e) => {
@@ -1806,16 +2457,31 @@ export function setupGadgetsHubModule(
       }),
     );
 
-    panel.querySelectorAll<HTMLElement>("[data-gh-pick-placed]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const nextId = b.dataset.ghPickPlaced || "";
-        if (!nextId || selectedWidgetId === nextId) return;
-        selectedWidgetId = nextId;
-        renderModule();
-      }),
-    );
+    panel.querySelector("#gh-sel-block")?.addEventListener("change", (e) => {
+      selectedWidgetId = (e.target as HTMLSelectElement).value;
+      renderModule();
+    });
+    panel.querySelector("#gh-blk-adv")?.addEventListener("toggle", (e) => {
+      blockAdvancedOpen = (e.target as HTMLDetailsElement).open;
+    });
 
     if (selWidget) {
+      panel.querySelectorAll<HTMLElement>("[data-gh-size]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const preset = blockSizePresets(selWidget.type).find((p) => p.id === button.dataset.ghSize);
+          if (!preset) return;
+          // Tenta crescer no mesmo lugar; se não couber, procura outro espaço livre na página.
+          const inPlace = clampGridRect({ col: selWidget.col, row: selWidget.row, w: preset.w, h: preset.h }, 1, 1);
+          const others = { ...page, widgets: page.widgets.filter((w) => w.id !== selWidget.id) };
+          const rect = hasWidgetCollision(page, inPlace, selWidget.id) ? findFreeGridSlot(others, preset.w, preset.h) : inPlace;
+          if (!rect || rect.w !== preset.w || rect.h !== preset.h) {
+            setStatus(`Não há espaço para o tamanho ${preset.label}. Mova ou diminua outro bloco.`, true);
+            return;
+          }
+          applyWidgetGeometry(page, selWidget, rect, `Tamanho ${preset.label} aplicado.`);
+          renderModule();
+        });
+      });
       panel.querySelector("#gh-inp-w-col")?.addEventListener("change", (e) => {
         applyWidgetGeometry(page, selWidget, { col: Number((e.target as HTMLInputElement).value), row: selWidget.row, w: selWidget.w, h: selWidget.h }, "Coluna ajustada.");
         renderModule();
@@ -1864,19 +2530,11 @@ export function setupGadgetsHubModule(
             return;
           }
           setStatus("Alterações pendentes", false);
-          if (editorMode === "preview") rerenderLivePreviewInPlace(false);
+          rerenderLivePreviewInPlace(false);
         });
       }
     }
 
-    panel.querySelector("#gh-inp-w-search")?.addEventListener("input", (e) => {
-      widgetSearch = (e.target as HTMLInputElement).value;
-      renderModule();
-      panel.querySelector<HTMLInputElement>("#gh-inp-w-search")?.focus();
-    });
-    panel.querySelectorAll<HTMLElement>("[data-gh-wcat]").forEach((b) =>
-      b.addEventListener("click", () => { widgetCategory = b.dataset.ghWcat || "Todas"; renderModule(); }),
-    );
     panel.querySelectorAll<HTMLElement>("[data-gh-addw]").forEach((b) =>
       b.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1886,17 +2544,12 @@ export function setupGadgetsHubModule(
     );
 
     if (editorMode === "preview") bindLivePreviewEvents();
+    else mountEditCanvas(page);
   }
 
   function bindLivePreviewEvents(): void {
-    const screen = panel.querySelector<HTMLElement>("#gh-lp-screen");
     const viewport = panel.querySelector<HTMLElement>("#gh-lp-viewport");
-    syncPreviewScale();
-    if (screen && typeof ResizeObserver === "function") {
-      resizeObserver?.disconnect();
-      resizeObserver = new ResizeObserver(syncPreviewScale);
-      resizeObserver.observe(screen);
-    }
+    watchPreviewScale();
 
     panel.querySelectorAll<HTMLElement>("[data-gh-lp-go], [data-gh-lp-ov]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -2598,16 +3251,25 @@ export function setupGadgetsHubModule(
         sectionsUi.qrTicket = null;
         applyAuthoritativeSnapshot(snap, true);
         workingSnapshot.config.general.webhookLanEnabled = nextLan;
-        setStatus(nextLan ? "Servidor HTTPS TLS LAN ativado na porta configurada." : "Servidor HTTPS LAN desligado (somente localhost).", false);
+        setStatus(nextLan ? "Acesso pelo Wi-Fi ligado." : "Acesso pelo Wi-Fi desligado.", false);
       } catch (err) {
-        setStatus(`Falha ao alternar LAN TLS (${stableNativeErrorCode(err)}).`, true);
+        setStatus(`Não foi possível mudar o acesso Wi-Fi (${stableNativeErrorCode(err)}).`, true);
       }
     });
     panel.querySelector("#gh-btn-wh-pair-qr")?.addEventListener("click", async () => {
       try {
-        sectionsUi.qrTicket = await issueGadgetsQrPairingTicket();
-        setStatus("QR Code de login direto emitido por 120s (uso único). Aponte o celular.", false);
+        const ticket = await issueGadgetsQrPairingTicket();
+        sectionsUi.qrTicket = ticket;
+        setStatus("QR Code pronto. Aponte a câmera do celular em até 2 minutos.", false);
         renderModule();
+        // Retira da tela o código vencido; um código gerado depois não é afetado.
+        window.setTimeout(() => {
+          if (sectionsUi.qrTicket !== ticket) return;
+          sectionsUi.qrTicket = null;
+          if (!isActive || section !== "webhooks") return;
+          renderModule();
+          setStatus("O QR Code expirou. Gere outro para conectar.", false);
+        }, ticket.expiresInSec * 1000);
       } catch (err) {
         setStatus(`Falha ao gerar QR de pareamento (${stableNativeErrorCode(err)}).`, true);
       }
@@ -2619,10 +3281,18 @@ export function setupGadgetsHubModule(
         renderModule();
       }),
     );
+    const webhooksTech = panel.querySelector<HTMLDetailsElement>("[data-gh-wh-tech]");
+    webhooksTech?.addEventListener("toggle", () => { sectionsUi.webhooksTechOpen = webhooksTech.open; });
+    const examplesList = panel.querySelector<HTMLDetailsElement>("[data-gh-wh-examples]");
+    examplesList?.addEventListener("toggle", () => { sectionsUi.webhooksExamplesOpen = examplesList.open; });
+    const pairHelp = panel.querySelector<HTMLDetailsElement>("[data-gh-pair-help]");
+    pairHelp?.addEventListener("toggle", () => { sectionsUi.lanHelpOpen = pairHelp.open; });
+    const pairAdvanced = panel.querySelector<HTMLDetailsElement>("[data-gh-pair-advanced]");
+    pairAdvanced?.addEventListener("toggle", () => { sectionsUi.lanAdvancedOpen = pairAdvanced.open; });
     panel.querySelector("#gh-btn-wh-copy-key")?.addEventListener("click", async () => {
       try {
         await copyGadgetsWebhookToken();
-        setStatus("Chave Bearer copiada direto para o Clipboard Windows (excluída do histórico).", false);
+        setStatus("Chave copiada.", false);
       } catch (err) {
         setStatus(`Falha ao copiar do Cofre (${stableNativeErrorCode(err)}).`, true);
       }
@@ -2631,7 +3301,7 @@ export function setupGadgetsHubModule(
       try {
         sectionsUi.qrTicket = null;
         applyAuthoritativeSnapshot(await rotateGadgetsWebhookToken(), true);
-        setStatus("Nova chave Bearer gerada no Cofre Windows (sessões QR antigas revogadas).", false);
+        setStatus("Nova chave criada. Conecte os celulares novamente.", false);
       } catch (err) {
         setStatus(`Falha ao rotacionar no Cofre (${stableNativeErrorCode(err)}).`, true);
       }
@@ -2639,7 +3309,7 @@ export function setupGadgetsHubModule(
     panel.querySelector("#gh-btn-wh-clear")?.addEventListener("click", async () => {
       try {
         applyAuthoritativeSnapshot(await deleteGadgetsWebhookValue(null), true);
-        setStatus("Todos os valores webhook em memória foram removidos.", false);
+        setStatus("Valores apagados.", false);
       } catch (err) {
         setStatus(`Falha ao limpar valores (${stableNativeErrorCode(err)}).`, true);
       }
@@ -2657,8 +3327,10 @@ export function setupGadgetsHubModule(
     );
     panel.querySelectorAll<HTMLElement>("[data-gh-wh-copy], [data-gh-wh-copy-raw]").forEach((btn) =>
       btn.addEventListener("click", () => {
-        try { navigator.clipboard?.writeText(btn.textContent || ""); } catch { /* opcional */ }
-        setStatus("Exemplo copiado para a área de transferência.", false);
+        // Nos exemplos o botão também tem rótulo; copia-se somente o trecho de código.
+        const command = btn.querySelector("code")?.textContent ?? btn.textContent ?? "";
+        try { navigator.clipboard?.writeText(command); } catch { /* opcional */ }
+        setStatus("Comando copiado.", false);
       }),
     );
   }
@@ -2695,13 +3367,13 @@ export function setupGadgetsHubModule(
       }),
     );
     panel.querySelectorAll<HTMLInputElement>("[data-gh-gen-top]").forEach((el) =>
-      el.addEventListener("change", () => { (g as unknown as Record<string, unknown>)[el.dataset.ghGenTop || ""] = el.value; dirty = true; }),
+      el.addEventListener("change", () => { (g as unknown as Record<string, unknown>)[el.dataset.ghGenTop || ""] = el.value; dirty = true; syncHeaderActions(); }),
     );
     panel.querySelectorAll<HTMLInputElement>("[data-gh-gen-topnum]").forEach((el) =>
       el.addEventListener("change", () => { (g as unknown as Record<string, unknown>)[el.dataset.ghGenTopnum || ""] = Number(el.value) || 9475; dirty = true; }),
     );
     panel.querySelectorAll<HTMLInputElement>("[data-gh-gen-topbool]").forEach((el) =>
-      el.addEventListener("change", () => { (g as unknown as Record<string, unknown>)[el.dataset.ghGenTopbool || ""] = el.checked; dirty = true; }),
+      el.addEventListener("change", () => { (g as unknown as Record<string, unknown>)[el.dataset.ghGenTopbool || ""] = el.checked; dirty = true; syncHeaderActions(); }),
     );
     if (!g.ai) g.ai = makeDefaultAiConfig();
     panel.querySelectorAll<HTMLInputElement>("[data-gh-ai-bool]").forEach((el) =>
@@ -2829,6 +3501,7 @@ export function setupGadgetsHubModule(
         const lbl = panel.querySelector<HTMLElement>(`[data-gh-opt-val="${field}"]`);
         if (lbl) lbl.textContent = `${val} px`;
         dirty = true;
+        syncHeaderActions();
       });
     });
 
@@ -3151,9 +3824,8 @@ export function setupGadgetsHubModule(
         const fmt = g.connection.esp32FrameFormat === "state_json" ? "state_json" : "rgb565_full";
         const next = await pushGadgetsEsp32Frame(activePageId, fmt);
         applyAuthoritativeSnapshot(next, false);
-        const kb = (next.deviceBridges.esp32LastBytes / 1024).toFixed(1);
         const target = next.deviceBridges.esp32LastTarget || g.connection.esp32SerialPort || g.connection.esp32WifiHost;
-        const msg = `Quadro ESP32 (${fmt}, ${kb} KB) enviado via ${next.deviceBridges.esp32LastTransport || g.connection.esp32Transport} → ${target}.`;
+        const msg = `Quadro enviado ao ESP32 (${target}).`;
         setStatus(msg, false);
         announce(msg);
       } catch (err) {
@@ -3398,7 +4070,7 @@ export function setupGadgetsHubModule(
         applyAuthoritativeSnapshot(next, false);
         const targetPort = next.config.general.connection.adbReversePort || g.connection.adbReversePort || g.webhookPort;
         const msg = openOnDevice
-          ? `Android conectado via USB (127.0.0.1:${targetPort}) e app aberto na página "${activePageId}".`
+          ? "Android conectado via USB e app aberto."
           : `Túnel USB ativo na porta ${targetPort}.`;
         setStatus(msg, false);
         announce(msg);
@@ -3561,6 +4233,14 @@ export function setupGadgetsHubModule(
 
   /** Vincula os controles de modo, sessão de exemplo e opções no cartão atual. */
   function bindMapPreviewCardEvents(): void {
+    // O destino mostrado no topo acompanha a prévia: placa em ESP32-S3, celular nos outros modos.
+    const destination = panel.querySelector<HTMLElement>(".gh-map-destination b");
+    if (destination) {
+      const phone = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
+      destination.textContent = sectionsUi.mapPreviewMode === "esp32"
+        ? `Placa · ${currentBoardPage()?.name ?? "nenhuma página"}`
+        : phone?.name ?? "";
+    }
     const host = panel.querySelector<HTMLElement>("#gh-map-pv-host");
     if (host) {
       lastMapPreviewHtml = host.innerHTML.trim();
@@ -3659,6 +4339,12 @@ export function setupGadgetsHubModule(
         const addH = Number(b.dataset.ghMapAddH) || 0;
         const pref = addW > 0 && addH > 0 ? { w: addW, h: addH } : null;
         const draftOpts = sectionsUi.mapDraftOptions?.[wt] ?? null;
+        if (sectionsUi.mapPreviewMode === "esp32") {
+          const spec = findCatalogSpec(wt);
+          insertBoardWidget(wt, pref ?? spec, draftOpts);
+          renderModule();
+          return;
+        }
         const ok = insertCatalogWidget(page, wt, null, pref, draftOpts);
         if (ok) setStatus(`Widget adicionado na página "${page.name}".`, false);
         renderModule();
@@ -3855,6 +4541,11 @@ export function setupGadgetsHubModule(
         if (!page) return;
         const wt = b.dataset.ghMapAdd || "";
         const draftOpts = sectionsUi.mapDraftOptions?.[wt] ?? null;
+        if (sectionsUi.mapPreviewMode === "esp32") {
+          insertBoardWidget(wt, findCatalogSpec(wt), draftOpts);
+          renderModule();
+          return;
+        }
         const ok = insertCatalogWidget(page, wt, null, null, draftOpts);
         if (ok) {
           setStatus(`Widget adicionado na página "${page.name}".`, false);
@@ -3919,7 +4610,8 @@ export function setupGadgetsHubModule(
 
   /** Atualiza apenas o visor lateral do widget selecionado no Mapa sem reconstruir a tabela nem reiniciar estado visual se o conteúdo não mudou. */
   function rerenderMapPreviewInPlace(): void {
-    if (!isActive || section !== "mapa") return;
+    // A prévia da placa mostra o cartão real; os eventos de exemplo não a alteram.
+    if (!isActive || section !== "mapa" || sectionsUi.mapPreviewMode === "esp32") return;
     const host = panel.querySelector<HTMLElement>("#gh-map-pv-host");
     if (!host) return;
     const item = GADGETS_WIDGET_CATALOG.find((x) => x.type === sectionsUi.mapSelectedType);
@@ -3944,7 +4636,11 @@ export function setupGadgetsHubModule(
 
   /** Re-renderiza apenas o visor `780×360` preservando scroll da lista de processos e foco opcional do picker de cidade. */
   function rerenderLivePreviewInPlace(focusWeatherInput = false): void {
-    if (!isActive || section !== "paginas" || editorMode !== "preview") return;
+    if (!isActive || section !== "paginas") return;
+    if (editorMode === "layout") {
+      refreshEditContent();
+      return;
+    }
     const host = panel.querySelector<HTMLElement>("#gh-lp-preview-host");
     const curPage = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
     if (!host || !curPage) return;
@@ -3999,8 +4695,25 @@ export function setupGadgetsHubModule(
 
     syncLiveIndicatorsInPlace();
 
+    // Troca automática de página (regra ou retorno à inicial) refletida na prévia.
+    const tickPage = tick.activePageId;
+    if (tickPage && tickPage !== authoritativeSnapshot.webhookServer.activePageId) {
+      authoritativeSnapshot = {
+        ...authoritativeSnapshot,
+        webhookServer: { ...authoritativeSnapshot.webhookServer, activePageId: tickPage },
+      };
+      if (
+        isActive && section === "paginas" && editorMode === "preview" && !isUserInteractingInPanel()
+        && workingSnapshot.config.pages.some((p) => p.id === tickPage)
+      ) {
+        activePageId = tickPage;
+        renderModule();
+        return;
+      }
+    }
+
     const wxPickerBusy = Boolean(previewUi.weatherPicker?.open || document.activeElement?.id === "gh-lp-wx-city-input");
-    if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag && !wxPickerBusy) {
+    if (isActive && section === "paginas" && !activeRangeDrag && !wxPickerBusy) {
       rerenderLivePreviewInPlace(false);
     } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
       rerenderMapPreviewInPlace();
@@ -4070,7 +4783,7 @@ export function setupGadgetsHubModule(
         if (latInp && Number.isFinite(wx.latitude)) latInp.value = Number(wx.latitude).toFixed(4);
         if (lonInp && Number.isFinite(wx.longitude)) lonInp.value = Number(wx.longitude).toFixed(4);
       }
-    } else if (isActive && section === "paginas" && editorMode === "preview" && !activeRangeDrag && !wxPickerBusy) {
+    } else if (isActive && section === "paginas" && !activeRangeDrag && !wxPickerBusy) {
       rerenderLivePreviewInPlace(false);
     } else if (isActive && section === "mapa" && !sectionsUi.mapDemoEnabled && !isUserInteractingInPanel()) {
       rerenderMapPreviewInPlace();

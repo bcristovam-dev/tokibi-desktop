@@ -1,0 +1,3 @@
+/* Janela dos widgets da área de trabalho: totalmente transparente; só os cartões aparecem. */
+html, body, #app { background: transparent; }
+.area-live { position: fixed; inset: 0; overflow: hidden; }

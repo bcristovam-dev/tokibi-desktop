@@ -5,7 +5,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.BatteryManager
@@ -14,6 +19,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -74,6 +80,33 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private val networkExecutor: ExecutorService = Executors.newCachedThreadPool()
 
+    // Estado pedido por `Aparência & Tela` pela interface web.
+    private var volumeKeysEnabled = false
+    private var lightSensorWanted = false
+    private var proximitySensorWanted = false
+    private var activityResumed = false
+    private var lastSentLux = -1f
+    private var lastSentNear: Boolean? = null
+
+    /** Repassa luz ambiente e proximidade para a interface, somente quando mudam de forma relevante. */
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val value = event.values.firstOrNull() ?: return
+            if (event.sensor.type == Sensor.TYPE_LIGHT) {
+                if (lastSentLux >= 0f && Math.abs(value - lastSentLux) <= maxOf(3f, lastSentLux * 0.2f)) return
+                lastSentLux = value
+                sendToWeb("window.__tokibiOnAmbient && window.__tokibiOnAmbient($value);")
+            } else if (event.sensor.type == Sensor.TYPE_PROXIMITY) {
+                val near = value < minOf(event.sensor.maximumRange, 5f)
+                if (near == lastSentNear) return
+                lastSentNear = near
+                sendToWeb("window.__tokibiOnProximity && window.__tokibiOnProximity($near);")
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     /** Cria a janela OLED sem barra de sistema, configura o WebView restrito e abre a origem empacotada. */
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,6 +163,82 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             applyImmersiveFullscreen()
+        }
+    }
+
+    /** Religa os sensores pedidos quando a tela volta ao primeiro plano. */
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        refreshSensors()
+    }
+
+    /** Desliga os sensores em segundo plano para não gastar bateria. */
+    override fun onPause() {
+        activityResumed = false
+        refreshSensors()
+        super.onPause()
+    }
+
+    /** Usa as teclas de volume para o áudio do PC somente quando a opção está ligada. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (volumeKeysEnabled && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val direction = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+                sendToWeb("window.__tokibiOnVolumeKey && window.__tokibiOnVolumeKey($direction);")
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Executa um script fechado na interface empacotada a partir da thread principal. */
+    private fun sendToWeb(script: String) {
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
+    /** Registra ou remove os sensores de luz e proximidade conforme a configuração atual. */
+    private fun refreshSensors() {
+        val manager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        manager.unregisterListener(sensorListener)
+        lastSentLux = -1f
+        lastSentNear = null
+        if (!activityResumed) return
+        val wanted = listOf(Sensor.TYPE_LIGHT to lightSensorWanted, Sensor.TYPE_PROXIMITY to proximitySensorWanted)
+        // Registra apenas os sensores pedidos e existentes no aparelho.
+        for ((type, enabled) in wanted) {
+            if (!enabled) continue
+            val sensor = manager.getDefaultSensor(type) ?: continue
+            manager.registerListener(sensorListener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+    }
+
+    /** Aplica brilho (`-1` = sistema), orientação, teclas de volume e sensores enviados pela interface. */
+    private fun applyScreenPolicy(policy: JSONObject) {
+        val brightness = policy.optDouble("brightness", -1.0).toFloat()
+        val attrs = window.attributes
+        attrs.screenBrightness = if (brightness < 0f) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            brightness.coerceIn(0.01f, 1f)
+        }
+        window.attributes = attrs
+
+        val orientation = when (policy.optString("orientation")) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            "auto" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+
+        volumeKeysEnabled = policy.optBoolean("volumeKeys", false)
+        val light = policy.optBoolean("lightSensor", false)
+        val proximity = policy.optBoolean("proximitySensor", false)
+        if (light != lightSensorWanted || proximity != proximitySensorWanted) {
+            lightSensorWanted = light
+            proximitySensorWanted = proximity
+            refreshSensors()
         }
     }
 
@@ -286,6 +395,8 @@ class MainActivity : Activity() {
             path == "/api/deck" ||
             path == "/api/companion/interact" ||
             path == "/api/rules/pause" ||
+            path == "/api/touch" ||
+            path == "/api/hold" ||
             path == "/api/weather/refresh" ||
             path == "/api/weather/search" ||
             path == "/api/weather/select" ||
@@ -603,6 +714,16 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setKeepScreenOn(enabled: Boolean) {
             runOnUiThread { applyKeepScreenOn(enabled) }
+        }
+
+        @JavascriptInterface
+        fun applyDevicePolicy(policyJson: String) {
+            val policy = try {
+                JSONObject(policyJson)
+            } catch (_: Exception) {
+                return
+            }
+            runOnUiThread { applyScreenPolicy(policy) }
         }
 
         @JavascriptInterface
