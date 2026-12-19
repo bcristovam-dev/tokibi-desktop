@@ -1150,3 +1150,14 @@ Registre ao final do arquivo uma entrada resumida quando precisar transferir con
 - **Notch → Editar abas → Nova aba** abre a grade 12×6 na superfície selecionada. Salvar aplica a composição e abre sua prévia. A escolha da aba inicial e a ordem continuam na lista **Editar abas**.
 - O contrato de abas personalizadas é passado pelos comandos nativos existentes. As páginas Android continuam usando a configuração do Hub. As verificações da rodada estão no [diário](dev_diary.md#2026-12-16).
 - O campo **Ícone da aba** usa o catálogo Material local em `notch-page-icons.ts`. A escolha acompanha a página nos dois Notches. Abas antigas recebem o símbolo Painel.
+
+## 2026-12-19 — SBOM do Windows x64
+
+- `npm run sbom` em `apps/windows` gera o CycloneDX em `target/sbom/`, na raiz do projeto. Para Python, o fluxo inspeciona o `TokibiAgentHost.exe` e `_internal` com a `.venv` usada na publicação. [Geração e cobertura](docs/seguranca/sbom.md)
+- O instalador Windows x64 gerado em 19 de dezembro inclui os dois runtimes .NET `10.0.16`, conferidos por extração. O SBOM e os relatórios do Grype foram regenerados e a análise retornou zero correspondências .NET. [Verificações no diário](dev_diary.md#2026-12-19)
+- Com o inventário Python restrito ao que foi empacotado, o SBOM vigente tem 389 componentes, incluindo 107 distribuições Python. O Grype retornou zero correspondências e zero ignoradas.
+
+## 2026-12-19 — Primeira release e versão persistente
+
+- A primeira publicação foi preparada localmente como `v0.1.0`. O pacote para o formulário do GitHub fica em `target/release-prep/v0.1.0/`. Na consulta de preparação, a `main` remota apontava para `f845679` e o repositório estava sem tags e releases. O pacote usa o instalador já verificado nesta data. [Guia](docs/releases-windows.md)
+- A skill `tokibi-versionamento`, registrada em `AGENTS.md`, aciona a atualização do app Windows a cada entrega depois da primeira release. `npm run version:bump` sincroniza os manifestos, os lockfiles e a entrada do changelog. `npm run version:check` faz a conferência antes do empacotamento NSIS.

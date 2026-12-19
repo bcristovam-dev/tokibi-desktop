@@ -64,6 +64,12 @@ Em `apps/windows`, execute `npm run tauri:package`. O comando gera um instalador
 
 O pacote inclui o host do wallpaper, o runtime .NET e os arquivos das cenas. O instalador baixa o WebView2 se ele estiver ausente. A geração do pacote usa uma publicação Release independente do host Debug usado por `npm run tauri:dev`.
 
+A versão do instalador segue `package.json` e os manifestos sincronizados. Consulte [Releases do Windows](../../docs/releases-windows.md) para preparar a publicação ou registrar a próxima versão.
+
+## Gerar o SBOM
+
+Em `apps/windows`, execute `npm run sbom` após a preparação dos hosts Windows x64. O comando gera o inventário CycloneDX em `target/sbom/`, na raiz do repositório. [Pré-requisitos, fontes e cobertura](../../docs/seguranca/sbom.md)
+
 ## Estrutura
 
 - `frontend/`: janela, cenas SVG e interações da prévia.

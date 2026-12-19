@@ -10,6 +10,7 @@ As skills locais ficam em `skills/`. Antes de iniciar uma tarefa, confira o cat�
 | [`code-comments`](skills/tokibi-code-comments/SKILL.md) | Ao criar, alterar ou revisar código. Orienta os comentários em PT-BR sobre funções, parâmetros, tipos e iterações. |
 | [`code-glossary`](skills/tokibi-code-glossary/SKILL.md) | Ao explicar código ou introduzir contratos, tipos e convenções que precisem de contexto para quem está começando. |
 | [`desktop-security`](skills/tokibi-desktop-security/SKILL.md) | Ao lidar com permissões, IPC, arquivos, processos, rede, dados locais, credenciais, integrações, logs ou distribuição. |
+| [`tokibi-versionamento`](skills/tokibi-versionamento/SKILL.md) | Ao trabalhar em uma entrega que altera o Tokibi Desktop Windows, atualizar versões, registrar o changelog ou preparar e confirmar releases no GitHub. |
 | [`html-component-preview`](skills/tokibi-html-component-preview/SKILL.md) | Ao criar ou manter um preview HTML navegável de uma tela ou componente. |
 | [`performance-observability`](skills/tokibi-performance-observability/SKILL.md) | Ao auditar ou melhorar consumo de RAM, CPU, threads, timers, WebViews, IPC e observabilidade. |
 | [`tokibi-wallpaper-scenes`](skills/tokibi-wallpaper-scenes/SKILL.md) | Ao criar ou ajustar cenários, animações ambientais, terrenos dos ícones ou recursos de wallpaper. |
@@ -28,7 +29,7 @@ Mantenha o arquivo [dev_diary.md](dev_diary.md) atualizado de forma persistente 
 - Utilize o `dev_diary.md` (alinhado ao `git status` / diff atual) como fonte oficial para estruturar as mensagens de commit do repositório, substituindo o `handoff.md` nessa função.
 - Ao concluir alterações no repositório, adicione ou atualize a seção da data atual (`## AAAA-MM-DD`, mais recentes primeiro) descrevendo objetivamente o que mudou, os arquivos principais afetados e os checks executados após a última edição.
 - Registre apenas alterações e verificações realmente observadas na sessão ou em histórico Git confirmado.
-- **CHANGELOG persistente:** toda mudança funcional no app deve atualizar `CHANGELOG.md` na mesma entrega. Registre a mudança sob a versão vigente nos manifestos `apps/windows/package.json` e `apps/windows/src-tauri/tauri.conf.json`; mantenha a seção da versão como “Em desenvolvimento” até haver uma release confirmada e use a versão e a data reais na publicação.
+- **Versão e CHANGELOG persistentes.** Após a primeira release, toda entrega que altera o software Windows incrementa a versão do app uma vez e atualiza o `CHANGELOG.md` na mesma entrega. Aplique `tokibi-versionamento` ao iniciar a tarefa e use `npm run version:bump` em `apps/windows` para sincronizar os manifestos e os lockfiles. A seção da versão vigente usa `Em desenvolvimento` até a publicação confirmada. Versões anteriores que ficaram sem release própria são mantidas como `Não publicada`. Use a versão e a data reais ao registrar a publicação.
 
 ## Pixel art 2D (persistente)
 

@@ -70,6 +70,10 @@ __pycache__/
 
 docs/*
 !/docs/reorganizacao-do-tokibi.md
+!/docs/releases-windows.md
+!/docs/seguranca/
+/docs/seguranca/*
+!/docs/seguranca/sbom.md
 
 # Boot da Succubus (quadros montados com a arte comprada da Succubus): só local, gerado por tools/boot-succubus
 /firmware/tokibi-gadgets-es3c35p/main/tokibi_boot_succubus.tkb
