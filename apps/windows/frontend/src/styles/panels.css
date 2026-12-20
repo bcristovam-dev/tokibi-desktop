@@ -1001,7 +1001,6 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
 }
 #panel-android { max-width: 720px; }
 .panel-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#panel-taskbar-widgets { width: 100%; max-width: 720px; }
 #panel-deck-pet-host .islandwrap { display: none; }
 #panel-editor-host > .gadgets-module-panel {
   height: auto;

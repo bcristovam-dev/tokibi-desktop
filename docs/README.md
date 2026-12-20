@@ -11,6 +11,7 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 - [Segurança da integração Windows-Use](seguranca/windows-use.md): ameaças (incluindo prompt injection), cofre de credenciais, aprovação humana e kill switch.
 - [SBOM do Tokibi Desktop](seguranca/sbom.md) descreve como gerar o inventário de dependências e conferir a cobertura do pacote Windows x64.
 - [Releases do Windows](releases-windows.md) explica a publicação no GitHub e o fluxo persistente de versões do app.
+- [Trilha de apresentação e capturas do README](trilha-midia-readme.md) organiza as rodadas por página e detalha as primeiras mídias de Ambientes.
 - [Glossário técnico do código](conceitos/glossario-tecnico-de-codigo.md) para os termos da integração com o Windows.
 - [Substituição da barra de tarefas](seguranca/barra-de-tarefas.md) para permissões, restauração e limites de recuperação.
 - [ADR-0001: Deskland como base técnica](decisoes/ADR-0001-produto-proprio.md): decisão de produto, arquitetura híbrida e licença.

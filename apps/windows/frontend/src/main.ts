@@ -219,7 +219,6 @@ const panelBack = requireElement<HTMLButtonElement>("#panel-back");
 const panelHub = requireElement<HTMLElement>("#panel-hub");
 const panelEditorHost = requireElement<HTMLElement>("#panel-editor-host");
 const panelMapHost = requireElement<HTMLElement>("#widgets-map-host");
-const panelTaskbarWidgets = requireElement<HTMLElement>("#panel-taskbar-widgets");
 const panelPet = requireElement<HTMLElement>("#panel-pet");
 const panelPetsModule = requireElement<HTMLElement>("#pets-module-panel");
 const panelDevices = requireElement<HTMLElement>("#panel-devices");
@@ -229,7 +228,7 @@ const panelDeckModule = requireElement<HTMLElement>("#deck-module-panel");
 const panelDeckHost = requireElement<HTMLElement>("#panel-deck-host");
 const panelDeckPetHost = requireElement<HTMLElement>("#panel-deck-pet-host");
 /** Áreas do Painel que podem ser abertas pelo menu ou pelos atalhos internos. */
-type PanelRoute = "pages" | "map" | "taskbar-widgets" | "pet" | "deck-pet" | "devices" | "android" | "settings";
+type PanelRoute = "pages" | "map" | "pet" | "deck-pet" | "devices" | "android" | "settings";
 let panelRoute: PanelRoute = "pages";
 let panelReturnRoute: Exclude<PanelRoute, "settings"> = "pages";
 let panelReturnFocus: HTMLElement | null = null;
@@ -252,7 +251,6 @@ function syncPanelRoute(destination?: GadgetsSettingsDestination): void {
     panelHub.hidden = hub === null;
     panelEditorHost.hidden = hub === "map";
     panelMapHost.hidden = hub !== "map";
-    panelTaskbarWidgets.hidden = panelRoute !== "taskbar-widgets";
     panelPet.hidden = panelRoute !== "pet" && !deckPet;
     panelPetsModule.hidden = panelRoute !== "pet";
     panelDeckPetHost.hidden = !deckPet;
@@ -791,7 +789,7 @@ async function setupTaskbarWindow(): Promise<void> {
     updateToggle();
     announce(payload || "Não foi possível aplicar o visual preservando os controles do Windows.");
   });
-  // Mantém os destinos fixos do evento da barra. O atalho de widgets foca o título da seção no Painel.
+  // O botão + da barra abre diretamente a Galeria da Área de Trabalho.
   await listen<string>("taskbar-open-module", ({ payload }) => {
     if (payload === "widgets") {
       const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
@@ -1059,7 +1057,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-panel-route]").forEach((butt
   // Os botões do menu só abrem áreas conhecidas do Painel.
   button.addEventListener("click", () => {
     const route = button.dataset.panelRoute;
-    if (route === "pages" || route === "map" || route === "taskbar-widgets" || route === "pet" || route === "deck-pet" || route === "devices" || route === "android") {
+    if (route === "pages" || route === "map" || route === "pet" || route === "deck-pet" || route === "devices" || route === "android") {
       openPanel(route);
       // Escolher no submenu de Dispositivos o fecha (ele abre ao passar o mouse ou ao focar a aba).
       if (panelDeviceNav.contains(button)) button.blur();
@@ -1078,12 +1076,6 @@ panelBack.addEventListener("click", () => {
   const previous = panelReturnFocus?.id ? document.getElementById(panelReturnFocus.id) : panelReturnFocus;
   (previous?.getClientRects().length ? previous : panelSettings).focus();
 });
-// Atalho do Painel antigo: leva à aba Área de Trabalho, na seção pedida.
-document.querySelectorAll<HTMLElement>("[data-open-area]").forEach((trigger) => trigger.addEventListener("click", () => {
-  const tab = tabs.find(({ dataset }) => dataset.view === "taskbar");
-  if (tab) selectView(tab);
-  areaModule.openRoute(trigger.dataset.openArea === "gallery" ? "gallery" : "bar");
-}));
 taskbarPetOption?.addEventListener("click", () => {
   appModulePreferences.taskbarPet = !appModulePreferences.taskbarPet;
   syncAppModuleControls();

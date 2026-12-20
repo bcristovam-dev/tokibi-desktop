@@ -1,4 +1,82 @@
+## 2026-12-20
+
+### Revisão das capturas do README
+
+- Revisadas as 63 imagens distintas do README. As dez rodadas da trilha têm cobertura visual. Registrado **Lago com agentes** como complemento prioritário, pois a captura atual mostra o Lago vazio. Atualizadas as referências a **Ajustes de Ambientes** e às tomadas opcionais.
+- Atualizados os rótulos **Painel → Pet**, **Ativar wallpaper** e **Android via USB (ADB)** em `README.md`. O resumo da Succubus aponta para as seções do Desktop e do Deck.
+- Conferidos a abertura dos PNGs, a correspondência visual com os textos alternativos, os links e âncoras locais do README e da trilha, os blocos expansíveis e `git diff --check`. As 63 imagens estão no diretório de trabalho e elegíveis para inclusão no Git.
+
+### Ajustes gerais no README
+
+- Adicionada a seção **Ajustes gerais** em `README.md` com os destinos **Ambientes**, **Notch**, **Agente Windows-Use** e **Dados e privacidade**. O texto cobre os controles por monitor, o atalho global, a conexão e a memória local do agente e as preferências do wallpaper. Atualizada a rodada 10 em `docs/trilha-midia-readme.md`.
+- Recortados localmente os quatro prints, preservando o cabeçalho e as abas de Ajustes. Adicionados os PNGs com moldura dourada em `media/readme/ajustes/` e as exceções de `.gitignore`. Conferidos visualmente os recortes, os pixels internos, as cópias, os links, as âncoras, o rastreamento e `git diff --check`.
+
+### Notch no README
+
+- Adicionada a seção **Notch** com as duas prévias abertas, **Top Notch** e **Taskbar Notch**. O texto registra onde selecionar as abas, os widgets e o comportamento de cada painel. O bloco **Mídia do navegador** mostra a extensão conectada e aponta para a instalação e o pareamento.
+- Preparados localmente três PNGs em `media/readme/notch/` com moldura dourada e cantos transparentes, e atualizada a trilha de mídia. Conferidos dimensões, pixels internos, cópias, links do README e da trilha, exceções de `.gitignore` e `git diff --check`.
+
+### Rotinas e roteiro de capturas no README
+
+- Adicionada a seção **Rotinas** com o fluxo de tarefas do dia, a ação **Usar no assistente** e a relação com os widgets de tarefas. O print enviado de **Agente Windows-Use** foi incorporado em um bloco expansível. A trilha orienta quatro capturas para mostrar a lista preenchida, o Chat e o antes e depois dos widgets.
+- Preparado localmente `media/readme/rotinas/windows-use-ajustes.png` (1268 × 624 px) com moldura dourada e cantos transparentes. Conferidos os pixels internos, o hash da cópia, os links, a regra de rastreamento e `git diff --check`.
+- Fechada a seção com dois prints, a lista com uma de três tarefas concluída e o aviso **Tarefa concluída** do Windows-Use em **Top Notch → Rotinas**. Retirada a captura de ajustes da seção e atualizada a trilha. O recorte do Top Notch exclui as janelas de fundo e cobre um aviso de reprodução sobreposto.
+- Conferidos localmente os pixels internos fora da cobertura, a moldura, as cópias, as duas referências do README e da trilha, as regras de rastreamento e `git diff --check`.
+
+### Atalhos do Android no README
+
+- Adicionada a seção **Android** com o print dos atalhos **APK e conexão USB** e **Parear por QR**. Conferidos no frontend os destinos **Geral → Dispositivos** e **Webhooks**. Reutilizadas as capturas já tratadas dos dois destinos. A trilha deixa pendente a captura do Companion no Android e registra como opcional o estado anterior à primeira instalação do APK.
+- Preparado localmente o PNG `media/readme/painel/android-atalhos.png` de 1273 × 339 px. Conferidos o recorte, os pixels internos, os cantos transparentes, o hash da cópia, os links, a regra de rastreamento e `git diff --check`.
+- Incluída a foto da **Home** do Tokibi Companion em paisagem em **Painel no celular**. O PNG `media/readme/painel/android-home.png` tem 1284 × 602 px com moldura dourada, cantos transparentes e o enquadramento do aparelho preservado. A trilha referencia a foto. Conferidos os pixels internos com o JPEG original, o hash da cópia, o link no README, a regra de rastreamento e `git diff --check`.
+
+### Roteiro de capturas do ESP32 Deck
+
+- Detalhadas seis capturas estáticas de **Painel → Dispositivos → ESP32 Deck** na trilha de mídia. Conferidos no frontend os rótulos, a lista de sessões de exemplo, o seletor do visor, o atalho de configuração real da conexão e os controles da prévia. Capturas pendentes. `git diff --check` passou.
+- Atualizado o capítulo **ESP32 Deck** do README com o Lago no estado inicial, o histórico de exemplo de Sessões, a prévia da placa com o Lago selecionado, os formatos do visor e os ajustes com um pedido simulado. As referências do tour e das capturas antigas saíram do capítulo. O texto indica onde configurar a conexão real e abre a seção existente **Pet do Deck** por link.
+- Preparados cinco PNGs em `media/readme/painel/` com moldura dourada e cantos transparentes. Conferidos os pixels internos com as fontes, os hashes de cópia, os links, as exceções de `.gitignore` e `git diff --check`. A trilha registra as tomadas complementares de Lago com agentes em Dia/Noite, **Do PC** e **Conexão**.
+- Adicionadas ao README as quatro abas de **Gerenciar placa**. **Conexão** mostra o atalho para o formulário do ESP32-S3 e as placas de exemplo. **Rede** e **Atualizações** preservam o selo **Simulação**. **OpenBot** mostra o leitor e os controles de hooks, com cobertura opaca sobre os 11 identificadores locais. Atualizada a trilha de mídia.
+- Conferidos os quatro PNGs em `media/readme/painel/`, os pixels internos fora da área ocultada, a opacidade das coberturas, a moldura, os hashes das cópias, os links, as exceções de `.gitignore` e `git diff --check`.
+
+### Roteiro de capturas do Pet
+
+- Registradas na trilha de mídia cinco capturas estáticas de **Painel → Pet**, com patrulha, XP e galeria do Desktop, além do estado, da alimentação e da evolução do Deck. Conferidos os rótulos no frontend e `git diff --check`. As capturas estão pendentes.
+- Detalhadas as tomadas do **Pet do Deck** com visão geral, alimentação, caminho da evolução, foto da placa conectada e par opcional de XP no **Modo de exemplo**. O fluxo real em `deck-app.ts` e `pet_screen.cpp` entrega o estado dos agentes ao pet. O ganho de XP por atividade dos agentes foi encontrado no fluxo de exemplo. Corrigida a frase correspondente no README.
+
+### Pet do Deck no README
+
+- Adicionada a seção **Pet do Deck** com **Cuidar do pet**, o menu **Comer**, a **Simulação** de evolução do Diabrete e a foto da Succubus no ESP32-S3 com o indicador **Conectado**. O texto indica como abrir o **Caminho da Evolução** da Succubus no visor e onde aparece o ganho de XP pela atividade dos agentes de exemplo. A trilha registra os estados que as capturas mostram.
+- Preparados quatro PNGs locais em `media/readme/painel/` com moldura dourada e cantos transparentes. A foto da placa foi girada 90° e reenquadrada. Conferidos os pixels internos contra as fontes orientadas, os hashes das cópias, as referências, as regras de rastreamento e `git diff --check`.
+
+### Pet do Desktop no README
+
+- Adicionada a seção **Pet do Desktop** com a prévia da patrulha, a escolha de forma e a barra de XP. A **Galeria de animações** e as **Ferramentas de teste** aparecem em blocos expansíveis. A trilha registra as três capturas do Desktop e mantém pendentes as tomadas do Deck.
+- Preparados localmente três PNGs em `media/readme/painel/`, com moldura dourada e cantos transparentes. Conferidos os pixels internos dos recortes, a moldura, os hashes das cópias, os links, as exceções de `.gitignore` e `git diff --check`.
+- A galeria do README passou a usar os dois prints enviados, com quatro linhas por imagem e os 30 cartões da forma **Humana Diaba (Morena)**. A comparação usa cinco recortes da patrulha, da **Humana** à **Diaba Vermelha**, com os níveis conferidos no catálogo do app. O texto explica a escolha de forma no Desktop e menciona o crescimento do Pet do Deck com a atividade dos agentes.
+- Conferidas as sete imagens atualizadas em `media/readme/painel/`, a igualdade dos pixels internos com as capturas, os cantos transparentes, os hashes das cópias e as referências na seção e na trilha. As exceções de `.gitignore` e `git diff --check` passaram.
+
+### Configurar o Painel no README
+
+- Adicionada a seção **Configurar o Painel** ao `README.md`. A captura **Aparência & Tela** abre a seção. As outras cinco categorias de **Geral**, **Atalhos**, **Regras**, **Webhooks** e **Avançado** aparecem em blocos expansíveis. A captura de Regras usa o menu de modelos aberto. Atualizados a trilha de mídia, os caminhos de configuração USB e Wi-Fi no README e as exceções de `.gitignore`.
+- Preparados dez PNGs locais de 1276 px de largura em `media/readme/painel/`, com cantos transparentes, moldura dourada e recorte do espaço vazio. Aplicadas coberturas opacas às coordenadas do clima, ao nome de conta do GitHub, ao caminho local do ADB e aos endereços LAN.
+- Conferidos os pixels internos com as fontes, a opacidade das coberturas, os hashes das cópias, os links, os cinco blocos expansíveis e as regras de rastreamento. `git diff --check` passou.
+
 ## 2026-12-19
+
+### Widgets da barra na Área de Trabalho
+
+- Removidos a aba de redirecionamento **Painel → Widgets da barra**, sua rota e a regra de estilo exclusiva. A lista e o editor ficam em **Área de Trabalho → Barra de tarefas**. Conferido no código que o botão **+** da barra já leva à **Galeria**. O armazenamento e a migração dos widgets continuam a usar o código existente.
+- Atualizados o README, a trilha de mídia, o mapa de reorganização e a documentação da barra. As capturas do Painel ainda mostram a navegação anterior.
+- Windows atualizado para `0.1.1` em desenvolvimento via `npm run version:bump -- patch`. A seção `0.1.0` registra a tag local `v0.1.0`, sem atribuir data de publicação que a consulta ao GitHub não confirmou.
+- Passaram `npm run build`, `npm run check`, `npm run version:check`, a conferência dos destinos da navegação no HTML fonte e compilado e `git diff --check`. O build frontend registrou aviso de tamanho de chunks. A instalação Windows ficou fora da verificação.
+
+### Capturas do Painel com a navegação atualizada
+
+- Substituídas em `media/readme/painel/` as capturas de **Home** em prévia, **Ambiente** em edição e em prévia e **Relógio** no Catálogo. O exemplo de edição mostra os controles de **Previsão** na aba **Bloco**, e a prévia de **Ambiente** usa **Relógio analógico**. O README e a trilha descrevem os estados capturados.
+- Reaproveitada a captura de **Clima & Céu** com um recorte abaixo da navegação anterior. As cinco imagens foram preparadas localmente, com largura de 1279 px, moldura dourada e cantos transparentes. Conferidos os pixels internos com os originais, os hashes das cópias, as oito referências da seção e as regras de rastreamento. `git diff --check` passou.
+
+### Roteiro de capturas de Configurar Painel
+
+- Detalhadas na trilha de mídia as cinco tomadas de **Geral**, **Atalhos**, **Regras**, **Webhooks** e **Avançado**. Conferidos os rótulos e os estados de exemplo no frontend. As capturas estão pendentes. `git diff --check` passou.
 
 ### SBOM do Tokibi Desktop para Windows x64
 
@@ -45,6 +123,67 @@
 - Preparado `target/release-prep/v0.1.0/` com uma cópia do instalador verificado, SBOM CycloneDX da build, `SHA256SUMS.txt` e notas para o formulário do GitHub. O passo a passo ficou em `docs/releases-windows.md`.
 - Criada a skill `skills/tokibi-versionamento/SKILL.md` e registrada no `AGENTS.md`. `apps/windows/scripts/desktop-version.mjs` sincroniza npm, Tauri, Cargo, lockfiles e `CHANGELOG.md`. O hook do bundle chama `npm run version:check` antes da compilação do NSIS. README e glossário foram atualizados.
 - Passaram `node --check`, `npm run version:check`, o validador da skill e os testes em cópia isolada. Os incrementos `patch`, `minor` e `major` preservaram as dependências, a data de uma versão já publicada e o histórico intermediário. Uma divergência de versão foi recusada e um bloqueio de escrita ativou a restauração dos arquivos originais. O instalador e o SBOM preparados conferiram com os hashes da área de release.
+
+### Trilha de apresentação e primeira página do README
+
+- Inventariadas as mídias de `media/readme/`. A rodada anterior era centrada no Deck, usava a navegação anterior e tinha um GIF de 14 s e um MP4 de cerca de 29,5 s. A trilha `docs/trilha-midia-readme.md` organiza as próximas rodadas pelas páginas atuais e detalha as capturas de Ambientes.
+- O `README.md` passou a apresentar Ambientes como primeira página. O texto registra os três cenários atuais, o seletor de monitor, a ativação e a pausa do wallpaper e os controles da prévia. O tour anterior foi reposicionado no capítulo do ESP32 Deck.
+- A revisão do Bryan definiu as duas capturas fornecidas como exemplos de enquadramento. As cópias de trabalho saíram da documentação e a exceção de rastreamento das duas imagens foi removida. A trilha marca A1 e A2 como tomadas novas, a captar após a preparação. Conferidos os rótulos do app, os links e `git diff --check`.
+
+### Capturas oficiais de Ambientes
+
+- Capturadas duas tomadas da janela do Tokibi Desktop com **Natal em São Paulo** no monitor principal. A primeira mostra o catálogo e a segunda mostra a prévia após o clique em **Ver área de trabalho**. A posição e o tamanho da janela foram os mesmos nas duas tomadas, com 1280 × 1045 px.
+- Os PNGs em `media/readme/ambientes/` foram inseridos no `README.md`, e A1 e A2 foram marcadas como concluídas em `docs/trilha-midia-readme.md`. A regra de `.gitignore` permite rastrear esses dois arquivos e mantém o acervo antigo do Deck ignorado.
+- Conferidos o formato e as dimensões dos PNGs, os hashes distintos, os links locais, as regras de rastreamento e `git diff --check`.
+
+### GIF oficial de agrupamento em Ambientes
+
+- Montado `media/readme/ambientes/ambientes-grupos-preview.gif` com oito quadros do app em **Natal em São Paulo**, todos no enquadramento de 1280 × 1045 px. A sequência abre **Ver área de trabalho**, aproxima **Leituras** e **Arquivos**, salva o grupo **Organização** pelo editor aberto com **+** e termina na cena limpa.
+- Incorporado o GIF em **Ver área de trabalho** no `README.md`. A trilha registra a conclusão do GIF da tomada A3, e `.gitignore` permite rastrear o arquivo.
+- Verificados por decodificação os oito quadros, a reprodução em loop e a duração de 10,1 s. Conferidos a sequência visual, os links, a regra de rastreamento e `git diff --check`.
+
+### Apresentação de Ambientes com Enseada do Sonho
+
+- Preparados os três prints enviados pelo Bryan com moldura fina e cantos transparentes. Catálogo e prévia foram alinhados em 1276 × 1043 px por um ajuste de poucos pixels na borda do catálogo. O desktop recebeu o mesmo acabamento, com resolução final de 2567 × 1447 px.
+- O desktop passou a abrir o `README.md`. A seção **Ambientes** agora mostra o catálogo e os grupos **Estudos** e **Projetos** na prévia de **Ver área de trabalho**. A trilha registra a sequência em imagens estáticas, e `.gitignore` permite rastrear os três PNGs usados.
+- Conferidos formato PNG, dimensões, transparência dos quatro cantos, contorno e igualdade dos pixels internos com os prints originais. Revisados a apresentação da prévia, os links, as regras de rastreamento e `git diff --check`.
+
+### Barra de tarefas e temas sazonais no README
+
+- Iniciada a seção **Área de Trabalho** com uma captura completa da aba **Barra de tarefas**, uma comparação dos quatro formatos feita a partir dos prints e o recorte de **Widgets na barra** com o acabamento **Natal**. Os três PNGs em `media/readme/area-de-trabalho/` usam a moldura das capturas de Ambientes.
+- O README apresenta **Natal** como disponível e **Ano-Novo**, **Carnaval** e outras datas brasileiras como futuras adições. A trilha registra os prints incluídos no README e as próximas capturas de widgets, galeria e edição no desktop.
+- Conferidos os pixels internos das capturas e dos quatro recortes com os originais, a transparência dos cantos, a sequência visual, os links, as regras de rastreamento e `git diff --check`.
+- Dos prints complementares, foram escolhidas as três variantes com **Enseada** e altura **Confortável** para comparar **Dark**, **Glass** e **Natal**. O PNG `acabamentos-da-barra.png` entrou em um bloco expansível no README e foi registrado na trilha. O texto da barra passou a listar os quatro tons de bloco do **Mosaico**.
+- Conferidos os três recortes pixel a pixel, a moldura, a leitura dos rótulos, os links do README e da trilha, a regra de rastreamento e `git diff --check`.
+
+### Grade e estilos dos widgets no README
+
+- Adicionada a seção **Widgets na área** com a grade do monitor principal no estilo **Vidro**. Os quatro prints enviados pelo Bryan compõem o comparativo **Vidro**, **Escuro**, **Claro** e **Colorido**. Os dois PNGs da documentação usam a mesma moldura dourada das capturas anteriores.
+- O texto explica posicionamento, tamanhos, exibição e edição no desktop, com link para a captura da **Enseada do Sonho** que já mostra os três cartões aplicados. A trilha registra o print dos controles de tamanho de **Clima agora** como pendente.
+- Conferidos os pixels internos da grade e os quatro recortes ampliados em 2×, o formato PNG, a transparência dos cantos, a moldura e a leitura dos estilos. Verificados os links, as regras de rastreamento e `git diff --check`.
+- Substituído o comparativo `widgets-na-area-estilos.png` pelos quatro recortes do desktop enviados pelo Bryan. Os cartões foram alinhados em uma grade de duas colunas, na escala original das capturas, com molduras arredondadas individuais e contorno dourado de 2 px no conjunto.
+- Verificados a composição de 1202 × 1248 px, os cantos transparentes, a igualdade dos pixels internos de cada painel com a captura correspondente, o hash do PNG após a substituição, os links e `git diff --check`.
+
+### Capa animada do README
+
+- O MP4 `media/readme/ambientes/tokibi-desktop-rec-windows.mp4`, gravado pelo Bryan, passou a ser o vídeo da abertura do README. A capa usa um WebP animado gerado localmente com link relativo para abrir o MP4 completo. A trilha registra a demonstração e referencia o print estático na seção **Widgets na área**.
+- Conferidos o MP4 H.264 de 3840 × 2160 com 15,983 s, e os 127 quadros da prévia de 960 × 540 com reprodução em loop, duração de 15,875 s e cerca de 3 MiB. Verificados a sequência visual, o hash da prévia copiada, os links, as exceções específicas de `.gitignore` e `git diff --check`.
+- Após a revisão do Bryan, a capa voltou ao PNG original de 2567 × 1447 px. README, trilha e `.gitignore` voltaram a apontar para a apresentação estática, o WebP derivado foi removido e o MP4 original foi preservado como arquivo local ignorado. A referência à capa, a presença do MP4 e `git diff --check` foram conferidos.
+
+### Galeria de widgets no README
+
+- Adicionada a seção **Galeria** com busca, categorias, prévias e o fluxo de adicionar o **Relógio** à área de trabalho e à barra de tarefas. Os cinco prints enviados pelo Bryan renderam três PNGs com a moldura dourada do README. O comparativo reúne as opções da Galeria, o Relógio na lista **Nesta tela** e o widget na barra.
+- A captura do Windows mostra o Relógio no wallpaper **Enseada do Sonho** e o painel do widget aberto na barra. Atualizados a trilha e os três caminhos permitidos no `.gitignore`.
+- Conferidos as dimensões, os cantos transparentes, a moldura e os pixels internos das capturas e dos recortes. Revisados a composição, os links, as regras de rastreamento e `git diff --check`.
+- Incluído um atalho no topo do README para facilitar o acesso à seção **Galeria**. Conferidos o destino `#galeria` e `git diff --check`.
+
+### Páginas e Catálogo do Painel no README
+
+- Adicionada a seção **Painel** e seu atalho no topo do `README.md`. As seis capturas enviadas mostram a **Home** na prévia para celular, os modelos, a edição de blocos, os ajustes da página, o **Relógio** no Catálogo e o filtro **Clima & Céu**.
+- Aplicada a moldura dourada aos seis PNGs em `media/readme/painel/`, com dimensões iguais para as capturas de janela e recortes dedicados para o modal e o painel de ajustes. A trilha registra como pendente a prévia da página **Ambiente** com o bloco adicionado.
+- Conferidos os seis PNGs, as dimensões, os cantos transparentes, a moldura e os pixels internos. Revisados os recortes, as referências, o atalho e as exceções específicas de `.gitignore`. `git diff --check` passou.
+- Acrescentada a imagem `media/readme/painel/paginas-ambiente-previa.png` após o Catálogo, com **Ambiente** em **Celular → Ver como fica** e os cartões **Relógio**, **Previsão** e **Ciclo solar**. O PNG tem 1278 × 1100 px e a mesma moldura do conjunto. Conferidos os pixels internos, a transparência, os links, a regra de rastreamento e `git diff --check`.
+- Documentados no README e na trilha os três modos de exibição do Catálogo. O comparativo `media/readme/painel/catalogo-modos-de-exibicao.png` (926 × 1368 px) mostra o mesmo **Relógio** no **Top Notch**, na grade **Tela 12×6** do celular e no visor compacto **ESP32-S3**. Conferidos os pixels internos dos recortes, a moldura, os cantos transparentes, os links locais e a exceção de `.gitignore`.
 
 ## 2026-12-18
 
