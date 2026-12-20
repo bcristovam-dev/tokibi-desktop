@@ -1,6 +1,6 @@
 [package]
 name = "tokibi-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Tokibi Desktop para wallpapers vivos do Windows"
 authors = ["Tokibi"]
 edition = "2021"

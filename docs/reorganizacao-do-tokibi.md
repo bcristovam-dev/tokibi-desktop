@@ -18,6 +18,8 @@ Este documento registra onde encontrar cada parte do projeto, quais decisões j�
 
 ## Onde ficam os controles
 
+A [trilha de apresentação do README](trilha-midia-readme.md) usa a navegação atual como ordem de captura. A rodada de Ambientes cobre a seleção do wallpaper e a prévia de ícones dentro da página.
+
 | Entrada | Controles e ações |
 | --- | --- |
 | **Ajustes → Ambientes** | Margem dos ícones, intensidade, movimento, estado do wallpaper e monitor, restauração do visual e das posições da prévia. |
@@ -29,8 +31,8 @@ Este documento registra onde encontrar cada parte do projeto, quais decisões j�
 | **Painel → Pet** | Pet do Desktop e Pet do Deck na mesma área, cada um com seu progresso. O Desktop concentra a prévia, o XP e as evoluções, com os testes em seção recolhível. A barra acompanha a forma do Pet do Desktop. [Pet na barra](../apps/windows/frontend/src/taskbar-pet.ts) |
 | **Painel → Dispositivos** | O submenu lateral alterna entre **ESP32 Deck** e **Android**. O Deck oferece Lago, Sessões, Placa e Ajustes da prévia. O Android reúne os atalhos para APK, conexão USB e pareamento por QR. |
 | **Painel → Configurar Painel** | Geral, Atalhos, Regras, Webhooks e Avançado no mesmo módulo. |
-| **Painel → Widgets da barra** | Exibição de Música, Foco e Relógio. O botão **+** da barra abre a mesma seção. |
-| **Barra de tarefas** | Acabamento, formato, altura, visibilidade do Pet e resumo das preferências da barra do Windows. |
+| **Área de Trabalho → Barra de tarefas** | Acabamento, formato, altura, visibilidade do Pet, lista de widgets e resumo das preferências da barra do Windows. |
+| **Área de Trabalho → Galeria** | Busca, prévias e adição de widgets à área de trabalho e à barra de tarefas. O botão **+** da barra do Tokibi abre a Galeria. |
 | **Rotinas** | Tela principal para organizar a lista por dia e usar o Windows-Use em Chat ou Tarefa no Windows. O botão **Usar no assistente** preenche um rascunho editável. A configuração de provedor, acesso e memória fica em **Ajustes → Agente Windows-Use**. [Lista diária](../apps/windows/frontend/src/components/routines-module.ts) · [Painel do agente](../apps/windows/frontend/src/components/routines-agent.ts) |
 | **Notch** | Prévia e preferências do **Top Notch** na parte superior e do **Taskbar Notch** na barra de tarefas. As duas superfícies compartilham o módulo compacto **Rotinas** com sugestões e atalhos fixados, além do acesso à tela principal de Rotinas. [Preferências dos Notches](../apps/windows/frontend/src/settings/notch-settings.ts) |
 
@@ -43,7 +45,7 @@ Este documento registra onde encontrar cada parte do projeto, quais decisões j�
 | **Gadgets → Páginas** e **Widgets → Mapa de widgets** | **Painel → Páginas**. Um editor, um catálogo pesquisável, uma página ativa e um rascunho. Widgets e gadgets/atalhos entram pelo mesmo catálogo. A prévia e a edição compartilham a página selecionada. |
 | **Pets** e **ESP32 Deck → Companions → Cuidar do pet** | **Painel → Pet**, com **Pet do Desktop** e **Pet do Deck** acessíveis nessa área. A entrada própria no Mobile faz parte da etapa de sincronização do progresso. **Mostrar pet na barra** fica no cabeçalho de **Barra de tarefas**. |
 | **Gadgets → Geral → Dispositivos** e **ESP32 Deck → Placa** | **Painel → Dispositivos** separa o acesso ao Android da experiência do ESP32 Deck. **Placa** abre na prévia. Em **Gerenciar placa → Conexão**, **Configurar conexão e envio** abre o formulário que edita transporte, formato de envio e reconexão. **Lago**, agentes, aprovações e OpenBot ficam acessíveis no Deck. |
-| **Widgets → Widgets da barra** | **Painel → Widgets da barra**. Música, Foco e Relógio controlam o que aparece na barra. As preferências dos Notches ficam em **Notch**. |
+| **Painel → Widgets da barra** | **Área de Trabalho → Barra de tarefas** gerencia os widgets instalados. **Área de Trabalho → Galeria** adiciona widgets. As preferências dos Notches ficam em **Notch**. |
 | **Gadgets → Atalhos, Regras, Webhooks, Geral e Avançado** | **Configurar Painel**, no cabeçalho do **Painel**, abre **Geral** dentro da moldura do módulo. **Atalhos** cadastra as ações, **Regras** configura as automações, **Webhooks** reúne integrações e pareamento em rede, e **Avançado** agrupa JSON, diagnóstico e manutenção. A página **Atalhos** continua em **Painel → Páginas** para montar e usar as ações cadastradas. [Preview das configurações](../previews/painel-tokibi/painel-tokibi-preview.html#configuracoes) |
 
 Cada página tem uma identidade, ordem e opções compartilhadas. Android e ESP32 Deck devem receber a mesma seleção de widgets e gadgets e adaptar o layout ao visor. No Deck, cada item pode começar com um resumo legível quando o cartão completo ainda estiver em desenvolvimento. Comandos por toque devem refletir quais ações o firmware aceita. **Do PC** é o endereço atual do resumo e a entrada a evoluir para as páginas do painel.
@@ -90,7 +92,7 @@ Em **Notch → Configurar Notch**, escolha **Top Notch** ou **Taskbar Notch** um
 
 | Preferência | Onde editar e como chega à superfície |
 | --- | --- |
-| Música, Foco e Relógio da barra | **Painel → Widgets da barra**. O atalho da barra leva a essa seção. A janela da barra lê o grupo `widgets` das preferências do app. |
+| Widgets da barra | **Área de Trabalho → Barra de tarefas → Widgets na barra** edita a lista `taskbarWidgets`. O botão **+** da barra abre **Área de Trabalho → Galeria**. |
 | Acabamento, formato, altura e pet da barra | **Barra de tarefas**. As preferências são salvas pelo app em `tokibi-desktop.modules.v1` e entregues à janela nativa da barra pelo estado do Tauri. |
 | Preferências da barra do Windows | **Barra de tarefas → Preferências do Windows** mostra **Barra e ícones** e **Monitores e agrupamento**. **Abrir configurações do Windows** leva à tela do sistema que edita essas opções. |
 | Abas do Top Notch e do Taskbar Notch | **Notch → Abas**. Cada superfície grava sua ordem, visibilidade e aba inicial. A preferência inicial antiga é aplicada aos dois perfis na migração. Atalhos e pedidos do agente ainda podem abrir Rotinas diretamente. |
@@ -131,6 +133,7 @@ Os nomes e os identificadores de origem vêm do catálogo do Painel. A apresenta
 | Aplicado · 15/12/2026 | Ajustes do Windows | Agrupados em quatro áreas. O atalho global saiu do cartão do agente e usa a preferência existente. Saiu o rodapé de apresentação e o selo genérico de salvamento. |
 | Aplicado · 15/12/2026 | Código de configuração e documentação | Os controladores de preferências do agente e do Notch foram movidos para `src/settings/` com a navegação. O índice de documentação aponta para os caminhos atuais e identifica o acervo local. |
 | Aplicado · 16/12/2026 | Organização da Barra de tarefas | **Mostrar pet na barra** fica ao lado da ação de aplicar ou restaurar o visual. O resumo do Windows agrupa as leituras em duas listas. Os três widgets da barra e seu atalho foram reunidos no Painel. |
+| Aplicado · 19/12/2026 | Widgets da barra na Área de Trabalho | Removida do Painel a aba que servia de atalho. A edição fica em **Área de Trabalho → Barra de tarefas** e o botão **+** da barra abre a Galeria. |
 | Aplicado · 15/12/2026 | Rotinas e Windows-Use | A janela principal tem uma tela para planejar o dia, acompanhar o agente e responder a pedidos de aprovação. Top Notch e Taskbar Notch mantêm o painel compacto e abrem a tela completa pelo botão **Abrir Rotinas no Tokibi**. |
 | Aplicado · 16/12/2026 | Conexão do ESP32-S3 e prévias do Deck | **Placa** abre no visor. **Gerenciar placa → Conexão** encaminha para o editor real de transporte em **Configurar Painel → Geral → Dispositivos**. O cadastro de exemplo e os fluxos de Rede e Atualizações estão marcados como simulação. |
 | Mapeado · 15/12/2026 | Fluxos entre Deck, Gadgets, Widgets, Pets, Barra de tarefas e Notches | Os donos, atalhos e consumidores estão no mapa acima. Antes de consolidar o progresso de Pets e do Deck, definir como combinar XP, recursos e partidas salvas de ambas as versões e da placa. |
