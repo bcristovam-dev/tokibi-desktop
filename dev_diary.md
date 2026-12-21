@@ -1,5 +1,28 @@
 ## 2026-12-21
 
+### Referência do Agents Deck e acervo local
+
+- Substituídos os 14 documentos traduzidos e as 61 imagens do acervo versionado por um resumo próprio em `docs/referencias/agents-deck-esp32-s3/README.md`, com links para os 14 documentos originais. Atualizados o índice de documentação, o mapa de reorganização e `THIRD_PARTY_NOTICES.md`.
+- Preservados os 75 arquivos anteriores em `docs/acervo-local/agents-deck-esp32-s3/`, pasta ignorada pelo Git. Conferidos os hashes das cópias antes da remoção e a correspondência com os blobs do Git depois da troca. O plano local original do Tokibi permanece no caminho anterior.
+- Conferidas a disponibilidade dos documentos de origem, as âncoras e destinos locais, as 74 remoções esperadas, a exclusão do acervo no Git, o índice vazio e `git diff --check`.
+
+### Termos do Zodiac Blink e do Agents Deck
+
+- Atualizado `THIRD_PARTY_NOTICES.md` após verificar a página de NogitsuneGurl, a coleção que inclui o Zodiac Blink e o README da cópia local. Os termos publicados permitem uso e edição em projetos finalizados, com crédito em uso comercial. A orientação para uma integração futura é usar um novo download e preservar os avisos correspondentes.
+- Conferidos o aviso de direitos autorais do pacote Linux do Agents Deck e a licença específica do nanopb na cópia local e no GitHub. A fonte declara que o projeto está sem licença geral. O aviso registra a necessidade de confirmar permissão para republicar os textos traduzidos e as imagens versionadas no acervo do Tokibi.
+- Verificados os links locais, a estrutura das tabelas, o índice do Git e `git diff --check`.
+
+### Créditos e licenças de terceiros
+
+- Adicionado `THIRD_PARTY_NOTICES.md` na raiz e vinculado à seção **Documentação** do README. O inventário registra 14 entradas de arte, efeitos, ícones, marcas e referências, com os termos do autor, arquivos de licença e avisos disponíveis. O Zodiac Blink e o acervo do Agents Deck ficaram com os direitos de reutilização pendentes de confirmação.
+- Conferidos os termos nas fontes dos autores e nos avisos locais, a estrutura das tabelas, os destinos dos links relativos e `git diff --check`.
+
+### Licença proprietária do Tokibi Desktop
+
+- Adicionado `LICENSE` na raiz, com reserva de direitos limitada ao código, à documentação e aos recursos próprios. O texto preserva as licenças e autorizações de materiais de terceiros, incluindo arte exibida nas capturas.
+- Conferidos a codificação UTF-8, o escopo, o reconhecimento do arquivo no Git e `git diff --check`.
+- Adicionado e conferido o link para `LICENSE` na seção **Documentação** do README.
+
 ### Documentos de participação e segurança
 
 - Criados `SECURITY.md`, `CODE_OF_CONDUCT.md` e `CONTRIBUTING.md` na raiz, em PT-BR. A política aponta para o canal privado do mantenedor, define as versões de referência e liga os limites de segurança às notas técnicas do Tokibi. O código de conduta cobre a convivência e os relatos privados. O guia de contribuição descreve a preparação do Windows e a revisão de PRs.

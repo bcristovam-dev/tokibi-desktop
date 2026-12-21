@@ -14,7 +14,7 @@ Este documento registra onde encontrar cada parte do projeto, quais decisões j�
 | [`crates/`](../crates/) e [`firmware/`](../firmware/) | No Rust, regras compartilhadas em `tokibi-core` e contratos em `tokibi-contracts`. No firmware, código por placa. |
 | [`apps/windows/assets/`](../apps/windows/assets/) e [`apps/windows/frontend/public/`](../apps/windows/frontend/public/) | Recursos do app Windows. Antes de mover um arquivo, confira o caminho que o Vite, a WebView, os scripts e o instalador realmente usam. |
 | [`tools/`](../tools/), `assets/`, `previews/` e `previews-pixel-arts/` | Ferramentas, fontes de arte conforme a licença e acervo de prévias. Verifique referências, origem e destino de build antes de arquivar ou descartar uma versão. |
-| [`docs/`](README.md) e [`skills/`](../skills/) | Documentação do produto e instruções operacionais para colaborar no repositório. |
+| [`docs/`](README.md) e [`skills/`](../skills/) | Documentação do produto e instruções operacionais para colaborar no repositório. A referência ao Agents Deck fica no [resumo do Tokibi](referencias/agents-deck-esp32-s3/README.md), com links para os originais. |
 
 ## Onde ficam os controles
 
