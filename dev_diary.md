@@ -1,3 +1,11 @@
+## 2026-12-21
+
+### Documentos de participação e segurança
+
+- Criados `SECURITY.md`, `CODE_OF_CONDUCT.md` e `CONTRIBUTING.md` na raiz, em PT-BR. A política aponta para o canal privado do mantenedor, define as versões de referência e liga os limites de segurança às notas técnicas do Tokibi. O código de conduta cobre a convivência e os relatos privados. O guia de contribuição descreve a preparação do Windows e a revisão de PRs.
+- Confirmados no GitHub a visibilidade privada, a branch padrão `main` e a ausência de uma release publicada. Conferidos os links locais, as âncoras, os comandos de desenvolvimento no manifesto npm e `git diff --check`.
+- Adicionados os links de **Segurança**, **Código de Conduta** e **Contribuição** à seção **Documentação** do README. Conferidos os três destinos na raiz e `git diff --check`.
+
 ## 2026-12-20
 
 ### Dependabot
