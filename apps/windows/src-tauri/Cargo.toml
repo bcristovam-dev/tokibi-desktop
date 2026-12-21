@@ -27,7 +27,7 @@ tokibi-core = { path = "../../../crates/tokibi-core" }
 zeroize = "1.9.1"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Data_Xml_Dom",
   "Foundation",
   "Foundation_Collections",
