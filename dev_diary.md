@@ -1,5 +1,18 @@
 ## 2026-12-21
 
+### Atualização de segurança do serde_json
+
+- Atualizado o `serde_json` de `1.0.154` para `1.0.157` no `Cargo.toml` e no `Cargo.lock` do Tauri para resolver `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650` e `RUSTSEC-2026-0659`, apontados no PR #30.
+- Avançada a versão do Tokibi Desktop para `0.1.2` em desenvolvimento, com os manifestos, os lockfiles do app e o `CHANGELOG.md` sincronizados pelo script de versionamento. `npm run version:check` passou.
+- Executado o `cargo audit` com a base RustSec atual nos lockfiles finais. Ambos retornaram código 0, sem vulnerabilidades reportadas. Restaram 8 avisos no Tauri e 3 no Tokibi Core.
+- O `cargo check --locked --manifest-path apps/windows/src-tauri/Cargo.toml` compilou `serde_json 1.0.157` e terminou com 10 erros no app. As chamadas incompatíveis usam `TimeSpan.Duration`, `DateTime.UniversalTime` e `BSTR::to_string` nos módulos de mídia SMTC e telemetria. Conferido que essas chamadas e a dependência `windows 0.101.0` já estavam no `HEAD` antes da migração do `serde_json`. `git diff --check` passou.
+
+### Verificações de segurança nos PRs
+
+- Adicionado `.github/workflows/security.yml` com `npm audit` para o lockfile de `apps/windows`, `cargo audit` para os lockfiles do Tauri e do Core e Gitleaks para os commits de cada PR. O workflow usa permissão de leitura, oculta os valores detectados e verifica os hashes dos binários de auditoria baixados.
+- Documentada a cobertura dos checks em `docs/seguranca/ci.md` e incluído o arquivo entre as exceções do `.gitignore`.
+- Conferidos os lockfiles versionados, as versões e os checksums das releases, o YAML com `actionlint` e a sintaxe das cinco etapas Bash. Um repositório de teste confirmou que o Gitleaks ignora a base e detecta um segredo fictício removido em commit posterior sem exibir o valor. A execução hospedada no GitHub fica pendente da publicação do workflow.
+
 ### Referência do Agents Deck e acervo local
 
 - Substituídos os 14 documentos traduzidos e as 61 imagens do acervo versionado por um resumo próprio em `docs/referencias/agents-deck-esp32-s3/README.md`, com links para os 14 documentos originais. Atualizados o índice de documentação, o mapa de reorganização e `THIRD_PARTY_NOTICES.md`.

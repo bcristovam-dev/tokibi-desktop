@@ -4,7 +4,11 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 > O primeiro instalador planejado para release usa `0.1.0`. Após a primeira release, cada entrega do app incrementa a versão e registra a mudança neste arquivo. A data da versão publicada vem da release confirmada no GitHub. [Procedimento de versionamento](skills/tokibi-versionamento/SKILL.md)
 
-## [0.1.1] - Em desenvolvimento
+## [0.1.2] - Em desenvolvimento
+
+- Atualizado o serde_json para 1.0.157 para corrigir três vulnerabilidades apontadas pelo RustSec.
+
+## [0.1.1] - Não publicada
 
 - Configuração dos widgets da barra reunida na Área de Trabalho. Removido o atalho duplicado do Painel.
 

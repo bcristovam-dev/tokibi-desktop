@@ -74,6 +74,7 @@ docs/*
 !/docs/trilha-midia-readme.md
 !/docs/seguranca/
 /docs/seguranca/*
+!/docs/seguranca/ci.md
 !/docs/seguranca/sbom.md
 
 # Boot da Succubus (quadros montados com a arte comprada da Succubus): só local, gerado por tools/boot-succubus
