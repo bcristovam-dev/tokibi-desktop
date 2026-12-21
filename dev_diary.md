@@ -1,5 +1,11 @@
 ## 2026-12-21
 
+### Verificações de segurança nos PRs
+
+- Adicionado `.github/workflows/security.yml` com `npm audit` para o lockfile de `apps/windows`, `cargo audit` para os lockfiles do Tauri e do Core e Gitleaks para os commits de cada PR. O workflow usa permissão de leitura, oculta os valores detectados e verifica os hashes dos binários de auditoria baixados.
+- Documentada a cobertura dos checks em `docs/seguranca/ci.md` e incluído o arquivo entre as exceções do `.gitignore`.
+- Conferidos os lockfiles versionados, as versões e os checksums das releases, o YAML com `actionlint` e a sintaxe das cinco etapas Bash. Um repositório de teste confirmou que o Gitleaks ignora a base e detecta um segredo fictício removido em commit posterior sem exibir o valor. A execução hospedada no GitHub fica pendente da publicação do workflow.
+
 ### Referência do Agents Deck e acervo local
 
 - Substituídos os 14 documentos traduzidos e as 61 imagens do acervo versionado por um resumo próprio em `docs/referencias/agents-deck-esp32-s3/README.md`, com links para os 14 documentos originais. Atualizados o índice de documentação, o mapa de reorganização e `THIRD_PARTY_NOTICES.md`.
