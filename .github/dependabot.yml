@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/apps/windows"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "cargo"
+    directories:
+      - "/apps/windows/src-tauri"
+      - "/crates/tokibi-contracts"
+      - "/crates/tokibi-core"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

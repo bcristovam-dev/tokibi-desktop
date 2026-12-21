@@ -1,5 +1,10 @@
 ## 2026-12-20
 
+### Dependabot
+
+- Adicionada a configuração `.github/dependabot.yml` com verificações semanais para npm em `apps/windows`, Cargo em `apps/windows/src-tauri`, `crates/tokibi-contracts` e `crates/tokibi-core`, e GitHub Actions na raiz do repositório.
+- Validados o YAML, os manifestos npm e Cargo e os respectivos caminhos na referência local da branch padrão. A entrada de GitHub Actions fica pronta para os primeiros workflows. O GitHub começa a abrir PRs de atualização após receber o arquivo na branch padrão. `git diff --check` passou.
+
 ### Revisão das capturas do README
 
 - Revisadas as 63 imagens distintas do README. As dez rodadas da trilha têm cobertura visual. Registrado **Lago com agentes** como complemento prioritário, pois a captura atual mostra o Lago vazio. Atualizadas as referências a **Ajustes de Ambientes** e às tomadas opcionais.
