@@ -5,7 +5,7 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 ## Documentos do repositório
 
 - [Reorganização do Tokibi](reorganizacao-do-tokibi.md) registra o mapa do projeto, a localização dos controles e as próximas rodadas.
-- [Referência `agents-deck` em PT-BR](referencias/agents-deck-esp32-s3/README.md): documentação completa traduzida (`dispositivos`, `funcionalidades`, `poses-dos-pets`, `gravacao-firmware`, `protocolo-api`, `protocolo-deck-link`, `mcp`, `harnesses`, `roadmap`) com `61` imagens preservadas em `docs/referencias/agents-deck-esp32-s3/images/`.
+- [Agents Deck como referência do Tokibi](referencias/agents-deck-esp32-s3/README.md) reúne um resumo próprio e links para a documentação e as imagens na origem.
 - [Documento do Top Notch](../previews/tokibi-notch/tokibi-top-notch-preview.html) usado na aba Notch, na janela superior e no painel da barra. [Fronteiras da prévia](seguranca/notch-preview.md)
 - [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
 - [Segurança da integração Windows-Use](seguranca/windows-use.md): ameaças (incluindo prompt injection), cofre de credenciais, aprovação humana e kill switch.
@@ -20,6 +20,7 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 
 Estes materiais dependem da cópia local do projeto.
 
+- As cópias das traduções e imagens do Agents Deck ficam em `docs/acervo-local/agents-deck-esp32-s3/`, área ignorada pelo Git.
 - [Agentes e aprovações no Deck](agentes-no-deck.md) registra o protocolo e as verificações da rodada de 10 de dezembro de 2026.
 - [Plano inicial do ESP32-S3 Deck](referencias/agents-deck-esp32-s3/esp32-s3-agents-deck-tamagotchi.md) registra referências, propostas de protocolo e ideias para o pet.
 - [Visão do produto](outros/visao-do-produto.md): problema, experiência, escopo inicial e princípios de produto.

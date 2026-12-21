@@ -613,6 +613,8 @@ Para abrir o Painel no Tokibi Companion por cabo, instale o **Android SDK Platfo
 - [Segurança](SECURITY.md)
 - [Código de Conduta](CODE_OF_CONDUCT.md)
 - [Contribuição](CONTRIBUTING.md)
+- [Licença](LICENSE)
+- [Créditos e licenças de terceiros](THIRD_PARTY_NOTICES.md)
 - [Reorganização do Tokibi e mapa do projeto](docs/reorganizacao-do-tokibi.md)
 - [Trilha de apresentação e capturas do README](docs/trilha-midia-readme.md)
 - [ADR-0001: produto próprio](docs/decisoes/ADR-0001-produto-proprio.md)
