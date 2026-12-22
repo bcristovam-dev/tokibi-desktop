@@ -1133,12 +1133,12 @@ fn poll_smtc_once(
         .is_some_and(|c| c.IsPlaybackPositionEnabled().unwrap_or(false));
 
     let (dur_sec, pos_sec) = if let Some(ref timeline) = tl {
-        let start_ticks = timeline.StartTime().map(|t| t.Duration).unwrap_or(0);
-        let end_ticks = timeline.EndTime().map(|t| t.Duration).unwrap_or(0);
-        let raw_pos = timeline.Position().map(|t| t.Duration).unwrap_or(0);
+        let start_ticks = timeline.StartTime().map(|t| t.duration).unwrap_or(0);
+        let end_ticks = timeline.EndTime().map(|t| t.duration).unwrap_or(0);
+        let raw_pos = timeline.Position().map(|t| t.duration).unwrap_or(0);
         let updated_ticks = timeline
             .LastUpdatedTime()
-            .map(|d| d.UniversalTime)
+            .map(|d| d.universal_time)
             .unwrap_or(0);
         let dur = end_ticks.saturating_sub(start_ticks);
         let dur_sec_opt = if dur > 0 {
@@ -1435,7 +1435,7 @@ fn execute_smtc_control(
                     let start_ticks = sess
                         .GetTimelineProperties()
                         .and_then(|t| t.StartTime())
-                        .map(|t| t.Duration)
+                        .map(|t| t.duration)
                         .unwrap_or(0);
                     let target_ticks =
                         start_ticks.saturating_add(sec.saturating_mul(WINRT_TICKS_PER_SEC));

@@ -76,9 +76,11 @@ export interface WeatherSnapshot {
   humidityPercent: number;
   windKmh: number;
   rainProbPercent: number;
+  rainProbAvailable?: boolean;
   sunriseLabel: string;
   sunsetLabel: string;
   daylightLabel: string;
+  uvIndexMax?: number | null;
   hourly: WeatherHourlyPoint[];
   daily: WeatherDailyPoint[];
   temperatureUnit?: WeatherTemperatureUnit;

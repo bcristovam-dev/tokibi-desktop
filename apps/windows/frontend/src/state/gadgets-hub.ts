@@ -620,6 +620,10 @@ export interface GadgetsLiveSignals {
   appVersion: string;
   focusPhase: string;
   focusRemainingSec: number;
+  focusTotalSec?: number;
+  focusDeadlineMs?: number | null;
+  focusCueSeq?: number;
+  focusCueVolume?: number;
   focusIntention: string;
   ritualDone: number;
   ritualTotal: number;
@@ -637,6 +641,7 @@ export interface GadgetsLiveSignals {
   weatherHighTempC?: number | null;
   weatherLowTempC?: number | null;
   weatherRainProbPercent?: number;
+  weatherRainProbAvailable?: boolean;
   weatherHumidityPercent?: number;
   weatherErrorCode?: string | null;
   weatherApparentTempC?: number | null;
@@ -644,6 +649,7 @@ export interface GadgetsLiveSignals {
   weatherSunriseLabel?: string;
   weatherSunsetLabel?: string;
   weatherDaylightLabel?: string;
+  weatherUvIndexMaxTenths?: number | null;
   weatherHourly?: WeatherHourlyPoint[];
   weatherDaily?: WeatherDailyPoint[];
   devCommitsToday: number;
@@ -984,6 +990,7 @@ export interface GadgetsHubSnapshot {
   webhookServer: GadgetsWebhookServerStatus;
   deviceBridges: GadgetsDeviceBridgesStatus;
   widgetDependencies: GadgetsWidgetDependencyStatus[];
+  panelWidgets?: import("./panel-widgets.js").PanelViews;
   catalogTotalCount: number;
   templateTotalCount: number;
   sanitizedExportJson: string;
@@ -1534,8 +1541,8 @@ export function slugifyShortcutId(
  * @returns Ciclo animado e etiqueta curta em PT-BR sem falsos positivos em repouso.
  */
 export function resolveLiveCompanionState(
-  general: GadgetsGeneralConfig,
-  liveSignals: GadgetsLiveSignals,
+  general: { companion: Pick<GadgetsCompanionSyncConfig, "reactMusic" | "reactFocus" | "reactAi">; nightEnabled?: boolean },
+  liveSignals: Partial<Pick<GadgetsLiveSignals, "musicPlaying" | "focusPhase" | "devWaitingAgents">>,
   activePageId: string,
   activeRuleIds: readonly string[],
   rulesPaused: boolean,
@@ -1557,7 +1564,7 @@ export function resolveLiveCompanionState(
   }
   const hasAlert = general.companion.reactAi
     && !rulesPaused
-    && (liveSignals.devWaitingAgents > 0
+    && ((liveSignals.devWaitingAgents ?? 0) > 0
       || activePageId === "agents"
       || activeRuleIds.some((id) => id !== "r1"));
   if (hasAlert) {

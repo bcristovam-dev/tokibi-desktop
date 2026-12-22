@@ -332,7 +332,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Minutos de foco",
         "type": "number",
         "default": 25,
-        "min": 5,
+        "min": 1,
         "max": 180,
         "step": 5
       },
@@ -359,7 +359,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Minutos de pausa longa",
         "type": "number",
         "default": 15,
-        "min": 5,
+        "min": 1,
         "max": 60,
         "step": 5
       },
@@ -368,7 +368,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Sequência personalizada",
         "type": "text",
         "default": "",
-        "hint": "Ex.: 25 focus, 5 break, 25 focus, 15 long"
+        "hint": "Até 32 etapas. Comece com foco. Ex.: 25 focus, 5 break, 25 focus, 15 long"
       },
       {
         "key": "rounds",
@@ -523,7 +523,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "sun",
     "cat": "Clima & Céu",
     "name": "Sol e lua",
-    "desc": "Nascer e pôr do sol, luz do dia restante, índice UV e a fase da lua.",
+    "desc": "Nascer e pôr do sol, duração da luz do dia, UV máximo previsto e fase da lua.",
     "w": 4,
     "h": 3,
     "minW": 3,
@@ -550,8 +550,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "air",
     "cat": "Clima & Céu",
-    "name": "Qualidade do ar",
-    "desc": "Índice europeu de qualidade do ar e poluentes para o local configurado.",
+    "name": "Condições do ar",
+    "desc": "Sensação térmica, vento, umidade e chance de chuva para o local configurado.",
     "w": 4,
     "h": 2,
     "minW": 2,
@@ -563,7 +563,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "showHumidity",
-        "label": "Mostrar umidade e vento junto ao conforto",
+        "label": "Mostrar umidade",
         "type": "bool",
         "default": true
       }
@@ -1659,7 +1659,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "checklist",
     "cat": "Pessoal",
     "name": "Lista de tarefas",
-    "desc": "Marque itens como concluídos; opcionalmente recomeça do zero todo dia.",
+    "desc": "Marque tarefas de uma lista própria ou de Rotinas. A lista própria pode recomeçar todo dia.",
     "w": 4,
     "h": 4,
     "minW": 2,
@@ -1670,24 +1670,30 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "espFit": "Compacto OK",
     "options": [
       {
-        "key": "title",
-        "label": "Título",
-        "type": "text",
-        "default": "Today"
-      },
-      {
-        "key": "items",
-        "label": "Itens (um por linha)",
-        "type": "lines",
-        "default": [
-          "Water the plants",
-          "Stretch",
-          "Inbox zero"
+        "key": "source",
+        "label": "Origem",
+        "type": "select",
+        "default": "custom",
+        "choices": [
+          { "value": "custom", "label": "Lista própria" },
+          { "value": "routines", "label": "Rotinas" }
         ]
       },
       {
+        "key": "title",
+        "label": "Título",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "items",
+        "label": "Itens da lista própria (um por linha)",
+        "type": "lines",
+        "default": []
+      },
+      {
         "key": "daily",
-        "label": "Desmarcar tudo todo dia",
+        "label": "Desmarcar lista própria todo dia",
         "type": "bool",
         "default": true
       }
@@ -1697,7 +1703,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "counter",
     "cat": "Pessoal",
     "name": "Contador",
-    "desc": "Toque para contar: cafés, flexões, interrupções…",
+    "desc": "Some ou subtraia pelo passo escolhido. Salva o valor e pode voltar a zero todo dia.",
     "w": 2,
     "h": 3,
     "minW": 2,
@@ -1711,13 +1717,15 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "label",
         "label": "Rótulo",
         "type": "text",
-        "default": "Coffee"
+        "default": "Contador"
       },
       {
         "key": "step",
-        "label": "Etapa",
+        "label": "Passo",
         "type": "number",
-        "default": 1
+        "default": 1,
+        "min": 1,
+        "max": 100
       },
       {
         "key": "daily",
@@ -1751,7 +1759,11 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "pattern",
         "label": "Padrão",
         "type": "select",
-        "default": "box"
+        "default": "box",
+        "choices": [
+          { "value": "box", "label": "Quadrada (4–4–4–4)" },
+          { "value": "slow", "label": "Expiração mais longa (4–6)" }
+        ]
       }
     ]
   },
@@ -1773,7 +1785,9 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "minutes",
         "label": "Trocar a cada (minutos)",
         "type": "number",
-        "default": 30
+        "default": 30,
+        "min": 1,
+        "max": 1440
       },
       {
         "key": "quotes",
@@ -2406,7 +2420,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "interval",
-        "label": "Intervalo de rotação em segundos (0 = só ao arrastar)",
+        "label": "Intervalo de rotação em segundos (0 = usar os botões)",
         "type": "number",
         "default": 10,
         "min": 0,
@@ -3303,7 +3317,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "focus-profile",
     "cat": "Control Deck",
     "name": "Perfis de foco",
-    "desc": "Executa rotinas de trabalho e foco configuradas.",
+    "desc": "Escolha durações para a próxima sessão do Pomodoro compartilhado.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3318,6 +3332,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Título",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "profiles",
+        "label": "Perfis, um por linha",
+        "type": "lines",
+        "default": ["Foco | 25 | 5 | 4 | 15", "Estudo | 50 | 10 | 3 | 20", "Leitura | 15 | 3"],
+        "hint": "Nome | min de foco | min de pausa | sessões até a pausa longa | min de pausa longa. Deixe os campos finais vazios para usar os padrões."
       }
     ]
   },
@@ -3562,22 +3583,28 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "playlists",
     "cat": "Control Deck",
-    "name": "Playlists",
-    "desc": "Inicia playlists do Spotify configuradas.",
+    "name": "Abrir playlists",
+    "desc": "Abre os links de playlists selecionados no navegador do Windows.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 1 · Base Tokibi",
     "status": "Nativo / Core existente",
-    "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
-    "espFit": "Compacto OK",
+    "source": "Atalhos de URL do Painel",
+    "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "title",
         "label": "Título",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "ids",
+        "label": "Atalhos de playlist",
+        "type": "shortcuts",
+        "default": []
       }
     ]
   },
@@ -4783,7 +4810,7 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
       },
       {
         "type": "air",
-        "title": "Qualidade do ar",
+        "title": "Condições do ar",
         "sub": "4×3",
         "x": 4,
         "y": 3,

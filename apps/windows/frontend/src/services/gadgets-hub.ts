@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { PanelWidgetAction } from "../state/panel-widgets.js";
 import {
   GADGETS_HUB_STATE_EVENT,
   GADGETS_MEDIA_PLAYBACK_STATE_EVENT,
@@ -45,6 +46,12 @@ export function listenGadgetsMediaPlaybackState(
  */
 export async function getGadgetsHubState(): Promise<GadgetsHubSnapshot> {
   const raw = await invoke<unknown>("get_gadgets_hub_state");
+  return validateGadgetsHubSnapshot(raw);
+}
+
+/** Aplica `action` ao `widgetId` da página salva `pageId`, ou à `layer` habilitada na pilha. */
+export async function applyGadgetsPanelWidget(pageId: string, widgetId: string, action: PanelWidgetAction, layer?: string): Promise<GadgetsHubSnapshot> {
+  const raw = await invoke<unknown>("apply_gadgets_panel_widget", { request: { pageId, widgetId, action, layer } });
   return validateGadgetsHubSnapshot(raw);
 }
 

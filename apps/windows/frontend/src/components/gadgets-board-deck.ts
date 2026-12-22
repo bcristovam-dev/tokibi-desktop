@@ -4,6 +4,7 @@
  * e das barras precisam ser idênticos, porque o PC resolve o toque pela posição).
  */
 import type { GadgetsHubSnapshot, GadgetsWidgetPlacement } from "../state/gadgets-hub.js";
+import { panelQuoteOptions, quoteIndex, quoteParts } from "../state/panel-widgets.js";
 import type { BoardCard, BoardRow } from "./gadgets-board-screen.js";
 
 const BLUE = "#58A6FF", MINT = "#2EE0B6", AMBER = "#F4A83E", VIOLET = "#B280FF", RED = "#E84A58", GREEN = "#40D67E";
@@ -381,13 +382,24 @@ export function deckBoardCard(input: DeckCardInput): boolean {
         : sig.lyricsStatus === "unavailable" ? "Letra indisponível" : "Toque uma música no PC";
       return true;
     }
-    case "sun":
+    case "sun": {
       card.kind = "info";
       card.icon = "clear_day";
-      card.label = "SOL";
-      card.value = `${sig.weatherSunriseLabel ?? ""} – ${sig.weatherSunsetLabel ?? ""}`;
-      card.sub = sig.weatherDaylightLabel ? `Luz do dia ${sig.weatherDaylightLabel}` : "Nascer e pôr do sol";
+      card.label = "SOL E LUA";
+      card.value = sig.weatherSunriseLabel && sig.weatherSunsetLabel
+        ? `${sig.weatherSunriseLabel} – ${sig.weatherSunsetLabel}` : "Horários indisponíveis";
+      const uv = sig.weatherUvIndexMaxTenths;
+      card.sub = [
+        block.options?.showMoon !== "false" ? moonPhase(year, month, day).name : "",
+        uv != null ? `UV ${Math.floor(uv / 10)},${uv % 10}` : "",
+      ].filter(Boolean).join(" · ");
+      if (block.options?.showDaylight !== "false" && sig.weatherDaylightLabel && sig.weatherDaylightLabel !== "—") {
+        const daylight = `Luz do dia ${sig.weatherDaylightLabel}`;
+        if (card.sub) card.extra = daylight;
+        else card.sub = daylight;
+      }
       return true;
+    }
     case "moon": {
       const m = moonPhase(year, month, day);
       card.kind = "info";
@@ -478,25 +490,23 @@ export function deckBoardCard(input: DeckCardInput): boolean {
       }
       return true;
     }
-    case "quote":
+    case "quote": {
+      const { lines, minutes } = panelQuoteOptions(block.options ?? {});
+      const elapsed = daysFromCivil(year, month, day) * 1440 + minutesOf(clock);
+      const { text, author } = quoteParts(lines[quoteIndex(Math.floor(elapsed / minutes), lines.length)]);
+      card.kind = "info";
+      card.icon = "dot";
+      card.label = "FRASE";
+      card.value = clamp(text, 60);
+      card.sub = clamp(author, 48);
+      return true;
+    }
     case "companion": {
       card.kind = "info";
       card.icon = "dot";
-      const custom = String(block.options?.quotes ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-      if (block.type === "quote" && custom.length) {
-        // A frase troca a cada `minutes` minutos, na ordem da lista.
-        const parsed = Number.parseInt(String(block.options?.minutes ?? "30"), 10);
-        const step = Math.max(1, Math.min(1440, Number.isFinite(parsed) ? parsed : 30));
-        const line = custom[Math.floor(minutesOf(clock) / step) % custom.length];
-        const at = line.indexOf(" — ");
-        card.label = "FRASE";
-        card.value = clamp(at >= 0 ? line.slice(0, at) : line, 60);
-        card.sub = clamp(at >= 0 ? line.slice(at + 3) : "", 48);
-      } else {
-        card.label = "COMPANION TOKIBI";
-        card.value = sig.companionBadge ? clamp(sig.companionBadge, 48) : "Pronto";
-        card.sub = `Ritual ${sig.ritualDone}/${sig.ritualTotal} · Commits ${sig.devCommitsToday ?? 0}`;
-      }
+      card.label = "COMPANION TOKIBI";
+      card.value = sig.companionBadge ? clamp(sig.companionBadge, 48) : "Pronto";
+      card.sub = `Ritual ${sig.ritualDone}/${sig.ritualTotal} · Commits ${sig.devCommitsToday ?? 0}`;
       return true;
     }
     case "analog": {

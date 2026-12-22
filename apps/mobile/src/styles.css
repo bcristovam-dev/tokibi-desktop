@@ -518,6 +518,11 @@ body {
   height: 100%;
 }
 
+/* Reserva o espaço das linhas habilitadas, inclusive quando a linha de cotas está presente. */
+.tm-clock-wrap > :is(.tm-status, .tm-date, .tm-wx) {
+  flex-shrink: 0;
+}
+
 .tm-status {
   font-size: 11px;
   color: #8a94a3;
@@ -538,7 +543,8 @@ body {
 
 .tm-clock-digits {
   font-weight: 200;
-  font-size: min(56cqh, 29cqw);
+  font-size: max(14px, min(var(--clock-max, min(56cqh, 29cqw)), calc((100cqh - var(--clock-reserve, 0px)) / 1.02)));
+  flex-shrink: 0;
   line-height: 0.94;
   letter-spacing: -0.04em;
   display: flex;

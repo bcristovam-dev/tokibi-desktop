@@ -4,7 +4,35 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 > O primeiro instalador planejado para release usa `0.1.0`. Após a primeira release, cada entrega do app incrementa a versão e registra a mudança neste arquivo. A data da versão publicada vem da release confirmada no GitHub. [Procedimento de versionamento](skills/tokibi-versionamento/SKILL.md)
 
-## [0.1.2] - Em desenvolvimento
+## [0.6.0] - Em desenvolvimento
+
+- Relógio analógico, Relógios mundiais, Progresso do tempo, Contagem regressiva e Lua passaram a usar no Companion os mesmos renderizadores do Painel. Esses cartões também podem ser usados como camadas do Smart Stack.
+- Relógio digital passou a respeitar as linhas escolhidas e a exibir cotas dos provedores selecionados. Clima respeita as opções de sensação térmica e máxima/mínima, e Previsão respeita o modo horário ou diário.
+- Companion Tokibi passou a respeitar as opções de estado e dança de cada cartão, com as animações existentes dos quatro trajes no APK e no PWA.
+
+## [0.5.0] - Não publicada
+
+- Abrir playlists abre, no navegador do Windows, os atalhos de URL selecionados nas opções do cartão. O comando pode partir do Painel ou do Companion Android pareado.
+
+## [0.4.0] - Não publicada
+
+- Painel, Companion Android e Deck ESP32-S3 controlam a mesma sessão Pomodoro. O cartão aceita duração de foco, pausa curta, pausa longa e sequências com repetição.
+- Perfis de foco permitem cadastrar e selecionar durações para a próxima sessão.
+- O Smart Stack exibe o cartão ativo com suas próprias opções e controles. A troca pode ser manual ou automática.
+
+## [0.3.0] - Não publicada
+
+- O Contador salva o valor, sincroniza com o Companion Android e pode recomeçar à meia-noite. O passo é configurável.
+- Respirar ganhou dois padrões guiados com controle de início e parada. Frase alterna a lista configurada no intervalo escolhido e permite avançar manualmente.
+- Sol e lua mostra a fase lunar e o UV máximo quando a previsão traz esse dado. Condições do ar reúne sensação térmica, vento, umidade e chance de chuva.
+
+## [0.2.0] - Não publicada
+
+- O Painel e o Companion Android ganharam Timer rápido, Cronômetro com voltas, Lista de tarefas, Nota, Título e Botões de página funcionais. Os relógios mantêm seu estado entre reaberturas.
+- A Lista de tarefas pode usar itens próprios ou acompanhar Rotinas, com a conclusão compartilhada com a Área de Trabalho e a barra. A ESP32-S3 pode exibir o resumo de tarefas como cartão somente de leitura.
+- Corrigida a compilação dos módulos de mídia e telemetria com a versão atual da biblioteca `windows`.
+
+## [0.1.2] - Não publicada
 
 - Atualizado o serde_json para 1.0.157 para corrigir três vulnerabilidades apontadas pelo RustSec.
 

@@ -1,4 +1,4 @@
-import { dueCount, dueLabel, localDay, openTasksByUrgency, toggleTask, type TaskItem } from "./tasks-store";
+import { dueCount, dueLabel, localDay, openTasksByUrgency, setTaskDone, type TaskItem } from "./tasks-store";
 import type { AreaBody, AreaContext } from "./bar-widgets";
 import { h, icon } from "./area-face-kit";
 
@@ -34,7 +34,7 @@ function nextTaskFace({ feeds }: AreaContext): AreaBody {
       check.setAttribute("aria-label", `Marcar como feita: ${next.title}`);
       check.addEventListener("click", (event) => {
         event.stopPropagation();
-        toggleTask(next.id);
+        void setTaskDone(next.id, true);
       });
       root.append(
         h("div", { s: "display:flex;gap:10px;align-items:center;margin-top:12px;min-width:0" }, check, h("div", { s: "font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, next.title)),
@@ -76,7 +76,7 @@ function tasksFace({ feeds, h: rows }: AreaContext): AreaBody {
         row.setAttribute("aria-pressed", String(task.done));
         row.addEventListener("click", (event) => {
           event.stopPropagation();
-          toggleTask(task.id);
+          void setTaskDone(task.id, !task.done);
         });
         return row;
       })));

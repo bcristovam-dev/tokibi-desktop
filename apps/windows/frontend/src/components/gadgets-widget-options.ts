@@ -10,6 +10,8 @@ import {
   type GadgetsCatalogOptionSpec,
 } from "../state/gadgets-hub-catalog.js";
 import { escapeHubHtml } from "./gadgets-hub-live-preview.js";
+import { PANEL_STACK_TYPES, parseStackWidgetList, stackLayerWidget } from "../state/panel-stack.js";
+import { isPlaylistShortcut } from "../state/panel-widgets.js";
 
 /** Paleta de cores rápidas OLED usadas nos seletores de cor de widgets. */
 const WIDGET_COLOR_SWATCHES: readonly string[] = [
@@ -22,12 +24,6 @@ const WIDGET_COLOR_SWATCHES: readonly string[] = [
   "#f06c4e",
   "#f1ede6",
 ];
-
-/** Item configurável dentro da lista do widget `Smart Stack`. */
-export interface StackLayerItem {
-  type: string;
-  enabled: boolean;
-}
 
 const FALLBACK_SELECT_CHOICES: Readonly<Record<string, readonly GadgetsCatalogOptionChoice[]>> = {
   mode: [
@@ -242,38 +238,6 @@ export function readWidgetArrayOption(
   return [];
 }
 
-/** Converte a configuração persistida de `Smart Stack` (`stack-widgets`) para uma lista mutável ordenada.
- * @param rawValue Valor em string serializado em `widget.options.widgets` (entrada opcional).
- * @param fallback Lista padrão definida no catálogo oficial (entrada).
- * @returns Lista normalizada de camadas `{ type, enabled }` sem duplicatas.
- */
-export function parseStackWidgetList(
-  rawValue: string | undefined,
-  fallback: unknown,
-): StackLayerItem[] {
-  let source: unknown = fallback;
-  if (typeof rawValue === "string" && rawValue.trim()) {
-    try {
-      source = JSON.parse(rawValue);
-    } catch {
-      source = fallback;
-    }
-  }
-  if (!Array.isArray(source)) return [];
-  const seen = new Set<string>();
-  const out: StackLayerItem[] = [];
-  // Percorre os blocos configurados preservando ordem de exibição e descartando entradas vazias ou repetidas.
-  for (let i = 0; i < source.length; i += 1) {
-    const item = source[i] as { type?: unknown; enabled?: unknown } | string;
-    const type = typeof item === "string" ? item.trim() : String(item?.type ?? "").trim();
-    if (!type || seen.has(type)) continue;
-    seen.add(type);
-    const enabled = typeof item === "string" ? true : item?.enabled !== false;
-    out.push({ type, enabled });
-  }
-  return out;
-}
-
 /** Retorna se uma opção exige largura total (`grid-column: 1 / -1`) no formulário de configuração. */
 function isWideOptionField(opt: GadgetsCatalogOptionSpec): boolean {
   return (
@@ -436,7 +400,8 @@ export function renderWidgetOptionsEditorHtml(
           const selected = new Set(readWidgetArrayOption(widget, opt));
           const items = opt.type === "pages"
             ? snapshot.config.pages.map((p) => ({ id: p.id, label: p.name }))
-            : snapshot.config.shortcuts.map((s) => ({ id: s.id, label: s.label }));
+            : snapshot.config.shortcuts.filter((shortcut) => widget.type !== "playlists" || isPlaylistShortcut(shortcut))
+              .map((shortcut) => ({ id: shortcut.id, label: shortcut.label }));
           return `
             <div class="gh-wopt-field ${wideCls}">
               <span class="gh-wopt-label">${escapeHubHtml(opt.label)}</span>
@@ -445,7 +410,7 @@ export function renderWidgetOptionsEditorHtml(
                   ? items.map((it) => `
                     <button type="button" class="gh-cat-chip" data-gh-wopt-multi="${keyAttr}" data-gh-choice="${escapeHubHtml(it.id)}" aria-pressed="${selected.has(it.id)}">${escapeHubHtml(it.label)}</button>
                   `).join("")
-                  : `<span class="gh-sc-hint">Nenhum item cadastrado ainda.</span>`}
+                  : `<span class="gh-sc-hint">${widget.type === "playlists" ? "Cadastre primeiro um atalho de URL em Painel → Atalhos." : "Nenhum item cadastrado ainda."}</span>`}
               </div>
               ${hintHtml}
             </div>
@@ -455,11 +420,11 @@ export function renderWidgetOptionsEditorHtml(
         if (opt.type === "stack-widgets") {
           const layers = parseStackWidgetList(widget.options?.[opt.key], opt.default);
           const availableToAdd = GADGETS_WIDGET_CATALOG.filter(
-            (c) => c.type !== "stack" && !layers.some((l) => l.type === c.type),
+            (c) => PANEL_STACK_TYPES.has(c.type) && !layers.some((l) => l.type === c.type),
           );
           return `
             <div class="gh-wopt-field ${wideCls}">
-              <span class="gh-wopt-label">${escapeHubHtml(opt.label)} (${layers.filter((l) => l.enabled).length} ativos)</span>
+              <span class="gh-wopt-label">${escapeHubHtml(opt.label)} (${layers.filter((l) => l.enabled && PANEL_STACK_TYPES.has(l.type)).length} ativos)</span>
               <div class="gh-wopt-stack-list">
                 ${layers.map((layer, idx) => {
                   const meta = GADGETS_WIDGET_CATALOG.find((c) => c.type === layer.type);
@@ -468,7 +433,7 @@ export function renderWidgetOptionsEditorHtml(
                       <label class="gh-wopt-stack-chk">
                         <input type="checkbox" data-gh-wopt-stack-toggle="${keyAttr}" data-gh-stack-idx="${idx}" ${layer.enabled ? "checked" : ""} />
                         <strong>${escapeHubHtml(meta?.name || layer.type)}</strong>
-                        <code class="gh-map-type-tag">${escapeHubHtml(layer.type)}</code>
+                        <code class="gh-map-type-tag">${PANEL_STACK_TYPES.has(layer.type) ? escapeHubHtml(layer.type) : "Indisponível na pilha"}</code>
                       </label>
                       <div class="gh-controls-row">
                         <button type="button" class="gh-btn is-sm" data-gh-wopt-stack-move="${keyAttr}" data-gh-stack-idx="${idx}" data-gh-dir="-1" ${idx <= 0 ? "disabled" : ""} aria-label="Mover para cima">↑</button>
@@ -476,6 +441,12 @@ export function renderWidgetOptionsEditorHtml(
                         <button type="button" class="gh-btn is-sm is-red" data-gh-wopt-stack-del="${keyAttr}" data-gh-stack-idx="${idx}" aria-label="Remover camada">✕</button>
                       </div>
                     </div>
+                    ${meta?.options.length && PANEL_STACK_TYPES.has(layer.type) ? `
+                      <details data-gh-stack-layer-options="${escapeHubHtml(layer.type)}">
+                        <summary>Opções de ${escapeHubHtml(meta.name)}</summary>
+                        ${renderWidgetOptionsEditorHtml(stackLayerWidget(widget, layer.type), meta, snapshot)}
+                        <small class="gh-sc-hint" data-gh-stack-layer-limit hidden>As opções desta camada excedem 2.048 caracteres.</small>
+                      </details>` : ""}
                   `;
                 }).join("")}
               </div>
@@ -483,7 +454,7 @@ export function renderWidgetOptionsEditorHtml(
                 <select class="gh-input gh-select-compact" id="gh-sel-stack-add-${keyAttr}" aria-label="Adicionar widget na pilha">
                   ${availableToAdd.map((c) => `<option value="${escapeHubHtml(c.type)}">${escapeHubHtml(c.name)} (${escapeHubHtml(c.type)})</option>`).join("")}
                 </select>
-                <button type="button" class="gh-btn is-sm is-mint" data-gh-wopt-stack-add="${keyAttr}">+ Incluir camada</button>
+                <button type="button" class="gh-btn is-sm is-mint" data-gh-wopt-stack-add="${keyAttr}" ${availableToAdd.length ? "" : "disabled"}>+ Incluir camada</button>
               </div>
               ${hintHtml}
             </div>
@@ -558,6 +529,11 @@ export function bindWidgetOptionsEditorEvents(
   onChange: (needsFullRebuild: boolean) => void,
 ): void {
   if (!spec) return;
+  const layerScope = container.closest("[data-gh-stack-layer-options]");
+  /** Retorna apenas os controles do próprio editor. Cada camada salva no mapa do pai. */
+  const fields = <ElementType extends Element>(selector: string): ElementType[] =>
+    Array.from(container.querySelectorAll<ElementType>(selector))
+      .filter((field) => field.closest("[data-gh-stack-layer-options]") === layerScope);
   const ensureOptions = (): Record<string, string> => {
     if (!widget.options) widget.options = {};
     return widget.options;
@@ -565,7 +541,7 @@ export function bindWidgetOptionsEditorEvents(
   const findOpt = (key: string): GadgetsCatalogOptionSpec | undefined =>
     spec.options.find((o) => o.key === key);
 
-  container.querySelectorAll<HTMLInputElement>("[data-gh-wopt-bool]").forEach((inp) =>
+  fields<HTMLInputElement>("[data-gh-wopt-bool]").forEach((inp) =>
     inp.addEventListener("change", () => {
       const key = inp.dataset.ghWoptBool || "";
       if (!key) return;
@@ -574,7 +550,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLInputElement>("[data-gh-wopt-num]").forEach((inp) => {
+  fields<HTMLInputElement>("[data-gh-wopt-num]").forEach((inp) => {
     const commit = (rebuild: boolean) => {
       const key = inp.dataset.ghWoptNum || "";
       const opt = findOpt(key);
@@ -591,7 +567,7 @@ export function bindWidgetOptionsEditorEvents(
     inp.addEventListener("change", () => commit(true));
   });
 
-  container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-gh-wopt-text]").forEach((inp) =>
+  fields<HTMLInputElement | HTMLTextAreaElement>("[data-gh-wopt-text]").forEach((inp) =>
     inp.addEventListener("input", () => {
       const key = inp.dataset.ghWoptText || "";
       if (!key) return;
@@ -600,7 +576,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLTextAreaElement>("[data-gh-wopt-lines]").forEach((ta) =>
+  fields<HTMLTextAreaElement>("[data-gh-wopt-lines]").forEach((ta) =>
     ta.addEventListener("input", () => {
       const key = ta.dataset.ghWoptLines || "";
       if (!key) return;
@@ -613,7 +589,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLSelectElement>("[data-gh-wopt-select]").forEach((sel) =>
+  fields<HTMLSelectElement>("[data-gh-wopt-select]").forEach((sel) =>
     sel.addEventListener("change", () => {
       const key = sel.dataset.ghWoptSelect || "";
       if (!key) return;
@@ -622,7 +598,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLSelectElement>("[data-gh-wopt-target-pick]").forEach((sel) =>
+  fields<HTMLSelectElement>("[data-gh-wopt-target-pick]").forEach((sel) =>
     sel.addEventListener("change", () => {
       const key = sel.dataset.ghWoptTargetPick || "";
       if (!key) return;
@@ -631,7 +607,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLButtonElement>("[data-gh-wopt-multi]").forEach((btn) =>
+  fields<HTMLButtonElement>("[data-gh-wopt-multi]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.ghWoptMulti || "";
       const choice = btn.dataset.ghChoice || "";
@@ -646,7 +622,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLButtonElement>("[data-gh-wopt-color-pick]").forEach((btn) =>
+  fields<HTMLButtonElement>("[data-gh-wopt-color-pick]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.ghWoptColorPick || "";
       const val = btn.dataset.ghColorVal || "";
@@ -656,7 +632,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLInputElement>("[data-gh-wopt-color-input]").forEach((inp) =>
+  fields<HTMLInputElement>("[data-gh-wopt-color-input]").forEach((inp) =>
     inp.addEventListener("input", () => {
       const key = inp.dataset.ghWoptColorInput || "";
       if (!key) return;
@@ -665,7 +641,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLInputElement>("[data-gh-wopt-stack-toggle]").forEach((chk) =>
+  fields<HTMLInputElement>("[data-gh-wopt-stack-toggle]").forEach((chk) =>
     chk.addEventListener("change", () => {
       const key = chk.dataset.ghWoptStackToggle || "";
       const idx = Number(chk.dataset.ghStackIdx);
@@ -679,7 +655,7 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLButtonElement>("[data-gh-wopt-stack-move]").forEach((btn) =>
+  fields<HTMLButtonElement>("[data-gh-wopt-stack-move]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.ghWoptStackMove || "";
       const idx = Number(btn.dataset.ghStackIdx);
@@ -696,20 +672,21 @@ export function bindWidgetOptionsEditorEvents(
     }),
   );
 
-  container.querySelectorAll<HTMLButtonElement>("[data-gh-wopt-stack-del]").forEach((btn) =>
+  fields<HTMLButtonElement>("[data-gh-wopt-stack-del]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.ghWoptStackDel || "";
       const idx = Number(btn.dataset.ghStackIdx);
       const opt = findOpt(key);
       if (!key || !opt || !Number.isInteger(idx)) return;
       const list = parseStackWidgetList(widget.options?.[key], opt.default);
-      list.splice(idx, 1);
+      const [removed] = list.splice(idx, 1);
+      if (removed) delete ensureOptions()[`layer-${removed.type}`];
       ensureOptions()[key] = JSON.stringify(list);
       onChange(true);
     }),
   );
 
-  container.querySelectorAll<HTMLButtonElement>("[data-gh-wopt-stack-add]").forEach((btn) =>
+  fields<HTMLButtonElement>("[data-gh-wopt-stack-add]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const key = btn.dataset.ghWoptStackAdd || "";
       const opt = findOpt(key);
@@ -722,6 +699,25 @@ export function bindWidgetOptionsEditorEvents(
       onChange(true);
     }),
   );
+
+  // Cada camada reaproveita o editor do tipo correspondente e grava suas opções sem sobrescrever o pai.
+  if (spec.type === "stack") {
+    container.querySelectorAll<HTMLDetailsElement>("[data-gh-stack-layer-options]").forEach((details) => {
+      const type = details.dataset.ghStackLayerOptions ?? "";
+      const meta = GADGETS_WIDGET_CATALOG.find((item) => item.type === type);
+      const layer = stackLayerWidget(widget, type);
+      bindWidgetOptionsEditorEvents(details, layer, meta, () => {
+        const json = JSON.stringify(layer.options ?? {});
+        const tooLong = [...json].length > 2048;
+        const hint = details.querySelector<HTMLElement>("[data-gh-stack-layer-limit]");
+        if (hint) hint.hidden = !tooLong;
+        if (!tooLong) {
+          ensureOptions()[`layer-${type}`] = json;
+          onChange(false);
+        }
+      });
+    });
+  }
 }
 
 /** Estado visual transitório de instalação ou sondagem de dependências exibido na interface. */

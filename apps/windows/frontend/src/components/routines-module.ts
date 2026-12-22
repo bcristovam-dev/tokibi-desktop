@@ -1,32 +1,4 @@
-/** Tarefa manual da agenda local. A data usa o calendário local do usuário, no formato AAAA-MM-DD. */
-interface RoutineTask {
-  id: string;
-  day: string;
-  title: string;
-  done: boolean;
-}
-
-const STORAGE_KEY = "tokibi-desktop.routines.v1";
-
-/** Calcula a data local para o seletor, inclusive quando o dia UTC já virou. */
-function localDay(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
-/** Recupera os registros reconhecidos sem alterar o armazenamento ao abrir a página. */
-function readTasks(): RoutineTask[] {
-  try {
-    const items: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(items)) return [];
-    // Conserva entradas no formato atual e descarta registros incompletos da lista visível.
-    return items.filter((item): item is RoutineTask => item && typeof item.id === "string" &&
-      typeof item.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.day) &&
-      typeof item.title === "string" && item.title.trim().length > 0 && typeof item.done === "boolean");
-  } catch {
-    return [];
-  }
-}
+import { changeRoutineTasks, initializeRoutineTasks, localDay, readTasks, subscribeTasks } from "../desktop-widgets/tasks-store.js";
 
 /** Liga a lista diária à sua preferência local e permite preencher o campo do assistente por escolha explícita.
  * @param view Região de Rotinas com o formulário e o template de cada linha.
@@ -46,13 +18,17 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
   let today = localDay();
   day.value = today;
 
-  /** Grava primeiro para que a lista e o armazenamento concordem mesmo se o espaço local acabar.
-   * @param next Cópia com a mudança proposta; passa a ser o estado atual apenas após a gravação.
-   */
-  function save(next: RoutineTask[]): boolean {
+  const initialized = initializeRoutineTasks().then(() => true).catch(() => {
+    announce("Não foi possível abrir o armazenamento de Rotinas.");
+    return false;
+  });
+
+  /** Grava `action` após abrir o armazenamento local e atualiza os dados usados na tela. */
+  async function save(action: Parameters<typeof changeRoutineTasks>[0]): Promise<boolean> {
+    if (!await initialized) return false;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      tasks = next;
+      await changeRoutineTasks(action);
+      tasks = readTasks();
       return true;
     } catch {
       announce("Não foi possível salvar suas tarefas neste dispositivo.");
@@ -68,22 +44,13 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
     empty.hidden = visible.length > 0;
   }
 
-  /** Atualiza uma tarefa pelo identificador sem remontar a linha em que o usuário está digitando.
-   * @param id Identificador do registro exibido.
-   * @param changes Edição do texto ou do estado de conclusão.
-   */
-  function changeTask(id: string, changes: Partial<Pick<RoutineTask, "title" | "done">>): boolean {
-    const saved = save(tasks.map((task) => task.id === id ? { ...task, ...changes } : task));
-    if (saved) renderCount();
-    return saved;
-  }
-
   /** Monta somente as linhas do dia selecionado; os valores do usuário entram como texto. */
   function render(): void {
     const rows = document.createDocumentFragment();
     // A lista contém apenas as tarefas manuais do dia atual do seletor.
     for (const task of tasks.filter((item) => item.day === day.value)) {
       const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+      row.dataset.routineTaskId = task.id;
       const check = row.querySelector<HTMLInputElement>(".routine-task-check")!;
       const input = row.querySelector<HTMLInputElement>(".routine-task-title")!;
       const assist = row.querySelector<HTMLButtonElement>(".routine-task-assist")!;
@@ -99,14 +66,19 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
       labelRow();
 
       // Reverte a marcação na tela se a tarefa não puder ser gravada.
-      check.addEventListener("change", () => {
-        if (!changeTask(task.id, { done: check.checked })) check.checked = !check.checked;
+      check.addEventListener("change", async () => {
+        const done = check.checked;
+        check.disabled = true;
+        if (!await save({ kind: "set_done", id: task.id, done })) check.checked = !done;
+        check.disabled = false;
+        renderCount();
       });
       // Salva o título na confirmação e recupera o último valor gravado se a edição for inválida.
-      input.addEventListener("change", () => {
+      input.addEventListener("change", async () => {
         const previous = tasks.find((item) => item.id === task.id)?.title ?? task.title;
         const value = input.value.trim();
-        input.value = value && changeTask(task.id, { title: value }) ? value : previous;
+        const saved = Boolean(value) && await save({ kind: "rename", id: task.id, title: value });
+        if (input.value.trim() === value) input.value = saved ? value : previous;
         labelRow();
       });
       input.addEventListener("keydown", (event) => {
@@ -118,8 +90,8 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
         prompt.focus();
       });
       // Remove apenas o item escolhido e devolve o foco a um controle que continua na página.
-      remove.addEventListener("click", () => {
-        if (!save(tasks.filter((item) => item.id !== task.id))) return;
+      remove.addEventListener("click", async () => {
+        if (!await save({ kind: "remove", id: task.id })) return;
         render();
         title.focus();
       });
@@ -129,13 +101,21 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
     renderCount();
   }
 
-  // Os widgets de tarefas também marcam "feito"; quando outra janela grava, relê a lista para não sobrescrevê-la depois.
-  window.addEventListener("storage", (event) => {
-    if (event.key !== null && event.key !== STORAGE_KEY) return;
+  // O Painel e os widgets podem concluir tarefas enquanto Rotinas está aberta.
+  subscribeTasks(() => {
     tasks = readTasks();
-    // Se o usuário está editando uma linha, mantém a tela como está e só atualiza os dados.
-    if (list.contains(document.activeElement)) return;
-    render();
+    if (!list.contains(document.activeElement)) {
+      render();
+      return;
+    }
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    // Sincroniza as marcas sem retirar o foco da linha que a pessoa está usando.
+    for (const row of list.querySelectorAll<HTMLElement>("[data-routine-task-id]")) {
+      const current = byId.get(row.dataset.routineTaskId ?? "");
+      const check = row.querySelector<HTMLInputElement>(".routine-task-check");
+      if (current && check) check.checked = current.done;
+    }
+    renderCount();
   });
 
   // Reorganiza a exibição por data; limpar o seletor volta ao dia local.
@@ -144,7 +124,7 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
     render();
   });
   // Cria o registro somente para o dia exibido, mantendo o rascunho se a gravação falhar.
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const value = title.value.trim();
     if (!value) {
@@ -152,8 +132,8 @@ export function setupRoutinesModule(view: HTMLElement, announce: (message: strin
       title.focus();
       return;
     }
-    if (!save([...tasks, { id: crypto.randomUUID(), day: day.value || today, title: value, done: false }])) return;
-    title.value = "";
+    if (!await save({ kind: "add", task: { id: crypto.randomUUID(), day: day.value || today, title: value, done: false } })) return;
+    if (title.value.trim() === value) title.value = "";
     render();
     title.focus();
   });

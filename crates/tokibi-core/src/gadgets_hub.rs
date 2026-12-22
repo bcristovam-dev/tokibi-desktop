@@ -1530,6 +1530,19 @@ pub fn validate_safe_shortcut_url(raw_url: &str) -> Result<String, &'static str>
     Ok(trimmed.to_owned())
 }
 
+/// Retorna a URL HTTP(S) de `shortcut` para cartões que só podem abrir links externos.
+pub fn external_shortcut_url(shortcut: &GadgetsShortcutV1) -> Result<String, &'static str> {
+    if shortcut.action != GadgetsShortcutActionV1::Url {
+        return Err("shortcut_not_external_url");
+    }
+    let url = validate_safe_shortcut_url(&shortcut.target)?;
+    let host = url.split_once("://").and_then(|(_, rest)| rest.split(['/', '?', '#']).next());
+    if url.to_ascii_lowercase().starts_with("tokibi://") || host.is_none_or(str::is_empty) {
+        return Err("shortcut_not_external_url");
+    }
+    Ok(url)
+}
+
 /// Valida o executável de um atalho `Program` contra a permit-list fechada do Core Rust (zero shell).
 ///
 /// # Parâmetros
@@ -2974,6 +2987,7 @@ impl GadgetsHubEngine {
             webhook_server,
             device_bridges,
             widget_dependencies: Vec::<GadgetsWidgetDependencyStatusV1>::new(),
+            panel_widgets: Default::default(),
             catalog_total_count: WIDGET_CATALOG_META.len() as u16,
             template_total_count: PAGE_TEMPLATE_IDS.len() as u16,
             sanitized_export_json,

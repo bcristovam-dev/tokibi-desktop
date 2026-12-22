@@ -1,7 +1,7 @@
-/**
- * Leitura e marcação das tarefas da página Rotinas, que os widgets de tarefas mostram.
- * As tarefas ficam no armazenamento local do app (mesma chave da página Rotinas); aqui só se lê e se troca o "feito".
- */
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+/** Leitura e alterações das tarefas de Rotinas compartilhadas pelos widgets do Tokibi. */
 
 /** Tarefa da agenda local. `day` usa o calendário local do usuário, no formato AAAA-MM-DD. */
 export interface TaskItem {
@@ -13,10 +13,18 @@ export interface TaskItem {
 
 /** Mesma chave usada por `routines-module.ts`. */
 const STORAGE_KEY = "tokibi-desktop.routines.v1";
-/** De quanto em quanto tempo o armazenamento é conferido, caso o aviso de mudança entre janelas não chegue. */
-const POLL_MS = 5_000;
-/** Tamanho máximo do título que o widget guarda em memória. */
-const TITLE_LIMIT = 80;
+/** Alterações pontuais. Só Rotinas pode cadastrar, renomear ou remover itens. */
+type RoutineAction = { kind: "read" }
+  | { kind: "import"; tasks: TaskItem[] }
+  | { kind: "add"; task: TaskItem }
+  | { kind: "rename"; id: string; title: string }
+  | { kind: "set_done"; id: string; done: boolean }
+  | { kind: "remove"; id: string };
+
+/** Última lista confirmada pelo host, com a revisão que ordena eventos e respostas. */
+interface RoutineView { revision: number; tasks: TaskItem[] }
+let current: RoutineView | undefined;
+let listenerHandle: Promise<UnlistenFn> | undefined;
 
 /**
  * Data local no formato AAAA-MM-DD.
@@ -30,7 +38,7 @@ export function localDay(now: Date = new Date()): string {
  * Converte o texto guardado em tarefas válidas, descartando registros incompletos.
  * @param raw Conteúdo bruto do armazenamento, ou `null` se não existir.
  */
-export function parseTasks(raw: string | null): TaskItem[] {
+function parseTasks(raw: string | null): TaskItem[] {
   try {
     const items: unknown = JSON.parse(raw ?? "[]");
     if (!Array.isArray(items)) return [];
@@ -41,7 +49,7 @@ export function parseTasks(raw: string | null): TaskItem[] {
       const value = entry as Record<string, unknown>;
       if (typeof value.id !== "string" || typeof value.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) continue;
       if (typeof value.title !== "string" || value.title.trim().length === 0 || typeof value.done !== "boolean") continue;
-      tasks.push({ id: value.id, day: value.day, title: value.title.trim().slice(0, TITLE_LIMIT), done: value.done });
+      tasks.push({ id: value.id, day: value.day, title: value.title, done: value.done });
     }
     return tasks;
   } catch {
@@ -50,7 +58,7 @@ export function parseTasks(raw: string | null): TaskItem[] {
 }
 
 /** Lê as tarefas atuais; vazio se o armazenamento não estiver disponível. */
-export function readTasks(): TaskItem[] {
+function readLegacyTasks(): TaskItem[] {
   try {
     return parseTasks(window.localStorage.getItem(STORAGE_KEY));
   } catch {
@@ -58,79 +66,84 @@ export function readTasks(): TaskItem[] {
   }
 }
 
+/** Lê a projeção local das tarefas, ou a lista antiga enquanto o host inicia. */
+export function readTasks(): TaskItem[] { return current?.tasks ?? readLegacyTasks(); }
+
 /** Quem quer saber de mudanças nas tarefas desta janela. */
 const listeners = new Set<() => void>();
 
 /** Avisa os interessados de que as tarefas mudaram. */
 function notify(): void {
+  // Alcança somente os widgets e telas que ainda usam a lista na janela atual.
   for (const listener of listeners) listener();
 }
 
-/**
- * Inverte o "feito" de uma tarefa, preservando todos os outros registros exatamente como estavam.
- * @param id Identificador da tarefa, como listado pelo widget.
- * @returns `true` se gravou; `false` se a tarefa não existe mais ou o armazenamento recusou.
- */
-export function toggleTask(id: string): boolean {
-  try {
-    const items: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(items)) return false;
-    let changed = false;
-    // Lê de novo antes de gravar para não apagar mudanças feitas em outra janela.
-    const next = items.map((entry: unknown) => {
-      if (entry && typeof entry === "object" && (entry as Record<string, unknown>).id === id && typeof (entry as Record<string, unknown>).done === "boolean") {
-        changed = true;
-        return { ...(entry as Record<string, unknown>), done: !(entry as Record<string, unknown>).done };
-      }
-      return entry;
-    });
-    if (!changed) return false;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+/** Aplica `view` se for mais recente que a visão já recebida nesta janela. */
+function acceptTasks(view: RoutineView): void {
+  if ((!current || view.revision > current.revision) && (view.revision > 0 || readLegacyTasks().length === 0)) {
+    current = view;
     notify();
+  }
+}
+
+/** Importa uma vez as tarefas locais do app anterior. O host continua dono das gravações seguintes. */
+export async function initializeRoutineTasks(): Promise<void> {
+  if (isTauri()) acceptTasks(await invoke<RoutineView>("panel_routines", { action: { kind: "import", tasks: readLegacyTasks() } }));
+}
+
+/** Grava a alteração `action` e publica a lista confirmada somente após sucesso. */
+export async function changeRoutineTasks(action: Exclude<RoutineAction, { kind: "read" | "import" }>): Promise<void> {
+  if (isTauri()) {
+    acceptTasks(await invoke<RoutineView>("panel_routines", { action }));
+    return;
+  }
+  // A execução no navegador de desenvolvimento usa a lista local sem depender do host nativo.
+  const tasks = readLegacyTasks();
+  if (action.kind === "add") tasks.push(action.task);
+  else {
+    const index = tasks.findIndex((item) => item.id === action.id);
+    const task = tasks[index];
+    if (!task) throw new Error("panel_task_unavailable");
+    if (action.kind === "rename") task.title = action.title;
+    if (action.kind === "set_done") task.done = action.done;
+    if (action.kind === "remove") tasks.splice(index, 1);
+  }
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+  notify();
+}
+
+/** Marca `id` com o estado desejado `done` e informa se a gravação foi aceita. */
+export async function setTaskDone(id: string, done: boolean): Promise<boolean> {
+  try {
+    await changeRoutineTasks({ kind: "set_done", id, done });
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Passa a receber avisos quando as tarefas mudam (nesta janela, em outra ou por conferência periódica).
- * A conferência só roda com a janela visível e só enquanto houver quem escute.
- * @param listener Chamado depois de cada mudança.
- * @returns Função que cancela a assinatura.
- */
+/** Reage a uma gravação no navegador que alterou o armazenamento de Rotinas. */
+function onStorage(event: StorageEvent): void {
+  if (event.key === null || event.key === STORAGE_KEY) notify();
+}
+
+/** Registra `listener` na assinatura compartilhada da janela e devolve sua função de cancelamento. */
 export function subscribeTasks(listener: () => void): () => void {
   listeners.add(listener);
-  let last = "";
-  try {
-    last = window.localStorage.getItem(STORAGE_KEY) ?? "";
-  } catch {
-    last = "";
-  }
-  /** Compara o conteúdo atual com o último visto e avisa se mudou. */
-  const check = (): void => {
-    if (document.hidden) return;
-    let current = "";
-    try {
-      current = window.localStorage.getItem(STORAGE_KEY) ?? "";
-    } catch {
-      return;
-    }
-    if (current !== last) {
-      last = current;
-      listener();
-    }
-  };
-  /** Reage ao aviso de mudança vindo de outra janela do app. */
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === null || event.key === STORAGE_KEY) check();
-  };
-  window.addEventListener("storage", onStorage);
-  const timer = window.setInterval(check, POLL_MS);
+  if (isTauri() && !listenerHandle) {
+    const handle = listen<RoutineView>("panel-routines-changed", (event) => acceptTasks(event.payload));
+    listenerHandle = handle;
+    void handle.then(async () => {
+      if (listenerHandle === handle) acceptTasks(await invoke<RoutineView>("panel_routines", { action: { kind: "read" } }));
+    }).catch(() => { });
+  } else if (!isTauri() && listeners.size === 1) window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(listener);
+    if (listeners.size > 0) return;
     window.removeEventListener("storage", onStorage);
-    window.clearInterval(timer);
+    const handle = listenerHandle;
+    listenerHandle = undefined;
+    void handle?.then((stop) => stop()).catch(() => { });
   };
 }
 

@@ -5,7 +5,7 @@
  * Este arquivo não importa `bar-widgets.ts`, para não criar dependência circular.
  */
 import type { AgendaEvent, Feeds } from "./bar-feeds";
-import { dueCount, dueLabel, localDay, openTasksByUrgency, toggleTask } from "./tasks-store";
+import { dueCount, dueLabel, localDay, openTasksByUrgency, setTaskDone } from "./tasks-store";
 
 const hourFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const weekdayLong = new Intl.DateTimeFormat("pt-BR", { weekday: "long" });
@@ -310,8 +310,10 @@ export function fillTasksFlyout(root: HTMLElement, now: Date, feeds: Feeds): voi
     button.title = task.title;
     button.setAttribute("aria-pressed", "false");
     button.append(el("span", "taskbar-bar-flyout-mark"), el("span", "taskbar-bar-flyout-task-title", task.title), el("small", task.day < today ? "is-late" : undefined, dueLabel(task.day, today)));
-    button.addEventListener("click", () => {
-      status.textContent = toggleTask(task.id) ? "" : "Não foi possível salvar.";
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.textContent = await setTaskDone(task.id, true) ? "" : "Não foi possível salvar.";
+      button.disabled = false;
     });
     item.append(button);
     list.append(item);

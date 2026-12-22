@@ -79,6 +79,36 @@ pub struct FocusEngine {
 }
 
 impl FocusEngine {
+    /// Leitura leve do relógio para superfícies que não exibem o histórico. Usa segundos UNIX.
+    pub fn clock(&self, now_epoch: i64) -> (FocusPhaseV1, u32, u32, Option<i64>) {
+        let left = self.deadline_epoch.map_or(self.remaining_seconds, |deadline| {
+            deadline.saturating_sub(now_epoch).clamp(0, i64::from(self.total_seconds)) as u32
+        });
+        (self.phase, left, self.total_seconds, self.deadline_epoch)
+    }
+
+    /// Prepara o intervalo do plano do Painel. `minutes` já foi validado pelo plano.
+    pub(crate) fn prepare_panel_break(&mut self, minutes: u32, long: bool, now_epoch: i64) {
+        self.phase = if long { FocusPhaseV1::LongBreak } else { FocusPhaseV1::ShortBreak };
+        self.break_minutes = minutes;
+        self.total_seconds = minutes * 60;
+        self.remaining_seconds = self.total_seconds;
+        self.timer_running = false;
+        self.deadline_epoch = None;
+        let _ = self.start_break(now_epoch);
+    }
+
+    /// Suspende um intervalo em `now_epoch`, preservando seu tipo e seu saldo.
+    pub(crate) fn pause_panel_break(&mut self, now_epoch: i64) -> Result<(), &'static str> {
+        if !matches!(self.phase, FocusPhaseV1::ShortBreak | FocusPhaseV1::LongBreak) || !self.timer_running {
+            return Err("focus_invalid_phase_transition");
+        }
+        self.refresh_remaining_from_deadline(now_epoch);
+        self.timer_running = false;
+        self.deadline_epoch = None;
+        Ok(())
+    }
+
     /// Inicializa o motor a partir dos dados persistidos validados e recalcula a ofensiva na data local.
     ///
     /// # Parâmetros

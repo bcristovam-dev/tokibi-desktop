@@ -10,6 +10,7 @@
     "core:window:allow-scale-factor",
     "allow-taskbar-surface",
     "allow-taskbar-notch-data",
+    "allow-panel-routines",
     "allow-agent-surface"
   ]
 }

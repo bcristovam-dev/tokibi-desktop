@@ -6,6 +6,7 @@
   "permissions": [
     "core:event:allow-listen",
     "allow-desktop-area-surface",
-    "allow-taskbar-notch-data"
+    "allow-taskbar-notch-data",
+    "allow-panel-routines"
   ]
 }

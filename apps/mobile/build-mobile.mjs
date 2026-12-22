@@ -17,16 +17,12 @@ const WINDOWS_SPRITES_DIR = path.join(REPO_ROOT, "apps", "windows", "assets", "c
 const WINDOWS_WEATHER_ICONS_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "weather-icons.css");
 const WINDOWS_CAL_WX_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "calendar-weather-shared.css");
 const WINDOWS_AI_QUOTAS_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "ai-quotas-shared.css");
+const WINDOWS_PANEL_WIDGETS_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "panel-widgets.css");
 
 const MOBILE_SPRITE_FILES = [
-  "tokibi_maguinho_marfim_solar_64_idle_grid.png",
-  "tokibi_maguinho_marfim_solar_64_dancing_grid.png",
-  "tokibi_maguinho_marfim_solar_64_working_grid.png",
-  "tokibi_maguinho_marfim_solar_64_cast_grid.png",
-  "tokibi_maguinho_marfim_solar_64_sleeping_grid.png",
-  "tokibi_maguinho_musgo_relicario_64_idle_grid.png",
-  "tokibi_maguinho_obsidiana_arcana_64_idle_grid.png",
-  "tokibi_maguinho_carmesim_forja_64_idle_grid.png",
+  ...["marfim_solar", "musgo_relicario", "obsidiana_arcana", "carmesim_forja"].flatMap((outfit) =>
+    ["idle", "dancing", "working", "cast", "sleeping"].map((motion) =>
+      `tokibi_maguinho_${outfit}_64_${motion}_grid.png`)),
   "tokibi_pearl_64_idle_grid.png",
   "tokibi_obsidian_64_idle_grid.png",
   "tokibi_64_idle_grid.png",
@@ -141,6 +137,7 @@ function buildMobileBundle() {
     readFileSync(WINDOWS_WEATHER_ICONS_CSS, "utf8"),
     readFileSync(WINDOWS_CAL_WX_CSS, "utf8"),
     readFileSync(WINDOWS_AI_QUOTAS_CSS, "utf8"),
+    readFileSync(WINDOWS_PANEL_WIDGETS_CSS, "utf8"),
   ].join("\n\n");
   // Todo tamanho de texto passa a acompanhar `--lp-fs` (controle `Tamanho da fonte`); `1` mantém o original.
   const scalableMobileCss = mergedMobileCss.replace(

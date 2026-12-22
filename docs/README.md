@@ -5,6 +5,8 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 ## Documentos do repositório
 
 - [Reorganização do Tokibi](reorganizacao-do-tokibi.md) registra o mapa do projeto, a localização dos controles e as próximas rodadas.
+- [Plano da Onda 1 do Painel](reorganizacao-do-tokibi.md#plano-para-concluir-a-onda-1-do-painel) lista as pendências dos widgets, o código reaproveitável e os critérios de aceite no Windows, no Android e na placa.
+- [Revisão da Onda 1 no Companion](reorganizacao-do-tokibi.md#revisão-da-onda-1-no-companion) registra a paridade implementada e as verificações em aparelhos ainda pendentes.
 - [Agents Deck como referência do Tokibi](referencias/agents-deck-esp32-s3/README.md) reúne um resumo próprio e links para a documentação e as imagens na origem.
 - [Documento do Top Notch](../previews/tokibi-notch/tokibi-top-notch-preview.html) usado na aba Notch, na janela superior e no painel da barra. [Fronteiras da prévia](seguranca/notch-preview.md)
 - [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
