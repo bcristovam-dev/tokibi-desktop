@@ -646,13 +646,31 @@ pub(crate) fn deck_card(
         "sun" => {
             card.kind = "info";
             card.icon = "clear_day".to_owned();
-            card.label = "SOL".to_owned();
-            card.value = format!("{} – {}", signals.weather_sunrise_label, signals.weather_sunset_label);
-            card.sub = if signals.weather_daylight_label.is_empty() {
-                "Nascer e pôr do sol".to_owned()
+            card.label = "SOL E LUA".to_owned();
+            card.value = if signals.weather_sunrise_label.is_empty() || signals.weather_sunset_label.is_empty() {
+                "Horários indisponíveis".to_owned()
             } else {
-                format!("Luz do dia {}", signals.weather_daylight_label)
+                format!("{} – {}", signals.weather_sunrise_label, signals.weather_sunset_label)
             };
+            let mut details = Vec::new();
+            if w.options.get("showMoon").is_none_or(|v| v != "false") {
+                if let Some((y, m, d)) = date {
+                    let (name, _, _) = moon_phase(y, m, d);
+                    details.push(name.to_owned());
+                }
+            }
+            if let Some(uv) = signals.weather_uv_index_max_tenths {
+                details.push(format!("UV {}.{}", uv / 10, uv % 10).replace('.', ","));
+            }
+            card.sub = details.join(" · ");
+            if w.options.get("showDaylight").is_none_or(|v| v != "false")
+                && !matches!(signals.weather_daylight_label.as_str(), "" | "—")
+            {
+                card.extra = format!("Luz do dia {}", signals.weather_daylight_label);
+                if card.sub.is_empty() {
+                    card.sub = std::mem::take(&mut card.extra);
+                }
+            }
         }
         "moon" => {
             if let Some((y, m, d)) = date {
@@ -725,11 +743,11 @@ pub(crate) fn deck_card(
         "checklist" => {
             card.kind = "info";
             card.icon = "focus".to_owned();
-            card.label = "RITUAL DIÁRIO".to_owned();
-            card.value = format!("{}/{}", signals.ritual_done, signals.ritual_total);
-            card.sub = "Conclusões de hoje".to_owned();
-            card.percent = (signals.ritual_total > 0)
-                .then(|| percent_of(u64::from(signals.ritual_done), u64::from(signals.ritual_total)));
+            card.label = clamp_text(w.options.get("title").filter(|title| !title.trim().is_empty()).map_or("TAREFAS", String::as_str), 32);
+            let (done, total) = signals.board_checklists.get(&w.id).copied().unwrap_or_default();
+            card.value = format!("{done}/{total}");
+            card.sub = "Acompanhe no Painel".to_owned();
+            card.percent = (total > 0).then(|| percent_of(done as u64, total as u64));
         }
         "wordclock" => {
             card.kind = "info";
@@ -762,7 +780,12 @@ pub(crate) fn deck_card(
                 card.sub = period.to_owned();
             }
         }
-        "quote" | "companion" => {
+        "quote" => {
+            const DEFAULT_QUOTES: [&str; 3] = [
+                "Um passo de cada vez.",
+                "Faça espaço para o que importa.",
+                "Uma pausa também faz parte.",
+            ];
             card.kind = "info";
             card.icon = "dot".to_owned();
             let custom: Vec<&str> = w
@@ -773,19 +796,23 @@ pub(crate) fn deck_card(
                 .map(str::trim)
                 .filter(|l| !l.is_empty())
                 .collect();
-            if w.widget_type == "quote" && !custom.is_empty() {
-                // A frase troca a cada `minutes` minutos, na ordem da lista.
-                let step = w.options.get("minutes").and_then(|v| v.parse::<i64>().ok()).unwrap_or(30).clamp(1, 1440);
-                let line = custom[usize::try_from(minutes_of(hhmm) / step).unwrap_or(0) % custom.len()];
-                let (text, author) = line.split_once(" — ").unwrap_or((line, ""));
-                card.label = "FRASE".to_owned();
-                card.value = clamp_text(text, 60);
-                card.sub = clamp_text(author, 48);
-            } else {
-                card.label = "COMPANION TOKIBI".to_owned();
-                card.value = if signals.companion_badge.is_empty() { "Pronto".to_owned() } else { clamp_text(&signals.companion_badge, 48) };
-                card.sub = format!("Ritual {}/{} · Commits {}", signals.ritual_done, signals.ritual_total, signals.dev_commits_today);
-            }
+            let lines = if custom.is_empty() { &DEFAULT_QUOTES[..] } else { &custom };
+            // Usa os minutos da data local para manter a rotação quando o intervalo atravessa a meia-noite.
+            let step = w.options.get("minutes").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(30).clamp(1, 1440);
+            let elapsed = date.map_or(0, |(y, m, d)| days_from_civil(y, m, d)) * 1440 + minutes_of(hhmm);
+            let slot = elapsed.div_euclid(step);
+            let line = lines[slot.rem_euclid(lines.len() as i64) as usize];
+            let (text, author) = line.split_once(" — ").unwrap_or((line, ""));
+            card.label = "FRASE".to_owned();
+            card.value = clamp_text(text, 60);
+            card.sub = clamp_text(author, 48);
+        }
+        "companion" => {
+            card.kind = "info";
+            card.icon = "dot".to_owned();
+            card.label = "COMPANION TOKIBI".to_owned();
+            card.value = if signals.companion_badge.is_empty() { "Pronto".to_owned() } else { clamp_text(&signals.companion_badge, 48) };
+            card.sub = format!("Ritual {}/{} · Commits {}", signals.ritual_done, signals.ritual_total, signals.dev_commits_today);
         }
         "analog" => {
             card.kind = "time";
@@ -836,6 +863,27 @@ mod tests {
         assert_eq!(name, "Lua cheia");
         assert!(lit >= 97);
         assert_eq!(moon_phase(2000, 1, 6).0, "Lua nova");
+    }
+
+    #[test]
+    /// Confere a seleção de frases próprias e a lista padrão na leitura da placa.
+    fn frase_gira_no_intervalo_e_preserva_autor() {
+        let mut w = block("quote", 3, 2);
+        let mut signals = GadgetsLiveSignalsV1::default();
+        let system = GadgetsSystemTelemetryV1::default();
+        let feed = BoardFeed::default();
+        let mut card = BoardCard::default();
+        assert!(deck_card(&w, &signals, &system, &feed, "00:00", &mut card));
+        assert_eq!(card.value, "Um passo de cada vez.");
+        w.options.insert("quotes".to_owned(), "Uma\nDuas — Autor".to_owned());
+        w.options.insert("minutes".to_owned(), "10".to_owned());
+        assert!(deck_card(&w, &signals, &system, &feed, "00:10", &mut card));
+        assert_eq!(card.value, "Duas");
+        assert_eq!(card.sub, "Autor");
+        w.options.insert("minutes".to_owned(), "1440".to_owned());
+        signals.local_date = "1970-01-02".to_owned();
+        assert!(deck_card(&w, &signals, &system, &feed, "00:00", &mut card));
+        assert_eq!(card.value, "Duas");
     }
 
     #[test]

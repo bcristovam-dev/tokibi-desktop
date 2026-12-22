@@ -450,17 +450,17 @@ fn read_session(session: &GlobalSystemMediaTransportControlsSession) -> MediaSna
     let start_ticks = timeline
         .as_ref()
         .and_then(|value| value.StartTime().ok())
-        .map_or(0, |value| value.Duration);
+        .map_or(0, |value| value.duration);
     let duration_seconds = timeline
         .as_ref()
         .and_then(|value| value.EndTime().ok())
-        .map(|end| ticks_to_seconds(end.Duration.saturating_sub(start_ticks)));
+        .map(|end| ticks_to_seconds(end.duration.saturating_sub(start_ticks)));
     let position_seconds = timeline.as_ref().and_then(|value| {
-        let position = value.Position().ok()?.Duration;
+        let position = value.Position().ok()?.duration;
         let updated = value
             .LastUpdatedTime()
             .ok()
-            .map_or(0, |time| time.UniversalTime);
+            .map_or(0, |time| time.universal_time);
         Some(effective_position_seconds(position, start_ticks, updated, duration_seconds, playing))
     });
     MediaSnapshot {

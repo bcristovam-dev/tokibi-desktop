@@ -79,6 +79,11 @@ commands.allow = [
 ]
 
 [[permission]]
+identifier = "allow-panel-routines"
+description = "Lê tarefas locais de Rotinas e marca a conclusão nas superfícies que exibem a lista."
+commands.allow = ["panel_routines"]
+
+[[permission]]
 identifier = "allow-routines-workspace"
 description = "A tela Rotinas usa os comandos existentes de executar, aprovar e interromper uma tarefa."
 commands.allow = ["agent_run", "agent_cancel", "agent_confirm_step"]
@@ -149,6 +154,7 @@ commands.allow = [
   "set_gadgets_display_brightness",
   "set_gadgets_power_plan",
   "execute_gadgets_deck_command",
+  "apply_gadgets_panel_widget",
   "probe_gadgets_device_bridges",
   "sync_gadgets_adb_device",
   "install_gadgets_android_apk",

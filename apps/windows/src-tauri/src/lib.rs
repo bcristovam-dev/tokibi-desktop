@@ -57,6 +57,8 @@ mod openbot_hooks;
 #[cfg(windows)]
 mod operational_logging;
 #[cfg(windows)]
+mod panel_widgets;
+#[cfg(windows)]
 mod performance_observability;
 #[cfg(windows)]
 #[path = "platform/windows/steam_telemetry.rs"]

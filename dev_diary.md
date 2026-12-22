@@ -1,4 +1,60 @@
+## 2026-12-22
+
+### Preparação local da release Windows v0.6.0
+
+- Conferido no GitHub que a última publicação era a pré-release `v0.1.0`. As automações ativas eram Segurança do PR e Dependabot. `npm run version:check` confirmou `0.6.0`. A publicação da nova versão segue manual.
+- O Grype `0.124.0` identificou cinco correspondências de severidade alta e uma crítica no runtime .NET `10.0.15`. A extração do NSIS confirmou essa versão no `TokibiWallpaperHost.runtimeconfig.json`. O instalador e a análise desse pacote ficaram em `target/release-prep/v0.6.0-anterior/`.
+- Republicado o WallpaperHost local com `dotnet publish` autocontido para `win-x64` e `RuntimeFrameworkVersion=10.0.16`. O SBOM CycloneDX 1.5 regenerado por `npm run sbom` contém 403 componentes e registra os dois runtimes do host em `10.0.16`. O Grype, com a base local `v6.1.11`, retornou zero correspondências e zero ocorrências ignoradas para esse inventário. [Notas da Microsoft sobre o .NET 10.0.16](https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.16/10.0.16.md)
+- O Tauri reempacotou o NSIS da versão `0.6.0`. A extração seletiva confirmou os runtimes corrigidos e seis arquivos por SHA-256, incluindo o APK e o executável do host também inventariados no SBOM. O instalador tem 246.812.799 bytes. As cópias verificadas do instalador e do SBOM, `SHA256SUMS.txt`, as notas da release e a mensagem de commit ficaram em `target/release-prep/v0.6.0/`. Passaram a verificação de versão e `git diff --check`. A conferência do instalador foi estática e a publicação está pendente.
+- Adicionado à pasta local da `v0.6.0` o `tokibi-companion.apk` da variante debug. O SHA-256 da saída do Gradle coincide com o APK extraído do NSIS e com o registro no SBOM. Atualizado `SHA256SUMS.txt` e conferidos os três artefatos.
+
+### Paridade da Onda 1 no Companion
+
+- Extraídos os renderizadores do Relógio analógico, dos Relógios mundiais, do Progresso do tempo, da Contagem regressiva e da Lua para `panel-time.ts`. Os mesmos cartões são montados no Painel, no Companion e em camadas do Smart Stack.
+- Ligadas ao renderizador do Relógio digital as opções de status, data e clima e a seleção de provedores de cotas. Clima passou a aplicar sensação térmica e máxima/mínima, inclusive na versão compacta. Previsão passou a respeitar o modo horário ou diário no Companion.
+- Companion Tokibi passou a aplicar por cartão a exibição de estado e a reação à música. O build reaproveita as folhas dos quatro trajes já usadas no Windows e a rota estática mantém uma lista de nomes empacotados.
+- Atualizada a revisão dos 28 cartões. Avançada a versão do Desktop para `0.6.0` em desenvolvimento. O build do Desktop, o TypeScript e o bundle Mobile e o teste de renderização dos oito cartões passaram. O teste de renderização cobriu fusos, horário de verão, opções de clima e reação nos quatro trajes.
+- Passaram o TypeScript do Desktop, a verificação de versão, os casos com opções de layout legadas e a atualização de sprites no cartão e no personagem flutuante. O Gradle montou o APK debug e a assinatura v2 foi validada. Os bundles JavaScript e CSS e as 23 folhas de animação coincidiram com o pacote do PWA antes da incorporação ao Desktop. A cópia anterior ficou em `target/companion-builds/`. A conferência visual no Android pareado está pendente.
+- Passaram `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml` na árvore final e `git diff --check`.
+
 ## 2026-12-21
+
+### Quarto lote da Onda 1 do Painel
+
+- Transformado o cartão `playlists` em **Abrir playlists** no Painel, no Smart Stack e no Companion. O editor lista atalhos HTTP(S) cadastrados. O host valida o identificador selecionado no cartão salvo e reaproveita o executor de URLs do Windows. O Android recebe apenas a elegibilidade do atalho e os metadados necessários para exibir o botão.
+- Revisados os 28 widgets do catálogo da Onda 1. Cinco ainda caem no cartão genérico do Android e três precisam respeitar opções do catálogo. A revisão ficou no mapa de reorganização e no índice da documentação. Avançada a versão do Desktop para `0.5.0` em desenvolvimento.
+- Passaram os builds do Desktop e do Android, a checagem TypeScript do Mobile, a verificação de versão, seis testes Rust do módulo do Painel e o teste de renderização do cartão e da cobertura da revisão. A assinatura v2 e os bundles do APK foram conferidos antes de incorporá-lo ao Desktop. A cópia anterior ficou em `target/companion-builds/`. A validação em Android pareado ficou pendente.
+- Passaram `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml` na árvore final e `git diff --check`. A checagem aguardou o build concorrente e terminou com código de saída 0.
+
+### Terceiro lote da Onda 1 do Painel
+
+- Unificado o Pomodoro do Painel, do Companion Android e do Deck ESP32-S3 em `panel_focus.rs`. A sessão em memória usa o relógio e as transições de `FocusEngine`, com pausas configuráveis, intervalos longos e sequências repetíveis. O prazo do host alimenta as três telas. A antiga contagem separada da placa foi removida.
+- Perfis de foco podem ser editados no cartão e selecionam as durações da próxima sessão. O Smart Stack monta o cartão real da camada ativa e aceita avanço manual ou por intervalo. As opções e o estado de cada camada ficam associados à pilha. O host valida o tipo e a camada nas páginas publicadas.
+- Avançada a versão do Desktop para `0.4.0` em desenvolvimento.
+- Passaram o TypeScript e o build do Desktop, o TypeScript e o bundle Mobile, a verificação de versão, o teste de renderização do Pomodoro, dos Perfis de foco e do Smart Stack e 128 testes Rust isolados. O APK debug foi compilado, teve a assinatura v2 e os arquivos de JavaScript e CSS validados e foi incorporado ao Desktop. O APK do lote anterior foi preservado em `target/companion-builds/`. A validação interativa no Android pareado e na placa física está pendente.
+- Passaram `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml` na árvore final e `git diff --check`. O Cargo aguardou a liberação do diretório pelo build concorrente e concluiu sem intervenção no outro processo.
+
+### Segundo lote da Onda 1 do Painel
+
+- O Contador ganhou passo configurável, soma, subtração, zerar e reinício diário opcional. O host persiste e sincroniza o valor por cartão em `panel_widgets.rs`. O Android pareado usa a rota autenticada já usada pelos relógios e listas.
+- Respirar ganhou os padrões 4–4–4–4 e 4–6, com controle de início e parada e animação atualizada na página visível. Frase lê a lista salva, separa o autor e alterna pelo intervalo. O avanço manual dura até a próxima troca automática. Ambos reutilizam o renderizador `panel-widgets.ts` no Desktop e no Android. A placa exibe a rotação automática de Frase.
+- Sol e lua ganhou fase lunar e UV máximo da consulta compartilhada de previsão. Condições do ar passou a exibir o nome correspondente às leituras de sensação térmica, vento, umidade e chuva. Quando o modelo omite a chance de chuva, o cartão sinaliza a ausência. O Desktop avançou para `0.3.0` em desenvolvimento.
+- Passaram o TypeScript e o build do Desktop, o TypeScript e o bundle do Mobile, a verificação de versão, o teste de renderização dos cinco cartões e 126 testes Rust isolados (122 do Core e quatro do armazenamento do Painel). O Gradle montou o APK debug, cuja assinatura v2 e cujos bundles JavaScript e CSS foram conferidos antes de atualizar `apps/windows/src-tauri/resources/tokibi-companion.apk`. O APK anterior à entrega ficou preservado em `target/companion-builds/`. A validação interativa em Android pareado e na placa física está pendente.
+- Passaram `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml` na árvore final e `git diff --check`.
+
+### Primeiro lote da Onda 1 do Painel
+
+- Implementados Timer rápido, Cronômetro, Lista de tarefas, Nota, Título e Botões de página no Painel e no Companion. Os relógios persistem prazo, pausa e voltas. O cartão de tarefas usa lista própria ou Rotinas. A placa recebe o resumo de tarefas em leitura.
+- Compartilhados os cálculos e a formatação dos relógios, a normalização do Post-it e a lista de Rotinas com Área de Trabalho e barra. O host importa as tarefas legadas uma vez e guarda as alterações pontuais em `panel-widgets-v1.json`. O arquivo de layout continua sendo usado pelo editor e pelas páginas salvas.
+- Adicionadas a rota fechada dos cartões publicados e as permissões das janelas que exibem tarefas. Corrigidas incompatibilidades de acesso a `TimeSpan`, `DateTime` e `BSTR` em mídia e telemetria para voltar a compilar o Windows. Avançada a versão do Desktop para `0.2.0` em desenvolvimento.
+- Passaram TypeScript no Windows e no Mobile, o build frontend do Desktop, o smoke test dos seis renderizadores, a geração do bundle móvel e os 17 testes do Core filtrados por `esp32_board`. Os três testes do módulo dos cartões passaram isoladamente, cobrindo reabertura dos relógios, virada do dia e migração de Rotinas. `cargo check --offline --locked` passou após corrigir mídia e telemetria. O APK debug foi compilado, teve a assinatura v2 validada e substituiu o recurso local do Desktop após a conferência byte a byte do JavaScript e do CSS. O APK anterior ficou preservado em `target/companion-builds/`.
+- A execução dos mesmos três testes pelo binário completo do Tauri foi interrompida durante a compilação após o resultado isolado. A rechecagem na árvore final ficou aguardando o lock do Cargo e foi encerrada. `npm run version:check` e `git diff --check` passaram. A validação em Android pareado e no ESP32-S3 físico está pendente.
+- Concluída a checagem da árvore final do primeiro lote. Após confirmar que os processos anteriores haviam terminado, o Cargo voltou a usar o diretório de build original. `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml` verificou o Desktop `0.2.0`, os contratos e o Core em 2 min 36 s, com código de saída 0.
+
+### Plano da Onda 1 do Painel
+
+- Incluído no mapa de reorganização o plano de fechamento da Onda 1, com reaproveitamento de Timer, Cronômetro, Rotinas, Post-it, contador de água, navegação do Companion e regras do motor de foco. O índice de documentação aponta para o plano.
+- Conferidas no código a separação dos relógios da barra e da placa, as opções independentes de lista de tarefas do Painel, o suporte do ESP32-S3 e o alcance das propostas para Condições do ar e Abrir playlists. Conferidos os links locais e `git diff --check`.
 
 ### Atualização de segurança do serde_json
 

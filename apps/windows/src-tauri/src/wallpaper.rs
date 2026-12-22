@@ -991,6 +991,8 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::gadgets_hub_engine::set_gadgets_display_brightness,
             crate::gadgets_hub_engine::set_gadgets_power_plan,
             crate::gadgets_hub_engine::execute_gadgets_deck_command,
+            crate::gadgets_hub_engine::apply_gadgets_panel_widget,
+            crate::gadgets_hub_engine::panel_routines,
             crate::gadgets_hub_engine::probe_gadgets_device_bridges,
             crate::gadgets_hub_engine::sync_gadgets_adb_device,
             crate::gadgets_hub_engine::install_gadgets_android_apk,

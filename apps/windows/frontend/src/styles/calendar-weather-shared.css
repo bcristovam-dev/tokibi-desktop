@@ -313,6 +313,13 @@
   font-size: clamp(20px, 24cqh, 28px);
 }
 
+.tk-wx-compact-temps {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
 .tk-wx-feels {
   font-size: 10px;
   color: #94a3b8;

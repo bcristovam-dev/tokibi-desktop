@@ -1,3 +1,4 @@
+import { renderPanelWidget } from "../state/panel-widgets.js";
 import type { CompanionCharacterId, CompanionOutfitId, CompanionStateId } from "../services/companion.js";
 import {
   GADGETS_SHORTCUT_PRESETS,
@@ -18,11 +19,13 @@ import {
   renderAirConditionsWidgetInnerHtml,
   renderCalendarMonthWidgetInnerHtml,
   renderSunCycleWidgetInnerHtml,
-  renderWeather3dIconHtml,
   renderWeatherForecastWidgetInnerHtml,
   type WeatherPickerUiState,
   type WeatherWidgetRenderInput,
 } from "../state/calendar-weather.js";
+import { renderSmartStack } from "../state/panel-stack.js";
+import { formatTimeZoneClock, readClockParts, renderDigitalClock, renderPanelTimeWidget } from "../state/panel-time.js";
+import { readPanelBool } from "../state/panel-widget-values.js";
 import {
   renderAiQuotaRingCardHtml,
   renderAiQuotasWidgetHtml,
@@ -82,6 +85,7 @@ function buildPreviewWeatherInput(
     lowTempC: sig.weatherLowTempC ?? null,
     windKmh: sig.weatherWindKmh ?? 0,
     rainProbPercent: sig.weatherRainProbPercent ?? 0,
+    rainProbAvailable: sig.weatherRainProbAvailable,
     humidityPercent: sig.weatherHumidityPercent ?? 0,
     condition: sig.weatherCondition || "partly_cloudy",
     label: sig.weatherLabel || "Clima local",
@@ -89,6 +93,7 @@ function buildPreviewWeatherInput(
     sunriseLabel: sig.weatherSunriseLabel || "",
     sunsetLabel: sig.weatherSunsetLabel || "",
     daylightLabel: sig.weatherDaylightLabel || "",
+    uvIndexMax: sig.weatherUvIndexMaxTenths == null ? undefined : sig.weatherUvIndexMaxTenths / 10,
     hourly: sig.weatherHourly ?? [],
     daily: sig.weatherDaily ?? [],
   };
@@ -263,6 +268,10 @@ export interface GadgetsLivePreviewUiState {
   tick: number;
   media: GadgetsPreviewMediaState;
   weatherPicker?: WeatherPickerUiState;
+  /** O rascunho ainda precisa ser salvo para comandar cartões com estado. */
+  panelPendingSave?: boolean;
+  /** Página selecionada no visor, inclusive ao renderizar cartões nas páginas vizinhas. */
+  panelActivePageId?: string;
 }
 
 /** Escapa texto arbitrário antes de injetar em templates HTML da prévia sem risco de XSS.
@@ -374,11 +383,17 @@ export function syncHubCompanionSprites(
     burstActive,
     previewPlaying,
   );
+  const quiet = live.anim === "dancing"
+    ? resolveLiveCompanionState(snapshot.config.general, snapshot.liveSignals, activePageId, snapshot.activeRuleIds, rulesPaused, burstActive, false)
+    : live;
   // Atualiza cada sprite visível na aba Gadgets recalculando offset de spritesheet 8×N.
   for (let i = 0; i < els.length; i += 1) {
     const el = els[i];
     const sz = Number(el.dataset.ghCompSize) || 68;
-    const anim = ((el.dataset.ghCompAnim as GadgetsLiveCompanionAnim) || live.anim);
+    const onCard = el.closest("[data-gh-comp-card]");
+    const anim = onCard
+      ? (onCard.getAttribute("data-gh-comp-card") === "false" ? quiet.anim : live.anim)
+      : ((el.dataset.ghCompAnim as GadgetsLiveCompanionAnim) || live.anim);
     const spec = resolveHubCompanionSheet(snapshot.config.general.companion.characterId, snapshot.config.general.companion.outfitId, anim);
     const cols = Math.max(1, spec.cols || 8);
     const rows = Math.max(1, Math.ceil(spec.frames / cols));
@@ -393,7 +408,8 @@ export function syncHubCompanionSprites(
     el.style.backgroundPosition = `${-(col * sz)}px ${-(row * sz)}px`;
   }
   root.querySelectorAll<HTMLElement>(".gh-lp-comp-tag, [data-gh-comp-badge]").forEach((tag) => {
-    if (tag.textContent !== live.badge) tag.textContent = live.badge;
+    const badge = tag.closest('[data-gh-comp-card="false"]') ? quiet.badge : live.badge;
+    if (tag.textContent !== badge) tag.textContent = badge;
   });
 }
 
@@ -577,33 +593,6 @@ function buildQuotaRingSvg(pct: number, color: string, pacePct: number, sizePx: 
   `;
 }
 
-/** Extrai componentes formatados de relógio e data conforme `hour12`, `showSeconds` e idioma escolhido.
- * @param hour12 `true` para formato 12h AM/PM; `false` para 24h (entrada).
- * @param showSeconds `true` para incluir segundos (entrada).
- * @param language Idioma preferido (`"pt-BR"` ou `"en"`, entrada).
- * @returns Partes formatadas do relógio e data localizada com fallback estático para JSDOM.
- */
-function readClockParts(
-  hour12: boolean,
-  showSeconds: boolean,
-  language = "pt-BR",
-): { hh: string; mm: string; ss: string; ap: string; dimColon: boolean; dateStr: string } {
-  const now = new Date();
-  const rawH = now.getHours();
-  const hh = hour12 ? String(rawH % 12 || 12) : String(rawH).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = showSeconds ? String(now.getSeconds()).padStart(2, "0") : "";
-  const ap = hour12 ? (rawH < 12 ? "AM" : "PM") : "";
-  const locale = language === "en" ? "en-US" : "pt-BR";
-  let dateStr = language === "en" ? "Monday, November 23" : "segunda-feira, 23 de novembro";
-  try {
-    dateStr = now.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
-  } catch {
-    // fallback estático seguro para JSDOM
-  }
-  return { hh, mm, ss, ap, dimColon: now.getSeconds() % 2 === 1, dateStr };
-}
-
 function renderLiveWidgetHtml(
   w: GadgetsWidgetPlacement,
   wIdx: number,
@@ -632,53 +621,44 @@ function renderLiveWidgetMarkup(
   const sys = snapshot.system;
   const hasRealTelemetry = sys.collectorBackend !== "initializing" && sys.collectedAtEpoch > 0;
   const styleSpan = `grid-column:${w.col + 1} / span ${w.w}; grid-row:${w.row + 1} / span ${w.h};`;
+  if (w.type === "stack") {
+    return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${renderSmartStack(w, activePageId, escapeHubHtml, (layer) =>
+      renderLiveWidgetMarkup(layer, wIdx, snapshot, ui, activePageId, liveCompanion))}</div>`;
+  }
+  const panel = renderPanelWidget(w, {
+    view: snapshot.panelWidgets?.[activePageId]?.[w.id],
+    focus: sig,
+    shortcuts: w.type === "playlists" ? cfg.shortcuts : undefined,
+    enabled: !ui.panelPendingSave,
+    localEnabled: !ui.panelPendingSave && !w.id.startsWith("map_"),
+    pages: cfg.pages,
+    pageId: activePageId,
+    activePageId: ui.panelActivePageId ?? activePageId,
+    navigation: "gh-lp",
+    escape: escapeHubHtml,
+  });
+  if (panel !== null) {
+    return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}" data-pw-widget="${escapeHubHtml(w.id)}">${panel}</div>`;
+  }
 
   if (w.type === "clock") {
-    const clk = readClockParts(cfg.general.display.hour12, cfg.general.display.showSeconds, cfg.general.display.language);
-    const compact = w.h <= 2 || w.w <= 4;
-    const showStatusLine = !compact && lpOptBool(w, "status", true);
-    const showDateLine = lpOptBool(w, "date", true);
-    const showWxLine = !compact && lpOptBool(w, "weather", true);
-    const wxUnit = cfg.general.weather?.temperatureUnit || sig.weatherTemperatureUnit || "celsius";
-    const tempStr = sig.weatherTempC !== null ? formatWeatherTempValue(sig.weatherTempC, wxUnit) : "--°";
-    const cityPlace = [sig.weatherCity || cfg.general.weather?.city || "São Paulo", sig.weatherRegion || ""].filter(Boolean).join(" · ");
-    // Altura (px) das linhas além da hora; o CSS desconta isso para a hora encolher em vez de cortar o resto.
-    const clockReserve = (showStatusLine ? 19 : 0) + (showDateLine ? 22 : 0) + (showWxLine ? 46 : 0) + (compact ? 6 : 0);
-    const wxLabel = sig.weatherTempC !== null ? `${sig.weatherLabel} · ${cityPlace}` : `Clima em ${cityPlace}`;
-    const batTxt = sys.batteryPresent && sys.batteryPercent !== null
-      ? ` · Bat ${sys.batteryPercent}%${sys.batteryCharging ? " ⚡" : ""}`
-      : "";
-    return `
-      <div class="gh-lp-w is-bare" style="${styleSpan}">
-        <div class="gh-lp-clock-wrap" style="--clock-reserve:${clockReserve}px; ${compact ? "justify-content:flex-start; padding-top:4px;" : ""}">
-          ${showStatusLine ? `
-            <div class="gh-lp-status">
-              <span class="gh-lp-status-dot"></span>
-              <span>${escapeHubHtml(sig.hostLabel)}</span>
-              <span style="color:#4b5563;">·</span>
-              <span style="color:#93c5fd; font-weight:600;">↑ v${escapeHubHtml(sig.appVersion)}${escapeHubHtml(batTxt)} · Windows Onda 2</span>
-            </div>
-          ` : ""}
-          <div class="gh-lp-clock-digits" style="${compact ? "--clock-max:48px; line-height:0.95;" : ""}">
-            <span class="gh-lp-clock-hh">${clk.hh}</span><span class="gh-lp-clock-colon${clk.dimColon ? " is-dim" : ""}">:</span><span class="gh-lp-clock-mm">${clk.mm}</span>
-            <span class="gh-lp-clock-sec">${clk.ss}</span>
-            <span class="gh-lp-clock-ap">${clk.ap}</span>
-          </div>
-          ${showDateLine ? `<div class="gh-lp-date" style="${compact ? "font-size:12px; margin-top:4px;" : ""}">${escapeHubHtml(clk.dateStr)}</div>` : ""}
-          ${showWxLine ? `
-            <div class="gh-lp-wx">
-              ${renderWeather3dIconHtml(sig.weatherCondition, "weather-icon--hero-sm")}
-              <span class="gh-lp-wx-temp">${escapeHubHtml(tempStr)}</span>
-              <div class="gh-lp-wx-meta">
-                <span>${escapeHubHtml(wxLabel)}</span>
-                <span style="color:#8a94a3;">Ritual: ${sig.ritualDone}/${sig.ritualTotal} · Commits: ${sig.devCommitsToday}</span>
-              </div>
-            </div>
-          ` : ""}
-        </div>
-      </div>
-    `;
+    return `<div class="gh-lp-w is-bare" style="${styleSpan}">${renderDigitalClock(w, {
+      ...cfg.general.display,
+      hostLabel: sig.hostLabel,
+      appVersion: sig.appVersion,
+      batteryPercent: sys.batteryPresent ? sys.batteryPercent : null,
+      batteryCharging: sys.batteryCharging,
+      quotas: sig.aiQuotas,
+      quotaMode: cfg.general.ai?.quotaDisplay,
+      weather: buildPreviewWeatherInput(cfg, sig),
+      ritualDone: sig.ritualDone,
+      ritualTotal: sig.ritualTotal,
+      commitsToday: sig.devCommitsToday,
+    }, "gh-lp", escapeHubHtml)}</div>`;
   }
+
+  const timeCard = renderPanelTimeWidget(w, sig.weatherCity ?? "", escapeHubHtml);
+  if (timeCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${timeCard}</div>`;
 
   if (w.type === "weather" || w.type === "forecast") {
     const pad = w.w <= 4 && w.h <= 2 ? "8px 11px" : "10px 12px";
@@ -1232,30 +1212,6 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "pomodoro") {
-    const focusMin = lpOptNum(w, "focus", 25);
-    const breakMin = lpOptNum(w, "break", 5);
-    const isRunning = sig.focusPhase !== "idle" && sig.focusRemainingSec > 0;
-    const shownTime = isRunning ? formatMinutesSeconds(sig.focusRemainingSec) : `${String(focusMin).padStart(2, "0")}:00`;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}">
-        <span class="gh-lp-stat-lbl" style="color:#f06c4e;">FOCO · ${escapeHubHtml(sig.focusPhase.toUpperCase())}</span>
-        <strong style="font-size:26px; font-weight:300;">${shownTime}</strong>
-        <span class="gh-lp-stat-sub">${escapeHubHtml(sig.focusIntention || `${focusMin}m foco · ${breakMin}m pausa`)}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "checklist") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}">
-        <span class="gh-lp-stat-lbl" style="color:#40d67e;">RITUAL DIÁRIO</span>
-        <strong style="font-size:24px; font-weight:400;">${sig.ritualDone} / ${sig.ritualTotal}</strong>
-        <span class="gh-lp-stat-sub">Conclusões de hoje sincronizadas do Core</span>
-      </div>
-    `;
-  }
-
   if (w.type === "push") {
     const hit = snapshot.webhooks[0] || { key: "demo", valueDisplay: "--", unit: "", sub: "sem dados", updatedAt: "" };
     return `
@@ -1284,14 +1240,18 @@ function renderLiveWidgetMarkup(
 
   if (w.type === "companion") {
     const spSize = w.w >= 4 && w.h >= 3 ? 64 : 44;
+    const reactMusic = lpOptBool(w, "reactMusic", true);
+    const cardCompanion = !reactMusic && liveCompanion.anim === "dancing"
+      ? resolveLiveCompanionState(cfg.general, sig, activePageId, snapshot.activeRuleIds, ui.rotationPaused, false, false)
+      : liveCompanion;
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan} justify-content:space-between; border-color:rgba(46,224,182,0.34);">
+      <div class="gh-lp-w gh-lp-card" style="${styleSpan} justify-content:space-between; border-color:rgba(46,224,182,0.34);" data-gh-comp-card="${reactMusic}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
           <span style="font-size:9px; font-weight:700; color:#2ee0b6; text-transform:uppercase;">TOKIBI 1:1</span>
-          <span class="gh-lp-comp-tag">${escapeHubHtml(liveCompanion.badge)}</span>
+          ${lpOptBool(w, "showStatus", true) ? `<span class="gh-lp-comp-tag">${escapeHubHtml(cardCompanion.badge)}</span>` : ""}
         </div>
         <button type="button" data-gh-lp-companion="${escapeHubHtml(activePageId)}" style="border:0; background:transparent; padding:0; display:flex; align-items:center; justify-content:center; cursor:pointer; align-self:center;">
-          ${renderCompanionSpriteHtml(cfg, liveCompanion.anim, ui.tick, spSize)}
+          ${renderCompanionSpriteHtml(cfg, cardCompanion.anim, ui.tick, spSize)}
         </button>
         <span style="font-size:9px; color:#8a94a3; text-align:center;">Toque para interagir</span>
       </div>
@@ -1794,17 +1754,6 @@ const CATALOG_DECK_ACTION_SPECS: Readonly<Record<string, DeckCardSpec>> = {
       ["snip:date", "Data hoje"],
     ],
   },
-  "focus-profile": {
-    title: "PERFIS DE FOCO",
-    color: "#f06c4e",
-    cols: 2,
-    buttons: [
-      ["focus:deep", "🔥 Deep Work"],
-      ["focus:call", "🎧 Em call"],
-      ["focus:read", "📖 Leitura"],
-      ["focus:free", "☕ Livre"],
-    ],
-  },
   "meeting-controls": {
     title: "CONTROLES DE REUNIÃO",
     color: "#58a6ff",
@@ -1920,13 +1869,7 @@ const CATALOG_DECK_ACTION_SPECS: Readonly<Record<string, DeckCardSpec>> = {
  * @returns Booleano efetivo.
  */
 function lpOptBool(w: GadgetsWidgetPlacement, key: string, fallback: boolean): boolean {
-  const raw = w.options?.[key];
-  if (typeof raw === "string") {
-    const low = raw.trim().toLowerCase();
-    if (low === "true" || low === "1") return true;
-    if (low === "false" || low === "0") return false;
-  }
-  return fallback;
+  return readPanelBool(w.options?.[key], fallback);
 }
 
 /** Lê opção textual persistida em `w.options` preservando string vazia intencional quando configurada.
@@ -1951,58 +1894,6 @@ function lpOptNum(w: GadgetsWidgetPlacement, key: string, fallback: number): num
   if (typeof raw !== "string" || !raw.trim()) return fallback;
   const n = Number(raw);
   return Number.isFinite(n) ? n : fallback;
-}
-
-/** Lê opção de lista (`JSON` ou quebrada por linha/vírgula) persistida em `w.options`.
- * @param w Widget da grade `12×6` (entrada).
- * @param key Chave da opção consultada (entrada).
- * @param fallback Vetor padrão quando a opção não foi personalizada (entrada).
- * @returns Vetor de textos não vazios.
- */
-function lpOptArray(w: GadgetsWidgetPlacement, key: string, fallback: readonly string[]): string[] {
-  const raw = w.options?.[key];
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!trimmed) return [];
-    if (trimmed.startsWith("[")) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) return parsed.map((x) => String(x ?? "").trim()).filter(Boolean);
-      } catch {
-        // Fallback para quebra por linha caso ainda esteja em edição.
-      }
-    }
-    return trimmed.split(/\r?\n|,/).map((s) => s.trim()).filter(Boolean);
-  }
-  return [...fallback];
-}
-
-/** Extrai hora, minuto e segundo de um instante considerando opcionalmente um fuso horário IANA.
- * @param now Instante base atual (entrada).
- * @param timeZone Nome IANA opcional, vazio para fuso local (entrada).
- * @returns Tripla numérica `{ h, m, s }`.
- */
-function readAnalogClockComponents(now: Date, timeZone: string): { h: number; m: number; s: number } {
-  if (timeZone) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        hour: "numeric",
-        minute: "numeric",
-        second: "numeric",
-        hour12: false,
-      }).formatToParts(now);
-      const getNum = (t: string, fb: number) => Number(parts.find((p) => p.type === t)?.value ?? fb);
-      return {
-        h: getNum("hour", now.getHours()) % 12,
-        m: getNum("minute", now.getMinutes()),
-        s: getNum("second", now.getSeconds()),
-      };
-    } catch {
-      // Fuso inválido cai no relógio local do PC.
-    }
-  }
-  return { h: now.getHours() % 12, m: now.getMinutes(), s: now.getSeconds() };
 }
 
 /** Converte hora e minuto atuais em frase natural em PT-BR para o widget `wordclock`.
@@ -2033,46 +1924,6 @@ function formatTimeInWordsPtBr(now: Date, hour12: boolean, roundFive = false): {
   if (min === 15) return { head: period, body: `${hTxt} e quinze` };
   if (min === 30) return { head: period, body: `${hTxt} e meia` };
   return { head: period, body: `${hTxt} e ${String(min).padStart(2, "0")}` };
-}
-
-/** Calcula fase lunar astronômica aproximada (ciclo sinódico médio) para exibição fiel no widget `moon`.
- * @param now Data de referência (entrada).
- * @returns Nome da fase em PT-BR e fração iluminada `0..100`.
- */
-function computeMoonPhaseInfo(now: Date): { label: string; illumPct: number; ageDays: number } {
-  const synodic = 29.53058867;
-  const refMs = Date.UTC(2000, 0, 6, 18, 14, 0);
-  const diffDays = (now.getTime() - refMs) / 86400000;
-  const age = ((diffDays % synodic) + synodic) % synodic;
-  const phase = age / synodic;
-  const illumPct = Math.round(((1 - Math.cos(phase * Math.PI * 2)) / 2) * 100);
-  let label = "Lua Nova";
-  if (age >= 1.8 && age < 6.4) label = "Crescente";
-  else if (age >= 6.4 && age < 8.6) label = "Quarto Crescente";
-  else if (age >= 8.6 && age < 13.6) label = "Gibosa Crescente";
-  else if (age >= 13.6 && age < 16.0) label = "Lua Cheia";
-  else if (age >= 16.0 && age < 21.1) label = "Gibosa Minguante";
-  else if (age >= 21.1 && age < 23.4) label = "Quarto Minguante";
-  else if (age >= 23.4 && age < 27.8) label = "Minguante";
-  return { label, illumPct, ageDays: Number(age.toFixed(1)) };
-}
-
-/** Formata `HH:MM` para um fuso horário IANA usando `Intl.DateTimeFormat`, com fallback estável para ambientes sem ICU completo.
- * @param now Instante atual (entrada).
- * @param timeZone Nome IANA (`"Europe/London"`, `"Asia/Tokyo"`, etc.).
- * @returns Horário formatado `HH:MM`.
- */
-function formatTimeZoneClock(now: Date, timeZone: string): string {
-  try {
-    return new Intl.DateTimeFormat("pt-BR", {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(now);
-  } catch {
-    return "--:--";
-  }
 }
 
 /** Renderiza uma lista compacta de linhas título/valor/status com cor de acento consistente.
@@ -2183,80 +2034,6 @@ function renderExtendedCatalogWidgetHtml(
   const sig = snapshot.liveSignals;
   const sys = snapshot.system;
   const now = new Date();
-  const compact = w.w <= 3 || w.h <= 2;
-
-  if (w.type === "analog") {
-    const showSec = lpOptBool(w, "seconds", true);
-    const showNumbers = lpOptBool(w, "numbers", false);
-    const zoneOpt = lpOptStr(w, "zone", "").trim();
-    const labelOpt = lpOptStr(w, "label", "").trim();
-    const { h: hrs, m: min, s: sec } = readAnalogClockComponents(now, zoneOpt);
-    const hrDeg = (hrs * 30 + min * 0.5).toFixed(1);
-    const minDeg = (min * 6 + sec * 0.1).toFixed(1);
-    const secDeg = (sec * 6).toFixed(1);
-    const ticks: string[] = [];
-    // Desenha os 12 marcadores radiais de hora no mostrador clássico analógico.
-    for (let i = 0; i < 12; i += 1) {
-      const len = i % 3 === 0 ? 5.5 : 3;
-      const stroke = i % 3 === 0 ? "#f1ede6" : "rgba(255,255,255,0.28)";
-      ticks.push(`<line x1="50" y1="9" x2="50" y2="${9 + len}" stroke="${stroke}" stroke-width="${i % 3 === 0 ? 1.8 : 1.1}" stroke-linecap="round" transform="rotate(${i * 30} 50 50)" />`);
-    }
-    const numbersSvg = showNumbers
-      ? `
-        <text x="50" y="23" text-anchor="middle" font-size="8.5" font-weight="600" fill="#cbd5e1">12</text>
-        <text x="80" y="53" text-anchor="middle" font-size="8.5" font-weight="600" fill="#cbd5e1">3</text>
-        <text x="50" y="83" text-anchor="middle" font-size="8.5" font-weight="600" fill="#cbd5e1">6</text>
-        <text x="20" y="53" text-anchor="middle" font-size="8.5" font-weight="600" fill="#cbd5e1">9</text>
-      `
-      : "";
-    const caption = labelOpt || (zoneOpt ? zoneOpt.split("/").pop()?.replace(/_/g, " ") || zoneOpt : (sig.weatherCity || "Local"));
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-analog" style="${styleSpan}">
-        <div class="gh-lp-analog-face">
-          <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
-            <circle cx="50" cy="50" r="45" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.14)" stroke-width="1.6" />
-            ${ticks.join("")}
-            ${numbersSvg}
-            <line x1="50" y1="50" x2="50" y2="27" stroke="#f1ede6" stroke-width="3" stroke-linecap="round" transform="rotate(${hrDeg} 50 50)" />
-            <line x1="50" y1="50" x2="50" y2="17" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" transform="rotate(${minDeg} 50 50)" />
-            ${showSec ? `<line x1="50" y1="56" x2="50" y2="14" stroke="var(--gh-lp-analog-second, #e2bd83)" stroke-width="1.2" stroke-linecap="round" transform="rotate(${secDeg} 50 50)" />` : ""}
-            <circle cx="50" cy="50" r="2.8" fill="var(--gh-lp-analog-second, #e2bd83)" />
-          </svg>
-        </div>
-        <span class="gh-lp-stat-sub gh-lp-analog-caption">${escapeHubHtml(caption)}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "worldclock") {
-    const rawZones = lpOptArray(w, "zones", [
-      "Tallinn=Europe/Tallinn",
-      "Istanbul=Europe/Istanbul",
-      "London=Europe/London",
-      "New York=America/New_York",
-      "Tokyo=Asia/Tokyo",
-    ]);
-    const parsedZones = rawZones.map((entry) => {
-      const eqIdx = entry.indexOf("=");
-      if (eqIdx > 0) {
-        return { city: entry.slice(0, eqIdx).trim(), tz: entry.slice(eqIdx + 1).trim() };
-      }
-      return { city: entry.split("/").pop()?.replace(/_/g, " ") || entry, tz: entry };
-    });
-    const shown = (parsedZones.length ? parsedZones : [{ city: "São Paulo", tz: "America/Sao_Paulo" }]).slice(0, w.w >= 6 ? 4 : 2);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:center; gap:6px; padding:8px 12px;">
-        <div class="gh-lp-world-grid" style="grid-template-columns:repeat(${shown.length}, minmax(0, 1fr));">
-          ${shown.map((z) => `
-            <div class="gh-lp-world-cell">
-              <span class="gh-lp-stat-sub" style="font-size:9.5px;">${escapeHubHtml(z.city)}</span>
-              <strong style="font-size:${w.h <= 1 ? "15px" : "20px"}; font-weight:300; color:#eef2f6;">${escapeHubHtml(formatTimeZoneClock(now, z.tz))}</strong>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
 
   if (w.type === "wordclock") {
     const roundFive = lpOptBool(w, "roundFive", false);
@@ -2266,96 +2043,6 @@ function renderExtendedCatalogWidgetHtml(
       <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:center; gap:5px; padding:12px 14px;">
         ${showPeriod ? `<span class="gh-lp-stat-lbl" style="color:#e2bd83;">RELÓGIO · ${escapeHubHtml(words.head.toUpperCase())}</span>` : ""}
         <strong style="font-size:clamp(15px, 19cqh, 24px); font-weight:300; line-height:1.18; color:#f1ede6;">São ${escapeHubHtml(words.body)}</strong>
-      </div>
-    `;
-  }
-
-  if (w.type === "progress") {
-    const showYear = lpOptBool(w, "showYear", true);
-    const showPercent = lpOptBool(w, "showPercent", true);
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const dayPct = Math.round(((now.getTime() - startOfDay) / 86400000) * 100);
-    const dow = (now.getDay() + 6) % 7;
-    const weekPct = Math.round(((dow + dayPct / 100) / 7) * 100);
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const monthPct = Math.round(((now.getDate() - 1 + dayPct / 100) / daysInMonth) * 100);
-    const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
-    const yearLen = (new Date(now.getFullYear() + 1, 0, 1).getTime() - startOfYear) || 1;
-    const yearPct = Math.round(((now.getTime() - startOfYear) / yearLen) * 100);
-    const allBars: Array<[string, number, string]> = [
-      ["Dia", dayPct, "#2ee0b6"],
-      ["Semana", weekPct, "#58a6ff"],
-      ["Mês", monthPct, "#e2bd83"],
-      ...(showYear ? [["Ano", yearPct, "#a78bfa"] as [string, number, string]] : []),
-    ];
-    const bars = allBars.slice(0, compact ? 2 : 4);
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-time-progress" style="${styleSpan}; justify-content:space-between; gap:5px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">PROGRESSO DO TEMPO</span>
-        <div class="gh-lp-time-progress-bars" style="display:grid; gap:5px;">
-          ${bars.map(([lbl, pct, col]) => `
-            <div style="display:grid; gap:2px;">
-              <div style="display:flex; justify-content:space-between; font-size:10px;"><span>${lbl}</span>${showPercent ? `<strong style="color:${col};">${pct}%</strong>` : ""}</div>
-              <div style="height:4px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;"><div style="width:${pct}%; height:100%; background:${col};"></div></div>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "countdown") {
-    const labelOpt = lpOptStr(w, "label", "Ano Novo").trim() || "Contagem";
-    const targetRaw = lpOptStr(w, "target", "2027-01-01 00:00").trim();
-    const showHours = lpOptBool(w, "showHours", true);
-    const parsedMs = Date.parse(targetRaw.replace(" ", "T"));
-    const targetDate = Number.isFinite(parsedMs) ? new Date(parsedMs) : new Date(now.getFullYear() + 1, 0, 1);
-    const diffHours = Math.max(0, Math.floor((targetDate.getTime() - now.getTime()) / 3600000));
-    const days = Math.floor(diffHours / 24);
-    const remH = diffHours % 24;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <span class="gh-lp-stat-lbl" style="color:#e2bd83;">${escapeHubHtml(labelOpt.toUpperCase())}</span>
-        <div style="display:flex; align-items:baseline; gap:6px;">
-          <strong style="font-size:clamp(20px, 32cqh, 28px); font-weight:300; color:#f1ede6;">${days}d</strong>
-          ${showHours ? `<span style="font-size:13px; color:#8a94a3;">${remH}h</span>` : ""}
-        </div>
-        <span class="gh-lp-stat-sub">Até ${targetDate.toLocaleDateString("pt-BR")}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "timer") {
-    const labelOpt = lpOptStr(w, "label", "Timer rápido").trim() || "Timer";
-    const colorOpt = lpOptStr(w, "color", "#38bdf8").trim() || "#38bdf8";
-    const rawPresets = lpOptArray(w, "presets", ["1", "3", "5", "10", "15", "25"]);
-    const shownPresets = rawPresets.slice(0, w.w <= 2 ? 3 : 4).map((p) => (p.endsWith("m") ? p : `${p}m`));
-    const firstMin = Number.parseInt(rawPresets[rawPresets.length - 1] || "25", 10) || 25;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:5px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:${escapeHubHtml(colorOpt)};">${escapeHubHtml(labelOpt.toUpperCase())}</span>
-          <span style="font-size:9.5px; color:#8a94a3;">Pronto</span>
-        </div>
-        <strong style="font-size:clamp(22px, 30cqh, 30px); font-weight:300; letter-spacing:-0.02em; color:#f1ede6;">${String(firstMin).padStart(2, "0")}:00</strong>
-        <div style="display:flex; flex-wrap:wrap; gap:4px;">
-          ${shownPresets.map((p, idx) => `<span class="gh-lp-mini-chip ${idx === shownPresets.length - 1 ? "is-active" : ""}">${escapeHubHtml(p)}</span>`).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "stopwatch") {
-    const labelOpt = lpOptStr(w, "label", "Cronômetro").trim() || "Cronômetro";
-    const showTenths = lpOptBool(w, "showTenths", true);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:5px;">
-        <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">${escapeHubHtml(labelOpt.toUpperCase())}</span>
-        <strong style="font-size:clamp(20px, 30cqh, 28px); font-weight:300; font-variant-numeric:tabular-nums; color:#f1ede6;">00:42${showTenths ? `<small style="font-size:0.55em; color:#8a94a3;">.8</small>` : ""}</strong>
-        <div style="display:flex; gap:5px;">
-          <span class="gh-lp-mini-chip is-active">▶ Iniciar</span>
-          <span class="gh-lp-mini-chip">Volta</span>
-        </div>
       </div>
     `;
   }
@@ -2371,87 +2058,6 @@ function renderExtendedCatalogWidgetHtml(
           <div class="gh-lp-stat-sub">em ${formatMinutesSeconds(sig.focusRemainingSec)} · Ritual ${sig.ritualDone}/${sig.ritualTotal}</div>
         </div>
         <span class="gh-lp-mini-chip">${calOpt ? escapeHubHtml(calOpt) : "Todos os calendários"}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "moon") {
-    const moon = computeMoonPhaseInfo(now);
-    const showAge = lpOptBool(w, "showAge", true);
-    const clipOffset = (1 - Math.abs(moon.illumPct - 50) / 50) * 14;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; flex-direction:row; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px;">
-        <div style="min-width:0; display:grid; gap:2px;">
-          <span class="gh-lp-stat-lbl" style="color:#e2bd83;">LUA</span>
-          <strong style="font-size:14px; font-weight:600; color:#f1ede6;">${escapeHubHtml(moon.label)}</strong>
-          <span class="gh-lp-stat-sub">${moon.illumPct}% iluminada${showAge ? ` · ${moon.ageDays}d` : ""}</span>
-        </div>
-        <svg viewBox="0 0 44 44" width="38" height="38" style="flex:0 0 auto;" aria-hidden="true">
-          <circle cx="22" cy="22" r="17" fill="#161b26" stroke="rgba(226,189,131,0.38)" stroke-width="1.4" />
-          <path d="M22 5 A17 17 0 0 1 22 39 A${Math.max(2, clipOffset).toFixed(1)} 17 0 0 ${moon.ageDays < 14.8 ? 0 : 1} 22 5 Z" fill="#e2bd83" opacity="0.88" />
-        </svg>
-      </div>
-    `;
-  }
-
-  if (w.type === "note") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; border-color:rgba(226,189,131,0.34);">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#e2bd83;">NOTA RÁPIDA</span>
-          <span style="font-size:9px; color:#8a94a3;">Fixada</span>
-        </div>
-        <div style="font-size:11px; line-height:1.4; color:#e5e7eb; display:grid; gap:2px;">
-          <div>• Revisar builds antes da release</div>
-          <div>• Testar pareamento USB ADB</div>
-          <div style="color:#8a94a3;">• Atualizar diário técnico</div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "counter") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
-        <span class="gh-lp-stat-lbl" style="color:#a78bfa;">CONTADOR</span>
-        <strong style="font-size:28px; font-weight:300; color:#f1ede6;">12</strong>
-        <div style="display:flex; gap:8px;">
-          <span class="gh-lp-mini-chip">−</span>
-          <span class="gh-lp-mini-chip is-active">+ 1</span>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "breathe") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
-        <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">RESPIRAR · CALMA</span>
-        <svg viewBox="0 0 80 80" width="58" height="58" aria-hidden="true">
-          <circle cx="40" cy="40" r="32" fill="rgba(46,224,182,0.08)" stroke="rgba(46,224,182,0.28)" stroke-width="1.2" />
-          <circle cx="40" cy="40" r="22" fill="rgba(46,224,182,0.14)" stroke="rgba(46,224,182,0.48)" stroke-width="1.4" />
-          <circle cx="40" cy="40" r="11" fill="rgba(46,224,182,0.34)" />
-        </svg>
-        <span class="gh-lp-stat-sub">Inspire por 4 segundos</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "quote") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:center; gap:4px; padding:10px 13px;">
-        <div style="font-size:12px; font-style:italic; line-height:1.35; color:#f1ede6;">“Foco é saber o que deixar para depois.”</div>
-        <span class="gh-lp-stat-sub" style="font-size:9.5px;">— Reflexão diária · Tokibi</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "label") {
-    return `
-      <div class="gh-lp-w is-bare" style="${styleSpan}; display:flex; align-items:center; gap:10px; padding:0 8px;">
-        <span style="width:7px; height:7px; border-radius:99px; background:#e2bd83; flex:0 0 auto;"></span>
-        <strong style="font-size:12.5px; letter-spacing:0.12em; text-transform:uppercase; color:#f1ede6; white-space:nowrap;">WORKSPACE · FOCO</strong>
-        <span style="height:1px; flex:1; background:linear-gradient(90deg, rgba(226,189,131,0.45), transparent);"></span>
       </div>
     `;
   }
@@ -3148,55 +2754,6 @@ function renderExtendedCatalogWidgetHtml(
     `;
   }
 
-  if (w.type === "stack") {
-    let activeTypes = ["clock", "weather", "media"];
-    const rawStack = w.options?.widgets;
-    if (typeof rawStack === "string" && rawStack.trim().startsWith("[")) {
-      try {
-        const parsed = JSON.parse(rawStack) as Array<{ type?: string; enabled?: boolean }>;
-        const enabled = parsed.filter((it) => it && it.enabled !== false && it.type).map((it) => String(it.type));
-        if (enabled.length) activeTypes = enabled;
-      } catch {
-        // Mantém camadas padrão caso JSON inválido.
-      }
-    }
-    const showDots = lpOptBool(w, "showDots", true);
-    const intervalSec = lpOptNum(w, "interval", 10);
-    const layerNames = activeTypes.map((t) => GADGETS_WIDGET_CATALOG.find((c) => c.type === t)?.name || t);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; box-shadow: 0 4px 0 -2px rgba(226,189,131,0.18);">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#e2bd83;">SMART STACK · 1/${activeTypes.length}</span>
-          ${showDots ? `<span style="display:inline-flex; gap:4px;">${activeTypes.slice(0, 5).map((_, idx) => `<i style="width:${idx === 0 ? 12 : 4}px; height:4px; border-radius:9px; background:${idx === 0 ? "#e2bd83" : "rgba(255,255,255,0.25)"};"></i>`).join("")}</span>` : ""}
-        </div>
-        <div>
-          <strong style="font-size:16px; font-weight:500;">${escapeHubHtml(layerNames[0] || "Camada 1")}</strong>
-          <div class="gh-lp-stat-sub">${escapeHubHtml(layerNames.join(" · "))}${intervalSec > 0 ? ` · ${intervalSec}s` : " · Manual"}</div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "pagebuttons") {
-    const titleOpt = lpOptStr(w, "title", "").trim();
-    const chosenIds = lpOptArray(w, "ids", []);
-    const pickedPages = chosenIds.length
-      ? cfg.pages.filter((pg) => chosenIds.includes(pg.id))
-      : cfg.pages;
-    const shownPages = (pickedPages.length ? pickedPages : cfg.pages).slice(0, 6);
-    const cols = shownPages.length <= 2 ? shownPages.length : (shownPages.length <= 3 ? 3 : 4);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:center; gap:5px; padding:8px 10px;">
-        ${titleOpt ? `<span class="gh-lp-stat-lbl" style="color:#e2bd83;">${escapeHubHtml(titleOpt.toUpperCase())}</span>` : ""}
-        <div class="gh-lp-deck-grid cols-${cols}" style="flex:1;">
-          ${shownPages.map((pg, idx) => `
-            <button type="button" class="gh-lp-deck-btn" aria-pressed="${idx === 0}">${escapeHubHtml(pg.name)}</button>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
   const deckSpec = CATALOG_DECK_ACTION_SPECS[w.type];
   if (deckSpec) {
     return renderDeckActionCardHtml(styleSpan, deckSpec.title, deckSpec.color, deckSpec.buttons, deckSpec.cols);
@@ -3226,7 +2783,7 @@ function renderExtendedCatalogWidgetHtml(
     );
   }
 
-  if (w.type === "radio" || w.type === "playlists" || w.type === "media-queue" || w.type === "plex-queue" || w.type === "plex-playlists" || w.type === "media-favorites") {
+  if (w.type === "radio" || w.type === "media-queue" || w.type === "plex-queue" || w.type === "plex-playlists" || w.type === "media-favorites") {
     const nowTitle = sig.musicTitle && sig.musicTitle !== "Nada tocando" ? sig.musicTitle : "Late Night Refactoring";
     const metaMap: Record<string, { title: string; color: string; rows: Array<[string, string, string, string]> }> = {
       radio: {
@@ -3236,15 +2793,6 @@ function renderExtendedCatalogWidgetHtml(
           ["▶ Lofi Focus 24/7", "128 kbps", "Tocando", "#40d67e"],
           ["SomaFM Groove", "Ambient", "Estação", "#8a94a3"],
           ["Jazz24 Live", "MP3 Stream", "Estação", "#8a94a3"],
-        ],
-      },
-      playlists: {
-        title: "PLAYLISTS",
-        color: "#22c55e",
-        rows: [
-          ["Deep Code Flow", "34 faixas", "▶", "#22c55e"],
-          ["Night Synthwave", "21 faixas", "Lista", "#8a94a3"],
-          ["Descobertas", "18 faixas", "Lista", "#8a94a3"],
         ],
       },
       "media-queue": {
@@ -3546,6 +3094,7 @@ export function renderLivePreviewDeviceHtml(
   const orientNote = d.orientation === "portrait" ? " · Retrato" : (d.orientation === "auto" ? " · Auto" : "");
 
   const safeAppStyle = escapeHubHtml(appStyle);
+  const panelUi = { ...ui, panelActivePageId: page.id };
 
   return `
     <div class="gh-lp-bezel" data-gh-lp-theme="${escapeHubHtml(d.theme)}" data-gh-lp-orient="${escapeHubHtml(d.orientation)}">
@@ -3560,7 +3109,7 @@ export function renderLivePreviewDeviceHtml(
               return `
                 <section class="gh-lp-page" data-gh-lp-page="${escapeHubHtml(pg.id)}">
                   <div class="gh-lp-grid">
-                    ${pg.widgets.length ? pg.widgets.map((w, idx) => renderLiveWidgetHtml(w, idx, snapshot, ui, pg.id, liveComp)).join("") : `
+                    ${pg.widgets.length ? pg.widgets.map((w, idx) => renderLiveWidgetHtml(w, idx, snapshot, panelUi, pg.id, liveComp)).join("") : `
                       <div class="gh-lp-w gh-lp-card" style="grid-column:1 / -1; grid-row:1 / -1; align-items:center; justify-content:center; color:#8a94a3;">
                         <span>Página em branco · Adicione widgets ou escolha um modelo.</span>
                       </div>

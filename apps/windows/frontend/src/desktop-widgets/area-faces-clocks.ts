@@ -1,4 +1,5 @@
 import { clocks, clockText, daysUntil, hourFormat, localDate, monthLong, plain, POMO_PHASE_MS, POMO_SESSIONS, weekdayLong, zoneTime, type AreaBody, type AreaContext } from "./bar-widgets";
+import { stopwatchElapsed } from "../state/panel-widget-values.js";
 import { centerNote, h, ring, roundButton, track } from "./area-face-kit";
 import { parseCountdownConfig, parseWorldConfig, zoneName } from "./widget-config";
 
@@ -108,7 +109,7 @@ function lapText(ms: number): string {
  */
 function stopwatchFace({ h: rows }: AreaContext): AreaBody {
   const running = clocks.stopw.startedAt > 0;
-  const elapsed = clocks.stopw.elapsed + (running ? Date.now() - clocks.stopw.startedAt : 0);
+  const elapsed = stopwatchElapsed(clocks.stopw.startedAt, clocks.stopw.elapsed, Date.now());
   const text = lapText(elapsed);
   const laps = clocks.stopw.laps.map((total, index, all) => ({ number: index + 1, split: total - (all[index - 1] ?? 0) })).slice(-3).reverse();
   return {

@@ -36,6 +36,8 @@ pub struct RawDailySample {
     pub sunrise_iso: String,
     /// Horário ISO-8601 do pôr do sol.
     pub sunset_iso: String,
+    /// Índice UV máximo previsto no dia, quando disponível.
+    pub uv_index_max: Option<f64>,
 }
 
 /// Mapeia o código WMO padrão (`0..=99`) e período do dia para o ícone fechado e rótulo em português.
@@ -296,9 +298,11 @@ pub fn build_empty_weather_snapshot(
         humidity_percent: 0,
         wind_kmh: 0,
         rain_prob_percent: 0,
+        rain_prob_available: false,
         sunrise_label: "--:--".to_owned(),
         sunset_label: "--:--".to_owned(),
         daylight_label: "—".to_owned(),
+        uv_index_max: None,
         hourly: Vec::new(),
         daily: Vec::new(),
         temperature_unit: WeatherTemperatureUnit::default(),
@@ -316,7 +320,7 @@ pub fn build_empty_weather_snapshot(
 /// - `apparent_temp_c`: sensação térmica atual em °C.
 /// - `humidity_percent`: umidade relativa (`0..=100`).
 /// - `wind_kmh`: velocidade atual do vento em km/h.
-/// - `rain_prob_percent`: probabilidade de precipitação atual (`0..=100`).
+/// - `rain_prob_percent`: probabilidade de precipitação atual (`0..=100`), se o modelo fornecer.
 /// - `wmo_code`: código WMO atual.
 /// - `is_day`: indica período diurno na localização consultada.
 /// - `hourly_samples`: série horária em ordem cronológica (até 48 horas).
@@ -333,7 +337,7 @@ pub fn assemble_weather_snapshot(
     apparent_temp_c: f64,
     humidity_percent: f64,
     wind_kmh: f64,
-    rain_prob_percent: f64,
+    rain_prob_percent: Option<f64>,
     wmo_code: u16,
     is_day: bool,
     hourly_samples: &[RawHourlySample],
@@ -411,10 +415,12 @@ pub fn assemble_weather_snapshot(
         condition_label: condition_label.to_owned(),
         humidity_percent: humidity_percent.round().clamp(0.0, 100.0) as u8,
         wind_kmh: wind_kmh.round().clamp(0.0, 400.0) as u16,
-        rain_prob_percent: rain_prob_percent.round().clamp(0.0, 100.0) as u8,
+        rain_prob_percent: rain_prob_percent.unwrap_or_default().round().clamp(0.0, 100.0) as u8,
+        rain_prob_available: rain_prob_percent.is_some(),
         sunrise_label,
         sunset_label,
         daylight_label,
+        uv_index_max: today.and_then(|day| day.uv_index_max),
         hourly,
         daily,
         temperature_unit: WeatherTemperatureUnit::default(),
@@ -567,6 +573,7 @@ mod tests {
                 precip_prob_max: 25.0,
                 sunrise_iso: "2026-11-17T05:14".to_owned(),
                 sunset_iso: "2026-11-17T18:32".to_owned(),
+                uv_index_max: Some(6.4),
             },
             RawDailySample {
                 iso_date: "2026-11-18".to_owned(),
@@ -577,6 +584,7 @@ mod tests {
                 precip_prob_max: 85.0,
                 sunrise_iso: "2026-11-18T05:14".to_owned(),
                 sunset_iso: "2026-11-18T18:33".to_owned(),
+                uv_index_max: None,
             },
         ];
 
@@ -588,7 +596,7 @@ mod tests {
             25.1,
             62.0,
             11.4,
-            20.0,
+            Some(20.0),
             2,
             true,
             &hourly,
@@ -600,6 +608,8 @@ mod tests {
         assert_eq!(snap.high_temp_c, 27);
         assert_eq!(snap.low_temp_c, 17);
         assert_eq!(snap.daylight_label, "13h 18m");
+        assert_eq!(snap.uv_index_max, Some(6.4));
+        assert!(snap.rain_prob_available);
         assert_eq!(snap.hourly.len(), 6);
         assert_eq!(snap.hourly[0].time_label, "12h");
         assert_eq!(snap.hourly[5].time_label, "22h");

@@ -37,6 +37,7 @@ export interface WeatherWidgetRenderInput {
   lowTempC: number | null;
   windKmh: number;
   rainProbPercent: number;
+  rainProbAvailable?: boolean;
   humidityPercent: number;
   condition: string;
   label: string;
@@ -44,6 +45,7 @@ export interface WeatherWidgetRenderInput {
   sunriseLabel: string;
   sunsetLabel: string;
   daylightLabel: string;
+  uvIndexMax?: number;
   hourly: WeatherHourlyPoint[];
   daily: WeatherDailyPoint[];
 }
@@ -358,7 +360,10 @@ export function renderWeatherForecastWidgetInnerHtml(
         <div class="tk-wx-hero is-compact">
           ${renderWeather3dIconHtml(data.condition, "weather-icon--hero-sm")}
           <div class="tk-wx-hero-nums">
-            <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
+            <div class="tk-wx-compact-temps">
+              <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
+              ${opts.showFeelsLike !== false && appTxt ? `<span class="tk-wx-feels">Sensação ${escapeSafeHtml(appTxt)}</span>` : ""}
+            </div>
             <span class="tk-wx-cond">${escapeSafeHtml(data.label)}${opts.showHighLow !== false ? ` · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}` : ""}</span>
           </div>
         </div>
@@ -453,23 +458,51 @@ export function renderWeatherForecastWidgetInnerHtml(
   `;
 }
 
-/** Renderiza cartão de ciclo solar (`sun`) com nascer, pôr do sol e duração de luz do dia.
+/** Calcula fase lunar astronômica aproximada (ciclo sinódico médio) para exibição fiel no widget `moon`.
+ * @param now Data de referência (entrada).
+ * @returns Nome da fase em PT-BR e fração iluminada `0..100`.
+ */
+export function computeMoonPhaseInfo(now: Date): { label: string; illumPct: number; ageDays: number } {
+  const synodic = 29.53058867;
+  const refMs = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const diffDays = (now.getTime() - refMs) / 86400000;
+  const age = ((diffDays % synodic) + synodic) % synodic;
+  const phase = age / synodic;
+  const illumPct = Math.round(((1 - Math.cos(phase * Math.PI * 2)) / 2) * 100);
+  let label = "Lua Nova";
+  if (age >= 1.8 && age < 6.4) label = "Crescente";
+  else if (age >= 6.4 && age < 8.6) label = "Quarto Crescente";
+  else if (age >= 8.6 && age < 13.6) label = "Gibosa Crescente";
+  else if (age >= 13.6 && age < 16.0) label = "Lua Cheia";
+  else if (age >= 16.0 && age < 21.1) label = "Gibosa Minguante";
+  else if (age >= 21.1 && age < 23.4) label = "Quarto Minguante";
+  else if (age >= 23.4 && age < 27.8) label = "Minguante";
+  return { label, illumPct, ageDays: Number(age.toFixed(1)) };
+}
+
+/** Renderiza nascer e pôr do sol, duração de luz, fase lunar e UV máximo quando disponível.
  * @param data Sinais meteorológicos ativos já sanitizados (entrada).
  * @param sunOpts Flags de exibição de luz do dia e fase lunar (entrada opcional).
  * @returns Marcação HTML completa do widget `sun`.
  */
 export function renderSunCycleWidgetInnerHtml(
   data: WeatherWidgetRenderInput,
-  sunOpts?: { showDaylight?: boolean; showMoon?: boolean },
+  sunOpts?: { showDaylight?: boolean; showMoon?: boolean; now?: Date },
 ): string {
   const sunrise = data.sunriseLabel || "--:--";
   const sunset = data.sunsetLabel || "--:--";
-  const daylight = data.daylightLabel || "Calculando";
-  const showDaylight = sunOpts?.showDaylight !== false;
+  const moon = sunOpts?.showMoon !== false ? computeMoonPhaseInfo(sunOpts?.now ?? new Date()) : undefined;
+  const details = [
+    sunOpts?.showDaylight !== false && data.daylightLabel && data.daylightLabel !== "—"
+      ? `Luz do dia ${data.daylightLabel}` : "",
+    moon ? `${moon.label} · ${moon.illumPct}% iluminada` : "",
+    data.uvIndexMax !== undefined && Number.isFinite(data.uvIndexMax)
+      ? `UV máx. ${data.uvIndexMax.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}` : "",
+  ].filter(Boolean);
   return `
     <div class="tk-sun-root">
       <div class="tk-wx-head">
-        <span class="tk-wx-lbl" style="color:#ecc672;">CICLO SOLAR</span>
+        <span class="tk-wx-lbl" style="color:#ecc672;">SOL E LUA</span>
         <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
       </div>
       <div class="tk-sun-row">
@@ -477,14 +510,15 @@ export function renderSunCycleWidgetInnerHtml(
         ${renderWeather3dIconHtml(data.condition || "clear_day", "weather-icon--hero-sm")}
         <div class="tk-sun-stat is-right"><span>🌇 PÔR</span><strong>${escapeSafeHtml(sunset)}</strong></div>
       </div>
-      ${showDaylight ? `<span class="tk-wx-meta-line" style="text-align:center;">Luz solar: ${escapeSafeHtml(daylight)} · Vento ${data.windKmh} km/h</span>` : ""}
+      ${sunrise === "--:--" && sunset === "--:--" ? '<span class="tk-wx-meta-line">Horários solares indisponíveis</span>' : ""}
+      ${details.length ? `<span class="tk-wx-meta-line" style="text-align:center;">${escapeSafeHtml(details.join(" · "))}</span>` : ""}
     </div>
   `;
 }
 
 /** Renderiza cartão de condições do ar e conforto térmico (`air`) usando umidade, vento e precipitação reais.
  * @param data Sinais meteorológicos ativos já sanitizados (entrada).
- * @param airOpts Flag opcional para exibir ou compactar linha de umidade/vento (entrada opcional).
+ * @param airOpts Flag opcional para exibir a umidade.
  * @returns Marcação HTML completa do widget `air`.
  */
 export function renderAirConditionsWidgetInnerHtml(
@@ -492,19 +526,22 @@ export function renderAirConditionsWidgetInnerHtml(
   airOpts?: { showHumidity?: boolean },
 ): string {
   const unit = data.temperatureUnit === "fahrenheit" ? "fahrenheit" : "celsius";
-  const feels = data.apparentTempC !== null ? formatWeatherTempValue(data.apparentTempC, unit, true) : "--°";
+  const hasWeather = data.tempC !== null;
+  const feels = data.apparentTempC !== null ? formatWeatherTempValue(data.apparentTempC, unit, true) : "—";
   const showHumidity = airOpts?.showHumidity !== false;
+  const rain = data.rainProbAvailable ? `Chance de chuva: ${data.rainProbPercent}%` : "Chance de chuva indisponível";
   return `
     <div class="tk-sun-root">
       <div class="tk-wx-head">
-        <span class="tk-wx-lbl" style="color:#38bdf8;">CONFORTO &amp; AR</span>
+        <span class="tk-wx-lbl" style="color:#38bdf8;">CONDIÇÕES DO AR</span>
         <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
       </div>
-      <div style="display:grid; grid-template-columns:repeat(${showHumidity ? 3 : 1}, minmax(0, 1fr)); gap:6px; align-items:center;">
-        ${showHumidity ? `<div class="tk-sun-stat"><span>UMIDADE</span><strong>${data.humidityPercent}%</strong></div><div class="tk-sun-stat"><span>VENTO</span><strong>${data.windKmh}<small style="font-size:10px;"> km/h</small></strong></div>` : ""}
+      <div style="display:grid; grid-template-columns:repeat(${showHumidity ? 3 : 2}, minmax(0, 1fr)); gap:6px; align-items:center;">
+        ${showHumidity ? `<div class="tk-sun-stat"><span>UMIDADE</span><strong>${hasWeather ? `${data.humidityPercent}%` : "—"}</strong></div>` : ""}
+        <div class="tk-sun-stat"><span>VENTO</span><strong>${hasWeather ? `${data.windKmh}<small style="font-size:10px;"> km/h</small>` : "—"}</strong></div>
         <div class="tk-sun-stat"><span>SENSAÇÃO</span><strong>${escapeSafeHtml(feels)}</strong></div>
       </div>
-      <span class="tk-wx-meta-line">Chuva prevista: ${data.rainProbPercent}% · ${escapeSafeHtml(data.label)}</span>
+      <span class="tk-wx-meta-line">${hasWeather ? rain : "Clima indisponível"}</span>
     </div>
   `;
 }

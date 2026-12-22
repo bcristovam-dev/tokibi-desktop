@@ -8,6 +8,7 @@
 use crate::credential_vault::{load_lan_tls_pkcs8_b64, save_lan_tls_pkcs8_b64};
 use crate::gadgets_compat::{current_local_date_and_time, current_unix_epoch_seconds};
 use crate::operational_logging::{LogEvent, LogSeverity, OperationalLogger};
+use crate::panel_widgets::PanelWidgetRequest;
 use aws_lc_rs::digest::{digest, SHA256};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use aws_lc_rs::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
@@ -115,6 +116,11 @@ pub(crate) trait WebhookCommandSink: Send + Sync + 'static {
     /// Executa comando fechado do Control Deck Onda 2 (`DesktopAction`, `WindowLayout`, `Presentation`, `SoundCue`, etc.).
     fn apply_deck_command(&self, _cmd: GadgetsDeckCommandV1) -> Result<String, &'static str> {
         Err("deck_command_unavailable")
+    }
+
+    /// Aplica `_request` somente sobre um cartão publicado por um adaptador que tenha estado do Painel.
+    fn apply_panel_widget(&self, _request: PanelWidgetRequest) -> Result<(), &'static str> {
+        Err("panel_widgets_unavailable")
     }
 
     /// Dispara reação `"cast"` + toast sincronizado ao tocar no Companion entre Mobile e Preview Desktop.
@@ -1699,6 +1705,20 @@ impl WebhookServerHandle {
                 }
                 return;
             }
+            if path == "/api/panel/widget" {
+                let action = serde_json::from_slice::<PanelWidgetRequest>(&req.body)
+                    .map_err(|_| "panel_widget_payload_invalid")
+                    .and_then(|request| self.sink.apply_panel_widget(request));
+                let (status, reason, body) = match action {
+                    Ok(()) => {
+                        self.notify_state_changed();
+                        (200, "OK", json!({ "ok": true }))
+                    }
+                    Err(code) => (400, "Bad Request", json!({ "ok": false, "error": code })),
+                };
+                let _ = write_json_response(io, status, reason, &body, None, cors_origin);
+                return;
+            }
             if path == "/api/deck" {
                 match serde_json::from_slice::<GadgetsDeckCommandV1>(&req.body) {
                     Ok(cmd) => match self.sink.apply_deck_command(cmd) {
@@ -2035,6 +2055,7 @@ impl WebhookServerHandle {
             || path == "/api/display/brightness"
             || path == "/api/power/plan"
             || path == "/api/deck"
+            || path == "/api/panel/widget"
             || path == "/api/companion/interact"
             || path == "/api/touch"
             || path == "/api/hold"
@@ -2556,6 +2577,7 @@ fn is_allowed_mobile_session_route(path: &str) -> bool {
         || path == "/api/display/brightness"
         || path == "/api/power/plan"
         || path == "/api/deck"
+        || path == "/api/panel/widget"
         || path == "/api/companion/interact"
         || path == "/api/rules/pause"
         || path == "/api/weather/refresh"
@@ -2662,63 +2684,47 @@ fn lookup_mobile_static_asset(path: &str) -> Option<(&'static str, &'static [u8]
             include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/tokibi-icon-512.png")),
             false,
         ),
-        "/sprites/tokibi_maguinho_marfim_solar_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_marfim_solar_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_marfim_solar_64_dancing_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_marfim_solar_64_dancing_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_marfim_solar_64_working_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_marfim_solar_64_working_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_marfim_solar_64_cast_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_marfim_solar_64_cast_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_marfim_solar_64_sleeping_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_marfim_solar_64_sleeping_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_musgo_relicario_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_musgo_relicario_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_obsidiana_arcana_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_obsidiana_arcana_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_maguinho_carmesim_forja_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_maguinho_carmesim_forja_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_pearl_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_pearl_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_obsidian_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_obsidian_64_idle_grid.png")),
-            false,
-        ),
-        "/sprites/tokibi_64_idle_grid.png" => (
-            "image/png",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/tokibi_64_idle_grid.png")),
-            false,
-        ),
-        _ => return None,
+        _ => return lookup_mobile_sprite(path).map(|bytes| ("image/png", bytes, false)),
     })
+}
+
+/// Serve apenas as folhas de animação empacotadas. `path` deve coincidir com um nome completo da lista.
+fn lookup_mobile_sprite(path: &str) -> Option<&'static [u8]> {
+    macro_rules! embedded_sprites {
+        ($($file:literal),+ $(,)?) => {
+            match path {
+                $(concat!("/sprites/", $file) => Some(include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"), "/generated-mobile/sprites/", $file
+                ))),)+
+                _ => None,
+            }
+        };
+    }
+    embedded_sprites!(
+        "tokibi_maguinho_marfim_solar_64_idle_grid.png",
+        "tokibi_maguinho_marfim_solar_64_dancing_grid.png",
+        "tokibi_maguinho_marfim_solar_64_working_grid.png",
+        "tokibi_maguinho_marfim_solar_64_cast_grid.png",
+        "tokibi_maguinho_marfim_solar_64_sleeping_grid.png",
+        "tokibi_maguinho_musgo_relicario_64_idle_grid.png",
+        "tokibi_maguinho_musgo_relicario_64_dancing_grid.png",
+        "tokibi_maguinho_musgo_relicario_64_working_grid.png",
+        "tokibi_maguinho_musgo_relicario_64_cast_grid.png",
+        "tokibi_maguinho_musgo_relicario_64_sleeping_grid.png",
+        "tokibi_maguinho_obsidiana_arcana_64_idle_grid.png",
+        "tokibi_maguinho_obsidiana_arcana_64_dancing_grid.png",
+        "tokibi_maguinho_obsidiana_arcana_64_working_grid.png",
+        "tokibi_maguinho_obsidiana_arcana_64_cast_grid.png",
+        "tokibi_maguinho_obsidiana_arcana_64_sleeping_grid.png",
+        "tokibi_maguinho_carmesim_forja_64_idle_grid.png",
+        "tokibi_maguinho_carmesim_forja_64_dancing_grid.png",
+        "tokibi_maguinho_carmesim_forja_64_working_grid.png",
+        "tokibi_maguinho_carmesim_forja_64_cast_grid.png",
+        "tokibi_maguinho_carmesim_forja_64_sleeping_grid.png",
+        "tokibi_pearl_64_idle_grid.png",
+        "tokibi_obsidian_64_idle_grid.png",
+        "tokibi_64_idle_grid.png",
+    )
 }
 
 /// Escreve resposta estática HTTP/1.1 para os arquivos do Companion Mobile com cabeçalhos restritivos.

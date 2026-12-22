@@ -355,20 +355,24 @@ export function summarizeBoardBlock(
     case "pomodoro": {
       card.kind = "timer";
       card.icon = "focus";
-      const left = sig.focusRemainingSec;
+      const initial = /^\s*(\d+)\s+focus(?:\s*,|\s*$)/.exec(block.options?.sequence ?? "")?.[1] ?? block.options?.focus;
+      const configured = /^\d+$/.test(initial ?? "") ? Number(initial) : 25;
+      const left = sig.focusPhase === "ready" && !sig.focusIntention
+        ? (configured >= 1 && configured <= 180 ? configured : 25) * 60 : sig.focusRemainingSec;
       card.value = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-      card.live = sig.focusPhase === "focusing";
+      card.live = Boolean(sig.focusDeadlineMs);
       const states: Record<string, [string, string]> = {
         focusing: ["FOCO", "Toque para pausar"],
         paused: ["PAUSADO", "Toque para continuar"],
-        break: ["PAUSA", "Descanse um pouco"],
+        break: ["PAUSA", card.live ? "Toque para suspender" : "Toque para continuar"],
+        long_break: ["PAUSA LONGA", card.live ? "Toque para suspender" : "Toque para continuar"],
       };
       const [label, hint] = states[sig.focusPhase] ?? [narrow ? "FOCO" : "POMODORO", "Toque para começar"];
       card.label = label;
       card.sub = sig.focusIntention || hint;
-      card.extra = sig.ritualTotal > 0 ? `${sig.ritualDone} de ${sig.ritualTotal} hoje` : "25 + 5 min";
+      card.extra = sig.ritualTotal > 0 ? `${sig.ritualDone} de ${sig.ritualTotal} hoje` : "";
       if (sig.focusPhase !== "ready") {
-        const total = sig.focusPhase === "break" ? 300 : Math.max(1500, left);
+        const total = sig.focusTotalSec ?? left;
         card.percent = share(total - left, total);
       }
       break;

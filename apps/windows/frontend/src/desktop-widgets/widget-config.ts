@@ -1,6 +1,7 @@
 /** Configuração própria dos widgets da área de trabalho (cidades, data, texto), guardada como JSON curto em cada cartão. */
 
 import { CONVERTER_CATEGORIES, CONVERTER_VALUES, parseConverterConfig, type ConverterCategory } from "./converter";
+import { normalizeNoteText } from "../state/panel-widget-values.js";
 
 /** Tamanho máximo, em caracteres, do JSON de um cartão; o Core aplica o mesmo número. */
 export const MAX_CONFIG_LENGTH = 1000;
@@ -231,7 +232,7 @@ export function parseCountdownConfig(raw: unknown): CountdownConfig {
  */
 export function parseNoteConfig(raw: unknown): NoteConfig {
   const value = readObject(raw);
-  const text = typeof value.text === "string" ? value.text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, "").replace(/[^\S\n]+/g, " ").slice(0, MAX_NOTE_LENGTH) : "";
+  const text = normalizeNoteText(value.text, MAX_NOTE_LENGTH);
   const tone = NOTE_TONES.find((entry) => entry.id === value.tone)?.id ?? "amarelo";
   return { text, tone };
 }

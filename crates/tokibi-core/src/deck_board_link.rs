@@ -15,8 +15,6 @@ const MAX_PAYLOAD: usize = 120;
 const MAX_BUFFER: usize = 1_024;
 const MAX_QUEUE: usize = 16;
 /// Duração do bloco de foco e da pausa, em segundos.
-const FOCUS_SEC: u32 = 25 * 60;
-const BREAK_SEC: u32 = 5 * 60;
 
 /// Ação pedida por um toque na placa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,138 +226,6 @@ pub fn board_actions() -> &'static BoardActionQueue {
     QUEUE.get_or_init(BoardActionQueue::default)
 }
 
-/// Fase atual do pomodoro.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Phase {
-    #[default]
-    Ready,
-    Focusing,
-    Paused,
-    Break,
-}
-
-#[derive(Default)]
-struct Timer {
-    phase: Phase,
-    /// Duração do bloco de foco atual (`0` = padrão de 25 minutos).
-    total: u32,
-    /// Instante em que a contagem termina (foco ou pausa).
-    ends_at: i64,
-    /// Segundos que faltavam quando o usuário pausou.
-    left: u32,
-    /// Aviso de fim de fase ainda não mostrado ao usuário.
-    notice: Option<&'static str>,
-}
-
-/// Retrato do pomodoro para os cartões.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FocusStatus {
-    /// `"ready"`, `"focusing"`, `"paused"` ou `"break"`.
-    pub phase: &'static str,
-    /// Segundos restantes.
-    pub remaining: u32,
-}
-
-/// Pomodoro simples de 25 + 5 minutos, controlado pelo toque na placa e pelos atalhos de foco.
-#[derive(Default)]
-pub struct BoardFocusTimer {
-    timer: Mutex<Timer>,
-}
-
-impl BoardFocusTimer {
-    /// Começa um foco novo com a duração pedida.
-    ///
-    /// # Parâmetros
-    /// - `minutes`: duração de 1 a 180 minutos (entrada).
-    /// - `now`: instante atual em segundos (entrada).
-    pub fn start(&self, minutes: u32, now: i64) {
-        let total = minutes.clamp(1, 180) * 60;
-        *lock(&self.timer) =
-            Timer { phase: Phase::Focusing, total, ends_at: now + i64::from(total), ..Timer::default() };
-    }
-
-    /// Parado → inicia; em foco → pausa; pausado → continua; na pausa → volta ao começo.
-    ///
-    /// # Parâmetros
-    /// - `now`: instante atual em segundos (entrada).
-    pub fn toggle(&self, now: i64) {
-        let mut t = lock(&self.timer);
-        match t.phase {
-            Phase::Ready => {
-                let ends_at = now + i64::from(FOCUS_SEC);
-                *t = Timer { phase: Phase::Focusing, total: FOCUS_SEC, ends_at, ..Timer::default() };
-            }
-            Phase::Focusing => {
-                t.left = u32::try_from((t.ends_at - now).max(0)).unwrap_or(0);
-                t.phase = Phase::Paused;
-            }
-            Phase::Paused => {
-                t.ends_at = now + i64::from(t.left);
-                t.phase = Phase::Focusing;
-            }
-            Phase::Break => *t = Timer::default(),
-        }
-    }
-
-    /// Duração, em segundos, do bloco em andamento (para a barra de progresso).
-    pub fn phase_total(&self) -> u32 {
-        let t = lock(&self.timer);
-        match t.phase {
-            Phase::Break => BREAK_SEC,
-            _ if t.total > 0 => t.total,
-            _ => FOCUS_SEC,
-        }
-    }
-
-    /// Volta para "pronto".
-    pub fn reset(&self) {
-        *lock(&self.timer) = Timer::default();
-    }
-
-    /// Estado em `now`, passando de foco para pausa e de pausa para pronto quando o tempo acaba.
-    ///
-    /// # Parâmetros
-    /// - `now`: instante atual em segundos (entrada).
-    pub fn status(&self, now: i64) -> FocusStatus {
-        let mut t = lock(&self.timer);
-        if t.phase == Phase::Focusing && now >= t.ends_at {
-            t.phase = Phase::Break;
-            t.ends_at = now + i64::from(BREAK_SEC);
-            t.notice = Some("Foco concluído · 5 min de pausa");
-        } else if t.phase == Phase::Break && now >= t.ends_at {
-            *t = Timer { notice: Some("Pausa encerrada"), ..Timer::default() };
-        }
-        let total = match t.phase {
-            Phase::Break => BREAK_SEC,
-            _ if t.total > 0 => t.total,
-            _ => FOCUS_SEC,
-        };
-        let remaining = match t.phase {
-            Phase::Ready => FOCUS_SEC,
-            Phase::Paused => t.left,
-            Phase::Focusing | Phase::Break => u32::try_from((t.ends_at - now).max(0)).unwrap_or(0).min(total),
-        };
-        let phase = match t.phase {
-            Phase::Ready => "ready",
-            Phase::Focusing => "focusing",
-            Phase::Paused => "paused",
-            Phase::Break => "break",
-        };
-        FocusStatus { phase, remaining }
-    }
-
-    /// Aviso de fim de foco ou de pausa, entregue uma única vez.
-    pub fn take_notice(&self) -> Option<&'static str> {
-        lock(&self.timer).notice.take()
-    }
-}
-
-/// Pomodoro único do processo.
-pub fn board_focus() -> &'static BoardFocusTimer {
-    static TIMER: OnceLock<BoardFocusTimer> = OnceLock::new();
-    TIMER.get_or_init(BoardFocusTimer::default)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,24 +318,4 @@ mod tests {
         assert_eq!(queue.take(), vec![BoardAction::Volume(20), BoardAction::Mute]);
     }
 
-    #[test]
-    fn pomodoro_runs_pauses_and_rests() {
-        let timer = BoardFocusTimer::default();
-        assert_eq!(timer.status(0).phase, "ready");
-        timer.toggle(100);
-        assert_eq!(timer.status(160).remaining, 1440);
-        timer.toggle(160);
-        assert_eq!(timer.status(1_000).remaining, 1440);
-        assert_eq!(timer.status(1_000).phase, "paused");
-        timer.toggle(1_000);
-        let done = timer.status(1_000 + 1440);
-        assert_eq!((done.phase, done.remaining), ("break", 300));
-        assert!(timer.take_notice().is_some());
-        assert_eq!(timer.take_notice(), None);
-        assert_eq!(timer.status(1_000 + 1440 + 300).phase, "ready");
-        timer.start(10, 5_000);
-        assert_eq!((timer.status(5_300).remaining, timer.phase_total()), (300, 600));
-        timer.reset();
-        assert_eq!(timer.status(5_300).phase, "ready");
-    }
 }

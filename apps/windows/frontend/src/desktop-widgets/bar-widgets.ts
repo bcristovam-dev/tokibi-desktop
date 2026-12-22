@@ -6,7 +6,9 @@ import type { FeedKind, Feeds, HubClaude, HubGlance, HubPr, HubQuotaWindow, Weat
 import { BAR_READY_IDS, BAR_SIZE_WIDTH, type TaskbarWidgetEntry } from "./model";
 import type { ClipState, ContribState, RecentFile } from "./bar-feeds";
 import { fillAnalogFlyout, fillCalendarFlyout, fillClockFlyout, fillNetFlyout, fillProgressFlyout, fillTasksFlyout } from "./bar-flyouts";
-import { dueCount, dueLabel, localDay, openTasksByUrgency, toggleTask, type TaskItem } from "./tasks-store";
+import { dueCount, dueLabel, localDay, openTasksByUrgency, setTaskDone, type TaskItem } from "./tasks-store";
+import { clockText, stopwatchElapsed, timerRemaining } from "../state/panel-widget-values.js";
+export { clockText } from "../state/panel-widget-values.js";
 import { mountCompanion } from "./companion";
 import { convert, formatAmount, getCurrencyRates, nextValue, parseConverterConfig, unitLabel } from "./converter";
 import { currencyStatus, ensureCurrencyRates } from "./currency-rates";
@@ -148,7 +150,7 @@ function advanceClocks(nowMs: number): void {
   // Rede de segurança: se a resposta do Conta-gotas nunca voltar, a espera some sozinha 5 s depois do prazo.
   if (clocks.picker.until > 0 && nowMs > clocks.picker.until + 5_000) clocks.picker.until = 0;
   if (clocks.timer.deadline > 0) {
-    clocks.timer.remaining = Math.max(0, clocks.timer.deadline - nowMs);
+    clocks.timer.remaining = timerRemaining(clocks.timer.deadline, clocks.timer.remaining, nowMs);
     if (clocks.timer.remaining === 0) clocks.timer.deadline = 0;
   }
   if (clocks.pomo.deadline > 0) {
@@ -161,19 +163,6 @@ function advanceClocks(nowMs: number): void {
       clocks.pomo.deadline = nowMs + clocks.pomo.remaining;
     }
   }
-}
-
-/**
- * Formata milissegundos como `mm:ss` (ou `h:mm:ss` a partir de uma hora).
- * @param ms Duração em milissegundos; negativos valem zero.
- */
-export function clockText(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  const pair = (value: number): string => value.toString().padStart(2, "0");
-  return hours > 0 ? `${hours}:${pair(minutes)}:${pair(seconds)}` : `${pair(minutes)}:${pair(seconds)}`;
 }
 
 export const hourFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -1177,9 +1166,11 @@ const IMPLS: Record<string, WidgetImpl> = {
             button.setAttribute("aria-pressed", String(task.done));
             button.append(el("span", "dw-task-mark", task.done ? "✓" : ""), el("span", "dw-recent-name", task.title));
             if (!task.done && task.day < today) button.append(el("small", "dw-recent-time", "atrasada"));
-            button.addEventListener("click", () => {
+            button.addEventListener("click", async () => {
               status.textContent = "";
-              if (!toggleTask(task.id)) status.textContent = "Não foi possível salvar.";
+              button.disabled = true;
+              if (!await setTaskDone(task.id, !task.done)) status.textContent = "Não foi possível salvar.";
+              button.disabled = false;
             });
             row.append(button);
             list.append(row);
@@ -1978,7 +1969,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     },
     click() {
       if (clocks.timer.deadline > 0) {
-        clocks.timer.remaining = Math.max(0, clocks.timer.deadline - Date.now());
+        clocks.timer.remaining = timerRemaining(clocks.timer.deadline, clocks.timer.remaining, Date.now());
         clocks.timer.deadline = 0;
       } else {
         if (clocks.timer.remaining === 0) clocks.timer.remaining = clocks.timer.duration;
@@ -2006,7 +1997,7 @@ const IMPLS: Record<string, WidgetImpl> = {
   },
   stopw: {
     face({ size }) {
-      const elapsed = clocks.stopw.elapsed + (clocks.stopw.startedAt > 0 ? Date.now() - clocks.stopw.startedAt : 0);
+      const elapsed = stopwatchElapsed(clocks.stopw.startedAt, clocks.stopw.elapsed, Date.now());
       const running = clocks.stopw.startedAt > 0;
       return {
         symbol: "focus-dial",
@@ -2017,7 +2008,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     },
     click() {
       if (clocks.stopw.startedAt > 0) {
-        clocks.stopw.elapsed += Date.now() - clocks.stopw.startedAt;
+        clocks.stopw.elapsed = stopwatchElapsed(clocks.stopw.startedAt, clocks.stopw.elapsed, Date.now());
         clocks.stopw.startedAt = 0;
       } else {
         clocks.stopw.startedAt = Date.now();

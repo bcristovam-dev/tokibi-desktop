@@ -10,6 +10,7 @@ pub mod esp32_board;
 pub mod esp32_board_deck;
 pub mod esp32_rgb565;
 pub mod focus;
+pub mod panel_focus;
 pub mod gadgets_hub;
 pub mod gadgets_paging;
 pub mod ritual;

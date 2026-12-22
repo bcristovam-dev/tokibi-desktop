@@ -152,3 +152,53 @@ Os nomes e os identificadores de origem vêm do catálogo do Painel. A apresenta
 | Pendente antes de distribuir | Fontes da reorganização no Git | A árvore local contém fontes de build ainda sem rastreamento, incluindo o sprite Material, as três fontes do documento Notch e os controladores de `src/settings/`. Conferir a composição da entrega e compilar a partir dos arquivos incluídos. |
 
 Ao fechar uma rodada, registre aqui os caminhos e as decisões que continuam úteis para o trabalho seguinte. Nos casos pendentes, indique qual referência, consumidor ou decisão falta verificar.
+
+## Plano para concluir a Onda 1 do Painel
+
+O primeiro lote integra Timer rápido, Cronômetro, Lista de tarefas, Nota, Título e Botões de página. O host mantém o estado dos cartões e importa a lista local de Rotinas uma vez. O Companion opera os cartões das páginas publicadas pelo canal pareado. A lista de tarefas da placa exibe um resumo de leitura. [Estado e persistência](../apps/windows/src-tauri/src/panel_widgets.rs) · [Renderização compartilhada](../apps/windows/frontend/src/state/panel-widgets.ts)
+
+O ponto de partida é **Painel → Páginas → Abrir catálogo**. Cada cartão da Onda 1 deve cumprir a função anunciada numa página salva do Painel, com o comportamento do Companion Android conferido. Para o ESP32-S3, o aceite cobre os cartões que o catálogo oferece para a placa e as ações que cada um anuncia. O modo **Eventos de exemplo** serve para experimentar a composição. [Catálogo do Painel](../apps/windows/frontend/src/state/gadgets-hub-catalog.ts) · [Catálogo da placa](../apps/windows/frontend/src/components/gadgets-board-editor.ts) · [Cliente Android](../apps/mobile/src/main.ts)
+
+### Reaproveitamento confirmado no código
+
+| Cartão | O que já existe | Trabalho no Painel |
+| --- | --- | --- |
+| **Timer rápido e Cronômetro** | A barra implementa prazo, tempo acumulado, iniciar, pausar, zerar e voltas. A Área de Trabalho usa as mesmas funções e oferece botões para tocar ou clicar. Cada janela mantém seu estado em memória. [Ações da barra](../apps/windows/frontend/src/desktop-widgets/bar-widgets.ts) · [Cartões da área](../apps/windows/frontend/src/desktop-widgets/area-faces-clocks.ts) | Extrair cálculos e transições que independem da janela. Ligar os presets e as voltas ao cartão salvo. Guardar prazo, pausas e voltas por cartão para acompanhar na página reaberta e para o Android receber o mesmo estado quando pareado. |
+| **Lista de tarefas** | Área e barra já leem a lista de **Rotinas** e marcam conclusão pelo identificador. O widget do Painel também tem opções para cadastrar uma lista própria e reiniciar suas marcações a cada dia. [Armazenamento de Rotinas](../apps/windows/frontend/src/desktop-widgets/tasks-store.ts) · [Cartões de tarefas](../apps/windows/frontend/src/desktop-widgets/area-faces-tasks.ts) | Disponibilizar **Lista própria** e **Rotinas** como origens. Associar páginas antigas com `items` à lista própria. No modo Rotinas, compartilhar leitura e gravação com a lista atual, inclusive no mesmo processo. Na conexão pareada, transmitir apenas os itens exibidos e gravar o estado desejado de conclusão por identificador para que um reenvio produza o mesmo resultado. |
+| **Nota e Título** | O Post-it da área e da barra já lê texto, cor e estado vazio. A placa lê o texto configurado nos dois cartões. [Post-it](../apps/windows/frontend/src/desktop-widgets/bar-widgets.ts) · [Cartões da placa](../crates/tokibi-core/src/esp32_board_deck.rs) | Reusar a normalização de texto e a apresentação de nota vazia, adaptando a cor configurada no Painel. Renderizar `text` nos dois cartões da página salva e no Android. |
+| **Contador** | **Contagem** da Área de Trabalho calcula tarefas pendentes. **Beber água** já incrementa, decrementa e limita um valor por dia. [Contagem de tarefas](../apps/windows/frontend/src/desktop-widgets/area-faces-tasks.ts) · [Contador de água](../apps/windows/frontend/src/desktop-widgets/bar-widgets.ts) | Aplicar o padrão do contador de água com armazenamento por cartão, passo configurado, botões de mais e menos, zerar e reinício diário opcional. |
+| **Botões de página** | O Companion Android já troca de página pelo mesmo fluxo usado no seletor e no gesto de navegação. [Navegação do Companion](../apps/mobile/src/main.ts) | Usar os identificadores selecionados no cartão, marcar a página ativa e ignorar destinos apagados. Ligar a prévia com o rascunho atual e a página publicada com a navegação do Companion. |
+| **Pomodoro e Perfis de foco** | A barra tem um ciclo em memória. A placa envia iniciar, pausar e zerar para `BoardFocusTimer`. O `FocusEngine` do Core oferece transições de foco e pausa, mas a aplicação Windows ainda usa o cronômetro simples da placa para os sinais do Painel. [Cronômetro da placa](../crates/tokibi-core/src/deck_board_link.rs) · [Motor de foco](../crates/tokibi-core/src/focus.rs) · [Sinais do Painel](../apps/windows/src-tauri/src/gadgets_hub_engine.rs) | Fazer o Core manter a sessão do Painel e encaminhar a ela os comandos do Windows, do Android pareado e da placa. Usar `FocusEngine` para as transições que ele já cobre e completar as opções de duração, sequência e pausa longa do catálogo. Perfis de foco seleciona uma configuração dessa sessão. |
+
+### Ordem de implementação
+
+1. **Relógios, tarefas e navegação.** Entregar Timer rápido, Cronômetro, Lista de tarefas, Nota, Título e Botões de página. Começar pela página salva no Windows. Ligar a leitura e as ações correspondentes no Android antes de dar cada cartão por concluído.
+2. **Cartões locais e clima.** Fazer Contador, Respirar e Frase funcionarem. Respirar precisa de iniciar, parar e alternar as fases do padrão selecionado, com animação suspensa fora de vista. Frase pode partir da lista e do intervalo já interpretados pela placa. Em Sol e lua, completar a exibição da fase lunar e aproveitar o dado UV consultado pelo Notch quando disponível na fonte meteorológica compartilhada. Proponho chamar o cartão atual de **Condições do ar**, refletindo umidade, vento e sensação térmica, e planejar índice de poluição e partículas como integração própria. [Frases da placa](../crates/tokibi-core/src/esp32_board_deck.rs) · [Cartões de clima](../apps/windows/frontend/src/state/calendar-weather.ts) · [Consulta UV no Notch](../apps/windows/src-tauri/src/notch_weather.rs)
+3. **Sessão de foco e Smart Stack.** Unificar o Pomodoro do Painel com os comandos da placa, adicionar Perfis de foco e conferir que todos os clientes pareados veem a mesma fase. Montar o Smart Stack depois que seus cartões filhos estiverem funcionais. Ele deve exibir o conteúdo real da camada atual e alternar por toque ou intervalo, mantendo apenas a camada visível inscrita em atualizações. [Opções e prévia do Painel](../apps/windows/frontend/src/components/gadgets-hub-live-preview.ts)
+4. **Playlists e revisão da base.** **Abrir playlists** reutiliza os atalhos de URL cadastrados no Painel. Selecione os atalhos em **Opções** do cartão e salve a página. O Painel e o Companion pareado disparam a abertura no navegador do Windows. A integração que consulta a biblioteca e controla a reprodução do Spotify entra na Onda 3. [Atalhos do Hub](../apps/windows/src-tauri/src/gadgets_hub_engine.rs) · [Revisão no Companion](#revisão-da-onda-1-no-companion)
+
+Os quatro lotes foram entregues. O host mantém a sessão Pomodoro compartilhada pelo Painel, pelo Companion e pelo Deck da placa. Perfis de foco selecionam as durações da próxima sessão. O Smart Stack guarda as opções por camada. A revisão de paridade do quarto lote foi concluída no código do Companion. [Diário de desenvolvimento](../dev_diary.md)
+
+### Revisão da Onda 1 no Companion
+
+Os 28 cartões da Onda 1 têm renderizadores no Companion. Os oito ajustes encontrados na revisão foram implementados em `0.6.0`. A verificação interativa em aparelhos pareados está pendente. [Catálogo](../apps/windows/frontend/src/state/gadgets-hub-catalog.ts) · [Renderizadores compartilhados](../apps/windows/frontend/src/state/panel-time.ts) · [Renderização do Companion](../apps/mobile/src/main.ts)
+
+| Widget | Paridade implementada |
+| --- | --- |
+| Relógio analógico | Exibe os segundos, os números, o fuso e o rótulo definidos no cartão. |
+| Relógios mundiais | Exibe as cidades e os fusos configurados. A lista permite rolar quando os horários ocupam mais de uma linha. |
+| Progresso do tempo | Mostra dia, semana, mês e ano e respeita as opções de ano e porcentagem. |
+| Contagem regressiva | Usa o rótulo salvo e exibe dias e horas até a data configurada. A exibição das horas é opcional. |
+| Lua | Exibe fase, iluminação e idade opcional com o cálculo já usado em Sol e lua. |
+| Relógio | Respeita a visibilidade de status, data e clima. A linha de cotas usa os provedores selecionados no cartão e a preferência geral de consumo usado ou restante. |
+| Clima | Respeita as opções de sensação térmica e máxima/mínima, inclusive no cartão compacto. |
+| Companion Tokibi | Mostra o estado conforme a opção do cartão e permite desativar a dança naquele cartão. Usa as animações existentes dos quatro trajes, com foco, descanso e interação por toque. |
+
+Os outros 20 têm caminho funcional no código do Companion. São Pomodoro, Timer rápido, Cronômetro, Previsão, Sol e lua, Condições do ar, Tocando agora, Volume, Sessões de IA, GitHub, Nota, Lista de tarefas, Contador, Respirar, Frase, Título, Smart Stack, Botões de página, Perfis de foco e Abrir playlists. O Smart Stack oferece os tipos que já têm suporte nas duas telas e só monta a camada ativa da pilha. [Cartões compartilhados](../apps/windows/frontend/src/state/panel-widgets.ts) · [Tipos do Smart Stack](../apps/windows/frontend/src/state/panel-stack.ts)
+
+### Critérios de aceite da implementação
+
+- Adicionar pelo catálogo, editar, salvar e reabrir uma página existente e uma nova. Conferir dados reais ou um estado vazio claro. Na demonstração, experimentar os controles com dados descartáveis.
+- Validar Timer e Cronômetro após pausar, fechar e reabrir. Conferir voltas, vencimento e aviso de término. Em Lista de tarefas, marcar no Painel e conferir em Rotinas e na Área de Trabalho. Repetir a gravação de conclusão e conferir a virada do dia nas listas com reinício diário.
+- Conferir navegação com página renomeada ou removida, troca de camada do Smart Stack, reconexão do Android e ações por toque anunciadas na placa. Depois de fechar a página, conferir que o desenho e as atualizações dos cartões visíveis param e que a duração continua calculável ao reabrir.
+- Rodar os checks TypeScript do Desktop e do Mobile e compilar a parte nativa. Conferir as ações numa página salva no Windows, no Android pareado e no ESP32-S3 com o firmware correspondente.

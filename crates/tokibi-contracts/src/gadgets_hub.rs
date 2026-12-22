@@ -909,10 +909,25 @@ pub struct GadgetsLiveSignalsV1 {
     pub focus_phase: String,
     /// Segundos restantes no timer atual de Foco + Pomodoro.
     pub focus_remaining_sec: u32,
+    /// Duração em segundos da etapa corrente do Pomodoro.
+    #[serde(default)]
+    pub focus_total_sec: u32,
+    /// Prazo em ms UNIX, ausente quando a etapa está parada.
+    #[serde(default)]
+    pub focus_deadline_ms: Option<i64>,
+    /// Identificador crescente do último término de etapa no processo do host.
+    #[serde(default)]
+    pub focus_cue_seq: u64,
+    /// Volume pedido para o último alerta. Zero indica alerta silencioso.
+    #[serde(default)]
+    pub focus_cue_volume: u8,
     /// Intenção sanitizada atual da sessão de foco.
     pub focus_intention: String,
     /// Total de passos do Ritual Diário concluídos hoje.
     pub ritual_done: u32,
+    /// Contagem de tarefas nos cartões da página atual da placa, usada apenas pelo renderizador nativo.
+    #[serde(skip)]
+    pub board_checklists: BTreeMap<String, (usize, usize)>,
     /// Total de passos programados para o Ritual Diário hoje.
     pub ritual_total: u32,
     /// Temperatura atual vinda do `WeatherRuntimeManager` quando disponível (sempre em °C; UI converte para °F se configurada).
@@ -954,6 +969,9 @@ pub struct GadgetsLiveSignalsV1 {
     /// Probabilidade de chuva atual (`0..=100`).
     #[serde(default)]
     pub weather_rain_prob_percent: u8,
+    /// Indica se a chance de chuva atual veio da previsão.
+    #[serde(default)]
+    pub weather_rain_prob_available: bool,
     /// Umidade relativa atual (`0..=100`).
     #[serde(default)]
     pub weather_humidity_percent: u8,
@@ -975,6 +993,9 @@ pub struct GadgetsLiveSignalsV1 {
     /// Duração total da luz do dia formatada (`"13h 12m"` ou vazio).
     #[serde(default)]
     pub weather_daylight_label: String,
+    /// Índice UV máximo previsto para hoje em décimos, quando disponível.
+    #[serde(default)]
+    pub weather_uv_index_max_tenths: Option<u16>,
     /// Pontos horários selecionados (até `6` janelas em intervalos de 2h).
     #[serde(default)]
     pub weather_hourly: Vec<WeatherHourlyPoint>,
@@ -1383,8 +1404,13 @@ impl Default for GadgetsLiveSignalsV1 {
             app_version: "0.1.5".to_owned(),
             focus_phase: "ready".to_owned(),
             focus_remaining_sec: 1500,
+            focus_total_sec: 1500,
+            focus_deadline_ms: None,
+            focus_cue_seq: 0,
+            focus_cue_volume: 0,
             focus_intention: "Sessão de foco".to_owned(),
             ritual_done: 0,
+            board_checklists: BTreeMap::new(),
             ritual_total: 0,
             weather_temp_c: None,
             weather_label: "Clima local indisponível".to_owned(),
@@ -1400,6 +1426,7 @@ impl Default for GadgetsLiveSignalsV1 {
             weather_high_temp_c: None,
             weather_low_temp_c: None,
             weather_rain_prob_percent: 0,
+            weather_rain_prob_available: false,
             weather_humidity_percent: 0,
             weather_error_code: None,
             weather_apparent_temp_c: None,
@@ -1407,6 +1434,7 @@ impl Default for GadgetsLiveSignalsV1 {
             weather_sunrise_label: String::new(),
             weather_sunset_label: String::new(),
             weather_daylight_label: String::new(),
+            weather_uv_index_max_tenths: None,
             weather_hourly: Vec::new(),
             weather_daily: Vec::new(),
             dev_commits_today: 0,
@@ -1575,12 +1603,48 @@ pub struct GadgetsHubSnapshotV1 {
     /// Estado detectado dos pacotes e programas externos usados pelos widgets do catálogo.
     #[serde(default)]
     pub widget_dependencies: Vec<GadgetsWidgetDependencyStatusV1>,
+    /// Estado por identificador da página e do cartão salvo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub panel_widgets: BTreeMap<String, BTreeMap<String, PanelWidgetViewV1>>,
     /// Quantidade oficial de widgets catalogados (`132`).
     pub catalog_total_count: u16,
     /// Quantidade oficial de modelos de página pré-prontos (`31`).
     pub template_total_count: u16,
     /// Representação JSON formatada e livre de segredos pronta para a aba `Avançado`.
     pub sanitized_export_json: String,
+}
+
+/// Projeção de um cartão interativo para o Painel e o Companion pareado.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelWidgetViewV1 {
+    /// Valor do contador na data local do host, quando o cartão é do tipo Contador.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// Duração selecionada do timer em milissegundos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    /// Saldo do timer parado ou tempo acumulado do cronômetro, em milissegundos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stored_ms: Option<i64>,
+    /// Prazo final do timer ou início do trecho atual do cronômetro, em milissegundos UNIX.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_ms: Option<i64>,
+    /// Voltas do cronômetro em tempo acumulado, em milissegundos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub laps: Vec<i64>,
+    /// Itens expostos pelo cartão Lista de tarefas na origem configurada.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<Vec<PanelTaskViewV1>>,
+}
+
+/// Item visível no cartão de tarefas, com ID restrito a esse cartão salvo.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelTaskViewV1 {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
 }
 
 /// Telemetria de um volume/unidade montada localmente sem expor caminhos internos do usuário.

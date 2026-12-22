@@ -9,7 +9,6 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsShortcutActionV1, GadgetsShortcutV1, GadgetsSystemTelemetryV1, GadgetsWidgetPlacementV1,
 };
 
-use crate::deck_board_link::board_focus;
 use crate::esp32_rgb565::{
     ESP32_SCREEN_HEIGHT, ESP32_SCREEN_WIDTH, ESP32_WIRE_MAGIC, crc32_ieee, esp32_page_widgets,
     push_json_string,
@@ -614,13 +613,18 @@ fn board_card(
         "pomodoro" => {
             card.kind = "timer";
             card.icon = "focus".to_owned();
-            let left = signals.focus_remaining_sec;
+            let left = if signals.focus_phase == "ready" && signals.focus_intention.is_empty() {
+                crate::panel_focus::panel_ready_minutes(&w.options) * 60
+            } else { signals.focus_remaining_sec };
             card.value = format!("{:02}:{:02}", left / 60, left % 60);
-            card.live = signals.focus_phase == "focusing";
+            card.live = signals.focus_deadline_ms.is_some();
             let (label, hint) = match signals.focus_phase.as_str() {
                 "focusing" => ("FOCO", "Toque para pausar"),
                 "paused" => ("PAUSADO", "Toque para continuar"),
-                "break" => ("PAUSA", "Descanse um pouco"),
+                "break" if card.live => ("PAUSA", "Toque para suspender"),
+                "break" => ("PAUSA", "Toque para continuar"),
+                "long_break" if card.live => ("PAUSA LONGA", "Toque para suspender"),
+                "long_break" => ("PAUSA LONGA", "Toque para continuar"),
                 _ if w.w == 1 => ("FOCO", "Toque para começar"),
                 _ => ("POMODORO", "Toque para começar"),
             };
@@ -632,11 +636,9 @@ fn board_card(
             };
             if signals.ritual_total > 0 {
                 card.extra = format!("{} de {} hoje", signals.ritual_done, signals.ritual_total);
-            } else {
-                card.extra = "25 + 5 min".to_owned();
             }
             if signals.focus_phase != "ready" {
-                let total = board_focus().phase_total().max(1);
+                let total = signals.focus_total_sec.max(1);
                 card.percent = Some(percent_of(u64::from(total.saturating_sub(left)), u64::from(total)));
             }
         }

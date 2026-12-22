@@ -10,6 +10,7 @@ use crate::gadgets_compat::{
     sanitize_artwork_data_url, sanitize_process_icon_data_url,
 };
 use crate::operational_logging::{LogEvent, LogSeverity, OperationalLogger};
+use crate::panel_widgets::{PanelStore, PanelWidgetAction, PanelWidgetRequest, RoutineAction, RoutineView, panel_profile_lines, playlist_shortcut_url};
 use crate::credential_vault::{
     copy_webhook_token_to_windows_clipboard, ensure_webhook_token_summary,
     rotate_webhook_token_in_vault, verify_webhook_bearer_constant_time, VaultTokenSummary,
@@ -51,11 +52,12 @@ use tokibi_contracts::weather::{
 };
 use tokibi_core::esp32_board::{esp32_board_keys, esp32_board_page, esp32_neighbor_page};
 use tokibi_core::agent_deck::deck_board;
-use tokibi_core::deck_board_link::{board_actions, board_focus, set_board_feed, BoardAction, BoardFeed};
+use tokibi_core::deck_board_link::{board_actions, set_board_feed, BoardAction, BoardFeed};
+use tokibi_core::panel_focus::{PanelFocus, PanelFocusAction};
 use tokibi_core::esp32_board_deck::{board_keys_for, board_levels_for, BoardCmd, LevelTarget};
 use tokibi_core::deck_pet::{deck_pet, BoardPetEvent, PetSnapshot};
 use tokibi_core::gadgets_hub::{
-    default_gadgets_config, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
+    default_gadgets_config, external_shortcut_url, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
 };
 use tokibi_core::weather::{forecast_model_to_str, sanitize_city_query, temperature_unit_to_str};
 
@@ -214,6 +216,7 @@ impl EngineWebhookSink {
             export_json,
         );
         snap.widget_dependencies = self.device_bridges.current_dependencies();
+        snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
         snap
     }
 }
@@ -289,6 +292,7 @@ impl WebhookCommandSink for EngineWebhookSink {
                     "icon": s.icon,
                     "color": s.color,
                     "action": s.action,
+                    "externalUrl": external_shortcut_url(s).is_ok(),
                     "toggle": s.toggle,
                     "active": s.active,
                 })
@@ -397,6 +401,8 @@ impl WebhookCommandSink for EngineWebhookSink {
             "schemaVersion": GADGETS_HUB_SCHEMA_VERSION,
             "activePageId": active_id,
             "pages": pages,
+            "panelWidgets": guard.panel_widgets.views(cfg.pages.iter().filter(|p| p.shown && p.id == active_id), &current_local_date_and_time().0),
+            "panelClockNowMs": current_unix_epoch_millis(),
             "shortcuts": shortcuts,
             "display": cfg.general.display,
             "night": {
@@ -421,6 +427,18 @@ impl WebhookCommandSink for EngineWebhookSink {
                 "holdRemainingSec": guard.engine.page_hold_remaining(now_epoch),
             },
         }))
+    }
+
+    /// Aplica `request` vindo de um Companion autenticado a um cartão publicado.
+    fn apply_panel_widget(&self, request: PanelWidgetRequest) -> Result<(), &'static str> {
+        if let Some(view) = apply_panel_widget_request(&self.inner, request, true)? {
+            publish_routines(&self.app, &view);
+        }
+        if let Some(server) = self.server_ref.get().and_then(|w| w.upgrade()) {
+            let snapshot = self.build_snapshot_with_status(server.current_status());
+            emit_main_event(&self.app, GADGETS_HUB_STATE_EVENT, &snapshot);
+        }
+        Ok(())
     }
 
     fn apply_push(&self, item: GadgetsWebhookValueV1) -> Result<(), &'static str> {
@@ -773,10 +791,14 @@ impl WebhookCommandSink for EngineWebhookSink {
 
 /// Conteúdo interno sincronizado pelo mutex de `GadgetsHubRuntimeManager`.
 struct GadgetsHubManagerInner {
+    /// Sessão Pomodoro única, serializada com as operações do Painel.
+    focus: PanelFocus,
     /// Página da placa escolhida por último no app (vazio = a primeira).
     board_page_id: String,
     /// Núcleo de regras puras e validações em `tokibi-core`.
     engine: GadgetsHubEngine,
+    /// Estado dos cartões e das tarefas locais, fora do arquivo de layout exportado.
+    panel_widgets: PanelStore,
     /// Caminho fixo resolvido no backend em `AppLocalData` (`None` se diretório indisponível).
     storage_path: Option<PathBuf>,
     /// Logger operacional local (nunca grava tokens, URLs completas ou conteúdo livre).
@@ -804,9 +826,7 @@ impl GadgetsHubManagerInner {
         signals.companion_burst_until_epoch_ms = self.companion_burst_until_epoch_ms;
         signals.sync_toast_seq = self.sync_toast_seq;
         signals.sync_toast_text = self.sync_toast_text.clone();
-        let focus = board_focus().status(current_unix_epoch_seconds());
-        signals.focus_phase = focus.phase.to_owned();
-        signals.focus_remaining_sec = focus.remaining;
+        self.focus.fill_signals(signals, current_unix_epoch_seconds());
     }
 
     /// Incrementa revisão sincronizada e atualiza opcionalmente toast ou reação do Companion.
@@ -953,6 +973,8 @@ impl GadgetsHubRuntimeManager {
 
         let inner = Arc::new(Mutex::new(GadgetsHubManagerInner {
             engine,
+            panel_widgets: PanelStore::load(local_data_dir.map(|dir| dir.join("panel-widgets-v1.json"))),
+            focus: PanelFocus::default(),
             storage_path,
             diagnostics: diagnostics.clone(),
             vault_summary,
@@ -1209,6 +1231,7 @@ impl GadgetsHubRuntimeManager {
                     export_json,
                 );
                 full.widget_dependencies = bridges_for_smtc.current_dependencies();
+                full.panel_widgets = guard.panel_widgets.views(full.config.pages.iter(), &current_local_date_and_time().0);
                 (tick_ev, full)
             };
 
@@ -1433,6 +1456,7 @@ impl GadgetsHubRuntimeManager {
             export_json,
         );
         snap.widget_dependencies = self.device_bridges.current_dependencies();
+        snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
         snap
     }
 
@@ -1540,6 +1564,7 @@ impl GadgetsHubRuntimeManager {
                 export_json,
             );
             snap.widget_dependencies = self.device_bridges.current_dependencies();
+            snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
             let _recorded = guard.diagnostics.record(LogEvent {
                 component: "gadgets_hub",
                 event: event_name,
@@ -1698,8 +1723,15 @@ fn execute_shortcut_safely(
                 return Ok(clean_mod);
             }
             if let Some(rest) = lower.strip_prefix("tokibi://focus/start/") {
-                let mins: u32 = rest.parse().unwrap_or(25);
-                board_focus().start(mins, current_unix_epoch_seconds());
+                let mins: u32 = rest.parse::<u32>().unwrap_or(25).clamp(1, 180);
+                let mut guard = inner.lock().map_err(|_| "hub_lock_poisoned")?;
+                let now = current_unix_epoch_seconds();
+                let (day, time) = current_local_date_and_time();
+                let options = [("focus".to_owned(), mins.to_string())].into();
+                guard.focus.apply(PanelFocusAction::Reset, &options, None, now, &day, &time)?;
+                guard.focus.clear_profile(now)?;
+                guard.focus.apply(PanelFocusAction::Start, &options, None, now, &day, &time)?;
+                guard.bump_sync_event(None, false);
                 return Ok(format!("Foco {mins}m"));
             }
             if lower.starts_with("tokibi://companion") {
@@ -1971,6 +2003,7 @@ fn collect_live_signals(
             out.weather_high_temp_c = Some(wsnap.high_temp_c);
             out.weather_low_temp_c = Some(wsnap.low_temp_c);
             out.weather_rain_prob_percent = wsnap.rain_prob_percent;
+            out.weather_rain_prob_available = wsnap.rain_prob_available;
             out.weather_humidity_percent = wsnap.humidity_percent;
             out.weather_label = sanitize_plain_text(&wsnap.condition_label, 48);
             out.weather_apparent_temp_c = Some(wsnap.apparent_temp_c);
@@ -1978,6 +2011,8 @@ fn collect_live_signals(
             out.weather_sunrise_label = sanitize_plain_text(&wsnap.sunrise_label, 12);
             out.weather_sunset_label = sanitize_plain_text(&wsnap.sunset_label, 12);
             out.weather_daylight_label = sanitize_plain_text(&wsnap.daylight_label, 20);
+            out.weather_uv_index_max_tenths =
+                wsnap.uv_index_max.map(|value| (value * 10.0).round() as u16);
             out.weather_hourly = wsnap.hourly.iter().take(6).cloned().collect();
             out.weather_daily = wsnap.daily.iter().take(5).cloned().collect();
         } else if wsnap.status == WeatherLoadStatus::Loading {
@@ -2303,6 +2338,111 @@ fn write_persisted_gadgets_config(
 fn hub_manager(app: &AppHandle) -> Result<tauri::State<'_, GadgetsHubRuntimeManager>, String> {
     app.try_state::<GadgetsHubRuntimeManager>()
         .ok_or_else(|| "gadgets_hub_manager_unavailable".to_owned())
+}
+
+/// Serializa `request` com alterações de layout. `remote` limita a operação a páginas publicadas.
+fn apply_panel_widget_request(
+    inner: &Mutex<GadgetsHubManagerInner>,
+    request: PanelWidgetRequest,
+    remote: bool,
+) -> Result<Option<RoutineView>, &'static str> {
+    let mut guard = inner.lock().map_err(|_| "hub_lock_poisoned")?;
+    if let PanelWidgetAction::OpenPlaylist { shortcut_id } = &request.action {
+        let config = guard.engine.config();
+        let (_, widget) = PanelStore::resolve_widget(&config.pages, &request, remote)?;
+        let url = playlist_shortcut_url(&widget, shortcut_id, &config.shortcuts)?;
+        // A abertura no navegador acontece fora do lock e usa o mesmo executor dos atalhos de URL.
+        drop(guard);
+        open_validated_external_url(&url)?;
+        return Ok(None);
+    }
+    let focus_action = match &request.action {
+        PanelWidgetAction::FocusStart => Some(PanelFocusAction::Start),
+        PanelWidgetAction::FocusPause => Some(PanelFocusAction::Pause),
+        PanelWidgetAction::FocusResume => Some(PanelFocusAction::Resume),
+        PanelWidgetAction::FocusReset => Some(PanelFocusAction::Reset),
+        PanelWidgetAction::FocusSkip => Some(PanelFocusAction::Skip),
+        PanelWidgetAction::FocusProfile { index } => Some(PanelFocusAction::Profile(*index)),
+        _ => None,
+    };
+    if focus_action.is_some() || matches!(request.action, PanelWidgetAction::FocusClearProfile) {
+        let GadgetsHubManagerInner { engine, focus, .. } = &mut *guard;
+        let (_, widget) = PanelStore::resolve_widget(&engine.config().pages, &request, remote)?;
+        let now = current_unix_epoch_seconds();
+        let (day, time) = current_local_date_and_time();
+        match (focus_action, widget.widget_type.as_str()) {
+            (Some(PanelFocusAction::Profile(index)), "focus-profile") => {
+                let lines = panel_profile_lines(widget.options.get("profiles").map(String::as_str));
+                focus.apply(PanelFocusAction::Profile(index), &widget.options,
+                    lines.get(index).map(String::as_str), now, &day, &time)?;
+            }
+            (Some(action), "pomodoro") if !matches!(action, PanelFocusAction::Profile(_)) => {
+                focus.apply(action, &widget.options, None, now, &day, &time)?;
+            }
+            (None, "focus-profile") => focus.clear_profile(now)?,
+            _ => return Err("panel_widget_action_invalid"),
+        }
+        guard.bump_sync_event(None, false);
+        return Ok(None);
+    }
+    let GadgetsHubManagerInner { engine, panel_widgets, .. } = &mut *guard;
+    let view = panel_widgets.widget_action(
+        &engine.config().pages, request, current_unix_epoch_millis(), &current_local_date_and_time().0, remote,
+    )?;
+    guard.bump_sync_event(None, false);
+    Ok(view)
+}
+
+/// Identifica `label` de uma janela que já exibe as tarefas do usuário.
+fn is_routine_surface(label: &str) -> bool {
+    label == "main" || label == "tokibi-taskbar" || label.starts_with("tokibi-taskbar-secondary-") || label.starts_with("tokibi-area-")
+}
+
+/// Publica a `view` confirmada apenas às janelas de Rotinas, Área de Trabalho e barra do `app`.
+fn publish_routines(app: &AppHandle, view: &RoutineView) {
+    // A lista é limitada às superfícies abertas e o evento só sai em alterações de Rotinas.
+    for label in app.webview_windows().keys().filter(|label| is_routine_surface(label)) {
+        let _ = app.emit_to(label.as_str(), "panel-routines-changed", view);
+    }
+}
+
+/// Executa `request` da `window` principal e devolve o estado confirmado do Hub de `app`.
+#[tauri::command]
+pub(crate) async fn apply_gadgets_panel_widget(
+    window: WebviewWindow<Wry>, app: AppHandle, request: PanelWidgetRequest,
+) -> Result<GadgetsHubSnapshotV1, String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?;
+    if let Some(view) = apply_panel_widget_request(&mgr.inner, request, false)? {
+        publish_routines(&app, &view);
+    }
+    mgr.webhook_server.notify_state_changed();
+    Ok(mgr.build_snapshot(&app))
+}
+
+/// Lê ou modifica tarefas locais a pedido de `window`. Somente a janela principal pode editar a lista de `app`.
+#[tauri::command]
+pub(crate) async fn panel_routines(
+    window: WebviewWindow<Wry>, app: AppHandle, action: RoutineAction,
+) -> Result<RoutineView, String> {
+    let label = window.label();
+    if !is_routine_surface(label) || (label != "main" && !matches!(action, RoutineAction::Read | RoutineAction::SetDone { .. })) {
+        return Err("panel_routines_origin_denied".into());
+    }
+    let mgr = hub_manager(&app)?;
+    let (view, changed) = {
+        let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let result = guard.panel_widgets.routines(action)?;
+        if result.1 { guard.bump_sync_event(None, false); }
+        result
+    };
+    if changed {
+        publish_routines(&app, &view);
+        mgr.webhook_server.notify_state_changed();
+        let snapshot = mgr.build_snapshot(&app);
+        emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snapshot);
+    }
+    Ok(view)
 }
 
 /// Retorna o snapshot completo atual do módulo `Tokibi Gadgets` para `main` (ou leitura em `dock`).
@@ -3587,7 +3727,7 @@ fn collect_esp32_push_inputs(
     );
     let day_code = current_local_day_code();
 
-    let (page, config, anim, badge) = {
+    let (mut page, config, anim, badge) = {
         let mut guard = match mgr.inner.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
@@ -3620,6 +3760,7 @@ fn collect_esp32_push_inputs(
             guard
                 .engine
                 .evaluate_live_tick(now_epoch, &signals, &system, &hhmm, &day_code);
+        signals.board_checklists = guard.panel_widgets.board_checklists(&page, &current_local_date_and_time().0);
         // Dados que os cartões de leitura da placa pegam do estado do app (avisos, valor enviado, regras).
         set_board_feed(BoardFeed {
             notifications: guard
@@ -3638,6 +3779,15 @@ fn collect_esp32_push_inputs(
         (page, cfg_snapshot, anim, badge)
     };
     if board {
+        // Converte apenas as listas JSON na cópia enviada à placa, cujo compositor lê uma frase por linha.
+        for raw in page.board_widgets.iter_mut()
+            .filter(|widget| widget.widget_type == "quote")
+            .filter_map(|widget| widget.options.get_mut("quotes"))
+        {
+            if let Ok(lines) = serde_json::from_str::<Vec<String>>(raw) {
+                *raw = lines.join("\n");
+            }
+        }
         // O Painel acompanha a página que a placa mostra, inclusive quando ela muda por um arrasto na própria placa.
         mgr.device_bridges.set_esp32_board_page(&page.id);
     }
@@ -3655,6 +3805,7 @@ fn spawn_paging_ticker(app: AppHandle) {
     let _ = std::thread::Builder::new()
         .name("tokibi-paging".to_owned())
         .spawn(move || {
+            let mut panel_day = current_local_date_and_time().0;
             // Um passo por segundo: precisão suficiente para a contagem regressiva e o retorno.
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
@@ -3662,26 +3813,34 @@ fn spawn_paging_ticker(app: AppHandle) {
                     continue;
                 };
                 let mgr = state.inner().clone();
-                let changed = {
+                let (today, time) = current_local_date_and_time();
+                let day_changed = today != panel_day;
+                let (changed, refresh_desktop) = {
                     let mut guard = match mgr.inner.lock() {
                         Ok(g) => g,
                         Err(poisoned) => poisoned.into_inner(),
                     };
                     let now = current_unix_epoch_seconds();
-                    let mut changed = guard.engine.tick_paging(now);
+                    let refresh_daily_cards = day_changed && PanelStore::has_daily_cards(&guard.engine.config().pages);
+                    let mut changed = guard.engine.tick_paging(now) || refresh_daily_cards;
                     if changed {
                         guard.bump_sync_event(None, false);
                     }
                     // O pomodoro avança sozinho: aqui ele avisa quando o foco ou a pausa terminam.
-                    let _ = board_focus().status(now);
-                    if let Some(notice) = board_focus().take_notice() {
+                    let notice = guard.focus.tick(now, &today, &time);
+                    if let Some(notice) = notice {
                         guard.bump_sync_event(Some(notice), false);
                         changed = true;
                     }
-                    changed
+                    (changed, refresh_daily_cards || notice.is_some())
                 };
+                panel_day = today;
                 if changed {
                     mgr.webhook_server.notify_state_changed();
+                }
+                if refresh_desktop {
+                    let snapshot = mgr.build_snapshot(&app);
+                    emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snapshot);
                 }
             }
         });
@@ -3778,14 +3937,8 @@ fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, action: Boa
                 .apply_audio_control(GadgetsAudioControlCommandV1::MasterMute { muted })
                 .map(|()| Some(if muted { "Saída silenciada" } else { "Saída ativa" }.to_owned()))
         }
-        BoardAction::FocusToggle => {
-            board_focus().toggle(current_unix_epoch_seconds());
-            Ok(None)
-        }
-        BoardAction::FocusReset => {
-            board_focus().reset();
-            Ok(None)
-        }
+        BoardAction::FocusToggle => apply_board_focus(mgr, PanelFocusAction::Toggle),
+        BoardAction::FocusReset => apply_board_focus(mgr, PanelFocusAction::Reset),
         BoardAction::PagePrevious => board_page_step(mgr, -1),
         BoardAction::PageNext => board_page_step(mgr, 1),
         BoardAction::Key { page, col, row, index } => board_key(app, mgr, page, col, row, index),
@@ -3800,6 +3953,17 @@ fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, action: Boa
             Err(code) => guard.bump_sync_event(Some(&format!("Toque na placa falhou ({code})")), false),
         }
     }
+}
+
+/// Aplica `action` ao Pomodoro da página que o host conhece como ativa na placa.
+fn apply_board_focus(mgr: &GadgetsHubRuntimeManager, action: PanelFocusAction) -> Result<Option<String>, &'static str> {
+    let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+    let page = esp32_board_page(guard.engine.config(), &guard.board_page_id);
+    let widget = page.board_widgets.iter().find(|widget| widget.widget_type == "pomodoro")
+        .ok_or("panel_widget_unavailable")?;
+    let (day, time) = current_local_date_and_time();
+    guard.focus.apply(action, &widget.options, None, current_unix_epoch_seconds(), &day, &time)?;
+    Ok(None)
 }
 
 /// Arrasto da tela da placa: passa para a página vizinha (dando a volta) e o próximo envio já leva a nova página.

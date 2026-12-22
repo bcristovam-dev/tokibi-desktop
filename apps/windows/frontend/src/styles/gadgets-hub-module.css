@@ -792,11 +792,6 @@
   box-shadow: var(--lp-shadow, none);
 }
 
-.gh-lp-analog { align-items: center; justify-content: space-between; padding: 8px; }
-.gh-lp-analog-face { position: relative; width: min(76cqh, 78cqw, 118px); aspect-ratio: 1; }
-.gh-lp-analog-face svg { display: block; }
-.gh-lp-analog-caption { font-size: calc(10px * var(--lp-fs, 1)); }
-
 .gh-lp-w.is-bare {
   background: transparent;
   border: 0;
@@ -1305,22 +1300,6 @@
   background: rgba(255, 255, 255, 0.038);
   border: 1px solid rgba(255, 255, 255, 0.07);
   font-size: calc(10.5px * var(--lp-fs, 1));
-}
-
-.gh-lp-world-grid {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  align-items: center;
-}
-
-.gh-lp-world-cell {
-  display: grid;
-  gap: 2px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .gh-lp-mini-chip {

@@ -166,12 +166,18 @@ pub struct WeatherSnapshot {
     pub wind_kmh: u16,
     /// Probabilidade de chuva atual/próxima (`0..=100`).
     pub rain_prob_percent: u8,
+    /// Indica se o modelo devolveu uma probabilidade de chuva para a hora atual.
+    #[serde(default)]
+    pub rain_prob_available: bool,
     /// Horário local do nascer do sol (`HH:MM`).
     pub sunrise_label: String,
     /// Horário local do pôr do sol (`HH:MM`).
     pub sunset_label: String,
     /// Duração total de luz do dia formatada (`13h 12m`).
     pub daylight_label: String,
+    /// Índice UV máximo previsto para hoje, quando fornecido pelo modelo.
+    #[serde(default)]
+    pub uv_index_max: Option<f64>,
     /// Pontos horários selecionados (até 6 entradas em intervalos de 2h).
     pub hourly: Vec<WeatherHourlyPoint>,
     /// Pontos diários futuros (até 5 dias começando em hoje).

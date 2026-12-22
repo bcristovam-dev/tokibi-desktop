@@ -2662,7 +2662,7 @@ fn read_wmi_prop_string(obj: &IWbemClassObject, prop: &str) -> Option<String> {
     let guard = VariantGuard(var);
     // SAFETY: inspeciona `vt == VT_BSTR` antes de acessar `bstrVal`.
     if unsafe { guard.0.Anonymous.Anonymous.vt } == VT_BSTR {
-        let s = unsafe { guard.0.Anonymous.Anonymous.Anonymous.bstrVal.to_string() };
+        let s = unsafe { guard.0.Anonymous.Anonymous.Anonymous.bstrVal.display().to_string() };
         return Some(s);
     }
     None

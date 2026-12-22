@@ -1,4 +1,5 @@
 import {
+  applyGadgetsPanelWidget,
   applyGadgetsHubJson,
   controlGadgetsMedia,
   copyGadgetsWebhookToken,
@@ -36,6 +37,9 @@ import {
   triggerGadgetsCompanionInteract,
   uninstallGadgetsAiHooks,
 } from "../services/gadgets-hub.js";
+import { paintTimedPanelWidgets, readPanelWidgetAction, triggerLocalPanelWidget } from "../state/panel-widgets.js";
+import { advanceVisibleStacks, moveSmartStack } from "../state/panel-stack.js";
+import { syncFocusCue, unlockFocusCue } from "../state/panel-focus-cue.js";
 import {
   getWeatherState,
   listenWeatherState,
@@ -378,6 +382,7 @@ export function setupGadgetsHubModule(
   let section: HubSectionId = "paginas";
   let settingsSection: HubConfigSection = "geral";
   let activePageId = "home";
+  let panelActionPending = false;
   let editorMode: "layout" | "preview" = "layout";
   let selectedWidgetId = "w2";
   let widgetSearch = "";
@@ -902,6 +907,7 @@ export function setupGadgetsHubModule(
         webhookServer: nextSnap.webhookServer,
         deviceBridges: nextSnap.deviceBridges,
         widgetDependencies: nextSnap.widgetDependencies,
+        panelWidgets: nextSnap.panelWidgets,
         sanitizedExportJson: nextSnap.sanitizedExportJson,
       };
     }
@@ -923,6 +929,7 @@ export function setupGadgetsHubModule(
       previewUi.companionBurstUntilMs = remoteBurstMs;
     }
     const remoteToastSeq = Number(nextSnap.liveSignals?.syncToastSeq || 0);
+    syncFocusCue(nextSnap.liveSignals);
     if (remoteToastSeq > lastSyncToastSeq) {
       lastSyncToastSeq = remoteToastSeq;
       if (nextSnap.liveSignals?.syncToastText) {
@@ -1689,6 +1696,7 @@ export function setupGadgetsHubModule(
 
   /** Renderiza a aba `Páginas`: faixa de páginas, tela do celular à esquerda e painel Adicionar/Bloco/Página à direita. */
   function renderPagesSectionHtml(): string {
+    previewUi.panelPendingSave = dirty;
     if (previewUi.device === "esp32") return renderBoardPagesHtml();
     const pages = workingSnapshot.config.pages;
     const page = pages.find((p) => p.id === activePageId) ?? pages[0];
@@ -2550,6 +2558,48 @@ export function setupGadgetsHubModule(
   function bindLivePreviewEvents(): void {
     const viewport = panel.querySelector<HTMLElement>("#gh-lp-viewport");
     watchPreviewScale();
+    if (!previewUi.overviewOpen) {
+      paintTimedPanelWidgets(panel.querySelector<HTMLElement>(`[data-gh-lp-page="${CSS.escape(activePageId)}"]`));
+    }
+    // Os botões manuais mantêm o mesmo escopo de página da navegação do painel.
+    panel.querySelectorAll<HTMLButtonElement>("#gh-lp-preview-host [data-pw-stack-move]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.closest<HTMLElement>("[data-gh-lp-page]")?.dataset.ghLpPage === activePageId && moveSmartStack(button)) {
+          rerenderLivePreviewInPlace();
+        }
+      });
+    });
+    // A prévia real recebe os controles que só alteram a própria tela.
+    panel.querySelectorAll<HTMLButtonElement>("#gh-lp-preview-host [data-pw-local]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.closest<HTMLElement>("[data-gh-lp-page]")?.dataset.ghLpPage === activePageId) triggerLocalPanelWidget(button);
+      });
+    });
+    // Encaminha somente ações de cartões salvos, evitando reenvios durante a gravação.
+    panel.querySelectorAll<HTMLButtonElement>("#gh-lp-preview-host [data-pw-action]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (dirty || panelActionPending) return;
+        const pageId = button.closest<HTMLElement>("[data-gh-lp-page]")?.dataset.ghLpPage;
+        const stack = button.closest<HTMLElement>("[data-pw-stack]");
+        const layer = button.closest<HTMLElement>("[data-pw-layer]")?.dataset.pwLayer;
+        const widgetId = stack?.dataset.pwStack ?? button.closest<HTMLElement>("[data-pw-widget]")?.dataset.pwWidget;
+        const action = readPanelWidgetAction(button);
+        if (!pageId || !widgetId || !action || pageId !== activePageId) return;
+        panelActionPending = true;
+        button.disabled = true;
+        try {
+          if (action.kind.startsWith("focus_")) unlockFocusCue();
+          const next = await applyGadgetsPanelWidget(pageId, widgetId, action, layer);
+          if (action.kind === "open_playlist") showPreviewToast("Playlist aberta no Windows.");
+          applyAuthoritativeSnapshot(next, true, true);
+        } catch {
+          setStatus(action.kind === "open_playlist" ? "Não foi possível abrir a playlist." : "Não foi possível atualizar o cartão do Painel.", true);
+        } finally {
+          panelActionPending = false;
+          if (button.isConnected) button.disabled = false;
+        }
+      });
+    });
 
     panel.querySelectorAll<HTMLElement>("[data-gh-lp-go], [data-gh-lp-ov]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -4563,6 +4613,11 @@ export function setupGadgetsHubModule(
       previewUi.tick = (previewUi.tick + 1) % 72;
       sectionsUi.tick = previewUi.tick;
       syncHubCompanionSprites(panel, workingSnapshot, previewUi, activePageId);
+      if (section === "paginas" && editorMode === "preview" && previewUi.device === "android" && !previewUi.overviewOpen) {
+        const page = panel.querySelector<HTMLElement>(`[data-gh-lp-page="${CSS.escape(activePageId)}"]`);
+        paintTimedPanelWidgets(page);
+        if (!activeRangeDrag && !previewUi.weatherPicker?.open && advanceVisibleStacks(page)) rerenderLivePreviewInPlace();
+      }
       if (previewUi.tick % 9 === 0 && section === "paginas" && editorMode === "preview" && previewUi.media.overrideActive && previewUi.media.playing) {
         const tr = GADGETS_DEMO_TRACKS[previewUi.media.trackIdx % GADGETS_DEMO_TRACKS.length];
         previewUi.media.posSec = (previewUi.media.posSec + 1) % Math.max(1, tr.durSec);
@@ -4645,6 +4700,7 @@ export function setupGadgetsHubModule(
     const curPage = workingSnapshot.config.pages.find((p) => p.id === activePageId) ?? workingSnapshot.config.pages[0];
     if (!host || !curPage) return;
     const prevProcScroll = host.querySelector<HTMLElement>(".gh-lp-proc-grid")?.scrollTop ?? 0;
+    previewUi.panelPendingSave = dirty;
     host.innerHTML = renderLivePreviewDeviceHtml(workingSnapshot, curPage, previewUi);
     bindLivePreviewEvents();
     syncAllRangeFills(host);
@@ -4686,6 +4742,7 @@ export function setupGadgetsHubModule(
       previewUi.companionBurstUntilMs = tickBurstMs;
     }
     const tickToastSeq = Number(workingSnapshot.liveSignals.syncToastSeq || 0);
+    syncFocusCue(workingSnapshot.liveSignals);
     if (tickToastSeq > lastSyncToastSeq) {
       lastSyncToastSeq = tickToastSeq;
       if (workingSnapshot.liveSignals.syncToastText) {
@@ -4731,6 +4788,7 @@ export function setupGadgetsHubModule(
         snap.liveSignals.weatherHighTempC = wsnap.highTempC;
         snap.liveSignals.weatherLowTempC = wsnap.lowTempC;
         snap.liveSignals.weatherRainProbPercent = wsnap.rainProbPercent;
+        snap.liveSignals.weatherRainProbAvailable = wsnap.rainProbAvailable;
         snap.liveSignals.weatherHumidityPercent = wsnap.humidityPercent;
         snap.liveSignals.weatherLabel = wsnap.conditionLabel;
         snap.liveSignals.weatherApparentTempC = wsnap.apparentTempC;
@@ -4738,6 +4796,8 @@ export function setupGadgetsHubModule(
         snap.liveSignals.weatherSunriseLabel = wsnap.sunriseLabel;
         snap.liveSignals.weatherSunsetLabel = wsnap.sunsetLabel;
         snap.liveSignals.weatherDaylightLabel = wsnap.daylightLabel;
+        snap.liveSignals.weatherUvIndexMaxTenths =
+          wsnap.uvIndexMax == null ? null : Math.round(wsnap.uvIndexMax * 10);
         snap.liveSignals.weatherHourly = wsnap.hourly;
         snap.liveSignals.weatherDaily = wsnap.daily;
       } else if (wsnap.status === "loading") {

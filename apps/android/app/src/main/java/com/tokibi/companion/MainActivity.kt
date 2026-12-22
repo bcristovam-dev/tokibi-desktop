@@ -393,6 +393,7 @@ class MainActivity : Activity() {
             path == "/api/display/brightness" ||
             path == "/api/power/plan" ||
             path == "/api/deck" ||
+            path == "/api/panel/widget" ||
             path == "/api/companion/interact" ||
             path == "/api/rules/pause" ||
             path == "/api/touch" ||

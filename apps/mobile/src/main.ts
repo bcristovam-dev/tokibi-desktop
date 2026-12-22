@@ -7,6 +7,11 @@ import {
   type SleepTimerWatch,
 } from "./device-policy";
 import { createPagingControls, type PagingDto } from "./paging-controls";
+import { paintTimedPanelWidgets, readPanelWidgetAction, renderPanelWidget, triggerLocalPanelWidget, type PanelViews } from "../../windows/frontend/src/state/panel-widgets.js";
+import { advanceVisibleStacks, moveSmartStack, renderSmartStack } from "../../windows/frontend/src/state/panel-stack.js";
+import { syncFocusCue, unlockFocusCue } from "../../windows/frontend/src/state/panel-focus-cue.js";
+import { renderDigitalClock, renderPanelTimeWidget } from "../../windows/frontend/src/state/panel-time.js";
+import { readPanelBool } from "../../windows/frontend/src/state/panel-widget-values.js";
 import { applyAccentToMarkup, fontScale, scaleInlineFontSizes } from "../../windows/frontend/src/state/gadgets-appearance.js";
 import {
   makeInitialWeatherPickerState,
@@ -15,7 +20,6 @@ import {
   renderAirConditionsWidgetInnerHtml,
   renderCalendarMonthWidgetInnerHtml,
   renderSunCycleWidgetInnerHtml,
-  renderWeather3dIconHtml,
   renderWeatherForecastWidgetInnerHtml,
   type WeatherPickerUiState,
   type WeatherWidgetRenderInput,
@@ -38,6 +42,7 @@ import type {
   GadgetsAiSessionItem,
   GadgetsGithubSummary,
 } from "../../windows/frontend/src/state/gadgets-hub.js";
+import { resolveLiveCompanionState } from "../../windows/frontend/src/state/gadgets-hub.js";
 
 export { };
 
@@ -138,6 +143,7 @@ interface MobileShortcutDto {
   icon: string;
   color: string;
   action?: string;
+  externalUrl?: boolean;
   toggle?: boolean;
   active?: boolean;
 }
@@ -147,6 +153,8 @@ interface MobileShortcutDto {
 interface HubMobileStateResponse {
   ok?: boolean;
   activePageId?: string;
+  panelWidgets?: PanelViews;
+  panelClockNowMs?: number;
   pages?: MobilePageDto[];
   shortcuts?: MobileShortcutDto[];
   display?: {
@@ -190,6 +198,8 @@ interface HubMobileStateResponse {
   companion?: {
     characterId?: string;
     outfitId?: string;
+    reactAi?: boolean;
+    reactFocus?: boolean;
   };
   weather?: {
     mode?: string;
@@ -202,6 +212,10 @@ interface HubMobileStateResponse {
     hostLabel?: string;
     appVersion?: string;
     focusPhase?: string;
+    focusTotalSec?: number;
+    focusDeadlineMs?: number | null;
+    focusCueSeq?: number;
+    focusCueVolume?: number;
     focusRemainingSec?: number;
     focusIntention?: string;
     ritualDone?: number;
@@ -218,11 +232,13 @@ interface HubMobileStateResponse {
     weatherLowTempC?: number | null;
     weatherHumidityPercent?: number | null;
     weatherRainProbPercent?: number | null;
+    weatherRainProbAvailable?: boolean;
     weatherApparentTempC?: number | null;
     weatherWindKmh?: number;
     weatherSunriseLabel?: string;
     weatherSunsetLabel?: string;
     weatherDaylightLabel?: string;
+    weatherUvIndexMaxTenths?: number | null;
     weatherErrorCode?: string | null;
     weatherHourly?: WeatherHourlyPoint[];
     weatherDaily?: WeatherDailyPoint[];
@@ -496,14 +512,12 @@ function resolveMobileCompanionSprite(
   outfitId: string,
   anim: string,
 ): { url: string; frames: number; cols: number } {
-  if (outfitId === "musgo_relicario") return { url: "./sprites/tokibi_maguinho_musgo_relicario_64_idle_grid.png", frames: 24, cols: 8 };
-  if (outfitId === "obsidiana_arcana") return { url: "./sprites/tokibi_maguinho_obsidiana_arcana_64_idle_grid.png", frames: 24, cols: 8 };
-  if (outfitId === "carmesim_forja") return { url: "./sprites/tokibi_maguinho_carmesim_forja_64_idle_grid.png", frames: 24, cols: 8 };
-  if (anim === "dancing") return { url: "./sprites/tokibi_maguinho_marfim_solar_64_dancing_grid.png", frames: 24, cols: 8 };
-  if (anim === "cast" || anim === "warning") return { url: "./sprites/tokibi_maguinho_marfim_solar_64_cast_grid.png", frames: 24, cols: 8 };
-  if (anim === "sleeping") return { url: "./sprites/tokibi_maguinho_marfim_solar_64_sleeping_grid.png", frames: 24, cols: 8 };
-  if (anim === "focus" || anim === "working") return { url: "./sprites/tokibi_maguinho_marfim_solar_64_working_grid.png", frames: 24, cols: 8 };
-  return { url: "./sprites/tokibi_maguinho_marfim_solar_64_idle_grid.png", frames: 24, cols: 8 };
+  const outfit = outfitId === "musgo_relicario" || outfitId === "obsidiana_arcana" || outfitId === "carmesim_forja"
+    ? outfitId : "marfim_solar";
+  const motion = anim === "focus" || anim === "working" ? "working"
+    : anim === "cast" || anim === "warning" ? "cast"
+    : anim === "dancing" || anim === "sleeping" ? anim : "idle";
+  return { url: `./sprites/tokibi_maguinho_${outfit}_64_${motion}_grid.png`, frames: 24, cols: 8 };
 }
 
 const mobileAlbumPaletteCache = new Map<string, { fill: string; accent: string }>();
@@ -668,20 +682,10 @@ function resolveAppearanceStyleVars(
   return parts.join("; ");
 }
 
-/** Formata temperatura respeitando unidade `°C`/`°F` vinda do servidor Open-Meteo.
- * @param tempC Valor em Celsius opcional (entrada).
- * @param unit Unidade configurada (`"celsius"` ou `"fahrenheit"`, entrada).
- * @param withSymbol Inclui letra `C` ou `F` ao final quando verdadeiro (entrada).
- * @returns Temperatura formatada ou `"--°"` quando ausente.
- */
-function formatTemp(tempC: number | null | undefined, unit = "celsius", withSymbol = false): string {
-  if (typeof tempC !== "number" || !Number.isFinite(tempC)) return "--°";
-  const val = unit === "fahrenheit" ? Math.round((tempC * 9) / 5 + 32) : Math.round(tempC);
-  return withSymbol ? `${val}°${unit === "fahrenheit" ? "F" : "C"}` : `${val}°`;
-}
-
 /** Contexto local de fallback histórico e ordenação mantido no app móvel sem destruir DOM. */
 interface MobileRenderExtras {
+  panelActivePageId?: string;
+  panelConnected?: boolean;
   cpuHist: number[];
   gpuHist: number[];
   netHist: number[];
@@ -710,6 +714,7 @@ function buildMobileWeatherInput(state: HubMobileStateResponse): WeatherWidgetRe
     lowTempC: sig.weatherLowTempC ?? null,
     windKmh: sig.weatherWindKmh ?? 0,
     rainProbPercent: sig.weatherRainProbPercent ?? 0,
+    rainProbAvailable: sig.weatherRainProbAvailable,
     humidityPercent: sig.weatherHumidityPercent ?? 0,
     condition: normalizeWeatherKind(sig.weatherCondition),
     label: sig.weatherLabel || "Clima local",
@@ -717,6 +722,7 @@ function buildMobileWeatherInput(state: HubMobileStateResponse): WeatherWidgetRe
     sunriseLabel: sig.weatherSunriseLabel || "",
     sunsetLabel: sig.weatherSunsetLabel || "",
     daylightLabel: sig.weatherDaylightLabel || "",
+    uvIndexMax: sig.weatherUvIndexMaxTenths == null ? undefined : sig.weatherUvIndexMaxTenths / 10,
     hourly: Array.isArray(sig.weatherHourly)
       ? sig.weatherHourly.map((h) => ({ ...h, condition: normalizeWeatherKind(h.condition) }))
       : [],
@@ -724,6 +730,29 @@ function buildMobileWeatherInput(state: HubMobileStateResponse): WeatherWidgetRe
       ? sig.weatherDaily.map((d) => ({ ...d, condition: normalizeWeatherKind(d.condition) }))
       : [],
   };
+}
+
+/** Mantém a animação sincronizada e calcula a apresentação de cartões que desativam a dança.
+ * @param state Último estado recebido do host, incluindo preferências gerais do personagem.
+ * @param pageId Página exibida no dispositivo, usada nas reações de foco, IA e descanso.
+ * @param burstUntil Prazo em milissegundos para a animação de toque.
+ */
+function mobileCompanionPresentations(state: HubMobileStateResponse, pageId: string, burstUntil: number) {
+  const now = Date.now();
+  const signals = state.liveSignals ?? {};
+  const live = now < burstUntil
+    ? { anim: "cast", badge: "Magia ao toque!" }
+    : { anim: signals.companionAnim || "idle", badge: signals.companionBadge || "Pronto" };
+  if (live.anim !== "dancing") return { live, quiet: live };
+  const quiet = resolveLiveCompanionState({
+    companion: {
+      reactMusic: false,
+      reactAi: state.companion?.reactAi !== false,
+      reactFocus: state.companion?.reactFocus !== false,
+    },
+    nightEnabled: state.night?.enabled,
+  }, signals, pageId, state.activeRuleIds ?? [], (state.rulesPausedUntilEpoch ?? 0) * 1000 > now, false);
+  return { live, quiet };
 }
 
 /** Retorna ícone vetorial SVG 16×16 nítido para as teclas Glass de atalhos sem depender de ícones externos. */
@@ -946,8 +975,9 @@ function renderMobileWidgetInner(
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
+  pageId: string,
 ): string {
-  const markup = renderMobileWidgetMarkup(w, state, phoneBat, tick, companionBurstUntil, extras);
+  const markup = renderMobileWidgetMarkup(w, state, phoneBat, tick, companionBurstUntil, extras, pageId);
   // Atalhos têm cor escolhida pelo usuário, então não recebem a cor de destaque.
   const tinted = w.type === "shortcuts" ? markup : applyAccentToMarkup(markup, state.display?.accent);
   return scaleInlineFontSizes(tinted);
@@ -961,61 +991,51 @@ function renderMobileWidgetMarkup(
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
+  pageId: string,
 ): string {
+  if (w.type === "stack") {
+    return renderSmartStack(w, pageId, escapeHtml, (layer) =>
+      `<div class="${widgetContainerClass(layer, Boolean(state.display?.controlsTop))}">${renderMobileWidgetMarkup(layer, state, phoneBat, tick, companionBurstUntil, extras, pageId)}</div>`);
+  }
+  const panel = renderPanelWidget(w, {
+    view: state.panelWidgets?.[pageId]?.[w.id],
+    focus: state.liveSignals,
+    shortcuts: w.type === "playlists" ? state.shortcuts : undefined,
+    enabled: Boolean(extras.panelConnected),
+    localEnabled: true,
+    pages: state.pages ?? [],
+    pageId,
+    activePageId: extras.panelActivePageId ?? pageId,
+    navigation: "tm",
+    escape: escapeHtml,
+  });
+  if (panel !== null) return panel;
   const sig = state.liveSignals || {};
   const sys = state.systemSummary || {};
   const d = state.display || {};
-  const unit = state.weather?.temperatureUnit || "celsius";
 
   const cpuSeries = sys.cpuHistory && sys.cpuHistory.length >= 2 ? sys.cpuHistory : extras.cpuHist;
   const gpuSeries = sys.gpuHistory && sys.gpuHistory.length >= 2 ? sys.gpuHistory : extras.gpuHist;
   const netSeries = sys.netHistoryKbps && sys.netHistoryKbps.length >= 2 ? sys.netHistoryKbps : extras.netHist;
 
   if (w.type === "clock") {
-    const now = new Date();
-    const hRaw = now.getHours();
-    const hh = d.hour12 ? String(hRaw % 12 || 12) : String(hRaw).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const ss = d.showSeconds === false ? "" : String(now.getSeconds()).padStart(2, "0");
-    const ap = d.hour12 ? (hRaw < 12 ? "AM" : "PM") : "";
-    const dimColon = now.getSeconds() % 2 === 1;
-    const dateTxt = now.toLocaleDateString(d.language === "en" ? "en-US" : "pt-BR", { weekday: "long", day: "numeric", month: "long" });
-    const tempTxt = sig.weatherTempC != null ? formatTemp(sig.weatherTempC, unit, false) : "--°";
-    const cityPlace = [sig.weatherCity || state.weather?.city || "São Paulo", sig.weatherRegion || ""].filter(Boolean).join(" · ");
-    const wxLabel = sig.weatherTempC != null ? `${sig.weatherLabel || "Clima"} · ${cityPlace}` : `Clima em ${cityPlace}`;
-    const batTxt = sys.batteryPresent && sys.batteryPercent != null
-      ? ` · Bat ${sys.batteryPercent}%${sys.batteryCharging ? " ⚡" : ""}`
-      : "";
-    const compact = w.h <= 2 || w.w <= 4;
-    return `
-      <div class="tm-clock-wrap" style="${compact ? "justify-content:flex-start; padding-top:4px;" : ""}">
-        ${compact ? "" : `
-          <div class="tm-status">
-            <span class="tm-status-dot"></span>
-            <span>${escapeHtml(sig.hostLabel || "TOKIBI-PC")}</span>
-            <span style="color:#4b5563;">·</span>
-            <span style="color:#93c5fd; font-weight:600;">↑ v${escapeHtml(sig.appVersion || "0.1.5")}${escapeHtml(batTxt)} · Windows Onda 2</span>
-          </div>
-        `}
-        <div class="tm-clock-digits" style="${compact ? "font-size:clamp(34px, 46cqh, 52px); line-height:0.95;" : ""}">
-          <span>${hh}</span><span class="tm-clock-colon${dimColon ? " is-dim" : ""}">:</span><span>${mm}</span>
-          ${ss ? `<span class="tm-clock-sec">${ss}</span>` : ""}
-          ${ap ? `<span class="tm-clock-ap">${ap}</span>` : ""}
-        </div>
-        <div class="tm-date" style="${compact ? "font-size:12px; margin-top:4px;" : ""}">${escapeHtml(dateTxt)}</div>
-        ${compact ? "" : `
-          <div class="tm-wx">
-            ${renderWeather3dIconHtml(sig.weatherCondition, "weather-icon--hero-sm")}
-            <span class="tm-wx-temp">${escapeHtml(tempTxt)}</span>
-            <div class="tm-wx-meta">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(wxLabel)}</span>
-              <span style="color:#8a94a3;">Ritual: ${sig.ritualDone ?? 0}/${sig.ritualTotal ?? 0} · Commits: ${sig.devCommitsToday ?? 0}</span>
-            </div>
-          </div>
-        `}
-      </div>
-    `;
+    return renderDigitalClock(w, {
+      ...d,
+      hostLabel: sig.hostLabel,
+      appVersion: sig.appVersion,
+      batteryPercent: sys.batteryPresent ? sys.batteryPercent : null,
+      batteryCharging: sys.batteryCharging,
+      quotas: sig.aiQuotas,
+      quotaMode: state.ai?.quotaDisplay,
+      weather: buildMobileWeatherInput(state),
+      ritualDone: sig.ritualDone,
+      ritualTotal: sig.ritualTotal,
+      commitsToday: sig.devCommitsToday,
+    }, "tm", escapeHtml);
   }
+
+  const timeCard = renderPanelTimeWidget(w, sig.weatherCity || state.weather?.city || "", escapeHtml);
+  if (timeCard !== null) return timeCard;
 
   if (w.type === "media") {
     const hasRealMusic = Boolean(sig.musicTitle && sig.musicTitle !== "Nada tocando");
@@ -1353,6 +1373,9 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
       widgetW: w.w,
       widgetH: w.h,
       isForecast: w.type === "forecast",
+      forecastMode: w.options?.mode === "daily" ? "daily" : "hourly",
+      showFeelsLike: readPanelBool(w.options?.showFeelsLike, true),
+      showHighLow: readPanelBool(w.options?.showHighLow, true),
       picker: extras.weatherPicker,
     });
   }
@@ -1532,32 +1555,6 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
     `;
   }
 
-  if (w.type === "pomodoro") {
-    const sec = sig.focusRemainingSec ?? 1500;
-    const fmt = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-    return `
-      <span class="tm-stat-lbl" style="color:#f06c4e;">FOCO · ${escapeHtml((sig.focusPhase || "ready").toUpperCase())}</span>
-      <strong style="font-size:clamp(22px, 34cqh, 28px); font-weight:300;">${escapeHtml(fmt)}</strong>
-      <span class="tm-stat-sub">${escapeHtml(sig.focusIntention || "Pronto para iniciar")}</span>
-    `;
-  }
-
-  if (w.type === "checklist") {
-    return `
-      <span class="tm-stat-lbl" style="color:#40d67e;">RITUAL DIÁRIO</span>
-      <div class="tm-stat-val">${sig.ritualDone ?? 0}<small>/ ${sig.ritualTotal ?? 0}</small></div>
-      <span class="tm-stat-sub">Conclusões de hoje sincronizadas do Core</span>
-    `;
-  }
-
-  if (w.type === "quote") {
-    return `
-      <span class="tm-stat-lbl" style="color:#2ee0b6;">COMPANION TOKIBI</span>
-      <div style="font-size:13px; font-weight:500;">${escapeHtml(sig.companionBadge || "Pronto")}</div>
-      <span class="tm-stat-sub">Ritual ${sig.ritualDone ?? 0}/${sig.ritualTotal ?? 0} · Commits ${sig.devCommitsToday ?? 0}</span>
-    `;
-  }
-
   if (w.type === "sessions") {
     return renderAiSessionsWidgetHtml({
       sessions: sig.aiSessions,
@@ -1582,8 +1579,10 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
   }
 
   if (w.type === "companion") {
-    const anim = Date.now() < companionBurstUntil ? "cast" : (sig.companionAnim || "idle");
-    const spec = resolveMobileCompanionSprite(state.companion?.characterId || "", state.companion?.outfitId || "", anim);
+    const reactMusic = readPanelBool(w.options?.reactMusic, true);
+    const { live, quiet } = mobileCompanionPresentations(state, pageId, companionBurstUntil);
+    const presentation = reactMusic ? live : quiet;
+    const spec = resolveMobileCompanionSprite(state.companion?.characterId || "", state.companion?.outfitId || "", presentation.anim);
     const frm = tick % spec.frames;
     const col = frm % spec.cols;
     const row = Math.floor(frm / spec.cols);
@@ -1591,10 +1590,10 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
     const sz = 58;
     return `
       <span class="tm-stat-lbl" style="color:#2ee0b6; text-align:center;">TOKIBI 1:1</span>
-      <button type="button" data-tm-companion="1" style="border:0; background:transparent; padding:0; cursor:pointer; align-self:center;">
-        <span class="tm-comp-sprite" style="width:${sz}px; height:${sz}px; background-image:url('${escapeHtml(spec.url)}'); background-size:${spec.cols * sz}px ${rows * sz}px; background-position:${-(col * sz)}px ${-(row * sz)}px;"></span>
+      <button type="button" data-tm-companion="1" aria-label="Interagir com Tokibi" style="border:0; background:transparent; padding:0; cursor:pointer; align-self:center;">
+        <span class="tm-comp-sprite" data-tm-comp-music="${reactMusic}" style="width:${sz}px; height:${sz}px; background-image:url('${escapeHtml(spec.url)}'); background-size:${spec.cols * sz}px ${rows * sz}px; background-position:${-(col * sz)}px ${-(row * sz)}px;"></span>
       </button>
-      <span class="tm-comp-tag" style="align-self:center;">${escapeHtml(sig.companionBadge || "Pronto")}</span>
+      ${readPanelBool(w.options?.showStatus, true) ? `<span class="tm-comp-tag" data-tm-comp-music="${reactMusic}" style="align-self:center;">${escapeHtml(presentation.badge)}</span>` : ""}
     `;
   }
 
@@ -1978,7 +1977,10 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
   }
 
   if (w.type === "sun") {
-    return renderSunCycleWidgetInnerHtml(buildMobileWeatherInput(state));
+    return renderSunCycleWidgetInnerHtml(buildMobileWeatherInput(state), {
+      showDaylight: w.options?.showDaylight !== "false",
+      showMoon: w.options?.showMoon !== "false",
+    });
   }
 
   /** Renderiza miniatura de capa Steam para os widgets móveis, com ícone fallback quando sem cache. */
@@ -2266,7 +2268,9 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
   }
 
   if (w.type === "air") {
-    return renderAirConditionsWidgetInnerHtml(buildMobileWeatherInput(state));
+    return renderAirConditionsWidgetInnerHtml(buildMobileWeatherInput(state), {
+      showHumidity: w.options?.showHumidity !== "false",
+    });
   }
 
   return `
@@ -2284,9 +2288,10 @@ function renderMobileWidget(
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
+  pageId: string,
 ): string {
   const span = `grid-column:${w.col + 1} / span ${w.w}; grid-row:${w.row + 1} / span ${w.h};`;
-  const inner = renderMobileWidgetInner(w, state, phoneBat, tick, companionBurstUntil, extras);
+  const inner = renderMobileWidgetInner(w, state, phoneBat, tick, companionBurstUntil, extras, pageId);
   return `<div class="${widgetContainerClass(w, Boolean(state.display?.controlsTop))}" data-tm-wid="${escapeHtml(w.id)}" style="${span}">${inner}</div>`;
 }
 
@@ -2315,6 +2320,7 @@ function sanitizeMobileApiPath(pathAndQuery: string): string {
     basePath === "/api/display/brightness" ||
     basePath === "/api/power/plan" ||
     basePath === "/api/deck" ||
+    basePath === "/api/panel/widget" ||
     basePath === "/api/companion/interact" ||
     basePath === "/api/rules/pause" ||
     basePath === "/api/touch" ||
@@ -2525,6 +2531,8 @@ function bootstrapTokibiMobile(): void {
   let lastAppliedToastSeq = -1;
   let lastSparkSampleAt = 0;
   let volumeDraggingUntil = 0;
+  let panelActionPending = false;
+  let panelClockOffsetMs = 0;
   let activeSse: EventSource | null = null;
   let activeSseUrl = "";
   let syncGen = 0;
@@ -2569,7 +2577,7 @@ function bootstrapTokibiMobile(): void {
   stageSlot.addEventListener("touchstart", (ev) => {
     dragAxis = "";
     const target = ev.target as HTMLElement | null;
-    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-tm-ptt], .tm-scroll-list, .tm-lyrics-box"));
+    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-tm-ptt], .tm-scroll-list, .tm-lyrics-box, .tk-pw"));
     if (overviewOpen || pairingOpen || swipeSuppressed) return;
     touchStartX = ev.touches[0]?.clientX ?? 0;
     touchStartY = ev.touches[0]?.clientY ?? 0;
@@ -2717,6 +2725,21 @@ function bootstrapTokibiMobile(): void {
   stageSlot.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
+    const stackButton = target.closest<HTMLButtonElement>(".tm-page.is-active-page button[data-pw-stack-move]");
+    if (stackButton) {
+      if (moveSmartStack(stackButton)) renderStage();
+      return;
+    }
+    const localButton = target.closest<HTMLButtonElement>(".tm-page.is-active-page button[data-pw-local]");
+    if (localButton) {
+      triggerLocalPanelWidget(localButton);
+      return;
+    }
+    const panelButton = target.closest<HTMLButtonElement>("button[data-pw-action]");
+    if (panelButton) {
+      void triggerPanelWidget(panelButton);
+      return;
+    }
     const goBtn = target.closest<HTMLElement>("[data-tm-go]");
     if (goBtn?.dataset.tmGo) {
       void gotoPage(goBtn.dataset.tmGo);
@@ -3083,6 +3106,7 @@ function bootstrapTokibiMobile(): void {
 
     const ss = next.systemSummary;
     const nowMs = Date.now();
+    if (Number.isSafeInteger(next.panelClockNowMs)) panelClockOffsetMs = next.panelClockNowMs! - nowMs;
     if (ss && (nowMs - lastSparkSampleAt >= 900 || extras.cpuHist.length === 0)) {
       lastSparkSampleAt = nowMs;
       if (typeof ss.cpuPercent === "number") {
@@ -3101,6 +3125,7 @@ function bootstrapTokibiMobile(): void {
     }
 
     const sig = next.liveSignals;
+    syncFocusCue(sig, hapticPulse);
     if (typeof sig?.companionBurstUntilEpochMs === "number" && sig.companionBurstUntilEpochMs > nowMs) {
       companionBurstUntil = Math.max(companionBurstUntil, sig.companionBurstUntilEpochMs);
     }
@@ -3279,6 +3304,32 @@ function bootstrapTokibiMobile(): void {
     const base = normalizeHostBaseUrl(prefs.hostUrl);
     if (!base) return;
     await performHostRequest(base, `/api/goto/${encodeURIComponent(pageId)}`, "POST", prefs.bearerToken);
+  };
+
+  /** Envia a ação do `button` ao cartão salvo da página atual e relê o estado confirmado. */
+  const triggerPanelWidget = async (button: HTMLButtonElement) => {
+    const base = normalizeHostBaseUrl(prefs.hostUrl);
+    const pageId = button.closest<HTMLElement>("[data-tm-page]")?.dataset.tmPage;
+    const widgetId = button.closest<HTMLElement>("[data-tm-wid]")?.dataset.tmWid;
+    const layer = button.closest<HTMLElement>("[data-pw-layer]")?.dataset.pwLayer;
+    const action = readPanelWidgetAction(button);
+    if (!base || !connected || panelActionPending || !pageId || pageId !== activePageId || !widgetId || !action) return;
+    panelActionPending = true;
+    button.disabled = true;
+    try {
+      hapticPulse();
+      if (action.kind.startsWith("focus_")) unlockFocusCue();
+      const response = await performHostRequest(base, "/api/panel/widget", "POST", prefs.bearerToken, JSON.stringify({ pageId, widgetId, action, layer }));
+      if (action.kind === "open_playlist") {
+        showToast(response.ok ? "Playlist aberta no Windows." : "Não foi possível abrir a playlist no Windows.");
+        return;
+      }
+      if (!response.ok) showToast("Não foi possível atualizar o cartão do Painel.");
+      await pollHostState(true);
+    } finally {
+      panelActionPending = false;
+      if (button.isConnected) button.disabled = false;
+    }
   };
 
   /** Envia comando real de mídia SMTC do Windows (`playpause`, `next`, `prev`, `seek`). */
@@ -3553,17 +3604,23 @@ function bootstrapTokibiMobile(): void {
 
   /** Sincroniza sprites `.tm-comp-sprite` mantendo imagem, tamanho de grade (`8×3` ou `8×9`) e posição de quadro 1:1. */
   function syncCompanionSpritesInPlace(): void {
-    const sprites = stageSlot.querySelectorAll<HTMLElement>(".tm-comp-sprite");
+    if (document.hidden || overviewOpen || pairingOpen) return;
+    const page = stageSlot.querySelector<HTMLElement>(".tm-page.is-active-page");
+    if (!page) return;
+    const sprites = page.querySelectorAll<HTMLElement>(".tm-comp-sprite");
     if (!sprites.length) return;
-    const anim = Date.now() < companionBurstUntil ? "cast" : (state.liveSignals?.companionAnim || "idle");
-    const sprSpec = resolveMobileCompanionSprite(state.companion?.characterId || "", state.companion?.outfitId || "", anim);
-    const cols = Math.max(1, sprSpec.cols);
-    const rows = Math.max(1, Math.ceil(sprSpec.frames / cols));
-    const frm = tick % Math.max(1, sprSpec.frames);
-    const col = frm % cols;
-    const row = Math.floor(frm / cols);
-    for (let i = 0; i < sprites.length; i += 1) {
-      const el = sprites[i];
+    const { live, quiet } = mobileCompanionPresentations(state, page.dataset.tmPage || activePageId, companionBurstUntil);
+    const liveSpec = resolveMobileCompanionSprite(state.companion?.characterId || "", state.companion?.outfitId || "", live.anim);
+    const quietSpec = quiet === live ? liveSpec
+      : resolveMobileCompanionSprite(state.companion?.characterId || "", state.companion?.outfitId || "", quiet.anim);
+    // A página visível recebe o quadro de cada personagem, com as opções de dança do próprio cartão.
+    for (const el of sprites) {
+      const sprSpec = el.dataset.tmCompMusic === "false" ? quietSpec : liveSpec;
+      const cols = Math.max(1, sprSpec.cols);
+      const rows = Math.max(1, Math.ceil(sprSpec.frames / cols));
+      const frm = tick % Math.max(1, sprSpec.frames);
+      const col = frm % cols;
+      const row = Math.floor(frm / cols);
       const sz = el.closest(".tm-comp-corner") ? 54 : (el.closest(".tm-comp-anchor") ? 64 : 58);
       if (el.dataset.tmCompUrl !== sprSpec.url) {
         el.style.backgroundImage = `url('${sprSpec.url}')`;
@@ -3574,8 +3631,8 @@ function bootstrapTokibiMobile(): void {
       el.style.backgroundSize = `${cols * sz}px ${rows * sz}px`;
       el.style.backgroundPosition = `${-(col * sz)}px ${-(row * sz)}px`;
     }
-    const badgeTxt = state.liveSignals?.companionBadge || "Pronto";
-    stageSlot.querySelectorAll<HTMLElement>(".tm-comp-tag").forEach((tag) => {
+    page.querySelectorAll<HTMLElement>(".tm-comp-tag").forEach((tag) => {
+      const badgeTxt = tag.dataset.tmCompMusic === "false" ? quiet.badge : live.badge;
       if (tag.textContent !== badgeTxt) tag.textContent = badgeTxt;
     });
   }
@@ -3673,6 +3730,8 @@ function bootstrapTokibiMobile(): void {
 
   /** Renderiza ou atualiza o palco `12×6` preservando `#tm-pager` no DOM para animar transições a 60 fps. */
   function renderStage(): void {
+    extras.panelActivePageId = activePageId;
+    extras.panelConnected = connected;
     const pages = (state.pages || []).filter((p) => p.shown !== false);
     const shownPages = pages.length ? pages : [{
       id: "home",
@@ -3794,14 +3853,14 @@ function bootstrapTokibiMobile(): void {
             }
           }
           if (!wEl) continue;
-          const nextInner = renderMobileWidgetInner(w, state, phoneBattery, tick, companionBurstUntil, extras);
+          const nextInner = renderMobileWidgetInner(w, state, phoneBattery, tick, companionBurstUntil, extras, pg.id);
           if (wEl.dataset.tmLastHtml !== nextInner) {
-            const scrollEl = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box");
+            const scrollEl = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box, .tk-pw");
             const prevScroll = scrollEl?.scrollTop ?? 0;
             wEl.innerHTML = nextInner;
             wEl.dataset.tmLastHtml = nextInner;
             if (prevScroll > 0) {
-              const nextScroll = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box");
+              const nextScroll = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box, .tk-pw");
               if (nextScroll) nextScroll.scrollTop = prevScroll;
             }
           }
@@ -3835,7 +3894,7 @@ function bootstrapTokibiMobile(): void {
       return `
             <section class="tm-page ${idx === activeIdx ? "is-active-page" : ""}" data-tm-page="${escapeHtml(pg.id)}">
               <div class="tm-grid-12x6">
-                ${(pg.widgets || []).map((w) => renderMobileWidget(w, state, phoneBattery, tick, companionBurstUntil, extras)).join("")}
+                ${(pg.widgets || []).map((w) => renderMobileWidget(w, state, phoneBattery, tick, companionBurstUntil, extras, pg.id)).join("")}
               </div>
               ${showOverlay ? `
                 <button type="button" class="${pg.companionMode === "corner" ? "tm-comp-corner" : "tm-comp-anchor"}" data-tm-companion="1">
@@ -4084,6 +4143,11 @@ function bootstrapTokibiMobile(): void {
   window.setInterval(() => {
     tick = (tick + 1) % 576;
     syncCompanionSpritesInPlace();
+    if (!pairingOpen && !overviewOpen) {
+      const page = stageSlot.querySelector(".tm-page.is-active-page");
+      if (paintTimedPanelWidgets(page, Date.now() + panelClockOffsetMs)) hapticPulse();
+      if (advanceVisibleStacks(page)) renderStage();
+    }
   }, 115);
 }
 

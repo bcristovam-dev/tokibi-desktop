@@ -701,7 +701,7 @@ fn build_open_meteo_forecast_path(
         (
             "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation_probability,weather_code,wind_speed_10m",
             "temperature_2m,weather_code,precipitation_probability",
-            "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max",
+            "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,wind_speed_10m_max,uv_index_max",
         )
     } else {
         (
@@ -970,8 +970,7 @@ fn parse_open_meteo_forecast(
     let rain_prob = current
         .get("precipitation_probability")
         .and_then(Value::as_f64)
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0);
+        .filter(|v| v.is_finite());
     let wmo_code = current
         .get("weather_code")
         .and_then(Value::as_u64)
@@ -1027,6 +1026,7 @@ fn parse_open_meteo_forecast(
             let probs = daily.get("precipitation_probability_max").and_then(Value::as_array);
             let sunrises = daily.get("sunrise").and_then(Value::as_array);
             let sunsets = daily.get("sunset").and_then(Value::as_array);
+            let uv_indexes = daily.get("uv_index_max").and_then(Value::as_array);
             let len = dates
                 .len()
                 .min(codes.len())
@@ -1074,6 +1074,10 @@ fn parse_open_meteo_forecast(
                     precip_prob_max,
                     sunrise_iso,
                     sunset_iso,
+                    uv_index_max: uv_indexes
+                        .and_then(|arr| arr.get(idx))
+                        .and_then(Value::as_f64)
+                        .filter(|v| v.is_finite() && *v >= 0.0),
                 });
             }
         }
@@ -1347,6 +1351,7 @@ mod tests {
                 "temperature_2m_max": [26.0, 22.0],
                 "wind_speed_10m_max": [14.0, 18.0],
                 "precipitation_probability_max": [30, 85],
+                "uv_index_max": [6.4, null],
                 "sunrise": ["2026-11-17T05:12", "2026-11-18T05:12"],
                 "sunset": ["2026-11-17T18:32", "2026-11-18T18:33"]
             }
@@ -1368,6 +1373,7 @@ mod tests {
         assert_eq!(snap.sunrise_label, "05:12");
         assert_eq!(snap.sunset_label, "18:32");
         assert_eq!(snap.daylight_label, "13h 20m");
+        assert_eq!(snap.uv_index_max, Some(6.4));
         assert_eq!(snap.hourly.len(), 6);
         assert_eq!(snap.daily.len(), 2);
         assert_eq!(snap.daily[0].day_label, "Hoje");
