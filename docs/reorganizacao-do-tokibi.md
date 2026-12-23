@@ -202,3 +202,79 @@ Os outros 20 têm caminho funcional no código do Companion. São Pomodoro, Time
 - Validar Timer e Cronômetro após pausar, fechar e reabrir. Conferir voltas, vencimento e aviso de término. Em Lista de tarefas, marcar no Painel e conferir em Rotinas e na Área de Trabalho. Repetir a gravação de conclusão e conferir a virada do dia nas listas com reinício diário.
 - Conferir navegação com página renomeada ou removida, troca de camada do Smart Stack, reconexão do Android e ações por toque anunciadas na placa. Depois de fechar a página, conferir que o desenho e as atualizações dos cartões visíveis param e que a duração continua calculável ao reabrir.
 - Rodar os checks TypeScript do Desktop e do Mobile e compilar a parte nativa. Conferir as ações numa página salva no Windows, no Android pareado e no ESP32-S3 com o firmware correspondente.
+
+## Onda 2 do Painel
+
+A Onda 2 corresponde aos cartões marcados como **Telemetria & Deck Windows** no [catálogo](../apps/windows/frontend/src/state/gadgets-hub-catalog.ts).
+
+### Primeiro lote · telemetria do Computador
+
+Entregue no código em `0.7.0`. Bloco de métrica, Medidor, Gráfico, Memória & discos, Detalhes da GPU e Principais processos usam [um renderizador](../apps/windows/frontend/src/state/panel-telemetry.ts) no Painel, no Companion e no Smart Stack. A placa resolve a mesma opção em [`board_metric`](../crates/tokibi-core/src/esp32_board.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Opção salva | Prevalece sobre o título. Sem opção, vale a métrica citada no título, no subtítulo ou no ID. |
+| Leitura ausente | Aparece como "--". Isso inclui PC sem bateria e o período antes da primeira coleta. |
+| Gráfico na placa | Mostra a primeira série escolhida. Sem escolha, mantém a rede. |
+| Detalhes da GPU | Usa a placa principal. Outras placas e sensores de temperatura, potência e ventoinha dependem de um novo coletor. |
+
+A conferência no app Windows, no Android pareado e na placa física está pendente.
+
+### Segundo lote · áudio
+
+Implementado no código em `0.7.0`. Os 14 cartões usam [um renderizador](../apps/windows/frontend/src/state/panel-audio.ts) no Painel, no Companion e no Smart Stack. A placa aplica as mesmas opções em [`esp32_board_deck.rs`](../crates/tokibi-core/src/esp32_board_deck.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Alvo escolhido | Vale pelo nome. Ausente, o cartão avisa e não controla outro dispositivo ou aplicativo. |
+| Volume do aplicativo sem escolha | Controla o primeiro aplicativo que está tocando. |
+| Dispositivo padrão | A troca é conferida no Windows. Se falhar, as configurações de som são abertas no PC. |
+| Apertar para falar | Expira em 5 s sem renovação no Painel e no Companion. Na placa, um toque liga e outro desliga. |
+| Foco de aplicativo | Solo silencia os outros e Foco reduz o volume deles. A saída de cada aplicativo não muda. |
+| Barras de áudio | Mostram picos recentes da saída padrão, sem separar frequências. |
+
+A compilação no Windows e a conferência com dispositivos reais estão pendentes.
+
+### Terceiro lote · mídia
+
+Implementado no código em `0.7.0`. Os seis cartões usam [um renderizador](../apps/windows/frontend/src/state/panel-media.ts) no Painel, no Companion e no Smart Stack. A placa aplica as mesmas opções em [`esp32_board_deck.rs`](../crates/tokibi-core/src/esp32_board_deck.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Player do cartão | Vale pelo ID ou pelo nome. Fechado, o cartão avisa e não controla outro. |
+| Sem player no cartão | Segue o fixado em Fontes de mídia ou, no automático, o que estiver tocando. |
+| Timer para dormir | Existe um só timer. Ele baixa o volume nos últimos 30 s, pausa e devolve o volume. |
+| Pausa recusada | O player fica mudo antes de o volume voltar. |
+| Letras | A busca no LRCLIB exige a opção ligada em algum cartão salvo e envia título e artista. |
+
+A compilação no Windows e a conferência com players reais estão pendentes.
+
+### Quarto lote · controle do PC
+
+Implementado no código em `0.7.0`. Os 14 cartões usam [um renderizador](../apps/windows/frontend/src/state/panel-control.ts) no Painel, no Companion e no Smart Stack. A placa aplica as escolhas em [`esp32_board.rs`](../crates/tokibi-core/src/esp32_board.rs) e [`esp32_board_deck.rs`](../crates/tokibi-core/src/esp32_board_deck.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Atalhos escolhidos | Valem na ordem salva. Um atalho removido mostra aviso e não vira outra ação. |
+| Toque longo | Aciona o segundo atalho no Painel e no Companion. A placa não tem toque longo. |
+| Teclas enviadas | Vão para a janela em uso ou, com o Tokibi em foco, para a última janela usada. |
+| Console | Muda com o aplicativo no Painel e no Companion. Na placa, o conjunto é fixo. |
+| Cenas de brilho | Valem para todas as telas com controle. Resolução e taxa de atualização não são alteradas. |
+
+A compilação no Windows e a conferência com janelas e telas reais estão pendentes.
+
+### Quinto lote · IA, baterias, regras, Steam e desenvolvimento
+
+Implementado no código em `0.7.0`. Sete cartões usam [um renderizador](../apps/windows/frontend/src/state/panel-status.ts) no Painel, no Companion e no Smart Stack. Os três de cotas usam [`ai-quotas.ts`](../apps/windows/frontend/src/state/ai-quotas.ts). A placa aplica as escolhas em [`esp32_board.rs`](../crates/tokibi-core/src/esp32_board.rs) e [`esp32_board_deck.rs`](../crates/tokibi-core/src/esp32_board_deck.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Bateria do telefone | Mostra só o celular. Sem envio recente, aparece "--". |
+| Baterias | Lista os aparelhos Bluetooth conectados que informam carga, o PC e o celular. |
+| Cuidado com a bateria | Usa o celular ou, sem ele, o PC. A faixa inicial vai de 20% a 80%. |
+| Regras | A pausa dura 1 hora e vale para todas as regras. Na placa, o cartão só informa. |
+| Abrir jogos | Pelo Companion, exige a opção ligada em algum cartão salvo da Steam. |
+| Servidores do Tokibi | Só a rede local tem botão. Desligar desconecta os aparelhos no Wi-Fi. |
+| Cotas | Um provedor ou limite sem dados mostra aviso e não é trocado por outro. |
+
+Com este lote, os 50 cartões da Onda 2 estão no código. A compilação no Windows e a conferência com aparelhos reais estão pendentes.

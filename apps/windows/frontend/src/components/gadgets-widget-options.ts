@@ -11,6 +11,7 @@ import {
 } from "../state/gadgets-hub-catalog.js";
 import { escapeHubHtml } from "./gadgets-hub-live-preview.js";
 import { PANEL_STACK_TYPES, parseStackWidgetList, stackLayerWidget } from "../state/panel-stack.js";
+import { panelMetrics } from "../state/panel-telemetry.js";
 import { isPlaylistShortcut } from "../state/panel-widgets.js";
 
 /** Paleta de cores rápidas OLED usadas nos seletores de cor de widgets. */
@@ -43,10 +44,6 @@ const FALLBACK_SELECT_CHOICES: Readonly<Record<string, readonly GadgetsCatalogOp
     { value: "ram", label: "RAM" },
     { value: "net", label: "Rede" },
   ],
-  adapter: [
-    { value: "0", label: "GPU 0 (Principal)" },
-    { value: "1", label: "GPU 1 (Secundária)" },
-  ],
   sort: [
     { value: "cpu", label: "Uso de CPU (%)" },
     { value: "ram", label: "Memória (MB)" },
@@ -71,13 +68,13 @@ const FALLBACK_SELECT_CHOICES: Readonly<Record<string, readonly GadgetsCatalogOp
     { value: "claude", label: "Claude Code" },
     { value: "codex", label: "Codex CLI" },
     { value: "antigravity", label: "Antigravity" },
-    { value: "gemini", label: "Gemini CLI" },
+    { value: "chatgpt", label: "ChatGPT" },
   ],
   providers: [
     { value: "claude", label: "Claude Code" },
     { value: "codex", label: "Codex CLI" },
     { value: "antigravity", label: "Antigravity" },
-    { value: "gemini", label: "Gemini CLI" },
+    { value: "chatgpt", label: "ChatGPT" },
   ],
   limit: [
     { value: "0", label: "Janela principal (5h / sessão)" },
@@ -112,8 +109,8 @@ const FALLBACK_SELECT_CHOICES: Readonly<Record<string, readonly GadgetsCatalogOp
     { value: "vertical", label: "Vertical" },
   ],
   role: [
-    { value: "all", label: "Todos os papéis" },
-    { value: "console", label: "Multimídia padrão" },
+    { value: "all", label: "Tudo (multimídia e chamadas)" },
+    { value: "console", label: "Multimídia" },
     { value: "communications", label: "Comunicações / chamadas" },
   ],
   view: [
@@ -213,6 +210,8 @@ export function readWidgetArrayOption(
   widget: Pick<GadgetsWidgetPlacement, "options">,
   opt: GadgetsCatalogOptionSpec,
 ): string[] {
+  // As séries do Gráfico aceitam nomes antigos e cartões que só informam a métrica no título.
+  if (opt.key === "metrics" && "type" in widget) return panelMetrics(widget as GadgetsWidgetPlacement);
   const raw = widget.options?.[opt.key];
   if (typeof raw === "string") {
     const trimmed = raw.trim();
@@ -255,11 +254,13 @@ function isWideOptionField(opt: GadgetsCatalogOptionSpec): boolean {
 
 /** Gera sugestões contextuais ao vivo para campos `control-target` (apps, áudio, mídia, monitores).
  * @param key Chave da opção (`"application"`, `"device"` ou `"player"`, entrada).
+ * @param widgetType Tipo do cartão, que define se entram saídas, entradas ou telas (entrada).
  * @param snapshot Snapshot ao vivo para listar sessões/dispositivos reais do PC (entrada).
  * @returns Pares `{ value, label }` de escolha rápida para o usuário.
  */
 function collectControlTargetSuggestions(
   key: string,
+  widgetType: string,
   snapshot: GadgetsHubSnapshot,
 ): GadgetsCatalogOptionChoice[] {
   const out: GadgetsCatalogOptionChoice[] = [];
@@ -274,11 +275,19 @@ function collectControlTargetSuggestions(
   if (key === "application") {
     for (const s of snapshot.system.audio.appSessions) add(s.appName, s.appName);
   } else if (key === "player") {
-    for (const m of snapshot.liveSignals.mediaSessions || []) add(m.id, m.label);
+    for (const m of snapshot.liveSignals.mediaSessions || []) add(m.id, m.appName);
+  } else if (widgetType === "microphone" || widgetType === "push-to-talk") {
+    // O nome continua valendo quando o Windows muda a ordem dos dispositivos; o ID curto não.
+    for (const item of snapshot.system.audio.inputs) add(item.name, item.name);
+  } else if (["device-volume", "audio-balance", "audio-meter"].includes(widgetType)) {
+    for (const item of snapshot.system.audio.outputs) add(item.name, item.name);
   } else {
-    for (const o of snapshot.system.audio.outputs) add(o.id, `Saída · ${o.name}`);
-    for (const i of snapshot.system.audio.inputs) add(i.id, `Entrada · ${i.name}`);
-    for (const d of snapshot.system.displays) add(d.monitorId, `Tela · ${d.name}`);
+    // O nome sobrevive à troca de ordem das telas. Modelos repetidos só se distinguem pelo ID.
+    const names = snapshot.system.displays.map((item) => item.name);
+    snapshot.system.displays.forEach((item, index) => {
+      const repeated = names.indexOf(item.name) !== names.lastIndexOf(item.name);
+      add(repeated ? item.monitorId : item.name, repeated ? `${item.name} (${index + 1})` : item.name);
+    });
   }
   return out;
 }
@@ -352,8 +361,11 @@ export function renderWidgetOptionsEditorHtml(
         }
 
         if (opt.type === "select") {
-          const cur = readWidgetTextOption(widget, opt);
-          const choices = resolveOptionChoices(widget.type, opt);
+          // Cartões antigos guardam a métrica no título. O editor mostra a mesma leitura do cartão.
+          const cur = opt.key === "metric" ? panelMetrics(widget)[0] : readWidgetTextOption(widget, opt);
+          const known = resolveOptionChoices(widget.type, opt);
+          const choices = opt.key !== "metric" || known.some((ch) => ch.value === cur) ? known
+            : [...known, { value: cur, label: cur === "net" ? "Rede (sem percentual)" : "Leitura indisponível" }];
           return `
             <label class="gh-wopt-field ${wideCls}">
               <span class="gh-wopt-label">${escapeHubHtml(opt.label)}</span>
@@ -485,7 +497,7 @@ export function renderWidgetOptionsEditorHtml(
 
         if (opt.type === "control-target") {
           const curVal = readWidgetTextOption(widget, opt);
-          const suggestions = collectControlTargetSuggestions(opt.key, snapshot);
+          const suggestions = collectControlTargetSuggestions(opt.key, widget.type, snapshot);
           return `
             <div class="gh-wopt-field ${wideCls}">
               <span class="gh-wopt-label">${escapeHubHtml(opt.label)}</span>

@@ -46,7 +46,8 @@ use windows::Win32::System::Threading::{
 };
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_BACK,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    VIRTUAL_KEY, VK_BACK,
     VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2,
     VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU,
     VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
@@ -57,7 +58,8 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetWindowPos, ShowWindow,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, SetWindowPos, ShowWindow,
     GWL_EXSTYLE, SC_MONITORPOWER, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE,
     SW_RESTORE, SW_SHOWNORMAL, WM_SYSCOMMAND, WS_EX_TOOLWINDOW,
 };
@@ -69,13 +71,16 @@ const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
 /// Máximo de bytes lidos da API pública LRCLIB para evitar respostas extensas (`64 KiB`).
 #[cfg(windows)]
 const MAX_LRCLIB_HTTP_BYTES: usize = 65_536;
+/// Versos guardados por faixa. Com menos, músicas longas ficavam sem o final.
+#[cfg(windows)]
+const MAX_LYRIC_LINES: usize = 160;
 
 /// Estado compartilhado de letras sincronizadas em cache RAM (`lyrics` Onda 2).
 #[derive(Debug, Clone)]
 pub(crate) struct LyricsCacheState {
     /// Chave atual `"Title|Artist"` associada à consulta.
     pub track_key: String,
-    /// Estado fechado (`"idle"`, `"loading"`, `"synced"`, `"plain"`, `"unavailable"`).
+    /// Estado fechado (`"idle"`, `"off"`, `"loading"`, `"synced"`, `"plain"`, `"instrumental"`, `"unavailable"`).
     pub status: String,
     /// Versos já higienizados prontos para exibição em Desktop Preview e Mobile.
     pub lines: Vec<GadgetsLyricLineV1>,
@@ -120,6 +125,7 @@ impl LyricsRuntimeCache {
     /// # Parâmetros
     /// - `title`: título atual sanitizado da sessão de mídia (entrada).
     /// - `artist`: artista/canal atual sanitizado (entrada).
+    /// - `lookup`: algum cartão salvo autoriza a consulta ao LRCLIB; sem isso nada sai do PC (entrada).
     /// - `on_loaded`: callback chamado em segundo plano quando a consulta WinHTTP terminar (entrada).
     ///
     /// # Retorno
@@ -128,6 +134,7 @@ impl LyricsRuntimeCache {
         &self,
         title: &str,
         artist: &str,
+        lookup: bool,
         on_loaded: F,
     ) -> LyricsCacheState
     where
@@ -139,6 +146,9 @@ impl LyricsRuntimeCache {
             || clean_title.eq_ignore_ascii_case("Nada tocando")
         {
             return LyricsCacheState::default();
+        }
+        if !lookup {
+            return LyricsCacheState { status: "off".to_owned(), ..LyricsCacheState::default() };
         }
         let key = format!("{clean_title}|{clean_artist}");
         {
@@ -244,7 +254,13 @@ fn fetch_lrclib_state(title: &str, artist: &str, key: &str) -> LyricsCacheState 
         };
     };
     let record = if val.is_array() {
-        val.as_array().and_then(|arr| arr.first()).cloned()
+        // Entre os resultados da busca, prefere o primeiro que tem letra sincronizada.
+        val.as_array().and_then(|arr| {
+            arr.iter()
+                .find(|item| item.get("syncedLyrics").and_then(|v| v.as_str()).is_some_and(|t| !t.trim().is_empty()))
+                .or_else(|| arr.first())
+                .cloned()
+        })
     } else {
         Some(val)
     };
@@ -255,8 +271,15 @@ fn fetch_lrclib_state(title: &str, artist: &str, key: &str) -> LyricsCacheState 
             lines: Vec::new(),
         };
     };
+    if obj.get("instrumental").and_then(|v| v.as_bool()) == Some(true) {
+        return LyricsCacheState {
+            track_key: key.to_owned(),
+            status: "instrumental".to_owned(),
+            lines: Vec::new(),
+        };
+    }
     if let Some(synced) = obj.get("syncedLyrics").and_then(|v| v.as_str()) {
-        let lines = parse_lrc_lyrics(synced, 64);
+        let lines = parse_lrc_lyrics(synced, MAX_LYRIC_LINES);
         if !lines.is_empty() {
             return LyricsCacheState {
                 track_key: key.to_owned(),
@@ -266,7 +289,7 @@ fn fetch_lrclib_state(title: &str, artist: &str, key: &str) -> LyricsCacheState 
         }
     }
     if let Some(plain) = obj.get("plainLyrics").and_then(|v| v.as_str()) {
-        let lines = sanitize_plain_lyrics(plain, 64);
+        let lines = sanitize_plain_lyrics(plain, MAX_LYRIC_LINES);
         if !lines.is_empty() {
             return LyricsCacheState {
                 track_key: key.to_owned(),
@@ -628,10 +651,17 @@ pub(crate) fn send_key_chord(vks: &[VIRTUAL_KEY]) -> Result<(), &'static str> {
             ki: KEYBDINPUT {
                 wVk: vk,
                 wScan: 0,
-                dwFlags: if up {
-                    KEYEVENTF_KEYUP
-                } else {
-                    Default::default()
+                dwFlags: {
+                    // Sem esta marca, setas e teclas de navegação chegam como as do teclado numérico.
+                    let extended = matches!(
+                        vk,
+                        VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_DELETE | VK_LWIN
+                    );
+                    let mut flags = if extended { KEYEVENTF_EXTENDEDKEY } else { Default::default() };
+                    if up {
+                        flags |= KEYEVENTF_KEYUP;
+                    }
+                    flags
                 },
                 time: 0,
                 dwExtraInfo: 0,
@@ -654,6 +684,30 @@ pub(crate) fn send_key_chord(vks: &[VIRTUAL_KEY]) -> Result<(), &'static str> {
     }
 }
 
+/// Devolve o foco à última janela usada quando o próprio Tokibi está em primeiro plano.
+///
+/// Um clique no Painel coloca o Tokibi em foco, e as teclas enviadas em seguida ficariam nele.
+///
+/// # Retorno
+/// `no_target_window` quando não há outra janela aberta para receber as teclas.
+#[cfg(windows)]
+fn focus_external_window() -> Result<(), &'static str> {
+    let mut pid = 0u32;
+    // SAFETY: consulta de leitura à janela em primeiro plano; `pid` vive durante a chamada.
+    let _ = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    if pid != std::process::id() {
+        return Ok(());
+    }
+    let target = resolve_target_window_for_layout().ok_or("no_target_window")?;
+    // SAFETY: `target` foi obtida agora e o processo em primeiro plano pode ceder o foco.
+    if !unsafe { SetForegroundWindow(target) }.as_bool() {
+        return Err("no_target_window");
+    }
+    // O Windows conclui a troca de foco de forma assíncrona.
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    Ok(())
+}
+
 /// Executa expressão textual de macro validada pelo Core (`Ctrl+Shift+P`, `Win+Ctrl+Left`, `F5`).
 #[cfg(windows)]
 pub(crate) fn execute_macro_expression(expr: &str) -> Result<(), &'static str> {
@@ -664,6 +718,10 @@ pub(crate) fn execute_macro_expression(expr: &str) -> Result<(), &'static str> {
             return Err("invalid_macro_sequence");
         };
         vks.push(vk);
+    }
+    // Combinações com a tecla Windows são do sistema e não dependem da janela em foco.
+    if !vks.contains(&VK_LWIN) {
+        focus_external_window()?;
     }
     send_key_chord(&vks)
 }
@@ -704,6 +762,7 @@ pub(crate) fn execute_virtual_desktop_action(action: &str) -> Result<&'static st
 /// Executa controle remoto de slides/apresentação (`start`, `current`, `prev`, `next`, `blank`, `end`).
 #[cfg(windows)]
 pub(crate) fn execute_presentation_action(action: &str) -> Result<&'static str, &'static str> {
+    focus_external_window()?;
     match action.trim().to_ascii_lowercase().as_str() {
         "start" => {
             send_key_chord(&[VK_F5])?;
@@ -736,6 +795,7 @@ pub(crate) fn execute_presentation_action(action: &str) -> Result<&'static str, 
 /// Executa macro segura contextual mapeada ao `app-console` sem aceitar strings arbitrárias de teclado.
 #[cfg(windows)]
 pub(crate) fn execute_app_console_action(action_id: &str) -> Result<&'static str, &'static str> {
+    focus_external_window()?;
     match action_id.trim().to_ascii_lowercase().as_str() {
         "save" => {
             send_key_chord(&[VK_CONTROL, VIRTUAL_KEY(b'S' as u16)])?;
@@ -1138,16 +1198,16 @@ impl DevTaskManager {
         let initial = vec![
             GadgetsDeckTaskStatusV1 {
                 id: "tokibi_core_test".to_owned(),
-                label: "Core Tests (Rust)".to_owned(),
+                label: "Testes do Core".to_owned(),
                 kind: "task".to_owned(),
                 status: "idle".to_owned(),
-                summary: "cargo test -p tokibi-core".to_owned(),
+                summary: "cargo test em crates/tokibi-core".to_owned(),
                 port: None,
                 active: false,
             },
             GadgetsDeckTaskStatusV1 {
                 id: "tokibi_contracts_check".to_owned(),
-                label: "Contracts Check".to_owned(),
+                label: "Contratos".to_owned(),
                 kind: "task".to_owned(),
                 status: "idle".to_owned(),
                 summary: "cargo check -p tokibi-contracts".to_owned(),
@@ -1155,17 +1215,17 @@ impl DevTaskManager {
                 active: false,
             },
             GadgetsDeckTaskStatusV1 {
-                id: "tokibi_frontend_test".to_owned(),
-                label: "Testes UI Windows".to_owned(),
+                id: "tokibi_frontend_check".to_owned(),
+                label: "Tipos da interface".to_owned(),
                 kind: "task".to_owned(),
                 status: "idle".to_owned(),
-                summary: "node --test apps/windows/tests".to_owned(),
+                summary: "tsc --noEmit em apps/windows".to_owned(),
                 port: None,
                 active: false,
             },
             GadgetsDeckTaskStatusV1 {
                 id: "tokibi_mobile_bundle".to_owned(),
-                label: "Build Bundle Mobile".to_owned(),
+                label: "Bundle do Companion".to_owned(),
                 kind: "task".to_owned(),
                 status: "idle".to_owned(),
                 summary: "node apps/mobile/build-mobile.mjs".to_owned(),
@@ -1174,7 +1234,7 @@ impl DevTaskManager {
             },
             GadgetsDeckTaskStatusV1 {
                 id: "tokibi_hub_http".to_owned(),
-                label: "Hub HTTP Loopback".to_owned(),
+                label: "Neste PC e por cabo USB".to_owned(),
                 kind: "server".to_owned(),
                 status: "running".to_owned(),
                 summary: "127.0.0.1".to_owned(),
@@ -1183,10 +1243,10 @@ impl DevTaskManager {
             },
             GadgetsDeckTaskStatusV1 {
                 id: "tokibi_hub_lan".to_owned(),
-                label: "Hub HTTPS TLS LAN".to_owned(),
+                label: "Rede local (HTTPS)".to_owned(),
                 kind: "server".to_owned(),
                 status: "idle".to_owned(),
-                summary: "LAN TLS desligado".to_owned(),
+                summary: "Desligada".to_owned(),
                 port: Some(9476),
                 active: false,
             },
@@ -1219,9 +1279,9 @@ impl DevTaskManager {
                     "idle".to_owned()
                 };
                 item.summary = if loopback_active {
-                    format!("127.0.0.1:{loopback_port} (ADB OK)")
+                    format!("127.0.0.1:{loopback_port}")
                 } else {
-                    "Listener inativo".to_owned()
+                    "Desligado".to_owned()
                 };
             } else if item.id == "tokibi_hub_lan" {
                 item.active = lan_active;
@@ -1232,9 +1292,9 @@ impl DevTaskManager {
                     "idle".to_owned()
                 };
                 item.summary = if lan_active {
-                    format!("{lan_host_ip}:{lan_port} (HTTPS TLS)")
+                    format!("{lan_host_ip}:{lan_port}")
                 } else {
-                    "LAN TLS desligado".to_owned()
+                    "Desligada".to_owned()
                 };
             }
         }
@@ -1258,13 +1318,19 @@ impl DevTaskManager {
         let (program, args): (&str, Vec<&str>) = match clean_id {
             "tokibi_core_test" => (
                 "cargo.exe",
-                vec!["test", "--locked", "--offline", "-p", "tokibi-core"],
+                vec!["test", "--locked", "--offline", "--manifest-path", "crates/tokibi-core/Cargo.toml"],
             ),
             "tokibi_contracts_check" => (
                 "cargo.exe",
-                vec!["check", "--locked", "--offline", "-p", "tokibi-contracts"],
+                // Os contratos são conferidos pelo lockfile do Core, o único versionado em `crates`.
+                vec![
+                    "check", "--locked", "--offline", "--manifest-path", "crates/tokibi-core/Cargo.toml", "-p", "tokibi-contracts",
+                ],
             ),
-            "tokibi_frontend_test" => ("node.exe", vec!["--test", "apps/windows/tests/gadgets-hub.test.mjs"]),
+            "tokibi_frontend_check" => (
+                "node.exe",
+                vec!["apps/windows/node_modules/typescript/bin/tsc", "--noEmit", "-p", "apps/windows"],
+            ),
             "tokibi_mobile_bundle" => ("node.exe", vec!["apps/mobile/build-mobile.mjs"]),
             _ => return Err("unknown_dev_task_id"),
         };
@@ -1303,13 +1369,13 @@ impl DevTaskManager {
                 let elapsed_ms = started.elapsed().as_millis();
                 let (status, summary) = match res {
                     Ok(out) if out.status.success() => {
-                        ("succeeded".to_owned(), format!("OK ({elapsed_ms} ms)"))
+                        ("succeeded".to_owned(), format!("Passou em {} s", elapsed_ms.div_ceil(1000)))
                     }
                     Ok(out) => (
                         "failed".to_owned(),
-                        format!("Falhou (código {:?})", out.status.code()),
+                        out.status.code().map_or_else(|| "Interrompida".to_owned(), |code| format!("Falhou com código {code}")),
                     ),
-                    Err(_) => ("failed".to_owned(), "Binário indisponível".to_owned()),
+                    Err(_) => ("failed".to_owned(), "Ferramenta não encontrada".to_owned()),
                 };
                 {
                     let mut guard = match shared.lock() {
@@ -1350,12 +1416,12 @@ fn detect_tokibi_workspace_root() -> Option<PathBuf> {
     }
     for seed in seeds {
         let mut cur = Some(seed.as_path());
-        // Sobe até 6 níveis buscando `Cargo.toml` acompanhado de `crates/tokibi-core`.
-        for _ in 0..6 {
+        // Sobe até 8 níveis buscando as pastas do repositório, que não tem `Cargo.toml` na raiz.
+        for _ in 0..8 {
             let Some(dir) = cur else {
                 break;
             };
-            if dir.join("Cargo.toml").is_file()
+            if dir.join("apps").join("windows").join("package.json").is_file()
                 && dir.join("crates").join("tokibi-core").join("Cargo.toml").is_file()
             {
                 return Some(dir.to_path_buf());

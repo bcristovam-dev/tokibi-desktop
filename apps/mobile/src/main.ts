@@ -10,6 +10,12 @@ import { createPagingControls, type PagingDto } from "./paging-controls";
 import { paintTimedPanelWidgets, readPanelWidgetAction, renderPanelWidget, triggerLocalPanelWidget, type PanelViews } from "../../windows/frontend/src/state/panel-widgets.js";
 import { advanceVisibleStacks, moveSmartStack, renderSmartStack } from "../../windows/frontend/src/state/panel-stack.js";
 import { syncFocusCue, unlockFocusCue } from "../../windows/frontend/src/state/panel-focus-cue.js";
+import { audioErrorText, readPanelAudioAction, renderPanelAudio, startPushToTalk, type PanelAudioReadings } from "../../windows/frontend/src/state/panel-audio.js";
+import { clickedShortcut, controlErrorText, renderPanelControl, startShortcutHold } from "../../windows/frontend/src/state/panel-control.js";
+import { mediaErrorText, readPanelDeckAction, renderPanelMedia, type PanelDeckAction, type PanelMediaSignals } from "../../windows/frontend/src/state/panel-media.js";
+import { pushedPhoneBattery, renderPanelStatus, type PanelPhoneBattery } from "../../windows/frontend/src/state/panel-status.js";
+import type { GadgetsDeckTaskStatus, GadgetsDeviceBattery, GadgetsSteamRuntime } from "../../windows/frontend/src/state/gadgets-hub.js";
+import { applyProcessSort, buildSparkSvg, hasReadings, renderPanelTelemetry } from "../../windows/frontend/src/state/panel-telemetry.js";
 import { renderDigitalClock, renderPanelTimeWidget } from "../../windows/frontend/src/state/panel-time.js";
 import { readPanelBool } from "../../windows/frontend/src/state/panel-widget-values.js";
 import { applyAccentToMarkup, fontScale, scaleInlineFontSizes } from "../../windows/frontend/src/state/gadgets-appearance.js";
@@ -146,6 +152,7 @@ interface MobileShortcutDto {
   externalUrl?: boolean;
   toggle?: boolean;
   active?: boolean;
+  longPressId?: string;
 }
 
 
@@ -258,7 +265,8 @@ interface HubMobileStateResponse {
     musicCanNext?: boolean;
     musicCanPrev?: boolean;
     musicCanSeek?: boolean;
-    mediaSessions?: Array<{ id: string; label: string; active: boolean; playing: boolean }>;
+    mediaSessions?: PanelMediaSignals["mediaSessions"];
+    mediaSourcePinned?: boolean;
     musicShuffle?: boolean | null;
     musicRepeat?: string;
     musicSleepRemainingSec?: number | null;
@@ -314,6 +322,7 @@ interface HubMobileStateResponse {
     memoryUsedPercent?: number;
     memoryUsedMb?: number;
     memoryTotalMb?: number;
+    memoryHistory?: number[];
     netRxKbps?: number;
     netTxKbps?: number;
     netHistoryKbps?: number[];
@@ -356,18 +365,20 @@ interface HubMobileStateResponse {
     duckingActive?: boolean;
     appRoutingMode?: string;
     appRoutingTargetKey?: string | null;
-    outputs?: Array<{ id: string; name: string; volumePercent: number; muted: boolean; isDefault: boolean }>;
-    inputs?: Array<{ id: string; name: string; volumePercent: number; muted: boolean; isDefault: boolean }>;
-    appSessions?: Array<{ sessionKey: string; appName: string; volumePercent: number; muted: boolean; active: boolean; peakPercent: number }>;
+    outputs?: PanelAudioReadings["outputs"];
+    inputs?: PanelAudioReadings["inputs"];
+    appSessions?: PanelAudioReadings["appSessions"];
     displays?: Array<{ monitorId: string; name: string; brightnessPercent: number; supportsControl: boolean; backend: string }>;
     displayProfiles?: Array<{ id: string; name: string; width: number; height: number; refreshHz: number; primary: boolean }>;
     powerPlans?: Array<{ guid: string; name: string; active: boolean }>;
-    devTasks?: Array<{ id: string; label: string; kind: string; running: boolean; lastExitOk?: boolean | null; lastSummary: string; updatedEpoch: number }>;
+    devTasks?: GadgetsDeckTaskStatus[];
+    deviceBatteries?: GadgetsDeviceBattery[];
     uptimeSeconds?: number;
   };
   webhooks?: Array<{ key: string; valueDisplay: string; unit: string; sub: string; level: string; updatedAt: string }>;
   notifications?: Array<{ title: string; text: string; level: string; at: string }>;
   activeRuleIds?: string[];
+  rules?: Array<{ id: string; name: string; enabled: boolean }>;
   paging?: PagingDto;
   rulesPausedUntilEpoch?: number | null;
   stateRevision?: number;
@@ -690,7 +701,6 @@ interface MobileRenderExtras {
   gpuHist: number[];
   netHist: number[];
   audioHist: number[];
-  procSort: "ram" | "cpu";
   weatherPicker: WeatherPickerUiState;
 }
 
@@ -775,81 +785,6 @@ function renderShortcutIconSvg(iconKey: string, sizePx = 18): string {
   return `<svg width="${sizePx}" height="${sizePx}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
-/** Normaliza uma série histórica em `[0.04..0.95]` para renderização fiel de gráficos/sparklines SVG. */
-function normalizeHistoryPoints(values: readonly number[], maxRef: number): number[] {
-  if (!values.length) return [0.04, 0.04];
-  const peak = Math.max(maxRef, ...values, 1);
-  const out = values.map((v) => Math.max(0.04, Math.min(0.95, (Number(v) || 0) / peak)));
-  return out.length === 1 ? [out[0], out[0]] : out;
-}
-
-/** Desenha gráfico vetorial SVG nítido com preenchimento translúcido, linha poligonal e ponto atual. */
-function buildLiveSparkSvg(color: string, pts: readonly number[], detailed = false): string {
-  const w = 220;
-  const h = detailed ? 56 : 40;
-  const safePts = pts.length >= 2 ? pts : [pts[0] ?? 0.05, pts[0] ?? 0.05];
-  const step = w / Math.max(1, safePts.length - 1);
-  const coords: string[] = [];
-  let lastX = 0;
-  let lastY = h - 6;
-  // Converte cada amostra normalizada para coordenadas SVG mantendo padding interno superior/inferior.
-  for (let i = 0; i < safePts.length; i += 1) {
-    const px = Number((i * step).toFixed(1));
-    const py = Number(((1 - Math.max(0.04, Math.min(0.95, safePts[i]))) * (h - 10) + 5).toFixed(1));
-    coords.push(`${px},${py}`);
-    lastX = px;
-    lastY = py;
-  }
-  const areaPts = `0,${h} ${coords.join(" ")} ${w},${h}`;
-  const grid = detailed
-    ? `<line x1="0" y1="${(h * 0.25).toFixed(1)}" x2="${w}" y2="${(h * 0.25).toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3"/><line x1="0" y1="${(h * 0.55).toFixed(1)}" x2="${w}" y2="${(h * 0.55).toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3"/>`
-    : "";
-  const dot = detailed
-    ? `<circle cx="${lastX}" cy="${lastY}" r="2.8" fill="${color}" />`
-    : "";
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">${grid}<polygon points="${areaPts}" fill="${color}" fill-opacity="0.16" /><polyline points="${coords.join(" ")}" fill="none" stroke="${color}" stroke-width="${detailed ? "2" : "1.8"}" stroke-linecap="round" stroke-linejoin="round" />${dot}</svg>`;
-}
-
-/** Desenha anel circular SVG de uso/cota percentual compatível com os medidores Desktop. */
-function buildQuotaRingSvg(pct: number, color: string, pacePct: number, sizePx: number): string {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const circ = 2 * Math.PI * 19;
-  const offset = (circ * (1 - clamped / 100)).toFixed(2);
-  let paceMark = "";
-  if (pacePct >= 0) {
-    const ang = (pacePct / 100) * 360;
-    paceMark = `<line x1="38.2" y1="22" x2="43.0" y2="22" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" transform="rotate(${ang.toFixed(1)} 22 22)" />`;
-  }
-  return `
-    <div style="position:relative; width:${sizePx}px; height:${sizePx}px; margin:0 auto;">
-      <svg viewBox="0 0 44 44" width="${sizePx}" height="${sizePx}" style="transform:rotate(-90deg); overflow:visible;">
-        <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="4.2" />
-        ${clamped > 0 ? `<circle cx="22" cy="22" r="19" fill="none" stroke="${color}" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset}" />` : ""}
-        ${paceMark}
-      </svg>
-      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:${sizePx >= 72 ? 16 : 12.5}px; font-weight:600; color:#eef2f6;">
-        ${clamped}<small style="font-size:0.62em; color:#8a94a3; margin-left:1px;">%</small>
-      </div>
-    </div>
-  `;
-}
-
-/** Formata décimos de GiB inteiros vindos do coletor (`1284` -> `128.4 GB`). */
-function formatGbTenths(tenths: number): string {
-  return `${(Math.max(0, tenths || 0) / 10).toFixed(1)} GB`;
-}
-
-/** Formata segundos contínuos de atividade do PC em texto curto (`2d 04h`, `5h 18m`). */
-function formatUptimeShort(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds || 0));
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
-}
-
 /** Âncora local para interpolação contínua de posição da faixa SMTC entre atualizações de rede. */
 let mobileMediaAnchor: { key: string; basePos: number; dur: number; playing: boolean; atMs: number } = {
   key: "",
@@ -900,63 +835,32 @@ function formatMobileMediaClock(totalSec: number): string {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
-/** Renderiza grade compacta de atalhos filtrados em widgets Mobile (`app-dock`, `hotkeys`, `macro-pad`, `project-launcher`).
- * @param title Rótulo superior em maiúsculas.
- * @param color Cor hexadecimal de destaque.
- * @param keys Atalhos filtrados com segurança.
- * @param cols Número de colunas (`2` ou `3`).
- * @returns Marcação HTML interna para `.tm-widget`.
- */
-function renderMobileShortcutDeckHtml(
-  title: string,
-  color: string,
-  keys: MobileShortcutDto[],
-  cols: number,
-): string {
-  return `
-    <span class="tm-stat-lbl" style="color:${color};">${escapeHtml(title)} (${keys.length})</span>
-    <div class="tm-deck-grid cols-${cols}">
-      ${keys.map((sk) => `
-        <button type="button" class="tm-deck-btn" data-tm-shortcut="${escapeHtml(sk.id)}" aria-pressed="${Boolean(sk.active)}" style="border-color:${hexToRgba(sk.color, sk.active ? 0.85 : 0.35)};">
-          <span style="line-height:0; color:${escapeHtml(sk.color)};">${renderShortcutIconSvg(sk.icon, 14)}</span>
-          <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sk.label)}</span>
-        </button>
-      `).join("") || `<span class="tm-stat-sub">Sem atalhos compatíveis configurados.</span>`}
-    </div>
-  `;
-}
-
-/** Renderiza grade fechada de ações do Control Deck Mobile (`desktops`, `window-layouts`, `presentation`, `soundboard`).
- * @param title Título superior exibido no widget.
- * @param color Cor hexadecimal de realce.
- * @param buttons Lista de pares `[comandoDeck, rótulo]`.
- * @param cols Quantidade de colunas (`2` ou `3`).
- * @returns Marcação HTML interna para `.tm-widget`.
- */
-function renderMobileDeckActionHtml(
-  title: string,
-  color: string,
-  buttons: ReadonlyArray<readonly [string, string]>,
-  cols: number,
-): string {
-  return `
-    <span class="tm-stat-lbl" style="color:${color};">${escapeHtml(title)}</span>
-    <div class="tm-deck-grid cols-${cols}">
-      ${buttons.map(([cmd, lbl]) => `
-        <button type="button" class="tm-deck-btn" data-tm-deck="${escapeHtml(cmd)}">${escapeHtml(lbl)}</button>
-      `).join("")}
-    </div>
-  `;
-}
-
 /** Resolve a classe CSS externa do container `.tm-widget` idêntica à prévia `780×360` do Desktop. */
 function widgetContainerClass(w: MobileWidgetDto, controlsTop = false): string {
   if (w.type === "clock" || w.type === "quotas" || w.type === "codexbar") return "tm-widget is-bare";
-  if (w.type === "shortcuts" && w.w >= 8 && w.h >= 4) return "tm-widget is-bare";
+  if (w.type === "button" || (w.type === "shortcuts" && w.w >= 8 && w.h >= 4)) return "tm-widget is-bare";
   if (w.type === "stat") return "tm-widget tm-card tm-stat";
   if (w.type === "media") return `tm-widget tm-card tm-media${controlsTop ? " is-controls-top" : ""}`;
   if (w.type === "processes" || w.type === "topprocs") return "tm-widget tm-card tm-procs";
   return "tm-widget tm-card";
+}
+
+/** Converte o resumo plano do host nas leituras usadas pelos cartões de áudio.
+ * @param sys Resumo do sistema recebido em `/api/state` (entrada).
+ * @param localPeaks Picos guardados neste aparelho, usados quando o host não envia o histórico (entrada).
+ */
+function readHostAudio(sys: NonNullable<HubMobileStateResponse["systemSummary"]>, localPeaks: number[]): PanelAudioReadings {
+  return {
+    ...sys,
+    masterVolumePercent: sys.audioMasterVolume,
+    masterMuted: sys.audioMasterMuted,
+    masterPeakPercent: sys.audioMasterPeakPercent,
+    leftPeakPercent: sys.audioLeftPeakPercent,
+    rightPeakPercent: sys.audioRightPeakPercent,
+    peakHistory: sys.audioPeakHistory?.length ? sys.audioPeakHistory : localPeaks,
+    defaultOutputName: sys.audioOutputName,
+    defaultInputName: sys.audioInputName,
+  };
 }
 
 /** Renderiza o conteúdo interno de um widget `12×6` preservando o wrapper `.tm-widget` em paridade 1:1 com a prévia Desktop.
@@ -971,7 +875,7 @@ function widgetContainerClass(w: MobileWidgetDto, controlsTop = false): string {
 function renderMobileWidgetInner(
   w: MobileWidgetDto,
   state: HubMobileStateResponse,
-  phoneBat: { present: boolean; percent: number; charging: boolean } | null,
+  phoneBat: (PanelPhoneBattery & { present: boolean }) | null,
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
@@ -987,7 +891,7 @@ function renderMobileWidgetInner(
 function renderMobileWidgetMarkup(
   w: MobileWidgetDto,
   state: HubMobileStateResponse,
-  phoneBat: { present: boolean; percent: number; charging: boolean } | null,
+  phoneBat: (PanelPhoneBattery & { present: boolean }) | null,
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
@@ -1033,6 +937,30 @@ function renderMobileWidgetMarkup(
       commitsToday: sig.devCommitsToday,
     }, "tm", escapeHtml);
   }
+
+  // Um host anterior pode omitir os históricos. Nesse caso valem as amostras guardadas neste aparelho.
+  const telemetry = renderPanelTelemetry(w, { ...sys, cpuHistory: cpuSeries, gpuHistory: gpuSeries, netHistoryKbps: netSeries }, "tm", escapeHtml);
+  if (telemetry !== null) return telemetry;
+
+  const audioCard = renderPanelAudio(w, readHostAudio(sys, extras.audioHist), hasReadings(sys), "tm", escapeHtml);
+  if (audioCard !== null) return audioCard;
+
+  const mediaPos = resolveMobileMediaPosSec(sig.musicTitle || "", sig.musicPosSec, sig.musicDurSec, Boolean(sig.musicPlaying));
+  const mediaCard = renderPanelMedia(w, sig, mediaPos, "tm", escapeHtml);
+  if (mediaCard !== null) return mediaCard;
+
+  const controlCard = renderPanelControl(w, {
+    shortcuts: state.shortcuts || [], foregroundApp: sig.foregroundApp,
+    displays: sys.displays, displayModes: sys.displayProfiles, powerPlans: sys.powerPlans,
+  }, hasReadings(sys), "tm", escapeHtml, renderShortcutIconSvg);
+  if (controlCard !== null) return controlCard;
+
+  const statusCard = renderPanelStatus(w, {
+    phone: phoneBat?.present ? phoneBat : pushedPhoneBattery(state.webhooks), system: sys, rules: state.rules ?? [],
+    activeRuleIds: state.activeRuleIds ?? [], rulesPausedUntilEpoch: state.rulesPausedUntilEpoch,
+    steam: sig.steamRuntime as Partial<GadgetsSteamRuntime> | undefined,
+  }, hasReadings(sys), "tm", escapeHtml);
+  if (statusCard !== null) return statusCard;
 
   const timeCard = renderPanelTimeWidget(w, sig.weatherCity || state.weather?.city || "", escapeHtml);
   if (timeCard !== null) return timeCard;
@@ -1140,223 +1068,6 @@ function renderMobileWidgetMarkup(
     `;
   }
 
-  if (w.type === "stat") {
-    const hint = `${w.id} ${w.title || ""} ${w.sub || ""} ${w.options?.metric || ""}`.toLowerCase();
-    let lbl = "CPU";
-    let val = `${sys.cpuPercent ?? 0}`;
-    let unitLbl = "%";
-    let col = "#2ee0b6";
-    let sub = `${sys.cpuBrand || "Processador PC"}${sys.cpuTempC != null ? ` · ${sys.cpuTempC}°C` : ` · ${sys.cpuLogicalCores ?? 0} threads`}`;
-    let pts = normalizeHistoryPoints(cpuSeries, 100);
-    if (hint.includes("gpu") || hint.includes("vídeo") || hint.includes("video")) {
-      lbl = "GPU";
-      val = `${sys.gpuPercent ?? 0}`;
-      col = "#84cc16";
-      const vramUsedGb = ((sys.gpuVramUsedMb ?? 0) / 1024).toFixed(1);
-      const vramTotGb = ((sys.gpuVramTotalMb ?? 0) / 1024).toFixed(1);
-      sub = `${sys.gpuName || "Placa de vídeo"}${sys.gpuVramTotalMb ? ` · ${vramUsedGb}/${vramTotGb} GB VRAM` : ""}`;
-      pts = normalizeHistoryPoints(gpuSeries, 100);
-    } else if (hint.includes("ram") || hint.includes("mem")) {
-      lbl = "RAM";
-      val = ((sys.memoryUsedMb ?? 0) / 1024).toFixed(1);
-      unitLbl = "GB";
-      col = "#a78bfa";
-      const totGb = ((sys.memoryTotalMb ?? 0) / 1024).toFixed(0);
-      sub = `${sys.memoryUsedPercent ?? 0}% de ${totGb} GB em uso`;
-      const ramPt = Math.max(0.05, Math.min(0.95, (sys.memoryUsedPercent ?? 0) / 100));
-      pts = [ramPt, ramPt, ramPt, ramPt];
-    } else if (hint.includes("rede") || hint.includes("net")) {
-      lbl = "REDE";
-      val = `${sys.netRxKbps ?? 0}`;
-      unitLbl = "KB/s";
-      col = "#f59e0b";
-      const pingInfo = sys.pingHost ? (sys.pingOk && sys.pingMs != null ? ` · ${sys.pingMs} ms` : ` · offline (${sys.pingHost})`) : "";
-      sub = `↑ ${sys.netTxKbps ?? 0} KB/s · ${sys.netAdapterName || "Rede"}${pingInfo}`;
-      pts = normalizeHistoryPoints(netSeries, 64);
-    }
-    return `
-      <span class="tm-stat-lbl" style="color:${col};">${escapeHtml(lbl)}</span>
-      <div class="tm-stat-val">${escapeHtml(val)}<small>${escapeHtml(unitLbl)}</small></div>
-      <span class="tm-stat-sub">${escapeHtml(sub)}</span>
-      <div class="tm-stat-spark">${buildLiveSparkSvg(col, pts, false)}</div>
-    `;
-  }
-
-  if (w.type === "chart") {
-    const hint = `${w.id} ${w.title || ""} ${w.sub || ""} ${w.options?.metric || ""}`.toLowerCase();
-    let lbl = "PROCESSADOR (CPU)";
-    let main = `${sys.cpuPercent ?? 0}%`;
-    let sub = `${sys.cpuBrand || "Processador PC"}${sys.cpuLogicalCores ? ` · ${sys.cpuLogicalCores} threads` : ""}`;
-    let col = "#2ee0b6";
-    let pts = normalizeHistoryPoints(cpuSeries, 100);
-    if (hint.includes("gpu") || hint.includes("vídeo") || hint.includes("video")) {
-      lbl = "PLACA DE VÍDEO (GPU)";
-      main = `${sys.gpuPercent ?? 0}%`;
-      const vramUsed = ((sys.gpuVramUsedMb ?? 0) / 1024).toFixed(1);
-      const vramTot = ((sys.gpuVramTotalMb ?? 0) / 1024).toFixed(1);
-      sub = `${sys.gpuName || "GPU"}${sys.gpuVramTotalMb ? ` · VRAM ${vramUsed}/${vramTot} GB` : ""}`;
-      col = "#84cc16";
-      pts = normalizeHistoryPoints(gpuSeries, 100);
-    } else if (hint.includes("rede") || hint.includes("net")) {
-      const pingInfo = sys.pingHost ? (sys.pingOk && sys.pingMs != null ? ` · Ping ${sys.pingMs} ms` : ` · ${sys.pingHost} offline`) : "";
-      lbl = `REDE · ${(sys.netAdapterName || "Interface").toUpperCase()}`;
-      main = `↓ ${sys.netRxKbps ?? 0} · ↑ ${sys.netTxKbps ?? 0} KB/s`;
-      sub = `${Math.max(2, netSeries.length)} amostras (GetIfTable2)${pingInfo}`;
-      col = "#f59e0b";
-      pts = normalizeHistoryPoints(netSeries, 64);
-    }
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px;">
-        <span class="tm-stat-lbl" style="color:${col};">${escapeHtml(lbl)}</span>
-        <strong style="font-size:15px; color:#eef2f6; flex-shrink:0;">${escapeHtml(main)}</strong>
-      </div>
-      <span class="tm-stat-sub">${escapeHtml(sub)}</span>
-      <div class="tm-chart-box">${buildLiveSparkSvg(col, pts, true)}</div>
-    `;
-  }
-
-  if (w.type === "gpu") {
-    const pts = normalizeHistoryPoints(gpuSeries, 100);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#84cc16;">DETALHES DA GPU</span>
-        <strong style="font-size:15px; color:#eef2f6;">${sys.gpuPercent ?? 0}%</strong>
-      </div>
-      <div class="tm-stat-sub" style="color:#eef2f6; font-weight:600;">${escapeHtml(sys.gpuName || "Placa de vídeo")}</div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:10px; color:#8a94a3;">
-        <div>VRAM: <strong style="color:#eef2f6;">${sys.gpuVramUsedMb ?? 0}/${sys.gpuVramTotalMb ?? 0} MB</strong></div>
-        <div>Compart.: <strong style="color:#eef2f6;">${sys.gpuSharedMb ?? 0} MB</strong></div>
-      </div>
-      <div class="tm-chart-box" style="min-height:30px;">${buildLiveSparkSvg("#84cc16", pts, true)}</div>
-    `;
-  }
-
-  if (w.type === "gauge") {
-    const hint = `${w.id} ${w.title || ""} ${w.sub || ""} ${w.options?.metric || ""}`.toLowerCase();
-    let label = "CPU";
-    let pct = sys.cpuPercent ?? 0;
-    let color = "#2ee0b6";
-    if (hint.includes("gpu")) { label = "GPU"; pct = sys.gpuPercent ?? 0; color = "#84cc16"; }
-    else if (hint.includes("ram") || hint.includes("mem")) { label = "RAM"; pct = sys.memoryUsedPercent ?? 0; color = "#a78bfa"; }
-    else if (hint.includes("bat")) { label = "BATERIA"; pct = sys.batteryPercent ?? 100; color = "#40d67e"; }
-    return `
-      <span class="tm-stat-lbl" style="color:${color}; text-align:center;">${label}</span>
-      ${buildQuotaRingSvg(pct, color, -1, 62)}
-      <span class="tm-stat-sub" style="text-align:center;">Telemetria Windows</span>
-    `;
-  }
-
-  if (w.type === "meters") {
-    const vramTot = sys.gpuVramTotalMb ?? 0;
-    const vramUsed = sys.gpuVramUsedMb ?? 0;
-    const vramPct = vramTot > 0 ? Math.min(100, Math.round((vramUsed / vramTot) * 100)) : 0;
-    const rows = [
-      {
-        lbl: `RAM ${((sys.memoryUsedMb ?? 0) / 1024).toFixed(1)}/${((sys.memoryTotalMb ?? 0) / 1024).toFixed(0)} GB`,
-        pct: sys.memoryUsedPercent ?? 0,
-        col: "#a78bfa",
-      },
-      ...(vramTot > 0 ? [{ lbl: `VRAM ${vramUsed}/${vramTot} MB`, pct: vramPct, col: "#84cc16" }] : []),
-      ...(sys.disks || []).slice(0, 3).map((disk) => ({
-        lbl: `${disk.mount} ${formatGbTenths(disk.usedGbTenths)}/${formatGbTenths(disk.totalGbTenths)}`,
-        pct: disk.usedPercent,
-        col: disk.usedPercent >= 88 ? "#e84a58" : "#2ee0b6",
-      })),
-    ];
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <span class="tm-stat-lbl" style="color:#a78bfa;">MEMÓRIA &amp; DISCOS</span>
-        <span style="font-size:10px; color:#8a94a3;">Uptime: ${escapeHtml(formatUptimeShort(sys.uptimeSeconds ?? 0))}</span>
-      </div>
-      <div class="tm-meter-list">
-        ${rows.map((r) => `
-          <div style="display:grid; gap:2px;">
-            <div style="display:flex; justify-content:space-between; font-size:10px;">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(r.lbl)}</span>
-              <strong style="color:${r.col}; flex-shrink:0;">${r.pct}%</strong>
-            </div>
-            <div class="tm-meter-track"><div class="tm-meter-fill" style="width:${r.pct}%; background:${r.col};"></div></div>
-          </div>
-        `).join("")}
-      </div>
-    `;
-  }
-
-/** Valida ícone PNG sanitizado (`data:image/png;base64,...`) com teto de segurança antes de montar `<img>`. */
-function sanitizeMobileProcIconDataUrl(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 6_144) return null;
-  const prefix = "data:image/png;base64,";
-  if (!trimmed.startsWith(prefix)) return null;
-  const b64 = trimmed.slice(prefix.length);
-  return b64 && /^[A-Za-z0-9+/=]+$/.test(b64) ? trimmed : null;
-}
-
-/** Gera miniatura real PNG do executável ou monograma colorido determinístico como fallback limpo. */
-function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null): string {
-  const safeUrl = sanitizeMobileProcIconDataUrl(iconDataUrl);
-  if (safeUrl) {
-    return `<span class="tm-proc-ico"><img src="${escapeHtml(safeUrl)}" alt="" width="20" height="20" decoding="async" /></span>`;
-  }
-  const tones = ["#2ee0b6", "#58a6ff", "#a78bfa", "#f59e0b", "#ec4899", "#84cc16", "#38bdf8", "#fb7185"];
-  let hash = 0;
-  // Soma códigos ASCII do nome para atribuir cor fixa estável ao monograma fallback.
-  for (let i = 0; i < name.length; i += 1) {
-    hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
-  }
-  const tone = tones[Math.abs(hash) % tones.length];
-  const initial = (name.trim().charAt(0) || "P").toUpperCase();
-  return `<span class="tm-proc-ico is-mono" style="background:${hexToRgba(tone, 0.16)}; border-color:${hexToRgba(tone, 0.42)}; color:${tone};">${escapeHtml(initial)}</span>`;
-}
-
-  if (w.type === "processes" || w.type === "topprocs") {
-    const hasField = Array.isArray(sys.topProcesses);
-    const procs = [...(sys.topProcesses || [])].sort((a, b) =>
-      extras.procSort === "cpu"
-        ? b.cpuPercentTenths - a.cpuPercentTenths || b.memoryMb - a.memoryMb
-        : b.memoryMb - a.memoryMb || b.cpuPercentTenths - a.cpuPercentTenths,
-    );
-    const isFull = w.type === "processes" || (w.w >= 8 && w.h >= 4);
-    const limit = isFull ? 24 : 5;
-    const shown = procs.slice(0, limit);
-    const maxVal = Math.max(
-      1,
-      ...shown.map((p) => (extras.procSort === "cpu" ? p.cpuPercentTenths : p.memoryMb)),
-    );
-    const ramTotGb = sys.memoryTotalMb ? Math.round(sys.memoryTotalMb / 1024) : 0;
-    const ramUsedGb = sys.memoryUsedMb ? (sys.memoryUsedMb / 1024).toFixed(1) : "0.0";
-    const summaryTxt = extras.procSort === "cpu"
-      ? `CPU ${sys.cpuPercent ?? 0}%`
-      : (ramTotGb > 0 ? `RAM ${sys.memoryUsedPercent ?? 0}% (${ramUsedGb}/${ramTotGb} GB)` : `RAM ${sys.memoryUsedPercent ?? 0}%`);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-shrink:0;">
-        <span class="tm-stat-lbl" style="color:#58a6ff;">PROCESSOS (${procs.length})</span>
-        <span style="flex:1; min-width:0; font-size:10px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(summaryTxt)}</span>
-        <div style="display:inline-flex; gap:5px;">
-          <button type="button" class="tm-chip" data-tm-procsort="ram" aria-pressed="${extras.procSort === "ram"}">RAM</button>
-          <button type="button" class="tm-chip" data-tm-procsort="cpu" aria-pressed="${extras.procSort === "cpu"}">CPU</button>
-        </div>
-      </div>
-      <div class="tm-proc-grid ${isFull ? "is-full" : ""}">
-        ${shown.map((p) => {
-          const val = extras.procSort === "cpu" ? p.cpuPercentTenths : p.memoryMb;
-          const relPct = Math.max(2, Math.min(100, Math.round((val / maxVal) * 100)));
-          return `
-          <div class="tm-proc-row">
-            ${renderMobileProcessIconBadge(p.name, p.iconDataUrl)}
-            <span class="tm-proc-name"><strong>${escapeHtml(p.name)}</strong>${p.instanceCount > 1 ? ` <small>×${p.instanceCount}</small>` : ""}</span>
-            <span class="tm-proc-mem ${extras.procSort === "ram" ? "is-primary" : ""}">${p.memoryMb} MB</span>
-            <span class="tm-proc-cpu ${extras.procSort === "cpu" ? "is-primary" : ""}">${(p.cpuPercentTenths / 10).toFixed(1)}%</span>
-            <span class="tm-proc-bar" aria-hidden="true"><i style="width:${relPct}%; background:${extras.procSort === "cpu" ? "#2ee0b6" : "#a78bfa"};"></i></span>
-          </div>
-        `;
-        }).join("") || `<span class="tm-stat-sub">${hasField ? "Aguardando Toolhelp Windows no PC..." : "Reinicie o Tokibi Desktop (tauri:dev) para liberar topProcesses."}</span>`}
-      </div>
-      ${w.type === "processes" ? `<span style="font-size:9.5px; color:#8a94a3; flex-shrink:0;">Leitura nativa Onda 2 · Encerrar processo permanece bloqueado até Opt-in Onda 3.</span>` : ""}
-    `;
-  }
-
   if (w.type === "quotas" || w.type === "codexbar") {
     return renderAiQuotasWidgetHtml({
       quotas: sig.aiQuotas,
@@ -1380,36 +1091,7 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
     });
   }
 
-  if (w.type === "shortcuts") {
-    const fullDeck = w.w >= 8 && w.h >= 4;
-    const keys = (state.shortcuts || []).slice(0, fullDeck ? 12 : 8);
-    return `
-      <div class="tm-shortcut-grid" style="${fullDeck ? "" : "grid-template-rows:repeat(2, minmax(0, 1fr)); gap:6px;"}">
-        ${keys.map((sk) => `
-          <button type="button" class="tm-key-btn" data-tm-shortcut="${escapeHtml(sk.id)}" style="background:${hexToRgba(sk.color, sk.active ? 0.24 : 0.1)}; border-color:${hexToRgba(sk.color, sk.active ? 0.8 : 0.38)};">
-            <span style="line-height:0;">${renderShortcutIconSvg(sk.icon, fullDeck ? 18 : 14)}</span>
-            <span style="font-size:${fullDeck ? "11.5px" : "9.5px"}; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(sk.label)}</span>
-          </button>
-        `).join("") || `<div class="tm-card" style="grid-column:1 / -1;"><span class="tm-stat-sub">Nenhum atalho configurado no Desktop.</span></div>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-meter" || w.type === "spectrum") {
-    const bars = sys.audioPeakHistory && sys.audioPeakHistory.length ? sys.audioPeakHistory : extras.audioHist;
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#40d67e;">MEDIDOR WASAPI (L/R)</span>
-        <span style="font-size:10px; color:#8a94a3;">L ${sys.audioLeftPeakPercent ?? 0}% · R ${sys.audioRightPeakPercent ?? 0}%</span>
-      </div>
-      <div style="display:flex; align-items:flex-end; gap:4px; height:44px; padding:4px 0;">
-        ${bars.map((v) => `<span style="flex:1; height:${Math.max(8, v)}%; border-radius:3px 3px 0 0; background:${v > 82 ? "#f06c4e" : "#2ee0b6"}; transition:height 0.2s ease;"></span>`).join("")}
-      </div>
-      <span class="tm-stat-sub">${escapeHtml(sys.audioOutputName || "Saída padrão Windows")}</span>
-    `;
-  }
-
-  if (w.type === "volume" || w.type === "device-volume") {
+  if (w.type === "volume") {
     const vol = sys.audioMasterVolume ?? 0;
     const muted = Boolean(sys.audioMasterMuted);
     return `
@@ -1423,116 +1105,6 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
         <button type="button" class="tm-chip" data-tm-audio-mute="${muted ? "unmute" : "mute"}">${muted ? "Ativar" : "Mudo"}</button>
         <input type="range" class="tm-vol-range" data-tm-volrange="1" min="0" max="100" value="${vol}" aria-label="Volume mestre Windows" />
       </div>
-    `;
-  }
-
-  if (w.type === "microphone") {
-    const micAv = Boolean(sys.micAvailable ?? true);
-    const micVol = sys.micVolumePercent ?? 100;
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:${sys.micInUse ? "#f06c4e" : "#58a6ff"};">MICROFONE</span>
-        <span style="font-size:10px; font-weight:700; color:${sys.micInUse ? "#f06c4e" : "#8a94a3"};">${sys.micInUse ? "● EM USO" : (sys.micMuted ? "MUDO" : "LIVRE")}</span>
-      </div>
-      <span class="tm-stat-sub">${escapeHtml(sys.audioInputName || "Entrada padrão")}</span>
-      <div class="tm-meter-track"><div class="tm-meter-fill" style="width:${sys.micPeakPercent ?? 0}%; background:#f06c4e;"></div></div>
-      <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
-        <button type="button" class="tm-chip" data-tm-mic-mute="${sys.micMuted ? "unmute" : "mute"}" ${micAv ? "" : "disabled"}>${sys.micMuted ? "Abrir Mic" : "Silenciar"}</button>
-        <input type="range" class="tm-vol-range" data-tm-micvol="1" min="0" max="100" value="${micVol}" ${micAv ? "" : "disabled"} aria-label="Ganho do microfone" />
-      </div>
-    `;
-  }
-
-  if (w.type === "panic-mute") {
-    const bothMuted = Boolean(sys.audioMasterMuted) && (!sys.micAvailable || Boolean(sys.micMuted));
-    return `
-      <span class="tm-stat-lbl" style="color:#e84a58;">SILÊNCIO DE EMERGÊNCIA</span>
-      <button type="button" class="tm-btn ${bothMuted ? "is-mint" : ""}" style="margin:4px 0; ${bothMuted ? "" : "border-color:rgba(232,74,88,0.65); color:#fecdd3;"}" data-tm-panic-mute="${bothMuted ? "unmute" : "mute"}">
-        ${bothMuted ? "Restaurar Saída + Mic" : "Silenciar Saída + Mic"}
-      </button>
-      <span class="tm-stat-sub">Controlado diretamente via WASAPI</span>
-    `;
-  }
-
-  if (w.type === "audio-mixer" || w.type === "app-volume") {
-    const sessions = sys.appSessions || [];
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#58a6ff;">MIXER DE APLICATIVOS</span>
-        <span style="font-size:10px; color:#8a94a3;">${sessions.length} sessões</span>
-      </div>
-      <div class="tm-scroll-list">
-        ${sessions.slice(0, 6).map((s) => `
-          <div style="display:grid; grid-template-columns:minmax(0,1fr) 74px 44px; gap:6px; align-items:center; font-size:10.5px;">
-            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.active ? "🔊 " : ""}${escapeHtml(s.appName)}</span>
-            <input type="range" class="tm-vol-range" data-tm-app-vol="${escapeHtml(s.sessionKey)}" min="0" max="100" value="${s.volumePercent}" aria-label="Volume de ${escapeHtml(s.appName)}" />
-            <button type="button" class="tm-chip" data-tm-app-mute="${escapeHtml(s.sessionKey)}" data-tm-muted="${s.muted ? "0" : "1"}">${s.muted ? "Mudo" : `${s.volumePercent}%`}</button>
-          </div>
-        `).join("") || `<span class="tm-stat-sub">Nenhuma sessão de áudio ativa no Windows.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-outputs" || w.type === "audio-inputs") {
-    const isOut = w.type === "audio-outputs";
-    const list = (isOut ? sys.outputs : sys.inputs) || [];
-    return `
-      <span class="tm-stat-lbl" style="color:#2ee0b6;">${isOut ? "SAÍDAS DE ÁUDIO" : "ENTRADAS DE ÁUDIO"} (${list.length})</span>
-      <div class="tm-scroll-list">
-        ${list.slice(0, 6).map((ep) => `
-          <div style="display:grid; grid-template-columns:minmax(0,1fr) 70px 44px; gap:6px; align-items:center; font-size:10.5px;">
-            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${ep.isDefault ? "★ " : ""}${escapeHtml(ep.name)}</span>
-            <input type="range" class="tm-vol-range" data-tm-dev-vol="${escapeHtml(ep.id)}" min="0" max="100" value="${ep.volumePercent}" aria-label="Volume ${escapeHtml(ep.name)}" />
-            <button type="button" class="tm-chip" data-tm-dev-mute="${escapeHtml(ep.id)}" data-tm-muted="${ep.muted ? "0" : "1"}">${ep.muted ? "Mudo" : `${ep.volumePercent}%`}</button>
-          </div>
-        `).join("") || `<span class="tm-stat-sub">Nenhum dispositivo detectado via WASAPI.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "brightness") {
-    const disps = sys.displays || [];
-    return `
-      <span class="tm-stat-lbl" style="color:#f4a83e;">BRILHO DAS TELAS (${disps.length})</span>
-      <div class="tm-scroll-list">
-        ${disps.slice(0, 4).map((dp) => `
-          <div style="display:grid; gap:3px;">
-            <div style="display:flex; justify-content:space-between; font-size:10.5px;">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(dp.name)}</span>
-              <span style="color:#f4a83e;">${dp.supportsControl ? `${dp.brightnessPercent}% (${escapeHtml(dp.backend)})` : "Leitura"}</span>
-            </div>
-            <input type="range" class="tm-vol-range" data-tm-brightness="${escapeHtml(dp.monitorId)}" min="0" max="100" value="${dp.brightnessPercent}" ${dp.supportsControl ? "" : "disabled"} aria-label="Brilho ${escapeHtml(dp.name)}" />
-          </div>
-        `).join("") || `<span class="tm-stat-sub">Aguardando monitores DDC/CI ou WMI.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "power-plans") {
-    const plans = sys.powerPlans || [];
-    return `
-      <span class="tm-stat-lbl" style="color:#f4a83e;">PLANOS DE ENERGIA (${plans.length})</span>
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
-        ${plans.slice(0, 4).map((pl) => `
-          <button type="button" class="tm-deck-btn" data-tm-power-plan="${escapeHtml(pl.guid)}" aria-pressed="${pl.active}">
-            ${pl.active ? "● " : ""}${escapeHtml(pl.name)}
-          </button>
-        `).join("") || `<span class="tm-stat-sub">Aguardando esquemas powrprof.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "batteries" || w.type === "chargecare" || w.type === "battery") {
-    const showPhone = Boolean(phoneBat && phoneBat.present);
-    const pct = showPhone ? phoneBat!.percent : (sys.batteryPercent ?? 100);
-    const lbl = showPhone ? "BATERIA CELULAR (APK)" : "ENERGIA &amp; BATERIA";
-    const status = showPhone
-      ? (phoneBat!.charging ? "Carregando USB / AC" : "Em bateria")
-      : (sys.batteryPresent ? (sys.batteryCharging ? "Carregando" : "Em bateria") : "Desktop na tomada (AC)");
-    return `
-      <span class="tm-stat-lbl" style="color:#40d67e;">${lbl}</span>
-      <div class="tm-stat-val">${pct}<small>%</small></div>
-      <span class="tm-stat-sub">${escapeHtml(status)}</span>
     `;
   }
 
@@ -1568,13 +1140,12 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
     return renderGithubSummaryWidgetHtml(sig.githubSummary);
   }
 
-  if (w.type === "rules" || w.type === "onair") {
+  if (w.type === "onair") {
     const onAir = Boolean(sys.micInUse);
-    const liveRules = (state.activeRuleIds || []).length;
     return `
-      <span class="tm-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">${w.type === "onair" ? "NO AR (MICROFONE)" : "REGRAS AO VIVO"}</span>
-      <div class="tm-stat-val">${w.type === "onair" ? (onAir ? "ON AIR" : "LIVRE") : `${liveRules}`}</div>
-      <span class="tm-stat-sub">${w.type === "onair" ? escapeHtml(sys.audioInputName || "Microfone PC") : "Regras avaliadas no Core Rust"}</span>
+      <span class="tm-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">NO AR (MICROFONE)</span>
+      <div class="tm-stat-val">${onAir ? "ON AIR" : "LIVRE"}</div>
+      <span class="tm-stat-sub">${escapeHtml(sys.audioInputName || "Microfone PC")}</span>
     `;
   }
 
@@ -1597,103 +1168,6 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
     `;
   }
 
-  if (w.type === "lyrics") {
-    const lines = sig.lyricsLines || [];
-    const curPosSec = resolveMobileMediaPosSec(sig.musicTitle || "", sig.musicPosSec, sig.musicDurSec, Boolean(sig.musicPlaying));
-    const curMs = curPosSec * 1000;
-    let activeIdx = -1;
-    // Localiza o verso LRC ativo de acordo com a posição atual interpolada da faixa SMTC.
-    for (let i = 0; i < lines.length; i += 1) {
-      const t = lines[i].timeMs;
-      if (typeof t === "number" && t <= curMs) activeIdx = i;
-    }
-    const startIdx = Math.max(0, activeIdx >= 0 ? activeIdx - 1 : 0);
-    const windowLines = lines.slice(startIdx, startIdx + 6);
-    const statusMap: Record<string, string> = {
-      idle: "Toque uma música no PC para carregar a letra",
-      searching: "Buscando letra sincronizada (lrclib)...",
-      instrumental: "Faixa instrumental detectada",
-      unavailable: "Letra indisponível para esta faixa",
-    };
-    const emptyMsg = statusMap[sig.lyricsStatus || "idle"] || "Sem letra ativa";
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <span class="tm-stat-lbl" style="color:#b280ff;">LETRAS SINCRONIZADAS</span>
-        <span style="font-size:10px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sig.musicTitle || "Mídia PC")}</span>
-      </div>
-      <div class="tm-lyrics-box">
-        ${windowLines.length
-          ? windowLines.map((ln, idx) => `<div class="tm-lyric-line ${(startIdx + idx) === activeIdx ? "is-active" : ""}">${escapeHtml(ln.text)}</div>`).join("")
-          : `<span class="tm-stat-sub" style="margin-top:4px;">${escapeHtml(emptyMsg)}</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "button") {
-    const optId = typeof w.options?.id === "string" ? w.options.id : "";
-    const sk = (state.shortcuts || []).find((s) => s.id === optId) || (state.shortcuts || [])[0];
-    if (!sk) {
-      return `<span class="tm-stat-sub">Configure um atalho no Desktop para Botão grande</span>`;
-    }
-    const showLabel = String(w.options?.showLabel ?? "") !== "false";
-    return `
-      <button type="button" data-tm-shortcut="${escapeHtml(sk.id)}" style="width:100%; height:100%; border-radius:12px; border:1.5px solid ${hexToRgba(sk.color, sk.active ? 0.88 : 0.45)}; background:${hexToRgba(sk.color, sk.active ? 0.25 : 0.12)}; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; color:#eef2f6; cursor:pointer; font:inherit;">
-        <span style="line-height:0; color:${escapeHtml(sk.color)};">${renderShortcutIconSvg(sk.icon, 26)}</span>
-        ${showLabel ? `<strong style="font-size:12.5px;">${escapeHtml(sk.label)}</strong>` : ""}
-      </button>
-    `;
-  }
-
-  if (w.type === "app-dock" || w.type === "hotkeys" || w.type === "macro-pad" || w.type === "project-launcher") {
-    const rawIds = w.options?.ids as unknown;
-    const optIds = Array.isArray(rawIds)
-      ? rawIds.map((x) => String(x))
-      : String(rawIds || "").split(",").map((s) => s.trim()).filter(Boolean);
-    const allSc = state.shortcuts || [];
-    const byKind = allSc.filter((sk) => {
-      if (optIds.length) return optIds.includes(sk.id);
-      if (w.type === "app-dock") return sk.action === "program" || sk.action === "url" || !sk.action;
-      if (w.type === "hotkeys" || w.type === "macro-pad") return sk.action === "macro" || sk.action === "command";
-      const hay = `${sk.id} ${sk.label}`.toLowerCase();
-      return hay.includes("code") || hay.includes("git") || hay.includes("wt") || hay.includes("proj") || sk.action === "program";
-    });
-    const keys = (byKind.length ? byKind : allSc).slice(0, w.w >= 6 ? 8 : 4);
-    const titleMap: Record<string, [string, string]> = {
-      "app-dock": ["DOCK DE APLICATIVOS", "#2ee0b6"],
-      hotkeys: ["ATALHOS DE TECLADO", "#58a6ff"],
-      "macro-pad": ["PAD DE MACROS", "#b280ff"],
-      "project-launcher": ["LANÇADOR DE PROJETOS", "#f4a83e"],
-    };
-    const [lbl, col] = titleMap[w.type] || ["ATALHOS", "#58a6ff"];
-    return renderMobileShortcutDeckHtml(lbl, col, keys, w.w >= 6 ? 4 : 2);
-  }
-
-  if (w.type === "app-console") {
-    const fgApp = sig.foregroundApp || "desktop";
-    const fgTitle = sig.foregroundTitle || "Janela em foco no Windows";
-    const actions: Array<[string, string]> = [
-      ["palette", "Paleta"],
-      ["save", "Salvar"],
-      ["find", "Buscar"],
-      ["term", "Terminal"],
-      ["prev_tab", "Aba ◀"],
-      ["next_tab", "Aba ▶"],
-      ["zoom_out", "Zoom -"],
-      ["zoom_in", "Zoom +"],
-    ];
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <span class="tm-stat-lbl" style="color:#58a6ff;">CONSOLE · ${escapeHtml(fgApp.toUpperCase())}</span>
-        <span style="font-size:9.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;">${escapeHtml(fgTitle)}</span>
-      </div>
-      <div class="tm-deck-grid cols-4">
-        ${actions.slice(0, w.w >= 6 ? 8 : 4).map(([actId, lbl]) => `
-          <button type="button" class="tm-deck-btn" data-tm-deck="app_console_key:${actId}">${escapeHtml(lbl)}</button>
-        `).join("")}
-      </div>
-    `;
-  }
-
   if (w.type === "quotaring") {
     return renderAiQuotaRingCardHtml({
       quotas: sig.aiQuotas,
@@ -1701,271 +1175,6 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
       options: w.options,
       nowEpoch: Math.floor(Date.now() / 1000),
     });
-  }
-
-  if (w.type === "audio-balance") {
-    const lPct = sys.leftBalancePercent ?? 100;
-    const rPct = sys.rightBalancePercent ?? 100;
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#2ee0b6;">BALANÇO L / R</span>
-        <button type="button" class="tm-chip" data-tm-balance-center="1">100 / 100</button>
-      </div>
-      <div style="display:grid; gap:6px; font-size:10.5px;">
-        <div style="display:grid; grid-template-columns:20px 1fr 34px; gap:6px; align-items:center;">
-          <strong>L</strong>
-          <input type="range" class="tm-vol-range" data-tm-balance="left" min="0" max="100" value="${lPct}" aria-label="Canal esquerdo" />
-          <span style="text-align:right; color:#8a94a3;">${lPct}%</span>
-        </div>
-        <div style="display:grid; grid-template-columns:20px 1fr 34px; gap:6px; align-items:center;">
-          <strong>R</strong>
-          <input type="range" class="tm-vol-range" data-tm-balance="right" min="0" max="100" value="${rPct}" aria-label="Canal direito" />
-          <span style="text-align:right; color:#8a94a3;">${rPct}%</span>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "push-to-talk") {
-    const active = Boolean(sys.pushToTalkActive);
-    const micAv = Boolean(sys.micAvailable ?? true);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:${active ? "#f06c4e" : "#58a6ff"};">APERTAR PARA FALAR</span>
-        <span style="font-size:10px; color:#8a94a3;">${active ? "TRANSMITINDO" : (sys.micMuted ? "MIC MUDO" : "SOLTO")}</span>
-      </div>
-      <button type="button" class="tm-ptt-btn ${active ? "is-live" : ""}" data-tm-ptt="1" ${micAv ? "" : "disabled"}>
-        ${active ? "● Falando (solte para mutar)" : "Segure para falar (PTT)"}
-      </button>
-      <div class="tm-meter-track"><div class="tm-meter-fill" style="width:${sys.micPeakPercent ?? 0}%; background:#f06c4e;"></div></div>
-    `;
-  }
-
-  if (w.type === "audio-profiles") {
-    const activeProf = sys.activeProfileId || "balanced";
-    const profiles: Array<[string, string]> = [
-      ["balanced", "Equilibrado"],
-      ["call_focus", "Chamadas"],
-      ["music_hi", "Música"],
-      ["silent_night", "Noturno"],
-    ];
-    return `
-      <span class="tm-stat-lbl" style="color:#58a6ff;">PERFIS DE ÁUDIO (WASAPI)</span>
-      <div class="tm-deck-grid">
-        ${profiles.map(([pid, lbl]) => `
-          <button type="button" class="tm-deck-btn" data-tm-audio-profile="${pid}" aria-pressed="${activeProf === pid}">${escapeHtml(lbl)}</button>
-        `).join("")}
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-ducking") {
-    const enabled = Boolean(sys.duckingEnabled);
-    const level = sys.duckingLevelPercent ?? 35;
-    const duckNow = Boolean(sys.duckingActive);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#f4a83e;">DUCKING AUTOMÁTICO</span>
-        <button type="button" class="tm-chip" data-tm-duck-toggle="${enabled ? "0" : "1"}" aria-pressed="${enabled}">
-          ${enabled ? (duckNow ? "Atenuando" : "Ativo") : "Desligado"}
-        </button>
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 38px; gap:6px; align-items:center; margin:4px 0;">
-        <input type="range" class="tm-vol-range" data-tm-duck-level="1" min="15" max="85" value="${level}" aria-label="Nível de ducking" />
-        <span style="font-size:10.5px; text-align:right; color:#eef2f6;">${level}%</span>
-      </div>
-      <span class="tm-stat-sub">Reduz apps em segundo plano durante voz</span>
-    `;
-  }
-
-  if (w.type === "audio-routing") {
-    const mode = sys.appRoutingMode || "normal";
-    const targetKey = sys.appRoutingTargetKey || "";
-    const sessions = (sys.appSessions || []).slice(0, 5);
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#2ee0b6;">ROTEAMENTO WASAPI</span>
-        <button type="button" class="tm-chip" data-tm-route-mode="normal" aria-pressed="${mode === "normal"}">Normal</button>
-      </div>
-      <div class="tm-scroll-list">
-        ${sessions.map((s) => {
-          const isSolo = mode === "solo" && targetKey === s.sessionKey;
-          const isDuck = mode === "duck_others" && targetKey === s.sessionKey;
-          return `
-            <div class="tm-task-row">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(s.appName)}</span>
-              <div style="display:inline-flex; gap:4px;">
-                <button type="button" class="tm-chip" data-tm-route-app="${escapeHtml(s.sessionKey)}" data-tm-route="solo" aria-pressed="${isSolo}">Solo</button>
-                <button type="button" class="tm-chip" data-tm-route-app="${escapeHtml(s.sessionKey)}" data-tm-route="duck_others" aria-pressed="${isDuck}">Foco</button>
-              </div>
-            </div>
-          `;
-        }).join("") || `<span class="tm-stat-sub">Nenhuma sessão de áudio aberta no PC.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "media-sources") {
-    const sources = sig.mediaSessions || [];
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#58a6ff;">FONTES DE MÍDIA (${sources.length})</span>
-        <button type="button" class="tm-chip" data-tm-deck="media_mode:source_next">Alternar</button>
-      </div>
-      <div class="tm-scroll-list">
-        ${sources.slice(0, 5).map((src) => `
-          <button type="button" class="tm-deck-btn" style="justify-content:space-between;" data-tm-deck="media_select_source:${escapeHtml(src.id)}" aria-pressed="${src.active}">
-            <span>${src.playing ? "▶ " : ""}${escapeHtml(src.label)}</span>
-            <span style="color:#8a94a3;">${src.active ? "Ativo" : "Selecionar"}</span>
-          </button>
-        `).join("") || `<span class="tm-stat-sub">Nenhum player SMTC aberto no momento.</span>`}
-      </div>
-    `;
-  }
-
-  if (w.type === "media-remote") {
-    return `
-      <div style="min-width:0;">
-        <span class="tm-stat-lbl" style="color:#2ee0b6;">CONTROLE SMTC</span>
-        <div style="font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sig.musicTitle || "Nada tocando")}</div>
-        <div style="font-size:10px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sig.musicArtist || sig.musicProvider || "Windows")}</div>
-      </div>
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:4px;">
-        <button type="button" class="tm-deck-btn" data-tm-mediactrl="prev">⏮</button>
-        <button type="button" class="tm-deck-btn" style="flex:1;" data-tm-mediactrl="playpause">${sig.musicPlaying ? "⏸ Pausar" : "▶ Tocar"}</button>
-        <button type="button" class="tm-deck-btn" data-tm-mediactrl="pause">⏹</button>
-        <button type="button" class="tm-deck-btn" data-tm-mediactrl="next">⏭</button>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-seek") {
-    const dur = Math.max(0, Math.floor(sig.musicDurSec ?? 0));
-    const pos = resolveMobileMediaPosSec(sig.musicTitle || "", sig.musicPosSec, dur, Boolean(sig.musicPlaying));
-    const pct = dur > 0 ? Math.min(100, Math.round((pos / dur) * 100)) : 0;
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#58a6ff;">POSIÇÃO DA FAIXA</span>
-        <span style="font-size:10px; color:#8a94a3;">${formatMobileMediaClock(pos)} / ${formatMobileMediaClock(dur)}</span>
-      </div>
-      <div class="tm-bar" data-tm-mediascrub="1" title="Toque para buscar posição">
-        <div class="tm-bar-track"><div class="tm-bar-fill" style="width:${pct}%; background:#58a6ff;"><span class="tm-bar-thumb"></span></div></div>
-      </div>
-      <div class="tm-deck-grid">
-        <button type="button" class="tm-deck-btn" data-tm-seekrel="-15" ${sig.musicCanSeek ? "" : "disabled"}>↺ -15s</button>
-        <button type="button" class="tm-deck-btn" data-tm-seekrel="15" ${sig.musicCanSeek ? "" : "disabled"}>+15s ↻</button>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-modes") {
-    const shuf = sig.musicShuffle === true;
-    const rep = sig.musicRepeat || "none";
-    const repLbl = rep === "track" ? "Repetir: 1" : (rep === "list" ? "Repetir: Tudo" : "Repetir: Off");
-    return `
-      <span class="tm-stat-lbl" style="color:#b280ff;">MODOS SMTC</span>
-      <div class="tm-deck-grid cols-3">
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_mode:shuffle_toggle" aria-pressed="${shuf}">${shuf ? "🔀 Ativo" : "🔀 Ordem"}</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_mode:repeat_cycle" aria-pressed="${rep !== "none"}">🔁 ${escapeHtml(repLbl)}</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_mode:source_next">🎧 Player</button>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-sleep") {
-    const rem = sig.musicSleepRemainingSec;
-    const active = typeof rem === "number" && rem > 0;
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#b280ff;">SLEEP TIMER</span>
-        <strong style="font-size:13px;">${active ? formatMobileMediaClock(rem!) : "Inativo"}</strong>
-      </div>
-      <div class="tm-deck-grid cols-4">
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_sleep_timer:15">15m</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_sleep_timer:30">30m</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_sleep_timer:60">60m</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="media_sleep_timer:0" ${active ? "" : "disabled"}>Parar</button>
-      </div>
-      <span class="tm-stat-sub">Atenua volume gradualmente nos últimos 30 s e pausa SMTC</span>
-    `;
-  }
-
-  if (w.type === "desktops") {
-    return renderMobileDeckActionHtml("ÁREAS DE TRABALHO", "#58a6ff", [
-      ["desktop_action:prev", "◀ Anterior"],
-      ["desktop_action:next", "Próxima ▶"],
-      ["desktop_action:new", "+ Nova área"],
-      ["desktop_action:taskview", "Visão geral"],
-    ], 2);
-  }
-
-  if (w.type === "window-layouts") {
-    return renderMobileDeckActionHtml("LAYOUT DE JANELA", "#2ee0b6", [
-      ["window_layout:left", "◧ Esq. 50%"],
-      ["window_layout:right", "◨ Dir. 50%"],
-      ["window_layout:max", "⬜ Maximizar"],
-      ["window_layout:center", "▣ Centro"],
-      ["window_layout:top_left", "◰ Sup. Esq."],
-      ["window_layout:top_right", "◳ Sup. Dir."],
-    ], 3);
-  }
-
-  if (w.type === "presentation") {
-    return renderMobileDeckActionHtml("APRESENTAÇÃO", "#f4a83e", [
-      ["presentation:prev", "◀ Slide Ant."],
-      ["presentation:next", "Próximo ▶"],
-      ["presentation:start", "Iniciar F5"],
-      ["presentation:blank", "Tela Escura"],
-      ["presentation:end", "Sair ESC"],
-    ], 2);
-  }
-
-  if (w.type === "soundboard") {
-    return renderMobileDeckActionHtml("MESA DE EFEITOS (PCM)", "#b280ff", [
-      ["sound_cue:chime", "🔔 Sino"],
-      ["sound_cue:bell", "🔊 Chamada"],
-      ["sound_cue:success", "✨ Vitória"],
-      ["sound_cue:alert", "⚠ Alerta"],
-      ["sound_cue:fanfare", "🎺 Fanfarra"],
-      ["sound_cue:click", "◉ Clique"],
-    ], 3);
-  }
-
-  if (w.type === "display-profiles") {
-    const modes = sys.displayProfiles || [];
-    return `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tm-stat-lbl" style="color:#f4a83e;">PERFIS DE TELA</span>
-        <span style="font-size:9.5px; color:#8a94a3;">${modes[0] ? `${modes[0].width}×${modes[0].height} @ ${modes[0].refreshHz}Hz` : "Monitor ativo"}</span>
-      </div>
-      <div class="tm-deck-grid cols-4">
-        <button type="button" class="tm-deck-btn" data-tm-deck="display_scene:night">🌙 25%</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="display_scene:reading">📖 50%</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="display_scene:work">💼 80%</button>
-        <button type="button" class="tm-deck-btn" data-tm-deck="display_scene:bright">☀ 100%</button>
-      </div>
-    `;
-  }
-
-  if (w.type === "task-runner" || w.type === "dev-servers") {
-    const isSrv = w.type === "dev-servers";
-    const items = (sys.devTasks || []).filter((t) => (isSrv ? t.kind === "server" : t.kind === "task"));
-    return `
-      <span class="tm-stat-lbl" style="color:${isSrv ? "#40d67e" : "#58a6ff"};">${isSrv ? "SERVIDORES & PORTAS" : "BUILD & TESTES"}</span>
-      <div class="tm-scroll-list">
-        ${items.slice(0, 5).map((t) => `
-          <div class="tm-task-row">
-            <div style="min-width:0;">
-              <div style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t.running ? "● " : ""}${escapeHtml(t.label)}</div>
-              <div style="font-size:9.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.lastSummary)}</div>
-            </div>
-            <button type="button" class="tm-chip" data-tm-deck="dev_task_action:${escapeHtml(t.id)}:${isSrv ? (t.running ? "stop" : "start") : "run"}" aria-pressed="${t.running}">
-              ${isSrv ? (t.running ? "Parar" : "Ativar") : (t.running ? "Rodando" : "Executar")}
-            </button>
-          </div>
-        `).join("") || `<span class="tm-stat-sub">Aguardando catálogo seguro do backend Rust.</span>`}
-      </div>
-    `;
   }
 
   if (w.type === "calendar") {
@@ -2033,58 +1242,6 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
       </div>
     `;
   };
-
-  if (w.type === "steam-playing") {
-    const rt = sig.steamRuntime;
-    const game = rt?.activeGame ?? null;
-    if (game) {
-      const hasCover = typeof game.coverDataUrl === "string" && game.coverDataUrl.startsWith("data:image/");
-      const hrs = game.playtimeMinutes > 0 ? `${(game.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local";
-      const matchItem = (rt?.recentGames || []).find((g) => g.appId === game.appId);
-      const diskLbl = matchItem && matchItem.sizeOnDiskMb > 0
-        ? `${(matchItem.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB`
-        : `${rt?.installedCount || 0} jogos`;
-      return `
-        <div style="position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; height:100%; border-radius:10px;">
-          ${hasCover ? `<img src="${escapeHtml(game.coverDataUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.24; filter:blur(12px) saturate(1.25) scale(1.16); pointer-events:none;" />` : ""}
-          <div style="position:relative; display:flex; justify-content:space-between; align-items:center; gap:6px;">
-            <span class="tm-stat-lbl" style="color:#3ecf8e;">● STEAM · ${escapeHtml((game.stateLabel || "JOGANDO").toUpperCase())}</span>
-            <span class="tm-chip" style="border-color:rgba(62,207,142,0.5); background:rgba(16,46,36,0.82); color:#d1fae5; font-weight:700;">⏱ ${escapeHtml(formatMobileMediaClock(game.sessionSec || 0))}</span>
-          </div>
-          <div style="position:relative; flex:1; display:flex; align-items:center; gap:11px; min-width:0;">
-            ${renderMobileSteamThumb(game.coverDataUrl, 92, 54, "rgba(62,207,142,0.56)")}
-            <div style="min-width:0; display:grid; gap:3px; flex:1;">
-              <strong style="font-size:16px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(game.title)}</strong>
-              <span class="tm-stat-sub" style="color:#cbd5e1;">🏆 ${escapeHtml(hrs)} · 💾 ${escapeHtml(diskLbl)}</span>
-            </div>
-          </div>
-          <div style="position:relative;">${renderMobileSteamHudHtml()}</div>
-        </div>
-      `;
-    }
-    const last = rt?.recentGames?.[0];
-    if (last) {
-      const hrs = last.playtimeMinutes > 0 ? `${(last.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="tm-stat-lbl" style="color:#60a5fa;">STEAM · ÚLTIMO JOGO</span>
-          <span style="font-size:10px; color:#8a94a3;">${rt?.installedCount || 0} jogos</span>
-        </div>
-        <div style="flex:1; display:flex; align-items:center; gap:9px; min-width:0;">
-          ${renderMobileSteamThumb(last.coverDataUrl, 58, 34, "rgba(96,165,250,0.34)")}
-          <div style="min-width:0; display:grid; gap:2px;">
-            <strong style="font-size:14px; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(last.title)}</strong>
-            <span class="tm-stat-sub">${escapeHtml(hrs)} acumuladas · Pronto na biblioteca</span>
-          </div>
-        </div>
-      `;
-    }
-    return `
-      <span class="tm-stat-lbl" style="color:#60a5fa;">JOGANDO AGORA · STEAM</span>
-      <strong style="font-size:14px; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${rt?.steamInstalled ? "Nenhum jogo aberto" : "Steam não detectada"}</strong>
-      <span class="tm-stat-sub">Abra um jogo na Steam para acompanhar ao vivo</span>
-    `;
-  }
 
   if (w.type === "steam-library") {
     const rt = sig.steamRuntime;
@@ -2276,7 +1433,7 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
   return `
     <span class="tm-stat-lbl" style="color:#2ee0b6;">${escapeHtml((w.title || w.type).toUpperCase())}</span>
     <span class="tm-stat-sub">${escapeHtml(w.sub || `${w.w}×${w.h}`)}</span>
-    <div class="tm-stat-spark">${buildLiveSparkSvg("#2ee0b6", [0.18, 0.30, 0.22, 0.36, 0.25, 0.40, 0.24, 0.32], false)}</div>
+    <div class="tm-stat-spark">${buildSparkSvg([{ color: "#2ee0b6", points: [0.18, 0.30, 0.22, 0.36, 0.25, 0.40, 0.24, 0.32] }])}</div>
   `;
 }
 
@@ -2284,7 +1441,7 @@ function renderMobileProcessIconBadge(name: string, iconDataUrl?: string | null)
 function renderMobileWidget(
   w: MobileWidgetDto,
   state: HubMobileStateResponse,
-  phoneBat: { present: boolean; percent: number; charging: boolean } | null,
+  phoneBat: (PanelPhoneBattery & { present: boolean }) | null,
   tick: number,
   companionBurstUntil: number,
   extras: MobileRenderExtras,
@@ -2536,13 +1693,12 @@ function bootstrapTokibiMobile(): void {
   let activeSse: EventSource | null = null;
   let activeSseUrl = "";
   let syncGen = 0;
-  let phoneBattery: { present: boolean; percent: number; charging: boolean } | null = null;
+  let phoneBattery: (PanelPhoneBattery & { present: boolean }) | null = null;
   const extras: MobileRenderExtras = {
     cpuHist: [],
     gpuHist: [],
     netHist: [],
-    audioHist: [8, 12, 10, 16, 14, 18, 12, 10],
-    procSort: "ram",
+    audioHist: [],
     weatherPicker: makeInitialWeatherPickerState(),
   };
 
@@ -2577,7 +1733,7 @@ function bootstrapTokibiMobile(): void {
   stageSlot.addEventListener("touchstart", (ev) => {
     dragAxis = "";
     const target = ev.target as HTMLElement | null;
-    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-tm-ptt], .tm-scroll-list, .tm-lyrics-box, .tk-pw"));
+    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-pw-ptt], .tk-aud-list, .tk-keys, .tm-scroll-list, .tm-lyrics-box, .tk-pw"));
     if (overviewOpen || pairingOpen || swipeSuppressed) return;
     touchStartX = ev.touches[0]?.clientX ?? 0;
     touchStartY = ev.touches[0]?.clientY ?? 0;
@@ -2642,20 +1798,26 @@ function bootstrapTokibiMobile(): void {
     finishSwipe(ev.changedTouches[0]?.clientX ?? touchStartX);
   }, { passive: true });
 
-  let pttPressed = false;
-  const releaseMobilePtt = () => {
-    if (!pttPressed) return;
-    pttPressed = false;
-    void triggerAudioControl({ kind: "push_to_talk", active: false }, "PTT solto");
+  /** Envia o comando de um cartão de mídia e adianta a posição exibida até a próxima leitura do PC. */
+  const runMediaAction = ({ command, positionSec }: PanelDeckAction): void => {
+    const live = state.liveSignals;
+    if (live && positionSec !== undefined) {
+      live.musicPosSec = positionSec;
+      overrideMobileMediaPosAnchor(live.musicTitle || "", positionSec, live.musicDurSec ?? 0, Boolean(live.musicPlaying));
+      renderStage();
+    }
+    void triggerDeckCommand(command);
   };
-  stageSlot.addEventListener("pointerdown", (ev) => {
-    const ptt = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-tm-ptt]");
-    if (!ptt) return;
-    pttPressed = true;
-    void triggerAudioControl({ kind: "push_to_talk", active: true }, "PTT transmitindo");
+
+  // Segurar uma tecla no Android abriria o menu de seleção do WebView.
+  stageSlot.addEventListener("contextmenu", (ev) => {
+    if ((ev.target as HTMLElement | null)?.closest("[data-pw-key], [data-pw-ptt]")) ev.preventDefault();
   });
-  stageSlot.addEventListener("pointerup", releaseMobilePtt);
-  stageSlot.addEventListener("pointercancel", releaseMobilePtt);
+
+  stageSlot.addEventListener("pointerdown", (ev) => {
+    startShortcutHold(ev, (id) => void triggerShortcut(id));
+    startPushToTalk(ev.target, (action, renewal) => void triggerAudioControl(action.command, action.toast, renewal));
+  });
 
   stageSlot.addEventListener("input", (ev) => {
     const target = ev.target as HTMLElement | null;
@@ -2690,34 +1852,19 @@ function bootstrapTokibiMobile(): void {
       void triggerVolumeControl({ level: lvl });
       return;
     }
-    if (rng.dataset.tmMicvol) {
-      void triggerAudioControl({ kind: "mic_volume", percent: lvl }, `Microfone: ${lvl}%`);
+    const mediaAction = readPanelDeckAction(rng, "change");
+    if (mediaAction) {
+      runMediaAction(mediaAction);
       return;
     }
-    if (rng.dataset.tmAppVol) {
-      void triggerAudioControl({ kind: "app_volume", sessionKey: rng.dataset.tmAppVol, percent: lvl }, `Mixer: ${lvl}%`);
+    const audioAction = readPanelAudioAction(rng, "change");
+    if (audioAction) {
+      void triggerAudioControl(audioAction.command, audioAction.toast);
       return;
     }
-    if (rng.dataset.tmDevVol) {
-      void triggerAudioControl({ kind: "device_volume", deviceId: rng.dataset.tmDevVol, percent: lvl }, `Dispositivo: ${lvl}%`);
+    if (rng.dataset.pwBrightness) {
+      void triggerDisplayBrightness(rng.dataset.pwBrightness, lvl);
       return;
-    }
-    if (rng.dataset.tmBrightness) {
-      void triggerDisplayBrightness(rng.dataset.tmBrightness, lvl);
-      return;
-    }
-    if (rng.dataset.tmBalance) {
-      const leftEl = stageSlot.querySelector<HTMLInputElement>("[data-tm-balance='left']");
-      const rightEl = stageSlot.querySelector<HTMLInputElement>("[data-tm-balance='right']");
-      const leftPercent = Math.max(0, Math.min(100, Number(leftEl?.value ?? 100)));
-      const rightPercent = Math.max(0, Math.min(100, Number(rightEl?.value ?? 100)));
-      void triggerAudioControl({ kind: "channel_balance", leftPercent, rightPercent }, `Balanço ${leftPercent}/${rightPercent}%`);
-      return;
-    }
-    if (rng.dataset.tmDuckLevel) {
-      const levelPercent = Math.max(15, Math.min(85, lvl || 35));
-      const enabled = Boolean(state.systemSummary?.duckingEnabled);
-      void triggerAudioControl({ kind: "set_ducking", enabled, levelPercent }, `Ducking ${levelPercent}%`);
     }
   });
 
@@ -2745,14 +1892,14 @@ function bootstrapTokibiMobile(): void {
       void gotoPage(goBtn.dataset.tmGo);
       return;
     }
-    const scBtn = target.closest<HTMLElement>("[data-tm-shortcut]");
-    if (scBtn?.dataset.tmShortcut) {
-      void triggerShortcut(scBtn.dataset.tmShortcut);
+    if (target.closest("[data-pw-key]")) {
+      const shortcutId = clickedShortcut(target);
+      if (shortcutId) void triggerShortcut(shortcutId);
       return;
     }
-    const sortBtn = target.closest<HTMLElement>("[data-tm-procsort]");
-    if (sortBtn?.dataset.tmProcsort) {
-      extras.procSort = sortBtn.dataset.tmProcsort === "cpu" ? "cpu" : "ram";
+    const sortBtn = target.closest<HTMLElement>("[data-pw-procsort]");
+    if (sortBtn) {
+      applyProcessSort(sortBtn);
       renderStage();
       return;
     }
@@ -2795,17 +1942,9 @@ function bootstrapTokibiMobile(): void {
       void triggerMediaControl(mediaBtn.dataset.tmMediactrl);
       return;
     }
-    const seekRelBtn = target.closest<HTMLElement>("[data-tm-seekrel]");
-    if (seekRelBtn?.dataset.tmSeekrel) {
-      const delta = Number(seekRelBtn.dataset.tmSeekrel) || 0;
-      const dur = Math.max(0, Math.floor(state.liveSignals?.musicDurSec ?? 0));
-      const cur = resolveMobileMediaPosSec(state.liveSignals?.musicTitle || "", state.liveSignals?.musicPosSec, dur, Boolean(state.liveSignals?.musicPlaying));
-      if (dur > 0) {
-        const positionSec = Math.max(0, Math.min(dur, Math.round(cur + delta)));
-        overrideMobileMediaPosAnchor(state.liveSignals?.musicTitle || "", positionSec, dur, Boolean(state.liveSignals?.musicPlaying));
-        renderStage();
-        void triggerMediaControl("seek", { positionSec });
-      }
+    const mediaAction = readPanelDeckAction(target, "click");
+    if (mediaAction) {
+      runMediaAction(mediaAction);
       return;
     }
     if (target.closest("[data-tm-mediamute]")) {
@@ -2818,77 +1957,14 @@ function bootstrapTokibiMobile(): void {
       void triggerAudioControl({ kind: "master_mute", muted }, muted ? "Saída silenciada" : "Saída ativa");
       return;
     }
-    const micMuteBtn = target.closest<HTMLElement>("[data-tm-mic-mute]");
-    if (micMuteBtn?.dataset.tmMicMute) {
-      const muted = micMuteBtn.dataset.tmMicMute === "mute";
-      void triggerAudioControl({ kind: "mic_mute", muted }, muted ? "Microfone silenciado" : "Microfone ativo");
+    const audioAction = readPanelAudioAction(target, "click");
+    if (audioAction) {
+      void triggerAudioControl(audioAction.command, audioAction.toast);
       return;
     }
-    const panicBtn = target.closest<HTMLElement>("[data-tm-panic-mute]");
-    if (panicBtn?.dataset.tmPanicMute) {
-      const muted = panicBtn.dataset.tmPanicMute === "mute";
-      void triggerAudioControl({ kind: "panic_mute", muted }, muted ? "Silêncio de emergência ativo" : "Áudio restaurado");
-      return;
-    }
-    const appMuteBtn = target.closest<HTMLElement>("[data-tm-app-mute]");
-    if (appMuteBtn?.dataset.tmAppMute) {
-      const muted = appMuteBtn.dataset.tmMuted === "1";
-      void triggerAudioControl({ kind: "app_mute", sessionKey: appMuteBtn.dataset.tmAppMute, muted }, muted ? "App silenciado" : "App ativo");
-      return;
-    }
-    const devMuteBtn = target.closest<HTMLElement>("[data-tm-dev-mute]");
-    if (devMuteBtn?.dataset.tmDevMute) {
-      const muted = devMuteBtn.dataset.tmMuted === "1";
-      void triggerAudioControl({ kind: "device_mute", deviceId: devMuteBtn.dataset.tmDevMute, muted }, muted ? "Dispositivo silenciado" : "Dispositivo ativo");
-      return;
-    }
-    if (target.closest("[data-tm-balance-center]")) {
-      void triggerAudioControl({ kind: "channel_balance", leftPercent: 100, rightPercent: 100 }, "Balanço centralizado 100/100");
-      return;
-    }
-    const profBtn = target.closest<HTMLElement>("[data-tm-audio-profile]");
-    if (profBtn?.dataset.tmAudioProfile) {
-      void triggerAudioControl({ kind: "apply_audio_profile", profileId: profBtn.dataset.tmAudioProfile }, `Perfil ${profBtn.dataset.tmAudioProfile}`);
-      return;
-    }
-    const duckBtn = target.closest<HTMLElement>("[data-tm-duck-toggle]");
-    if (duckBtn?.dataset.tmDuckToggle !== undefined) {
-      const enabled = duckBtn.dataset.tmDuckToggle === "1";
-      const levelPercent = Math.max(15, Math.min(85, state.systemSummary?.duckingLevelPercent ?? 35));
-      void triggerAudioControl({ kind: "set_ducking", enabled, levelPercent }, enabled ? "Ducking ativado" : "Ducking desativado");
-      return;
-    }
-    const routeModeBtn = target.closest<HTMLElement>("[data-tm-route-mode]");
-    if (routeModeBtn?.dataset.tmRouteMode) {
-      void triggerAudioControl({ kind: "set_app_routing", mode: routeModeBtn.dataset.tmRouteMode, sessionKey: null }, "Roteamento normalizado");
-      return;
-    }
-    const routeAppBtn = target.closest<HTMLElement>("[data-tm-route-app]");
-    if (routeAppBtn?.dataset.tmRouteApp) {
-      const mode = routeAppBtn.dataset.tmRoute || "solo";
-      void triggerAudioControl({ kind: "set_app_routing", mode, sessionKey: routeAppBtn.dataset.tmRouteApp }, `Roteamento: ${mode}`);
-      return;
-    }
-    const powerBtn = target.closest<HTMLElement>("[data-tm-power-plan]");
-    if (powerBtn?.dataset.tmPowerPlan) {
-      void triggerPowerPlan(powerBtn.dataset.tmPowerPlan);
-      return;
-    }
-    const deckBtn = target.closest<HTMLElement>("[data-tm-deck]");
-    if (deckBtn?.dataset.tmDeck) {
-      const [kind, arg1 = "", arg2 = ""] = deckBtn.dataset.tmDeck.split(":");
-      let cmd: Record<string, unknown> | null = null;
-      if (kind === "desktop_action") cmd = { kind, action: arg1 };
-      else if (kind === "window_layout") cmd = { kind, preset: arg1 };
-      else if (kind === "presentation") cmd = { kind, action: arg1 };
-      else if (kind === "sound_cue") cmd = { kind, cueId: arg1 };
-      else if (kind === "display_scene") cmd = { kind, sceneId: arg1 };
-      else if (kind === "app_console_key") cmd = { kind, actionId: arg1 };
-      else if (kind === "dev_task_action") cmd = { kind, taskId: arg1, op: arg2 || "run" };
-      else if (kind === "media_sleep_timer") cmd = { kind, minutes: Number(arg1) || 0 };
-      else if (kind === "media_mode") cmd = { kind, mode: arg1 };
-      else if (kind === "media_select_source") cmd = { kind, sourceId: arg1 };
-      if (cmd) void triggerDeckCommand(cmd);
+    const powerBtn = target.closest<HTMLElement>("[data-pw-power]");
+    if (powerBtn?.dataset.pwPower) {
+      void triggerPowerPlan(powerBtn.dataset.pwPower);
       return;
     }
     const scrubEl = target.closest<HTMLElement>("[data-tm-mediascrub]");
@@ -2904,7 +1980,7 @@ function bootstrapTokibiMobile(): void {
       }
       return;
     }
-    if (target.closest("#tm-ov-pause-btn")) {
+    if (target.closest("#tm-ov-pause-btn, [data-pw-rules-pause]")) {
       void toggleRulesPause();
       return;
     }
@@ -3120,7 +2196,7 @@ function bootstrapTokibiMobile(): void {
       }
       const pk = ss.audioMasterPeakPercent ?? (ss.audioMasterMuted ? 0 : ss.audioMasterVolume);
       if (typeof pk === "number") {
-        extras.audioHist = [...extras.audioHist.slice(-11), pk];
+        extras.audioHist = [...extras.audioHist.slice(-47), pk];
       }
     }
 
@@ -3426,16 +2502,21 @@ function bootstrapTokibiMobile(): void {
     }
   };
 
-  /** Envia comando fechado WASAPI tipado (`POST /api/audio`) para mixer, mic, balanço, perfis, ducking ou roteamento. */
-  const triggerAudioControl = async (cmd: Record<string, unknown>, okToast = "") => {
-    hapticPulse();
+  /** Envia um comando de áudio fechado (`POST /api/audio`).
+   * @param cmd Comando do contrato `GadgetsAudioControlCommandV1` (entrada).
+   * @param okToast Aviso exibido quando o PC confirma (entrada).
+   * @param quiet Omite vibração e avisos nas renovações do apertar-para-falar (entrada).
+   */
+  const triggerAudioControl = async (cmd: object, okToast = "", quiet = false) => {
+    if (!quiet) hapticPulse();
     const base = normalizeHostBaseUrl(prefs.hostUrl);
     if (!base) return;
     const res = await performHostRequest(base, "/api/audio", "POST", prefs.bearerToken, JSON.stringify(cmd));
     if (!res.ok) {
-      showToast(res.status > 0 ? `Falha WASAPI (${res.status})` : "Sem conexão com o Tokibi Desktop");
+      if (!quiet) showToast(res.status > 0 ? audioErrorText(/"error"\s*:\s*"([\w-]+)"/.exec(res.bodyText ?? "")?.[1] ?? `HTTP ${res.status}`) : "Sem conexão com o Tokibi Desktop");
       return;
     }
+    if (quiet) return;
     if (okToast) showToast(okToast);
     if (!activeSse && window.TokibiAndroidBridge) void pollHostState(true);
   };
@@ -3478,22 +2559,22 @@ function bootstrapTokibiMobile(): void {
   };
 
   /** Dispara ação fechada do Control Deck Onda 2 (`POST /api/deck`). */
-  const triggerDeckCommand = async (cmd: Record<string, unknown>) => {
+  const triggerDeckCommand = async (cmd: object) => {
     hapticPulse();
     const base = normalizeHostBaseUrl(prefs.hostUrl);
     if (!base) return;
     const res = await performHostRequest(base, "/api/deck", "POST", prefs.bearerToken, JSON.stringify(cmd));
-    let parsed: { detail?: string; error?: string } = {};
+    let parsed: { message?: string; error?: string } = {};
     try {
-      parsed = JSON.parse(res.bodyText || "{}") as { detail?: string; error?: string };
+      parsed = JSON.parse(res.bodyText || "{}") as { message?: string; error?: string };
     } catch {
       // Ignora corpo não JSON em resposta transitória.
     }
     if (res.ok) {
-      showToast(parsed.detail || "Control Deck executado");
+      showToast(parsed.message || "Control Deck executado");
       if (!activeSse && window.TokibiAndroidBridge) void pollHostState(true);
     } else {
-      showToast(res.status > 0 ? `Falha Deck (${parsed.error || res.status})` : "Sem conexão com o Tokibi Desktop");
+      showToast(res.status > 0 ? mediaErrorText(parsed.error ?? "") ?? controlErrorText(parsed.error ?? "") ?? `Falha Deck (${parsed.error || res.status})` : "Sem conexão com o Tokibi Desktop");
     }
   };
 
@@ -3544,7 +2625,7 @@ function bootstrapTokibiMobile(): void {
     } else if (parsed.error === "power_opt_in_required") {
       showToast(POWER_BLOCKED_TOAST);
     } else if (res.status > 0) {
-      showToast(`Falha no atalho (${parsed.error || res.status})`);
+      showToast(controlErrorText(parsed.error ?? "") ?? `Falha no atalho (${parsed.error || res.status})`);
     } else {
       showToast("Sem conexão com o Tokibi Desktop");
     }
@@ -3558,12 +2639,14 @@ function bootstrapTokibiMobile(): void {
         present?: boolean;
         percent?: number;
         charging?: boolean;
+        temperatureC?: number;
       };
       if (typeof parsed.percent === "number") {
         phoneBattery = {
           present: Boolean(parsed.present),
           percent: parsed.percent,
           charging: Boolean(parsed.charging),
+          ...(typeof parsed.temperatureC === "number" && parsed.temperatureC > 0 ? { temperatureC: Math.round(parsed.temperatureC) } : {}),
         };
       }
       if (!prefs.syncBattery || !phoneBattery?.present || !connected) return;
@@ -3577,7 +2660,7 @@ function bootstrapTokibiMobile(): void {
         JSON.stringify({
           value: String(phoneBattery.percent),
           unit: "%",
-          sub: phoneBattery.charging ? "Android carregando" : "Android na bateria",
+          sub: `${phoneBattery.charging ? "Android carregando" : "Android na bateria"}${phoneBattery.temperatureC ? ` · ${phoneBattery.temperatureC} °C` : ""}`,
           level: phoneBattery.percent <= 15 ? "warn" : "ok",
         }),
       );
@@ -3837,10 +2920,6 @@ function bootstrapTokibiMobile(): void {
         const sec = pageSections[pi];
         const widgetEls = sec.querySelectorAll<HTMLElement>("[data-tm-wid]");
         for (const w of pg.widgets || []) {
-          const hasRangeSlider = w.type === "media" || w.type === "volume" || w.type === "device-volume" || w.type === "microphone" || w.type === "audio-mixer" || w.type === "app-volume" || w.type === "audio-outputs" || w.type === "audio-inputs" || w.type === "brightness" || w.type === "audio-balance" || w.type === "audio-ducking";
-          if (hasRangeSlider && Date.now() < volumeDraggingUntil) {
-            continue;
-          }
           const isWeatherSearchFocused = (w.type === "weather" || w.type === "forecast") && extras.weatherPicker.open && document.activeElement?.id === "tm-wx-city-input";
           if (isWeatherSearchFocused) {
             continue;
@@ -3853,14 +2932,16 @@ function bootstrapTokibiMobile(): void {
             }
           }
           if (!wEl) continue;
+          // Não remonta um cartão enquanto um deslizante dele, inclusive em camada da pilha, está sendo arrastado.
+          if (Date.now() < volumeDraggingUntil && wEl.querySelector("input[type='range']")) continue;
           const nextInner = renderMobileWidgetInner(w, state, phoneBattery, tick, companionBurstUntil, extras, pg.id);
           if (wEl.dataset.tmLastHtml !== nextInner) {
-            const scrollEl = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box, .tk-pw");
+            const scrollEl = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tk-aud-list, .tk-keys, .tm-lyrics-box, .tk-pw");
             const prevScroll = scrollEl?.scrollTop ?? 0;
             wEl.innerHTML = nextInner;
             wEl.dataset.tmLastHtml = nextInner;
             if (prevScroll > 0) {
-              const nextScroll = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tm-lyrics-box, .tk-pw");
+              const nextScroll = wEl.querySelector<HTMLElement>(".tm-proc-grid, .tm-scroll-list, .tk-aud-list, .tk-keys, .tm-lyrics-box, .tk-pw");
               if (nextScroll) nextScroll.scrollTop = prevScroll;
             }
           }

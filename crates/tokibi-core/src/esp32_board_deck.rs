@@ -5,13 +5,13 @@
 //! diz a posição tocada, e o mesmo vetor que desenha o cartão é usado para achar o comando.
 
 use tokibi_contracts::gadgets_hub::{
-    GadgetsAudioControlCommandV1, GadgetsDeckCommandV1, GadgetsLiveSignalsV1, GadgetsSystemTelemetryV1,
-    GadgetsWidgetPlacementV1,
+    GadgetsAudioControlCommandV1, GadgetsAudioEndpointV1, GadgetsDeckCommandV1, GadgetsLiveSignalsV1,
+    GadgetsSystemTelemetryV1, GadgetsWidgetPlacementV1,
 };
 
 use crate::deck_board_link::BoardFeed;
 use crate::esp32_board::{
-    BoardCard, MAX_ROWS, Row, WEEKDAYS, clamp_text, days_in_month, metric_card, parse_date, percent_of, samples_of,
+    BoardCard, MAX_ROWS, Row, WEEKDAYS, board_metric, clamp_text, days_in_month, metric_card, parse_date, percent_of, samples_of,
     weekday,
 };
 
@@ -32,8 +32,6 @@ pub enum BoardCmd {
     Audio(GadgetsAudioControlCommandV1),
     /// Trocar o plano de energia (pede a permissão de energia marcada no Painel).
     PowerPlan(String),
-    /// Controle de mídia: `prev`, `playpause`, `pause` ou `next`.
-    Media(&'static str),
 }
 
 /// Uma tecla de um cartão de comandos.
@@ -64,8 +62,8 @@ pub enum LevelTarget {
     Display(String),
     /// Ducking: ligado ou desligado e nível.
     Ducking { enabled: bool },
-    /// Posição da música; guarda a duração em segundos.
-    Seek { dur: u32 },
+    /// Posição da música; guarda a duração em segundos e o player fixado no cartão.
+    Seek { dur: u32, source: Option<String> },
     /// Só leitura.
     None,
 }
@@ -151,7 +149,7 @@ fn all_board_keys(
             .map(|p| key(&p.name, p.active, AMBER, BoardCmd::PowerPlan(p.guid.clone())))
             .collect(),
         "audio-profiles" => {
-            let current = if audio.active_profile_id.is_empty() { "balanced" } else { audio.active_profile_id.as_str() };
+            let current = audio.active_profile_id.as_str();
             [("balanced", "Equilibrado"), ("call_focus", "Chamadas"), ("music_hi", "Música"), ("silent_night", "Noturno")]
                 .iter()
                 .map(|(id, label)| {
@@ -179,12 +177,14 @@ fn all_board_keys(
                 ("center", "Centro"),
                 ("top_left", "Sup. esq."),
                 ("top_right", "Sup. dir."),
+                ("bottom_left", "Inf. esq."),
+                ("bottom_right", "Inf. dir."),
             ],
             MINT,
             &|id| GadgetsDeckCommandV1::WindowLayout { preset: id.to_owned() },
         ),
         "presentation" => fixed(
-            &[("prev", "Slide ant."), ("next", "Próximo"), ("start", "Iniciar"), ("blank", "Tela escura"), ("end", "Sair")],
+            &[("prev", "Slide ant."), ("next", "Próximo"), ("start", "Iniciar"), ("blank", "Tela escura"), ("end", "Sair"), ("current", "Slide atual")],
             AMBER,
             &|id| GadgetsDeckCommandV1::Presentation { action: id.to_owned() },
         ),
@@ -200,8 +200,12 @@ fn all_board_keys(
             VIOLET,
             &|id| GadgetsDeckCommandV1::SoundCue { cue_id: id.to_owned() },
         ),
-        "app-console" => fixed(
-            &[
+        "app-console" => {
+            if option_text(w, "control") == "false" {
+                return Some(Vec::new());
+            }
+            // Conjunto fixo: o toque é achado pela posição, que não pode mudar com o aplicativo em foco.
+            let keys = [
                 ("palette", "Paleta"),
                 ("save", "Salvar"),
                 ("find", "Buscar"),
@@ -210,55 +214,69 @@ fn all_board_keys(
                 ("next_tab", "Próx. aba"),
                 ("zoom_out", "Zoom -"),
                 ("zoom_in", "Zoom +"),
-            ],
-            BLUE,
-            &|id| GadgetsDeckCommandV1::AppConsoleKey { action_id: id.to_owned() },
-        ),
+            ];
+            let shown = if option_text(w, "dial") == "false" { &keys[..6] } else { &keys[..] };
+            fixed(shown, BLUE, &|id| GadgetsDeckCommandV1::AppConsoleKey { action_id: id.to_owned() })
+        }
         "media-modes" => {
-            let mode = |id: &str| BoardCmd::Deck(GadgetsDeckCommandV1::MediaMode { mode: id.to_owned() });
-            vec![
-                key("Aleatório", signals.music_shuffle == Some(true), VIOLET, mode("shuffle_toggle")),
-                key("Repetir", !matches!(signals.music_repeat.as_str(), "" | "none"), VIOLET, mode("repeat_cycle")),
-                key("Player", false, VIOLET, mode("source_next")),
-            ]
+            let Some(player) = media_player(w, signals) else {
+                return Some(Vec::new());
+            };
+            let mut keys = Vec::new();
+            if player.can_shuffle {
+                keys.push(key("Aleatório", player.shuffle, VIOLET, media_cmd(&player, "shuffle_toggle")));
+            }
+            if player.can_repeat {
+                let label = if player.repeat == "track" { "Repetir uma" } else { "Repetir" };
+                keys.push(key(label, matches!(player.repeat.as_str(), "track" | "list"), VIOLET, media_cmd(&player, "repeat_cycle")));
+            }
+            keys
         }
         "media-sleep" => {
-            let sleep = |minutes: u16| BoardCmd::Deck(GadgetsDeckCommandV1::MediaSleepTimer { minutes });
-            let active = signals.music_sleep_remaining_sec.is_some();
+            let source = media_player(w, signals).and_then(|p| p.source);
+            let sleep = |minutes: u16| {
+                BoardCmd::Deck(GadgetsDeckCommandV1::MediaSleepTimer { minutes, source_id: source.clone() })
+            };
+            let mut keys = Vec::new();
+            // Com o timer ligado, cancelar vem primeiro para caber também no cartão pequeno.
+            if let Some(left) = signals.music_sleep_remaining_sec {
+                keys.push(key(&format!("Parar {}m", left.div_ceil(60)), true, RED, sleep(0)));
+            }
+            keys.extend(sleep_minutes(w).into_iter().map(|m| key(&format!("{m} min"), false, VIOLET, sleep(m))));
+            keys
+        }
+        "media-sources" => {
+            let select = |id: &str| BoardCmd::Deck(GadgetsDeckCommandV1::MediaSelectSource { source_id: id.to_owned() });
+            let mut keys: Vec<BoardKey> = signals
+                .media_sessions
+                .iter()
+                .map(|s| {
+                    let name = if s.app_name.is_empty() { &s.provider } else { &s.app_name };
+                    key(name, s.selected, VIOLET, select(&s.id))
+                })
+                .collect();
+            if signals.media_source_pinned {
+                keys.push(key("Automático", false, VIOLET, select("auto")));
+            }
+            keys
+        }
+        "media-remote" => {
+            let Some(player) = media_player(w, signals) else {
+                return Some(Vec::new());
+            };
             vec![
-                key("15 min", false, VIOLET, sleep(15)),
-                key("30 min", false, VIOLET, sleep(30)),
-                key("60 min", false, VIOLET, sleep(60)),
-                key("Parar", active, RED, sleep(0)),
+                key("Anterior", false, VIOLET, media_cmd(&player, "prev")),
+                key(if player.playing { "Pausar" } else { "Tocar" }, player.playing, VIOLET, media_cmd(&player, "playpause")),
+                key("Próxima", false, VIOLET, media_cmd(&player, "next")),
             ]
         }
-        "media-sources" => signals
-            .media_sessions
-            .iter()
-            .map(|s| {
-                let name = if s.app_name.is_empty() { &s.provider } else { &s.app_name };
-                key(name, s.selected, VIOLET, BoardCmd::Deck(GadgetsDeckCommandV1::MediaSelectSource {
-                    source_id: s.id.clone(),
-                }))
-            })
-            .collect(),
-        "media-remote" => vec![
-            key("Anterior", false, VIOLET, BoardCmd::Media("prev")),
-            key(
-                if signals.music_playing { "Pausar" } else { "Tocar" },
-                signals.music_playing,
-                VIOLET,
-                BoardCmd::Media("playpause"),
-            ),
-            key("Parar", false, VIOLET, BoardCmd::Media("pause")),
-            key("Próxima", false, VIOLET, BoardCmd::Media("next")),
-        ],
         "task-runner" | "dev-servers" => {
             let servers = w.widget_type == "dev-servers";
             system
                 .dev_tasks
                 .iter()
-                .filter(|t| (t.kind == "server") == servers)
+                // O acesso local do Hub não pode ser desligado, então não vira tecla.
+                .filter(|t| (t.kind == "server") == servers && t.id != "tokibi_hub_http")
                 .map(|t| {
                     let running = t.active || t.status == "running";
                     let op = if servers { if running { "stop" } else { "start" } } else { "run" };
@@ -281,8 +299,30 @@ fn all_board_keys(
             if audio.push_to_talk_active { "Falando" } else { "Falar" },
             audio.push_to_talk_active,
             RED,
-            BoardCmd::Audio(GadgetsAudioControlCommandV1::PushToTalk { active: !audio.push_to_talk_active }),
+            BoardCmd::Audio(GadgetsAudioControlCommandV1::PushToTalk {
+                active: !audio.push_to_talk_active,
+                device_id: endpoint_by_option(w, &audio.inputs).map(|d| d.id.clone()),
+                // A placa alterna com um toque e não renova o comando.
+                hold: false,
+            }),
         )],
+        "audio-outputs" | "audio-inputs" => {
+            let list = if w.widget_type == "audio-outputs" { &audio.outputs } else { &audio.inputs };
+            let role = match w.options.get("role").map(String::as_str) {
+                Some("console") => "console",
+                Some("communications") => "communications",
+                _ => "all",
+            };
+            list.iter()
+                .map(|d| {
+                    let on = if role == "communications" { d.is_default_communications } else { d.is_default };
+                    key(&device_label(w, &d.name), on, MINT, BoardCmd::Audio(GadgetsAudioControlCommandV1::SetDefaultDevice {
+                        device_id: d.id.clone(),
+                        role: role.to_owned(),
+                    }))
+                })
+                .collect()
+        }
         "audio-routing" => {
             let route = |mode: &str, session: Option<&str>| {
                 BoardCmd::Audio(GadgetsAudioControlCommandV1::SetAppRouting {
@@ -299,6 +339,113 @@ fn all_board_keys(
         }
         _ => return None,
     })
+}
+
+/// Player que o cartão controla, com o estado já resolvido.
+struct MediaPlayer {
+    /// ID do player fixado; `None` segue o selecionado em Fontes de mídia.
+    source: Option<String>,
+    title: String,
+    playing: bool,
+    pos: u32,
+    dur: u32,
+    can_seek: bool,
+    can_shuffle: bool,
+    can_repeat: bool,
+    shuffle: bool,
+    repeat: String,
+}
+
+/// Resolve a opção `player` do cartão, pelo ID ou pelo nome do aplicativo.
+///
+/// # Retorno
+/// `None` quando o player fixado não está aberto, para o cartão não controlar outro.
+fn media_player(w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1) -> Option<MediaPlayer> {
+    let wanted = option_text(w, "player");
+    if wanted.is_empty() {
+        let selected = signals.media_sessions.iter().find(|s| s.selected && s.playing == signals.music_playing);
+        return Some(MediaPlayer {
+            source: None,
+            title: signals.music_title.clone(),
+            playing: signals.music_playing,
+            pos: signals.music_pos_sec.unwrap_or(0),
+            dur: signals.music_dur_sec.unwrap_or(0),
+            can_seek: signals.music_can_seek,
+            can_shuffle: selected.is_some_and(|s| s.can_shuffle),
+            can_repeat: selected.is_some_and(|s| s.can_repeat),
+            shuffle: signals.music_shuffle == Some(true),
+            repeat: signals.music_repeat.clone(),
+        });
+    }
+    let s = signals.media_sessions.iter().find(|s| s.id == wanted || same_name(&s.app_name, wanted))?;
+    Some(MediaPlayer {
+        source: Some(s.id.clone()),
+        title: s.title.clone(),
+        playing: s.playing,
+        pos: s.pos_sec.unwrap_or(0),
+        dur: s.dur_sec.unwrap_or(0),
+        can_seek: s.can_seek,
+        can_shuffle: s.can_shuffle,
+        can_repeat: s.can_repeat,
+        shuffle: s.shuffle == Some(true),
+        repeat: s.repeat.clone(),
+    })
+}
+
+/// Comando de mídia do cartão para o player já resolvido.
+fn media_cmd(player: &MediaPlayer, action: &str) -> BoardCmd {
+    BoardCmd::Deck(GadgetsDeckCommandV1::MediaControl {
+        action: action.to_owned(),
+        source_id: player.source.clone(),
+        position_sec: None,
+    })
+}
+
+/// Prazos oferecidos pelo timer para dormir: o da opção `minutes` primeiro, depois os prontos.
+fn sleep_minutes(w: &GadgetsWidgetPlacementV1) -> Vec<u16> {
+    let chosen = option_text(w, "minutes").parse::<u16>().unwrap_or(30).clamp(1, 180);
+    std::iter::once(chosen).chain([15, 30, 60].into_iter().filter(|m| *m != chosen)).collect()
+}
+
+/// Valor da opção `name` sem espaços nas pontas, ou texto vazio.
+fn option_text<'a>(w: &'a GadgetsWidgetPlacementV1, name: &str) -> &'a str {
+    w.options.get(name).map_or("", |v| v.trim())
+}
+
+/// Compara nomes sem diferenciar maiúsculas.
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// Dispositivo escolhido na opção `device`, pelo nome ou pelo ID curto das páginas antigas.
+///
+/// # Retorno
+/// `None` quando a opção está vazia ou o dispositivo não está conectado.
+fn endpoint_by_option<'a>(
+    w: &GadgetsWidgetPlacementV1,
+    list: &'a [GadgetsAudioEndpointV1],
+) -> Option<&'a GadgetsAudioEndpointV1> {
+    let wanted = option_text(w, "device");
+    if wanted.is_empty() {
+        return None;
+    }
+    list.iter().find(|d| same_name(&d.name, wanted) || d.id == wanted)
+}
+
+/// Rótulo do dispositivo conforme a opção `labels` (`nome = rótulo`, um por linha).
+fn device_label(w: &GadgetsWidgetPlacementV1, name: &str) -> String {
+    let lowered = name.to_lowercase();
+    option_text(w, "labels")
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(from, to)| (from.trim().to_lowercase(), to.trim()))
+        .find(|(from, to)| !from.is_empty() && !to.is_empty() && lowered.contains(from.as_str()))
+        .map_or_else(|| name.to_owned(), |(_, to)| to.to_owned())
+}
+
+/// Linha de volume do dispositivo escolhido que não está conectado.
+fn missing_device(w: &GadgetsWidgetPlacementV1) -> BoardLevel {
+    level(option_text(w, "device"), 0, "Ausente".to_owned(), LevelTarget::None, false, false)
 }
 
 fn level(label: &str, percent: u8, text: String, target: LevelTarget, mutable: bool, muted: bool) -> BoardLevel {
@@ -326,28 +473,34 @@ pub fn board_levels_for(
 ) -> Option<Vec<BoardLevel>> {
     let audio = &system.audio;
     Some(match w.widget_type.as_str() {
-        "audio-mixer" | "app-volume" => audio
-            .app_sessions
-            .iter()
-            .map(|s| level(&s.app_name, s.volume_percent, percent_text(s.volume_percent, s.muted),
-                LevelTarget::App(s.session_key.clone()), true, s.muted))
-            .collect(),
-        "audio-outputs" | "audio-inputs" => {
-            let list = if w.widget_type == "audio-outputs" { &audio.outputs } else { &audio.inputs };
-            list.iter()
-                .map(|d| level(&d.name, d.volume_percent, percent_text(d.volume_percent, d.muted),
-                    LevelTarget::Device(d.id.clone()), true, d.muted))
-                .collect()
+        "audio-mixer" | "app-volume" => {
+            let wanted = option_text(w, "application");
+            let mut rows: Vec<BoardLevel> = audio
+                .app_sessions
+                .iter()
+                .filter(|s| wanted.is_empty() || same_name(&s.app_name, wanted))
+                .map(|s| level(&s.app_name, s.volume_percent, percent_text(s.volume_percent, s.muted),
+                    LevelTarget::App(s.session_key.clone()), true, s.muted))
+                .collect();
+            if w.widget_type == "app-volume" {
+                // Um só aplicativo: o escolhido ou, sem escolha, o primeiro que está tocando.
+                let playing = audio.app_sessions.iter().position(|s| s.active && s.session_key != "sys");
+                if wanted.is_empty() {
+                    rows = playing.map(|index| rows.swap_remove(index)).into_iter().collect();
+                }
+                rows.truncate(1);
+            }
+            if rows.is_empty() && !wanted.is_empty() {
+                rows.push(level(wanted, 0, "Sem som".to_owned(), LevelTarget::None, false, false));
+            }
+            rows
         }
         "device-volume" => {
-            let wanted = w.options.get("device").map_or("", String::as_str);
-            let picked = audio
-                .outputs
-                .iter()
-                .find(|d| !wanted.is_empty() && (d.id == wanted || d.name == wanted))
-                .or_else(|| audio.outputs.iter().find(|d| d.is_default))
-                .or_else(|| audio.outputs.first());
-            match picked {
+            let picked = endpoint_by_option(w, &audio.outputs);
+            if picked.is_none() && !option_text(w, "device").is_empty() {
+                return Some(vec![missing_device(w)]);
+            }
+            match picked.or_else(|| audio.outputs.iter().find(|d| d.is_default)) {
                 Some(d) => vec![level(&d.name, d.volume_percent, percent_text(d.volume_percent, d.muted),
                     LevelTarget::Device(d.id.clone()), true, d.muted)],
                 None => vec![level(
@@ -360,38 +513,56 @@ pub fn board_levels_for(
                 )],
             }
         }
-        "microphone" => vec![level(
-            if audio.default_input_name.is_empty() { "Microfone" } else { &audio.default_input_name },
-            audio.mic_volume_percent,
-            if audio.mic_in_use && !audio.mic_muted { "Em uso".to_owned() } else { percent_text(audio.mic_volume_percent, audio.mic_muted) },
-            if audio.mic_available { LevelTarget::Mic } else { LevelTarget::None },
-            audio.mic_available,
-            audio.mic_muted,
-        )],
-        "brightness" => system
+        "microphone" => match endpoint_by_option(w, &audio.inputs) {
+            Some(d) => vec![level(&d.name, d.volume_percent, percent_text(d.volume_percent, d.muted),
+                LevelTarget::Device(d.id.clone()), true, d.muted)],
+            None if !option_text(w, "device").is_empty() => vec![missing_device(w)],
+            None => vec![level(
+                if audio.default_input_name.is_empty() { "Microfone" } else { &audio.default_input_name },
+                audio.mic_volume_percent,
+                if audio.mic_in_use && !audio.mic_muted { "Em uso".to_owned() } else { percent_text(audio.mic_volume_percent, audio.mic_muted) },
+                if audio.mic_available { LevelTarget::Mic } else { LevelTarget::None },
+                audio.mic_available,
+                audio.mic_muted,
+            )],
+        },
+        "brightness" => {
+            let wanted = option_text(w, "device");
+            let by_id = system.displays.iter().any(|d| same_name(&d.monitor_id, wanted));
+            let rows: Vec<BoardLevel> = system
             .displays
             .iter()
+            .filter(|d| wanted.is_empty() || same_name(if by_id { &d.monitor_id } else { &d.name }, wanted))
             .map(|d| level(&d.name, d.brightness_percent,
                 if d.supports_control { format!("{}%", d.brightness_percent) } else { "Leitura".to_owned() },
                 if d.supports_control { LevelTarget::Display(d.monitor_id.clone()) } else { LevelTarget::None },
                 false, false))
-            .collect(),
-        "audio-ducking" => vec![level(
-            "Ducking",
-            audio.ducking_level_percent,
-            if audio.ducking_enabled { format!("{}%", audio.ducking_level_percent) } else { "Desligado".to_owned() },
-            LevelTarget::Ducking { enabled: audio.ducking_enabled },
-            true,
-            !audio.ducking_enabled,
-        )],
-        "media-seek" => {
-            let dur = signals.music_dur_sec.unwrap_or(0);
-            let pos = signals.music_pos_sec.unwrap_or(0).min(dur);
+            .collect();
+            if rows.is_empty() && !wanted.is_empty() { vec![missing_device(w)] } else { rows }
+        }
+        "audio-ducking" => {
+            // Desligado, o cartão mostra o nível que vai aplicar ao ser ligado.
+            let saved = option_text(w, "level").parse::<u8>().ok().map(|v| v.clamp(10, 90));
+            let percent = if audio.ducking_enabled { audio.ducking_level_percent } else { saved.unwrap_or(audio.ducking_level_percent) };
             vec![level(
-                if signals.music_title.is_empty() { "Posição" } else { &signals.music_title },
+                "Ducking",
+                percent,
+                if audio.ducking_enabled { format!("{percent}%") } else { "Desligado".to_owned() },
+                LevelTarget::Ducking { enabled: audio.ducking_enabled },
+                true,
+                !audio.ducking_enabled,
+            )]
+        }
+        "media-seek" => {
+            let Some(player) = media_player(w, signals) else {
+                return Some(vec![level(option_text(w, "player"), 0, "Fechado".to_owned(), LevelTarget::None, false, false)]);
+            };
+            let (dur, pos) = (player.dur, player.pos.min(player.dur));
+            vec![level(
+                if player.title.is_empty() { "Posição" } else { &player.title },
                 if dur == 0 { 0 } else { percent_of(u64::from(pos), u64::from(dur)) },
                 if dur == 0 { "--".to_owned() } else { format!("{}/{}", minutes_text(pos), minutes_text(dur)) },
-                if dur > 0 && signals.music_can_seek { LevelTarget::Seek { dur } } else { LevelTarget::None },
+                if dur > 0 && player.can_seek { LevelTarget::Seek { dur, source: player.source } } else { LevelTarget::None },
                 false,
                 false,
             )]
@@ -459,13 +630,17 @@ fn moon_phase(year: i32, month: u32, day: u32) -> (&'static str, u8, f64) {
 }
 
 /// Linha atual da letra sincronizada.
-fn current_lyric(signals: &GadgetsLiveSignalsV1) -> Option<&str> {
-    let now_ms = u64::from(signals.music_pos_sec.unwrap_or(0)) * 1000;
+///
+/// # Parâmetros
+/// - `signals`: letra e posição da música (entrada).
+/// - `offset_ms`: ajuste do cartão; positivo adianta as linhas (entrada).
+fn current_lyric(signals: &GadgetsLiveSignalsV1, offset_ms: i64) -> Option<&str> {
+    let now_ms = i64::from(signals.music_pos_sec.unwrap_or(0)) * 1000 + offset_ms;
     signals
         .lyrics_lines
         .iter()
         .rev()
-        .find(|l| l.time_ms.is_some_and(|t| u64::from(t) <= now_ms) && !l.text.trim().is_empty())
+        .find(|l| l.time_ms.is_some_and(|t| i64::from(t) <= now_ms) && !l.text.trim().is_empty())
         .map(|l| l.text.as_str())
 }
 
@@ -506,21 +681,56 @@ pub(crate) fn deck_card(
     let date = parse_date(&signals.local_date);
     match w.widget_type.as_str() {
         "gauge" => {
-            let hint = format!("{} {} {} {}", w.id, w.title, w.sub, w.options.get("metric").map_or("", String::as_str))
-                .to_ascii_lowercase();
-            let metric = if hint.contains("gpu") { "gpu" } else if hint.contains("ram") || hint.contains("mem") { "ram" }
-                else if hint.contains("bat") { "battery" } else { "cpu" };
-            metric_card(card, metric, system, w.w);
+            metric_card(card, board_metric(w, "cpu"), system, w.w);
             card.samples.clear();
         }
-        "battery" | "batteries" | "chargecare" => {
-            metric_card(card, "battery", system, w.w);
-            card.sub = if system.battery_present {
-                if system.battery_charging { "Carregando" } else { "Em bateria" }
-            } else {
-                "Desktop na tomada"
+        "battery" | "chargecare" => {
+            let phone = feed.phone_battery;
+            let pc = system.battery_percent.filter(|_| system.battery_present).map(|v| (v.min(100), system.battery_charging));
+            let care = w.widget_type == "chargecare";
+            let reading = if care { phone.or(pc) } else { phone };
+            card.kind = "metric";
+            card.icon = "battery".to_owned();
+            card.label = match (care, phone.is_some()) {
+                (true, false) if pc.is_some() => "BATERIA DO PC",
+                _ => "CELULAR",
             }
             .to_owned();
+            let Some((percent, charging)) = reading else {
+                card.value = "--".to_owned();
+                card.sub = "Sem leitura".to_owned();
+                return true;
+            };
+            card.value = format!("{percent}%");
+            card.percent = Some(percent);
+            let level = |name: &str, fallback: u8| option_text(w, name).parse::<u8>().map_or(fallback, |v| v.min(100));
+            let (a, b) = (level("low", 20), level("high", 80));
+            let (low, high) = (a.min(b), a.max(b));
+            card.sub = match (care, charging) {
+                (true, true) if percent >= high => "Pode tirar do carregador",
+                (true, false) if percent <= low => "Hora de carregar",
+                (true, _) if percent > high => "Acima da faixa",
+                (true, _) if percent < low => "Abaixo da faixa",
+                (true, _) => "Na faixa ideal",
+                (false, true) => "Carregando",
+                (false, false) => "Em bateria",
+            }
+            .to_owned();
+        }
+        "batteries" => {
+            card.kind = "meters";
+            card.icon = "battery".to_owned();
+            card.label = "BATERIAS".to_owned();
+            let bar = |name: &str, percent: u8| Row { label: clamp_text(name, 12), value: i32::from(percent.min(100)), ..Row::default() };
+            card.rows = system.device_batteries.iter().map(|d| bar(&d.name, d.percent)).collect();
+            if let Some(percent) = system.battery_percent.filter(|_| system.battery_present) {
+                card.rows.push(bar("Este PC", percent));
+            }
+            if let Some((percent, _)) = feed.phone_battery.filter(|_| option_text(w, "phone") != "false") {
+                card.rows.push(bar("Celular", percent));
+            }
+            card.rows.truncate(MAX_ROWS);
+            card.value = if card.rows.is_empty() { "Sem leitura" } else { "Carga dos aparelhos" }.to_owned();
         }
         "topprocs" | "processes" => {
             card.kind = "list";
@@ -528,13 +738,27 @@ pub(crate) fn deck_card(
             card.label = "PROCESSOS".to_owned();
             card.value = format!("CPU {}%", system.cpu_percent);
             card.sub = format!("Memória {}%", system.memory_used_percent);
-            card.rows = system
-                .top_processes
-                .iter()
+            let by_memory = match w.options.get("sort").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+                Some("ram") => true,
+                Some("cpu") => false,
+                _ => w.widget_type == "processes",
+            };
+            let mut ranked: Vec<_> = system.top_processes.iter().collect();
+            // A ordenação estável mantém a ordem do coletor quando as duas medidas empatam.
+            ranked.sort_by_key(|p| {
+                let (cpu, memory) = (u64::from(p.cpu_percent_tenths), p.memory_mb);
+                std::cmp::Reverse(if by_memory { (memory, cpu) } else { (cpu, memory) })
+            });
+            card.rows = ranked
+                .into_iter()
                 .take(MAX_ROWS)
                 .map(|p| Row {
                     label: clamp_text(&p.name, 26),
-                    text: format!("{},{}%", p.cpu_percent_tenths / 10, p.cpu_percent_tenths % 10),
+                    text: if by_memory {
+                        format!("{} MB", p.memory_mb)
+                    } else {
+                        format!("{},{}%", p.cpu_percent_tenths / 10, p.cpu_percent_tenths % 10)
+                    },
                     ..Row::default()
                 })
                 .collect();
@@ -544,19 +768,44 @@ pub(crate) fn deck_card(
             card.kind = "chart";
             card.icon = "eq".to_owned();
             card.label = "ÁUDIO".to_owned();
-            card.value = format!("L {} · R {}", system.audio.left_peak_percent, system.audio.right_peak_percent);
-            card.sub = clamp_text(&system.audio.default_output_name, 40);
-            card.samples = samples_of(&system.audio.peak_history);
+            let audio = &system.audio;
+            let wanted = option_text(w, "device");
+            // O histórico existe só para a saída padrão. Outra saída mostra os níveis do momento.
+            match endpoint_by_option(w, &audio.outputs) {
+                Some(d) if !d.is_default => {
+                    card.value = format!("L {} · R {}", d.left_peak_percent, d.right_peak_percent);
+                    card.sub = clamp_text(&d.name, 40);
+                }
+                None if !wanted.is_empty() => {
+                    card.value = "--".to_owned();
+                    card.sub = clamp_text(&format!("{wanted} ausente"), 40);
+                }
+                _ => {
+                    card.value = format!("L {} · R {}", audio.left_peak_percent, audio.right_peak_percent);
+                    card.sub = clamp_text(&audio.default_output_name, 40);
+                    card.samples = samples_of(&audio.peak_history);
+                }
+            }
             card.live = true;
         }
         "audio-balance" => {
             card.kind = "meters";
             card.label = "BALANÇO".to_owned();
-            card.value = "Canais L e R".to_owned();
-            card.rows = vec![
-                Row { label: "L".to_owned(), value: i32::from(system.audio.left_peak_percent), ..Row::default() },
-                Row { label: "R".to_owned(), value: i32::from(system.audio.right_peak_percent), ..Row::default() },
-            ];
+            let audio = &system.audio;
+            let wanted = option_text(w, "device");
+            let picked = endpoint_by_option(w, &audio.outputs);
+            let (left, right) = picked.map_or((audio.left_balance_percent, audio.right_balance_percent), |d| {
+                (d.left_balance_percent, d.right_balance_percent)
+            });
+            if picked.is_none() && !wanted.is_empty() {
+                card.value = clamp_text(&format!("{wanted} ausente"), 40);
+            } else {
+                card.value = "Canais L e R".to_owned();
+                card.rows = vec![
+                    Row { label: "L".to_owned(), value: i32::from(left), ..Row::default() },
+                    Row { label: "R".to_owned(), value: i32::from(right), ..Row::default() },
+                ];
+            }
         }
         "push" => {
             card.kind = "info";
@@ -614,8 +863,8 @@ pub(crate) fn deck_card(
         "rules" => {
             card.kind = "info";
             card.label = "REGRAS AO VIVO".to_owned();
-            card.value = feed.rules_live.to_string();
-            card.sub = "Regras valendo agora".to_owned();
+            card.value = if feed.rules_paused { "Pausadas".to_owned() } else { feed.rules_live.to_string() };
+            card.sub = if feed.rules_paused { "Retome no Painel ou no celular" } else { "Regras valendo agora" }.to_owned();
         }
         "onair" => {
             let on = system.audio.mic_in_use;
@@ -631,17 +880,18 @@ pub(crate) fn deck_card(
             card.icon = "note".to_owned();
             card.label = clamp_text(&if signals.music_title.is_empty() { "LETRAS".to_owned() } else { signals.music_title.to_uppercase() }, 32);
             card.live = signals.music_playing;
-            if let Some(line) = current_lyric(signals) {
-                card.value = clamp_text(line, 60);
-            } else {
-                card.value = match signals.lyrics_status.as_str() {
-                    "searching" => "Buscando a letra…",
-                    "instrumental" => "Faixa instrumental",
-                    "unavailable" => "Letra indisponível",
-                    _ => "Toque uma música no PC",
-                }
-                .to_owned();
-            }
+            let offset = option_text(w, "offset").parse::<i64>().unwrap_or(0).clamp(-10_000, 10_000);
+            let status = if option_text(w, "lookup") == "true" { signals.lyrics_status.as_str() } else { "off" };
+            card.value = match (status, current_lyric(signals, offset)) {
+                ("off", _) => "Ligue a busca nas opções".to_owned(),
+                (_, Some(line)) => clamp_text(line, 60),
+                ("synced", None) => "♪".to_owned(),
+                ("loading", _) => "Buscando a letra…".to_owned(),
+                ("instrumental", _) => "Faixa instrumental".to_owned(),
+                ("plain", _) => "Letra sem sincronia".to_owned(),
+                ("unavailable", _) => "Letra indisponível".to_owned(),
+                _ => "Toque uma música no PC".to_owned(),
+            };
         }
         "sun" => {
             card.kind = "info";
@@ -886,6 +1136,55 @@ mod tests {
         assert_eq!(card.value, "Duas");
     }
 
+    /// Confere que a opção salva vence o título e que blocos antigos mantêm a leitura do texto.
+    #[test]
+    fn metrica_salva_prevalece_e_texto_antigo_continua_valendo() {
+        let mut w = block("chart", 2, 1);
+        w.id = "b_1".to_owned();
+        w.title = "Gráfico".to_owned();
+        w.sub = String::new();
+        assert_eq!(board_metric(&w, "net"), "net");
+        w.title = "Placa de vídeo".to_owned();
+        assert_eq!(board_metric(&w, "net"), "gpu");
+        w.options.insert("metrics".to_owned(), r#"["ram","cpu"]"#.to_owned());
+        assert_eq!(board_metric(&w, "net"), "ram");
+        w.options.insert("metrics".to_owned(), r#"["down","up"]"#.to_owned());
+        assert_eq!(board_metric(&w, "cpu"), "net");
+        // "Programa" contém "ram", mas não é uma leitura de memória.
+        let mut old = block("stat", 1, 1);
+        old.title = "Programa".to_owned();
+        old.sub = String::new();
+        assert_eq!(board_metric(&old, "cpu"), "cpu");
+    }
+
+    /// Confere a ausência de leitura, o histórico de memória e as duas ordens de processos.
+    #[test]
+    fn telemetria_da_placa_mostra_ausencia_historico_e_ordem() {
+        let mut system = GadgetsSystemTelemetryV1::default();
+        let mut card = BoardCard::default();
+        metric_card(&mut card, "cpu", &system, 1);
+        assert_eq!(card.value, "--");
+        assert_eq!(card.percent, None);
+        system.collected_at_epoch = 1;
+        system.memory_used_percent = 60;
+        system.memory_history = vec![50, 60];
+        let mut card = BoardCard::default();
+        metric_card(&mut card, "ram", &system, 1);
+        assert_eq!((card.value.as_str(), card.samples.as_slice()), ("60%", [50u8, 60].as_slice()));
+        let process = |name: &str, memory_mb, cpu_percent_tenths| tokibi_contracts::gadgets_hub::GadgetsProcessSampleV1 {
+            name: name.to_owned(), memory_mb, cpu_percent_tenths, ..Default::default()
+        };
+        system.top_processes = vec![process("grande", 900, 5), process("ativo", 100, 321)];
+        let mut w = block("topprocs", 2, 2);
+        let (signals, feed) = (GadgetsLiveSignalsV1::default(), BoardFeed::default());
+        let mut card = BoardCard::default();
+        assert!(deck_card(&w, &signals, &system, &feed, "12:00", &mut card));
+        assert_eq!((card.rows[0].label.as_str(), card.rows[0].text.as_str()), ("ativo", "32,1%"));
+        w.options.insert("sort".to_owned(), "ram".to_owned());
+        assert!(deck_card(&w, &signals, &system, &feed, "12:00", &mut card));
+        assert_eq!((card.rows[0].label.as_str(), card.rows[0].text.as_str()), ("grande", "900 MB"));
+    }
+
     #[test]
     fn teclas_de_energia_marcam_o_plano_ativo() {
         let mut system = GadgetsSystemTelemetryV1::default();
@@ -963,10 +1262,14 @@ mod tests {
             widgets: Vec::new(),
             board_widgets: vec![mixer, mic, modes],
         };
+        let mut signals = GadgetsLiveSignalsV1::default();
+        signals.media_sessions = vec![tokibi_contracts::gadgets_hub::GadgetsMediaSessionInfoV1 {
+            id: "spotify".to_owned(), selected: true, can_shuffle: true, can_repeat: true, ..Default::default()
+        }];
         // Sem os detalhes ricos o JSON ainda leva as teclas e as barras.
         let json = crate::esp32_board::board_json_for_esp32(
             &page,
-            &GadgetsLiveSignalsV1::default(),
+            &signals,
             &system,
             "12:00",
             false,
@@ -1025,5 +1328,235 @@ mod tests {
             "12:00",
             &mut card
         ));
+    }
+
+    /// Saída de áudio de teste.
+    fn output(id: &str, name: &str, is_default: bool) -> GadgetsAudioEndpointV1 {
+        GadgetsAudioEndpointV1 { id: id.to_owned(), name: name.to_owned(), volume_percent: 40, is_default, ..Default::default() }
+    }
+
+    /// A tecla troca a saída na função escolhida e usa o rótulo do usuário.
+    #[test]
+    fn escolha_da_saida_troca_o_dispositivo_padrao() {
+        let mut system = GadgetsSystemTelemetryV1::default();
+        system.audio.outputs = vec![output("out_0", "Alto-falantes (Realtek)", true), output("out_1", "Fones (USB)", false)];
+        system.audio.outputs[1].is_default_communications = true;
+        let mut w = block("audio-outputs", 2, 1);
+        w.options.insert("labels".to_owned(), "fones = Headset\nsem rótulo".to_owned());
+        let keys = board_keys_for(&w, &system, &GadgetsLiveSignalsV1::default()).unwrap();
+        assert_eq!((keys[0].on, keys[1].on, keys[1].label.as_str()), (true, false, "Headset"));
+        w.options.insert("role".to_owned(), "communications".to_owned());
+        let keys = board_keys_for(&w, &system, &GadgetsLiveSignalsV1::default()).unwrap();
+        assert!(keys[1].on);
+        assert_eq!(keys[1].cmd, BoardCmd::Audio(GadgetsAudioControlCommandV1::SetDefaultDevice {
+            device_id: "out_1".to_owned(),
+            role: "communications".to_owned(),
+        }));
+    }
+
+    /// Aplicativo e dispositivo escolhidos valem mesmo ausentes: o cartão não passa a controlar outro.
+    #[test]
+    fn cartao_de_audio_respeita_o_alvo_escolhido() {
+        let signals = GadgetsLiveSignalsV1::default();
+        let mut system = GadgetsSystemTelemetryV1::default();
+        system.audio.outputs = vec![output("out_0", "Alto-falantes", true), output("out_1", "Fones", false)];
+        system.audio.app_sessions = ["sys", "pid_1", "pid_2"]
+            .iter()
+            .zip(["Sons do sistema", "Spotify", "Chrome"])
+            .map(|(key, name)| GadgetsAudioSessionV1 {
+                session_key: (*key).to_owned(),
+                app_name: name.to_owned(),
+                active: true,
+                ..Default::default()
+            })
+            .collect();
+        let mut app = block("app-volume", 2, 2);
+        let levels = board_levels_for(&app, &system, &signals).unwrap();
+        assert_eq!((levels.len(), &levels[0].target), (1, &LevelTarget::App("pid_1".to_owned())));
+        app.options.insert("application".to_owned(), "chrome".to_owned());
+        assert_eq!(board_levels_for(&app, &system, &signals).unwrap()[0].target, LevelTarget::App("pid_2".to_owned()));
+        app.options.insert("application".to_owned(), "Discord".to_owned());
+        assert_eq!(board_levels_for(&app, &system, &signals).unwrap()[0].target, LevelTarget::None);
+        let mut device = block("device-volume", 2, 2);
+        device.options.insert("device".to_owned(), "fones".to_owned());
+        assert_eq!(board_levels_for(&device, &system, &signals).unwrap()[0].target, LevelTarget::Device("out_1".to_owned()));
+        device.options.insert("device".to_owned(), "HDMI".to_owned());
+        assert_eq!(board_levels_for(&device, &system, &signals).unwrap()[0].target, LevelTarget::None);
+    }
+
+    /// Player de teste com todos os comandos.
+    fn player(id: &str, name: &str, playing: bool, selected: bool) -> tokibi_contracts::gadgets_hub::GadgetsMediaSessionInfoV1 {
+        tokibi_contracts::gadgets_hub::GadgetsMediaSessionInfoV1 {
+            id: id.to_owned(),
+            app_name: name.to_owned(),
+            title: format!("Faixa {name}"),
+            playing,
+            selected,
+            can_seek: true,
+            can_repeat: true,
+            pos_sec: Some(30),
+            dur_sec: Some(120),
+            repeat: "track".to_owned(),
+            ..Default::default()
+        }
+    }
+
+    /// O player fixado recebe o comando, e um player fechado não repassa o toque a outro.
+    #[test]
+    fn cartao_de_midia_controla_somente_o_player_fixado() {
+        let system = GadgetsSystemTelemetryV1::default();
+        let mut signals = GadgetsLiveSignalsV1::default();
+        signals.media_sessions = vec![player("chrome", "Google Chrome", true, true), player("spotify", "Spotify", false, false)];
+        signals.music_playing = true;
+        let mut w = block("media-remote", 3, 1);
+        let keys = board_keys_for(&w, &system, &signals).unwrap();
+        assert_eq!((keys.len(), keys[1].label.as_str()), (3, "Pausar"));
+        w.options.insert("player".to_owned(), "spotify".to_owned());
+        let keys = board_keys_for(&w, &system, &signals).unwrap();
+        assert_eq!(keys[1].label, "Tocar");
+        assert_eq!(keys[1].cmd, BoardCmd::Deck(GadgetsDeckCommandV1::MediaControl {
+            action: "playpause".to_owned(), source_id: Some("spotify".to_owned()), position_sec: None,
+        }));
+        let mut modes = block("media-modes", 2, 1);
+        modes.options.insert("player".to_owned(), "Spotify".to_owned());
+        let keys = board_keys_for(&modes, &system, &signals).unwrap();
+        assert_eq!((keys.len(), keys[0].label.as_str(), keys[0].on), (1, "Repetir uma", true));
+        w.widget_type = "media-seek".to_owned();
+        let bars = board_levels_for(&w, &system, &signals).unwrap();
+        assert_eq!(bars[0].target, LevelTarget::Seek { dur: 120, source: Some("spotify".to_owned()) });
+        w.options.insert("player".to_owned(), "vlc".to_owned());
+        assert_eq!(board_levels_for(&w, &system, &signals).unwrap()[0].target, LevelTarget::None);
+        w.widget_type = "media-remote".to_owned();
+        assert!(board_keys_for(&w, &system, &signals).unwrap().is_empty());
+    }
+
+    /// Prazo do cartão, cancelamento à vista e letra somente com a busca autorizada.
+    #[test]
+    fn timer_e_letra_respeitam_as_opcoes() {
+        let system = GadgetsSystemTelemetryV1::default();
+        let mut signals = GadgetsLiveSignalsV1::default();
+        let mut w = block("media-sleep", 1, 1);
+        w.options.insert("minutes".to_owned(), "45".to_owned());
+        assert_eq!(sleep_minutes(&w), vec![45, 15, 30, 60]);
+        signals.music_sleep_remaining_sec = Some(61);
+        assert_eq!(board_keys_for(&w, &system, &signals).unwrap()[0].label, "Parar 2m");
+        signals.lyrics_status = "synced".to_owned();
+        signals.lyrics_lines = [(0, "Um"), (5_000, "Dois")]
+            .iter()
+            .map(|(t, text)| tokibi_contracts::gadgets_hub::GadgetsLyricLineV1 { time_ms: Some(*t), text: (*text).to_owned() })
+            .collect();
+        signals.music_pos_sec = Some(4);
+        let mut w = block("lyrics", 4, 1);
+        let value = |w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1| {
+            let mut card = BoardCard::default();
+            assert!(deck_card(w, signals, &system, &BoardFeed::default(), "00:00", &mut card));
+            card.value
+        };
+        assert_eq!(value(&w, &signals), "Ligue a busca nas opções");
+        w.options.insert("lookup".to_owned(), "true".to_owned());
+        assert_eq!(value(&w, &signals), "Um");
+        w.options.insert("offset".to_owned(), "1500".to_owned());
+        assert_eq!(value(&w, &signals), "Dois");
+    }
+
+    /// O volume do player é achado sem confundir o Edge com o WebView de outros aplicativos.
+    #[test]
+    fn sessao_do_mixer_corresponde_ao_player() {
+        let sessions: Vec<_> = [("pid_1", "msedgewebview2"), ("pid_2", "msedge"), ("pid_3", "Spotify")]
+            .iter()
+            .map(|(key, name)| GadgetsAudioSessionV1 { session_key: (*key).to_owned(), app_name: (*name).to_owned(), ..Default::default() })
+            .collect();
+        let find = |id: &str| crate::gadgets_hub::media_audio_session_key(id, &sessions);
+        assert_eq!(find("edge").as_deref(), Some("pid_2"));
+        assert_eq!(find("spotify").as_deref(), Some("pid_3"));
+        assert_eq!(find("tokibi"), None);
+        assert_eq!(find("chrome_2"), None);
+    }
+
+    /// O brilho segue a tela escolhida e o console pode ficar sem enviar teclas.
+    #[test]
+    fn brilho_e_console_respeitam_as_opcoes() {
+        let signals = GadgetsLiveSignalsV1::default();
+        let mut system = GadgetsSystemTelemetryV1::default();
+        system.displays = [("ddc_0", "LG"), ("ddc_1", "Dell")]
+            .iter()
+            .map(|(id, name)| tokibi_contracts::gadgets_hub::GadgetsMonitorBrightnessV1 {
+                monitor_id: (*id).to_owned(), name: (*name).to_owned(), supports_control: true, ..Default::default()
+            })
+            .collect();
+        let mut w = block("brightness", 2, 2);
+        assert_eq!(board_levels_for(&w, &system, &signals).unwrap().len(), 2);
+        for wanted in ["dell", "ddc_1"] {
+            w.options.insert("device".to_owned(), wanted.to_owned());
+            let rows = board_levels_for(&w, &system, &signals).unwrap();
+            assert_eq!((rows.len(), &rows[0].target), (1, &LevelTarget::Display("ddc_1".to_owned())));
+        }
+        w.options.insert("device".to_owned(), "AOC".to_owned());
+        assert_eq!(board_levels_for(&w, &system, &signals).unwrap()[0].target, LevelTarget::None);
+        let mut w = block("app-console", 4, 2);
+        assert_eq!(board_keys_for(&w, &system, &signals).unwrap().len(), 8);
+        w.options.insert("dial".to_owned(), "false".to_owned());
+        assert_eq!(board_keys_for(&w, &system, &signals).unwrap().len(), 6);
+        w.options.insert("control".to_owned(), "false".to_owned());
+        assert!(board_keys_for(&w, &system, &signals).unwrap().is_empty());
+    }
+
+    /// Os atalhos escolhidos valem na ordem salva, e um atalho removido não vira outra ação.
+    #[test]
+    fn atalhos_escolhidos_nao_sao_trocados_por_outros() {
+        let shortcuts: Vec<_> = ["a-1", "b_2", "c"]
+            .iter()
+            .map(|id| tokibi_contracts::gadgets_hub::GadgetsShortcutV1 {
+                id: (*id).to_owned(), label: (*id).to_owned(), icon: String::new(), color: String::new(),
+                action: tokibi_contracts::gadgets_hub::GadgetsShortcutActionV1::Url, target: String::new(), args: String::new(),
+                cwd: String::new(), toggle: false, active: false, long_press_id: String::new(),
+            })
+            .collect();
+        let ids = |w: &GadgetsWidgetPlacementV1| {
+            crate::esp32_board::esp32_board_keys(w, &shortcuts).iter().map(|s| s.id.clone()).collect::<Vec<_>>()
+        };
+        let mut w = block("shortcuts", 4, 2);
+        assert_eq!(ids(&w).len(), 3);
+        for saved in ["[\"c\",\"a-1\"]", "c,a-1", "c\na-1"] {
+            w.options.insert("ids".to_owned(), saved.to_owned());
+            assert_eq!(ids(&w), ["c", "a-1"]);
+        }
+        w.options.insert("ids".to_owned(), "[\"sumiu\"]".to_owned());
+        assert!(ids(&w).is_empty());
+        assert!(ids(&block("hotkeys", 4, 2)).is_empty());
+        let mut w = block("button", 1, 1);
+        assert_eq!(ids(&w), ["a-1"]);
+        w.options.insert("id".to_owned(), "sumiu".to_owned());
+        assert!(ids(&w).is_empty());
+    }
+
+    /// Bateria do celular, faixa de cuidado e lista de aparelhos usam leituras diferentes.
+    #[test]
+    fn cartoes_de_bateria_usam_a_leitura_certa() {
+        let signals = GadgetsLiveSignalsV1::default();
+        let mut system = GadgetsSystemTelemetryV1::default();
+        let mut feed = BoardFeed::default();
+        let read = |w: &GadgetsWidgetPlacementV1, system: &GadgetsSystemTelemetryV1, feed: &BoardFeed| {
+            let mut card = BoardCard::default();
+            assert!(deck_card(w, &signals, system, feed, "00:00", &mut card));
+            (card.value, card.sub, card.rows.len())
+        };
+        let mut care = block("chargecare", 2, 1);
+        assert_eq!(read(&care, &system, &feed).0, "--");
+        system.battery_present = true;
+        system.battery_percent = Some(90);
+        system.battery_charging = true;
+        // Sem o celular, só o cuidado com a bateria passa a usar o PC.
+        assert_eq!(read(&block("battery", 2, 1), &system, &feed).0, "--");
+        assert_eq!(read(&care, &system, &feed).1, "Pode tirar do carregador");
+        feed.phone_battery = Some((25, false));
+        assert_eq!(read(&care, &system, &feed).1, "Na faixa ideal");
+        care.options.insert("low".to_owned(), "30".to_owned());
+        assert_eq!(read(&care, &system, &feed).1, "Hora de carregar");
+        system.device_batteries = vec![tokibi_contracts::gadgets_hub::GadgetsDeviceBatteryV1 { name: "Fone".to_owned(), percent: 60 }];
+        let mut list = block("batteries", 2, 2);
+        assert_eq!(read(&list, &system, &feed).2, 3);
+        list.options.insert("phone".to_owned(), "false".to_owned());
+        assert_eq!(read(&list, &system, &feed).2, 2);
     }
 }

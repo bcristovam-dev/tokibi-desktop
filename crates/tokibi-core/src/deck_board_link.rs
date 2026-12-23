@@ -202,6 +202,10 @@ pub struct BoardFeed {
     pub push: Option<(String, String, String)>,
     /// Regras que estão valendo agora.
     pub rules_live: u32,
+    /// As regras estão pausadas pelo usuário.
+    pub rules_paused: bool,
+    /// Bateria enviada pelo celular: carga e se está carregando.
+    pub phone_battery: Option<(u8, bool)>,
 }
 
 fn feed_cell() -> &'static Mutex<BoardFeed> {

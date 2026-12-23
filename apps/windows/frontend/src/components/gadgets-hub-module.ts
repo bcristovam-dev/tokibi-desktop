@@ -39,6 +39,10 @@ import {
 } from "../services/gadgets-hub.js";
 import { paintTimedPanelWidgets, readPanelWidgetAction, triggerLocalPanelWidget } from "../state/panel-widgets.js";
 import { advanceVisibleStacks, moveSmartStack } from "../state/panel-stack.js";
+import { audioErrorText, readPanelAudioAction, startPushToTalk } from "../state/panel-audio.js";
+import { clickedShortcut, controlErrorText, startShortcutHold } from "../state/panel-control.js";
+import { mediaErrorText, readPanelDeckAction } from "../state/panel-media.js";
+import { applyProcessSort } from "../state/panel-telemetry.js";
 import { syncFocusCue, unlockFocusCue } from "../state/panel-focus-cue.js";
 import {
   getWeatherState,
@@ -111,7 +115,8 @@ import {
 } from "./gadgets-hub-live-preview.js";
 import { pageLabelHtml, renderPageSettingsHtml, renderPageStageHeaderHtml, splitPageName, stripLeadingEmoji } from "./gadgets-page-editor.js";
 import {
-  BOARD_MAX_BLOCKS, BOARD_MAX_PAGES, BOARD_SIZES, BOARD_TYPES, boardFits, boardResizeRect, boardSizeFor, boardWidgetsOf,
+  BOARD_MAX_BLOCKS, BOARD_MAX_PAGES, BOARD_SIZES,
+  boardOptionSpec, BOARD_TYPES, boardFits, boardResizeRect, boardSizeFor, boardWidgetsOf,
   copyPhoneLayoutToBoard, esp32Link, findBoardSlot, moveBoardWidget, renderBoardSectionHtml, renderBoardStageHtml,
   resizeBoardWidget, summarizeBoardBlock, type BoardStageModel,
 } from "./gadgets-board-editor.js";
@@ -657,7 +662,6 @@ export function setupGadgetsHubModule(
     device: "android",
     overviewOpen: false,
     rotationPaused: false,
-    procSort: "ram",
     companionBurstUntilMs: 0,
     toastText: "",
     tick: 0,
@@ -1643,8 +1647,26 @@ export function setupGadgetsHubModule(
       const metric = (e.target as HTMLSelectElement).value;
       // O subtítulo antigo também influencia a métrica na placa, por isso é limpo junto.
       selected.sub = "";
-      selected.title = "Bloco de métrica";
-      selected.options = { ...selected.options, metric };
+      selected.title = GADGETS_WIDGET_CATALOG.find((item) => item.type === selected.type)?.name ?? "Bloco de métrica";
+      selected.options = { ...selected.options, ...(selected.type === "chart" ? { metrics: JSON.stringify([metric]) } : { metric }) };
+      dirty = true;
+      (e.target as HTMLSelectElement).blur();
+      renderModule();
+    });
+    const boardOptions = panel.querySelector<HTMLElement>("#gh-board-options");
+    if (boardOptions) {
+      bindWidgetOptionsEditorEvents(boardOptions, selected, boardOptionSpec(selected.type), () => {
+        dirty = true;
+        setStatus("Alterações pendentes", false);
+      });
+      // A prévia é montada de novo ao sair do campo, para não interromper a digitação.
+      boardOptions.addEventListener("change", () => window.setTimeout(renderModule, 0));
+      boardOptions.addEventListener("click", (e) => {
+        if ((e.target as HTMLElement).closest("button")) window.setTimeout(renderModule, 0);
+      });
+    }
+    panel.querySelector<HTMLSelectElement>("#gh-sel-board-sort")?.addEventListener("change", (e) => {
+      selected.options = { ...selected.options, sort: (e.target as HTMLSelectElement).value };
       dirty = true;
       (e.target as HTMLSelectElement).blur();
       renderModule();
@@ -2631,18 +2653,24 @@ export function setupGadgetsHubModule(
           .catch(() => { });
       }),
     );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-sc]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const scId = b.dataset.ghLpSc || "";
-        showPreviewToast(`Atalho "${scId}" validado`);
-        try {
-          const next = await testGadgetsShortcut(scId);
-          applyAuthoritativeSnapshot(next, false);
-        } catch (err) {
-          setStatus(`Falha ao testar atalho (${stableNativeErrorCode(err)}).`, true);
-        }
-      }),
-    );
+    /** Aciona um atalho cadastrado e mostra o resultado devolvido pelo Windows. */
+    const runShortcut = async (id: string): Promise<void> => {
+      try {
+        const next = await testGadgetsShortcut(id);
+        applyAuthoritativeSnapshot(next, false);
+        showPreviewToast(next.liveSignals.syncToastText || "Atalho acionado");
+      } catch (err) {
+        const code = stableNativeErrorCode(err);
+        setStatus(controlErrorText(code) ?? `Falha no atalho (${code}).`, true);
+      }
+    };
+    panel.querySelectorAll<HTMLElement>("[data-pw-key]").forEach((key) => {
+      key.addEventListener("pointerdown", (e) => startShortcutHold(e, (id) => void runShortcut(id)));
+      key.addEventListener("click", () => {
+        const id = clickedShortcut(key);
+        if (id) void runShortcut(id);
+      });
+    });
     panel.querySelectorAll<HTMLElement>("[data-gh-lp-media]").forEach((b) =>
       b.addEventListener("click", () => {
         const act = b.dataset.ghLpMedia || "";
@@ -2660,19 +2688,6 @@ export function setupGadgetsHubModule(
           void controlGadgetsMedia(act)
             .then((next) => applyAuthoritativeSnapshot(next, true))
             .catch((err) => setStatus(`Controle SMTC indisponível (${stableNativeErrorCode(err)}).`, true));
-        }
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-seekrel]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const delta = Number(b.dataset.ghLpSeekrel || 0);
-        const cur = workingSnapshot.liveSignals.musicPosSec ?? 0;
-        const dur = workingSnapshot.liveSignals.musicDurSec ?? 0;
-        if (dur > 0 && workingSnapshot.liveSignals.musicCanSeek) {
-          const target = Math.max(0, Math.min(dur, Math.round(cur + delta)));
-          void controlGadgetsMedia("seek", target)
-            .then((next) => applyAuthoritativeSnapshot(next, true))
-            .catch(() => { });
         }
       }),
     );
@@ -2707,12 +2722,12 @@ export function setupGadgetsHubModule(
         applyAuthoritativeSnapshot(next, true);
         showPreviewToast(toastMsg);
       } catch (err) {
-        setStatus(`Controle WASAPI indisponível (${stableNativeErrorCode(err)}).`, true);
+        setStatus(audioErrorText(stableNativeErrorCode(err)), true);
       }
     };
 
     // Protege seletores deslizantes em curso contra substituição pelo tick de 2 segundos.
-    panel.querySelectorAll<HTMLInputElement>("#gh-lp-wasapi-master-vol, [data-gh-lp-wasapi-mic-vol], [data-gh-lp-app-vol], [data-gh-lp-dev-vol], [data-gh-lp-brightness], [data-gh-lp-balance], [data-gh-lp-duck-level]").forEach((inp) => {
+    panel.querySelectorAll<HTMLInputElement>("#gh-lp-wasapi-master-vol, input[data-pw-audio], input[data-pw-deck], input[data-pw-brightness]").forEach((inp) => {
       inp.addEventListener("pointerdown", () => { activeRangeDrag = true; });
       inp.addEventListener("pointerup", () => { activeRangeDrag = false; });
       inp.addEventListener("pointercancel", () => { activeRangeDrag = false; });
@@ -2734,59 +2749,29 @@ export function setupGadgetsHubModule(
         void invokeAudioCtrl({ kind: "master_mute", muted }, muted ? "Saída silenciada" : "Saída ativa");
       }),
     );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-wasapi-mic-mute]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const muted = b.dataset.ghLpWasapiMicMute === "mute";
-        void invokeAudioCtrl({ kind: "mic_mute", muted }, muted ? "Microfone silenciado" : "Microfone ativo");
+    // Cartões de áudio compartilhados com o Companion: cada controle carrega o próprio comando.
+    for (const kind of ["click", "change"] as const) {
+      panel.querySelectorAll<HTMLElement>("[data-pw-audio]").forEach((control) =>
+        control.addEventListener(kind, () => {
+          const action = readPanelAudioAction(control, kind);
+          if (!action) return;
+          activeRangeDrag = false;
+          void invokeAudioCtrl(action.command, action.toast);
+        }),
+      );
+    }
+    panel.querySelectorAll<HTMLElement>("[data-pw-ptt]").forEach((button) =>
+      button.addEventListener("pointerdown", () => {
+        startPushToTalk(button, (action, renewal) => {
+          if (renewal) void setGadgetsAudioControl(action.command).catch(() => undefined);
+          else void invokeAudioCtrl(action.command, action.toast);
+        });
       }),
     );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-wasapi-mic-vol]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        activeRangeDrag = false;
-        const percent = Math.max(0, Math.min(100, Number(inp.value) || 0));
-        void invokeAudioCtrl({ kind: "mic_volume", percent }, `Microfone: ${percent}%`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-panic-mute]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const muted = b.dataset.ghLpPanicMute === "mute";
-        void invokeAudioCtrl({ kind: "panic_mute", muted }, muted ? "Silêncio de emergência ativo" : "Áudio restaurado");
-      }),
-    );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-app-vol]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        activeRangeDrag = false;
-        const sessionKey = inp.dataset.ghLpAppVol || "";
-        const percent = Math.max(0, Math.min(100, Number(inp.value) || 0));
-        void invokeAudioCtrl({ kind: "app_volume", sessionKey, percent }, `Mixer: ${percent}%`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-app-mute]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const sessionKey = b.dataset.ghLpAppMute || "";
-        const muted = b.dataset.ghMuted === "1";
-        void invokeAudioCtrl({ kind: "app_mute", sessionKey, muted }, muted ? "App silenciado" : "App ativo");
-      }),
-    );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-dev-vol]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        activeRangeDrag = false;
-        const deviceId = inp.dataset.ghLpDevVol || "";
-        const percent = Math.max(0, Math.min(100, Number(inp.value) || 0));
-        void invokeAudioCtrl({ kind: "device_volume", deviceId, percent }, `Dispositivo: ${percent}%`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-dev-mute]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const deviceId = b.dataset.ghLpDevMute || "";
-        const muted = b.dataset.ghMuted === "1";
-        void invokeAudioCtrl({ kind: "device_mute", deviceId, muted }, muted ? "Dispositivo silenciado" : "Dispositivo ativo");
-      }),
-    );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-brightness]").forEach((inp) =>
+    panel.querySelectorAll<HTMLInputElement>("[data-pw-brightness]").forEach((inp) =>
       inp.addEventListener("change", async () => {
         activeRangeDrag = false;
-        const monitorId = inp.dataset.ghLpBrightness || "";
+        const monitorId = inp.dataset.pwBrightness || "";
         const percent = Math.max(0, Math.min(100, Number(inp.value) || 0));
         try {
           const next = await setGadgetsDisplayBrightness(monitorId, percent);
@@ -2797,9 +2782,9 @@ export function setupGadgetsHubModule(
         }
       }),
     );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-power-plan]").forEach((b) =>
+    panel.querySelectorAll<HTMLElement>("[data-pw-power]").forEach((b) =>
       b.addEventListener("click", async () => {
-        const guid = b.dataset.ghLpPowerPlan || "";
+        const guid = b.dataset.pwPower || "";
         try {
           const next = await setGadgetsPowerPlan(guid);
           applyAuthoritativeSnapshot(next, true);
@@ -2809,101 +2794,34 @@ export function setupGadgetsHubModule(
         }
       }),
     );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-procsort]").forEach((b) =>
+    panel.querySelectorAll<HTMLElement>("[data-pw-procsort]").forEach((b) =>
       b.addEventListener("click", () => {
-        previewUi.procSort = b.dataset.ghLpProcsort === "cpu" ? "cpu" : "ram";
+        applyProcessSort(b);
         renderModule();
       }),
     );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-balance]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        activeRangeDrag = false;
-        const leftEl = panel.querySelector<HTMLInputElement>("[data-gh-lp-balance='left']");
-        const rightEl = panel.querySelector<HTMLInputElement>("[data-gh-lp-balance='right']");
-        const leftPercent = Math.max(0, Math.min(100, Number(leftEl?.value ?? 100)));
-        const rightPercent = Math.max(0, Math.min(100, Number(rightEl?.value ?? 100)));
-        void invokeAudioCtrl({ kind: "channel_balance", leftPercent, rightPercent }, `Balanço ${leftPercent}/${rightPercent}%`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-balance-center]").forEach((b) =>
-      b.addEventListener("click", () => {
-        void invokeAudioCtrl({ kind: "channel_balance", leftPercent: 100, rightPercent: 100 }, "Balanço centralizado 100/100");
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-ptt]").forEach((b) => {
-      let holdingPtt = false;
-      const releasePtt = () => {
-        if (!holdingPtt) return;
-        holdingPtt = false;
-        void invokeAudioCtrl({ kind: "push_to_talk", active: false }, "PTT solto");
-      };
-      b.addEventListener("pointerdown", () => {
-        holdingPtt = true;
-        void invokeAudioCtrl({ kind: "push_to_talk", active: true }, "PTT transmitindo");
-      });
-      b.addEventListener("pointerup", releasePtt);
-      b.addEventListener("pointercancel", releasePtt);
-      b.addEventListener("pointerleave", releasePtt);
-    });
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-audio-profile]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const profileId = b.dataset.ghLpAudioProfile || "balanced";
-        void invokeAudioCtrl({ kind: "apply_audio_profile", profileId }, `Perfil ${profileId}`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-duck-toggle]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const enabled = b.dataset.ghLpDuckToggle === "1";
-        const levelPercent = Math.max(15, Math.min(85, workingSnapshot.system.audio.duckingLevelPercent ?? 35));
-        void invokeAudioCtrl({ kind: "set_ducking", enabled, levelPercent }, enabled ? "Ducking ativado" : "Ducking desativado");
-      }),
-    );
-    panel.querySelectorAll<HTMLInputElement>("[data-gh-lp-duck-level]").forEach((inp) =>
-      inp.addEventListener("change", () => {
-        activeRangeDrag = false;
-        const levelPercent = Math.max(15, Math.min(85, Number(inp.value) || 35));
-        const enabled = Boolean(workingSnapshot.system.audio.duckingEnabled);
-        void invokeAudioCtrl({ kind: "set_ducking", enabled, levelPercent }, `Ducking ${levelPercent}%`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-route-mode]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const mode = b.dataset.ghLpRouteMode || "normal";
-        void invokeAudioCtrl({ kind: "set_app_routing", mode, sessionKey: null }, "Roteamento normalizado");
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-route-app]").forEach((b) =>
-      b.addEventListener("click", () => {
-        const sessionKey = b.dataset.ghLpRouteApp || "";
-        const mode = b.dataset.ghRoute || "solo";
-        void invokeAudioCtrl({ kind: "set_app_routing", mode, sessionKey }, `Roteamento: ${mode}`);
-      }),
-    );
-    panel.querySelectorAll<HTMLElement>("[data-gh-lp-deck]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        const rawDeck = b.dataset.ghLpDeck || "";
-        const [kind, arg1 = "", arg2 = ""] = rawDeck.split(":");
-        let cmd: Parameters<typeof executeGadgetsDeckCommand>[0] | null = null;
-        if (kind === "desktop_action") cmd = { kind, action: arg1 };
-        else if (kind === "window_layout") cmd = { kind, preset: arg1 };
-        else if (kind === "presentation") cmd = { kind, action: arg1 };
-        else if (kind === "sound_cue") cmd = { kind, cueId: arg1 };
-        else if (kind === "display_scene") cmd = { kind, sceneId: arg1 };
-        else if (kind === "app_console_key") cmd = { kind, actionId: arg1 };
-        else if (kind === "dev_task_action") cmd = { kind, taskId: arg1, op: arg2 || "run" };
-        else if (kind === "media_sleep_timer") cmd = { kind, minutes: Number(arg1) || 0 };
-        else if (kind === "media_mode") cmd = { kind, mode: arg1 };
-        else if (kind === "media_select_source") cmd = { kind, sourceId: arg1 };
-        if (!cmd) return;
-        try {
-          const next = await executeGadgetsDeckCommand(cmd);
-          applyAuthoritativeSnapshot(next, true);
-          showPreviewToast("Ação executada no Control Deck");
-        } catch (err) {
-          setStatus(`Falha no Control Deck (${stableNativeErrorCode(err)}).`, true);
-        }
-      }),
-    );
+    /** Executa um comando do Control Deck e mostra o resultado. */
+    const invokeDeckCommand = async (cmd: Parameters<typeof executeGadgetsDeckCommand>[0]): Promise<void> => {
+      try {
+        const next = await executeGadgetsDeckCommand(cmd);
+        applyAuthoritativeSnapshot(next, true);
+        showPreviewToast(next.liveSignals.syncToastText || "Ação executada no Control Deck");
+      } catch (err) {
+        const code = stableNativeErrorCode(err);
+        setStatus(mediaErrorText(code) ?? controlErrorText(code) ?? `Falha no Control Deck (${code}).`, true);
+      }
+    };
+    // Cartões de mídia e de controle compartilhados com o Companion: cada controle carrega o próprio comando.
+    for (const kind of ["click", "change"] as const) {
+      panel.querySelectorAll<HTMLElement>("[data-pw-deck]").forEach((control) =>
+        control.addEventListener(kind, () => {
+          const action = readPanelDeckAction(control, kind);
+          if (!action) return;
+          activeRangeDrag = false;
+          void invokeDeckCommand(action.command);
+        }),
+      );
+    }
 
     panel.querySelectorAll<HTMLElement>("[data-gh-lp-steam-launch]").forEach((b) =>
       b.addEventListener("click", async () => {
@@ -3191,7 +3109,8 @@ export function setupGadgetsHubModule(
       }),
     );
 
-    panel.querySelector("#gh-btn-rules-pause")?.addEventListener("click", async () => {
+    // A aba Regras e o cartão Regras usam a mesma pausa.
+    panel.querySelectorAll("#gh-btn-rules-pause, [data-pw-rules-pause]").forEach((button) => button.addEventListener("click", async () => {
       const currentlyPaused = Boolean(workingSnapshot.rulesPausedUntilEpoch && workingSnapshot.rulesPausedUntilEpoch * 1000 > Date.now());
       try {
         const next = await toggleGadgetsRulesPause(!currentlyPaused);
@@ -3199,7 +3118,7 @@ export function setupGadgetsHubModule(
       } catch (err) {
         setStatus(`Falha ao pausar regras (${stableNativeErrorCode(err)}).`, true);
       }
-    });
+    }));
 
     panel.querySelectorAll<HTMLInputElement>("[data-gh-rule-enabled]").forEach((chk) =>
       chk.addEventListener("change", () => { rules[Number(chk.dataset.ghRuleEnabled)].enabled = chk.checked; dirty = true; renderModule(); }),

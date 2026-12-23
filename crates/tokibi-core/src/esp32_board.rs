@@ -246,25 +246,53 @@ pub(crate) const WEEKDAYS: [&str; 7] = [
     "Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado",
 ];
 
-/// Métrica escolhida no bloco de métrica.
-fn stat_metric(w: &GadgetsWidgetPlacementV1) -> &'static str {
-    let metric = w
-        .options
-        .get("metric")
-        .map(String::as_str)
-        .unwrap_or_default();
-    let hint = format!("{} {} {} {metric}", w.id, w.title, w.sub).to_ascii_lowercase();
-    if hint.contains("gpu") {
-        "gpu"
-    } else if hint.contains("ram") || hint.contains("mem") {
-        "ram"
-    } else if hint.contains("rede") || hint.contains("net") {
-        "net"
-    } else if hint.contains("battery") || hint.contains("bateria") {
-        "battery"
+/// Traduz `name`, já em minúsculas, para uma métrica conhecida da placa.
+fn metric_by_option(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "cpu" => "cpu",
+        "gpu" => "gpu",
+        "ram" | "mem" | "memory" => "ram",
+        "net" | "rede" | "down" | "up" => "net",
+        "battery" | "bateria" => "battery",
+        // Opção de um modelo antigo, sem leitura no coletor.
+        "gputemp" => "gputemp",
+        _ => return None,
+    })
+}
+
+/// Métrica exibida por um bloco. A opção salva prevalece; o texto atende blocos antigos.
+///
+/// # Parâmetros
+/// - `w`: bloco do layout, com `metric` ou, no Gráfico, a lista `metrics` (entrada).
+/// - `fallback`: métrica usada quando nem a opção nem o texto informam uma leitura (entrada).
+pub(crate) fn board_metric(w: &GadgetsWidgetPlacementV1, fallback: &'static str) -> &'static str {
+    let option = if w.widget_type == "chart" {
+        w.options.get("metrics").or_else(|| w.options.get("metric"))
     } else {
-        "cpu"
+        w.options.get("metric")
+    };
+    let chosen = option.and_then(|raw| {
+        raw.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .find_map(metric_by_option)
+    });
+    if let Some(metric) = chosen {
+        return metric;
     }
+    let text = format!("{} {} {}", w.title, w.sub, w.id).to_lowercase();
+    let words: Vec<&str> = text.split(|c: char| !c.is_alphabetic()).collect();
+    let groups: [(&'static str, &[&str]); 6] = [
+        ("gputemp", &["gputemp"]),
+        ("gpu", &["gpu", "vídeo", "video"]),
+        ("ram", &["ram", "mem", "memória", "memoria"]),
+        ("net", &["rede", "net", "down"]),
+        ("battery", &["bateria", "battery", "bat"]),
+        ("cpu", &["cpu", "processador"]),
+    ];
+    groups
+        .iter()
+        .find(|(_, names)| names.iter().any(|name| words.contains(name)))
+        .map_or(fallback, |(metric, _)| *metric)
 }
 
 /// Reduz um histórico às últimas amostras, na escala de 0 a 100.
@@ -295,6 +323,23 @@ fn rate(kbps: u32) -> String {
 pub(crate) fn metric_card(card: &mut BoardCard, metric: &str, system: &GadgetsSystemTelemetryV1, width: u8) {
     card.kind = "chart";
     card.live = true;
+    // Antes da primeira coleta, ou sem sensor, a placa informa a ausência em vez de mostrar zero.
+    if system.collected_at_epoch <= 0 || metric == "gputemp" {
+        let (icon, label) = match metric {
+            "gpu" => ("gpu", "GPU"),
+            "gputemp" => ("gpu", "GPU °C"),
+            "ram" => ("ram", "MEMÓRIA"),
+            "net" => ("net", "REDE"),
+            "battery" => ("battery", "BATERIA"),
+            _ => ("cpu", "CPU"),
+        };
+        card.icon = icon.to_owned();
+        card.label = label.to_owned();
+        card.value = "--".to_owned();
+        card.sub = if metric == "gputemp" { "Leitura indisponível" } else { "Aguardando o PC" }.to_owned();
+        card.live = false;
+        return;
+    }
     match metric {
         "gpu" => {
             card.icon = "gpu".to_owned();
@@ -316,6 +361,7 @@ pub(crate) fn metric_card(card: &mut BoardCard, metric: &str, system: &GadgetsSy
                 gigabytes(system.memory_used_mb),
                 gigabytes(system.memory_total_mb)
             );
+            card.samples = samples_of(&system.memory_history);
         }
         "net" => {
             card.icon = "net".to_owned();
@@ -398,44 +444,31 @@ pub fn esp32_board_keys<'a>(
 ) -> Vec<&'a GadgetsShortcutV1> {
     let (_, cap) = esp32_key_layout(w.w, w.h);
     if w.widget_type == "button" {
-        let wanted = w.options.get("id").map(String::as_str).unwrap_or_default();
-        return shortcuts
-            .iter()
-            .find(|s| s.id == wanted)
-            .or_else(|| shortcuts.first())
-            .into_iter()
-            .collect();
+        let wanted = w.options.get("id").map_or("", |v| v.trim());
+        // Um atalho removido não pode dar lugar a outro na mesma tecla.
+        let chosen = if wanted.is_empty() { shortcuts.first() } else { shortcuts.iter().find(|s| s.id == wanted) };
+        return chosen.into_iter().collect();
     }
-    if w.widget_type == "shortcuts" {
-        return shortcuts.iter().take(cap).collect();
-    }
-    let ids: Vec<&str> = w
-        .options
-        .get("ids")
-        .map(|v| v.split(',').map(str::trim).filter(|s| !s.is_empty()).collect())
-        .unwrap_or_default();
-    let fits = |s: &&GadgetsShortcutV1| {
-        if !ids.is_empty() {
-            return ids.contains(&s.id.as_str());
+    // A opção pode estar em JSON, separada por vírgulas ou com um ID por linha.
+    let mut ids: Vec<&str> = Vec::new();
+    for id in w.options.get("ids").map_or("", String::as_str).split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')) {
+        if !id.is_empty() && !ids.contains(&id) {
+            ids.push(id);
         }
-        match w.widget_type.as_str() {
-            "app-dock" => matches!(s.action, GadgetsShortcutActionV1::Program | GadgetsShortcutActionV1::Url),
-            "hotkeys" | "macro-pad" => {
-                matches!(s.action, GadgetsShortcutActionV1::Macro | GadgetsShortcutActionV1::Command)
-            }
-            _ => {
-                let hint = format!("{} {}", s.id, s.label).to_ascii_lowercase();
-                s.action == GadgetsShortcutActionV1::Program
-                    || ["code", "git", "wt", "proj"].iter().any(|k| hint.contains(k))
-            }
+    }
+    if !ids.is_empty() {
+        return ids.iter().filter_map(|id| shortcuts.iter().find(|s| s.id == *id)).take(cap).collect();
+    }
+    let fits = |s: &&GadgetsShortcutV1| match w.widget_type.as_str() {
+        "shortcuts" => true,
+        "app-dock" => matches!(s.action, GadgetsShortcutActionV1::Program | GadgetsShortcutActionV1::Url),
+        "hotkeys" | "macro-pad" => matches!(s.action, GadgetsShortcutActionV1::Macro | GadgetsShortcutActionV1::Command),
+        _ => {
+            let hint = format!("{} {}", s.id, s.label).to_ascii_lowercase();
+            s.action == GadgetsShortcutActionV1::Program || ["code", "git", "wt", "proj"].iter().any(|k| hint.contains(k))
         }
     };
-    let chosen: Vec<&GadgetsShortcutV1> = shortcuts.iter().filter(fits).take(cap).collect();
-    if chosen.is_empty() {
-        shortcuts.iter().take(cap).collect()
-    } else {
-        chosen
-    }
+    shortcuts.iter().filter(fits).take(cap).collect()
 }
 
 /// Cor `#RRGGBB` do atalho, ou o azul padrão quando o texto não é uma cor.
@@ -469,9 +502,9 @@ fn board_card(
     };
     let date = parse_date(&signals.local_date);
     match w.widget_type.as_str() {
-        "stat" => metric_card(&mut card, stat_metric(w), system, w.w),
+        "stat" => metric_card(&mut card, board_metric(w, "cpu"), system, w.w),
         "gpu" => metric_card(&mut card, "gpu", system, w.w),
-        "chart" => metric_card(&mut card, "net", system, w.w),
+        "chart" => metric_card(&mut card, board_metric(w, "net"), system, w.w),
         "clock" => {
             card.kind = "time";
             card.icon = "clock".to_owned();
@@ -647,7 +680,12 @@ fn board_card(
             card.icon = "dot".to_owned();
             let keys = esp32_board_keys(w, shortcuts);
             card.value = if keys.is_empty() {
-                if w.w == 1 { "Sem atalhos" } else { "Cadastre atalhos no Painel" }.to_owned()
+                match (w.w, shortcuts.is_empty()) {
+                    (1, _) => "Sem atalhos",
+                    (_, true) => "Cadastre atalhos no Painel",
+                    _ => "Nenhum atalho para mostrar",
+                }
+                .to_owned()
             } else {
                 String::new()
             };
@@ -700,11 +738,21 @@ fn board_card(
             card.label = "COTAS DE IA".to_owned();
             card.value = "Uso por provedor".to_owned();
             card.sub = if remaining_quota { "restante" } else { "usado" }.to_owned();
+            // Provedores vêm em JSON ou separados por vírgulas. Sem escolha, valem todos.
+            let raw = if w.widget_type == "quotaring" { "provider" } else { "providers" };
+            let raw = w.options.get(raw).map_or("", String::as_str).to_ascii_lowercase();
+            let wanted: Vec<&str> = raw.split(|ch: char| !ch.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect();
+            let limit = if w.widget_type == "quotaring" {
+                w.options.get("limit").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0)
+            } else {
+                0
+            };
             card.rows = signals
                 .ai_quotas
                 .iter()
+                .filter(|q| wanted.is_empty() || wanted.contains(&q.provider.as_str()))
                 .filter_map(|q| {
-                    q.windows.first().map(|window| Row {
+                    q.windows.get(limit).map(|window| Row {
                         label: clamp_text(&q.title, 12),
                         value: i32::from(
                             if remaining_quota {
@@ -718,7 +766,7 @@ fn board_card(
                         ..Row::default()
                     })
                 })
-                .take(3)
+                .take(if w.widget_type == "quotaring" { 1 } else { 3 })
                 .collect();
         }
         "meters" => {

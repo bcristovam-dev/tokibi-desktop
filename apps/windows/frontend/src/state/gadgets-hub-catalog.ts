@@ -609,7 +609,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "metric",
         "label": "Métrica",
         "type": "select",
-        "default": "cpu"
+        "default": "cpu",
+        "choices": [
+          { "value": "cpu", "label": "Processador (CPU)" },
+          { "value": "gpu", "label": "Placa de vídeo (GPU)" },
+          { "value": "ram", "label": "Memória (RAM)" },
+          { "value": "battery", "label": "Bateria" }
+        ]
       }
     ]
   },
@@ -617,7 +623,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "chart",
     "cat": "Computador",
     "name": "Gráfico",
-    "desc": "Gráfico de histórico de 90 segundos.",
+    "desc": "Histórico recente de uma ou mais métricas.",
     "w": 6,
     "h": 3,
     "minW": 3,
@@ -656,7 +662,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "gpu",
     "cat": "Computador",
     "name": "Detalhes da GPU",
-    "desc": "Uma placa de vídeo em detalhes: carga, VRAM, temperaturas, potência, clocks, ventoinha e driver. NVIDIA, AMD e Intel.",
+    "desc": "Placa de vídeo principal: carga, histórico, VRAM dedicada e memória compartilhada.",
     "w": 4,
     "h": 4,
     "minW": 3,
@@ -665,20 +671,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
-    "options": [
-      {
-        "key": "adapter",
-        "label": "GPU",
-        "type": "select",
-        "default": "0"
-      }
-    ]
+    "options": []
   },
   {
     "type": "topprocs",
     "cat": "Computador",
     "name": "Principais processos",
-    "desc": "Os poucos aplicativos mais pesados, de forma compacta. Toque em um para ver suas instâncias.",
+    "desc": "Os aplicativos mais pesados e a quantidade de instâncias de cada um.",
     "w": 4,
     "h": 3,
     "minW": 2,
@@ -745,7 +744,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "lyrics",
     "cat": "Computador",
     "name": "Letras sincronizadas",
-    "desc": "A letra da música que toca no computador, com a linha cantada em destaque enquanto toca. Com a busca ligada, o agente pede a letra ao LRCLIB (gratuito, sem conta).",
+    "desc": "A letra da música que toca no computador, com a linha cantada em destaque enquanto toca. A busca vem desligada. Ao ligar, o Tokibi pede a letra ao LRCLIB (gratuito, sem conta).",
     "w": 6,
     "h": 4,
     "minW": 3,
@@ -763,7 +762,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "lookup",
-        "label": "Look up lyrics on LRCLIB (sends the track's title, artist, album and length)",
+        "label": "Buscar letras no LRCLIB (envia título e artista da música)",
         "type": "bool",
         "default": false
       },
@@ -799,8 +798,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "spectrum",
     "cat": "Computador",
-    "name": "Barras de espectro",
-    "desc": "Analisador de espectro ao vivo do som que o PC está tocando: barras segmentadas com topo de pico caindo (Windows).",
+    "name": "Barras de áudio",
+    "desc": "Barras com os picos recentes do som que o PC está tocando. Não separa graves e agudos.",
     "w": 6,
     "h": 3,
     "minW": 2,
@@ -814,6 +813,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "bars",
         "label": "Barras",
         "type": "number",
+        "min": 4,
+        "max": 48,
         "default": 24
       },
       {
@@ -821,12 +822,6 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Cores",
         "type": "select",
         "default": "classic"
-      },
-      {
-        "key": "color",
-        "label": "Cor (para Uma cor)",
-        "type": "color",
-        "default": "#2dd4bf"
       },
       {
         "key": "segments",
@@ -841,12 +836,6 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "default": true
       },
       {
-        "key": "falloff",
-        "label": "Velocidade de queda",
-        "type": "select",
-        "default": "normal"
-      },
-      {
         "key": "title",
         "label": "Título (vazio = nenhum)",
         "type": "text",
@@ -858,7 +847,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "shortcuts",
     "cat": "Computador",
     "name": "Grade de atalhos",
-    "desc": "Teclas que executam comandos no PC.",
+    "desc": "Teclas que executam os atalhos cadastrados. Segurar aciona o segundo atalho, quando houver.",
     "w": 12,
     "h": 6,
     "minW": 2,
@@ -872,6 +861,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "columns",
         "label": "Colunas",
         "type": "number",
+        "min": 1,
+        "max": 8,
         "default": 4
       },
       {
@@ -901,12 +892,6 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Atalho",
         "type": "shortcut",
         "default": ""
-      },
-      {
-        "key": "cover",
-        "label": "Preencher o botão com a imagem enviada do atalho",
-        "type": "bool",
-        "default": false
       },
       {
         "key": "showLabel",
@@ -1154,7 +1139,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "steam-playing",
     "cat": "Computador",
     "name": "Jogando agora · Steam",
-    "desc": "Detecta em tempo real o jogo aberto na Steam com capa oficial, tempo de sessão, horas totais, GPU/CPU e atalho rápido.",
+    "desc": "Jogo aberto na Steam, com capa, tempo de sessão, horas totais e uso de GPU e CPU.",
     "w": 6,
     "h": 4,
     "minW": 3,
@@ -1331,7 +1316,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "app-console",
     "cat": "Computador",
     "name": "Console de aplicativo",
-    "desc": "Teclas e um botão giratório que seguem o aplicativo em primeiro plano no PC: o Photoshop ganha seus pincéis, um editor de vídeo seus cortes. Defina os aplicativos e suas teclas em Configurações do Hub › Console de aplicativo. Somente Windows.",
+    "desc": "Teclas que acompanham o aplicativo em primeiro plano no PC, com conjuntos para navegadores e editores de código.",
     "w": 6,
     "h": 4,
     "minW": 3,
@@ -1345,11 +1330,11 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "control",
         "label": "Enviar teclas para o computador",
         "type": "bool",
-        "default": false
+        "default": true
       },
       {
         "key": "dial",
-        "label": "Mostrar o botão giratório",
+        "label": "Mostrar as teclas de zoom",
         "type": "bool",
         "default": true
       }
@@ -1467,7 +1452,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "quotas",
     "cat": "IA & Código",
     "name": "Cotas de IA",
-    "desc": "Limites de uso de serviços de IA com previsão de taxa de consumo.",
+    "desc": "Limites de uso dos serviços de IA, com marcador do ritmo de consumo.",
     "w": 12,
     "h": 6,
     "minW": 4,
@@ -1479,7 +1464,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "providers",
-        "label": "Provedores na linha de status",
+        "label": "Provedores do cartão",
         "type": "multi",
         "default": [
           "claude",
@@ -1490,7 +1475,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
           { "value": "claude", "label": "Claude Code" },
           { "value": "codex", "label": "Codex CLI" },
           { "value": "antigravity", "label": "Antigravity" },
-          { "value": "gemini", "label": "Gemini CLI" }
+          { "value": "chatgpt", "label": "ChatGPT" }
         ]
       },
       {
@@ -1503,12 +1488,16 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "pageSize",
         "label": "Cartões por vez (0 = todos)",
         "type": "number",
+        "min": 0,
+        "max": 4,
         "default": 2
       },
       {
         "key": "rotateInterval",
         "label": "Alternar a cada (segundos)",
         "type": "number",
+        "min": 2,
+        "max": 120,
         "default": 8
       }
     ]
@@ -1529,7 +1518,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "providers",
-        "label": "Provedores na linha de status",
+        "label": "Provedores do cartão",
         "type": "multi",
         "default": [
           "claude",
@@ -1540,12 +1529,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
           { "value": "claude", "label": "Claude Code" },
           { "value": "codex", "label": "Codex CLI" },
           { "value": "antigravity", "label": "Antigravity" },
-          { "value": "gemini", "label": "Gemini CLI" }
+          { "value": "chatgpt", "label": "ChatGPT" }
         ]
       },
       {
         "key": "showOverview",
-        "label": "Incluir cartão de visão geral de custos",
+        "label": "Incluir cartão de visão geral",
         "type": "bool",
         "default": false
       },
@@ -1559,12 +1548,16 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "pageSize",
         "label": "Cartões por vez (0 = todos)",
         "type": "number",
+        "min": 0,
+        "max": 4,
         "default": 2
       },
       {
         "key": "rotateInterval",
         "label": "Alternar a cada (segundos)",
         "type": "number",
+        "min": 2,
+        "max": 120,
         "default": 8
       }
     ]
@@ -1823,7 +1816,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "battery",
     "cat": "Pessoal",
     "name": "Bateria do telefone",
-    "desc": "Nível de bateria, estado de carga e temperatura do telefone do painel.",
+    "desc": "Carga, estado e temperatura da bateria do celular com o Companion Android.",
     "w": 2,
     "h": 3,
     "minW": 2,
@@ -1860,7 +1853,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "batteries",
     "cat": "Computador",
     "name": "Baterias de dispositivos",
-    "desc": "Níveis de bateria de fones, mouses, teclados e controles sem fio conectados ao PC (e do telefone do painel).",
+    "desc": "Carga dos fones, mouses e outros aparelhos Bluetooth do PC, da bateria do PC e do celular.",
     "w": 4,
     "h": 3,
     "minW": 3,
@@ -1874,7 +1867,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "title",
         "label": "Título",
         "type": "text",
-        "default": "Batteries"
+        "default": ""
       },
       {
         "key": "phone",
@@ -1886,6 +1879,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "low",
         "label": "Baixo abaixo de (%)",
         "type": "number",
+        "min": 1,
+        "max": 100,
         "default": 20
       }
     ]
@@ -2352,7 +2347,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "rules",
     "cat": "Computador",
     "name": "Regras",
-    "desc": "Estado ao vivo das regras Quando→Então configuradas e botão rápido para pausar automações por 1 hora.",
+    "desc": "Estado de cada regra cadastrada e botão para pausar as automações por 1 hora.",
     "w": 4,
     "h": 4,
     "minW": 3,
@@ -2366,7 +2361,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "title",
         "label": "Título",
         "type": "text",
-        "default": "Rules"
+        "default": ""
       }
     ]
   },
@@ -2374,7 +2369,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "chargecare",
     "cat": "Computador",
     "name": "Cuidado com a bateria",
-    "desc": "Nível da bateria do dispositivo com a faixa configurada para cuidado e longevidade da bateria.",
+    "desc": "Bateria do celular, ou do PC quando não houver leitura, com aviso ao sair da faixa escolhida.",
     "w": 3,
     "h": 3,
     "minW": 2,
@@ -2383,7 +2378,24 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "low",
+        "label": "Carregar abaixo de (%)",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "default": 20
+      },
+      {
+        "key": "high",
+        "label": "Tirar do carregador acima de (%)",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "default": 80
+      }
+    ]
   },
   {
     "type": "stack",
@@ -2519,7 +2531,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "application",
-        "label": "Aplicativo (vazio = todos)",
+        "label": "Aplicativo (vazio = o que está tocando)",
         "type": "control-target",
         "default": ""
       },
@@ -2597,7 +2609,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "audio-meter",
     "cat": "Control Deck",
     "name": "Níveis de áudio",
-    "desc": "Medidores de áudio ao vivo dos dispositivos de saída.",
+    "desc": "Níveis dos canais esquerdo e direito das saídas de som.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2625,7 +2637,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "panic-mute",
     "cat": "Control Deck",
     "name": "Silêncio de emergência",
-    "desc": "Silencia saídas e microfones do computador com um toque.",
+    "desc": "Silencia todas as saídas e microfones do computador com um toque. O segundo toque devolve o estado anterior.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2675,7 +2687,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "audio-inputs",
     "cat": "Control Deck",
     "name": "Escolha do microfone",
-    "desc": "Escolha o dispositivo de entrada padrão.",
+    "desc": "Troca o microfone padrão do Windows e ajusta o ganho de cada um.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2715,7 +2727,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "audio-outputs",
     "cat": "Control Deck",
     "name": "Escolha da saída de som",
-    "desc": "Alterna entre caixas de som, fones de ouvido ou saídas HDMI.",
+    "desc": "Troca a saída padrão do Windows entre caixas de som, fones e HDMI, com volume individual.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2783,7 +2795,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "audio-profiles",
     "cat": "Control Deck",
     "name": "Perfis de áudio",
-    "desc": "Aplica perfis de áudio salvos no computador.",
+    "desc": "Aplica perfis prontos de volume e microfone: Equilibrado, Chamadas, Música e Noturno.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2825,6 +2837,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "level",
         "label": "Volume atenuado (% do original)",
         "type": "number",
+        "min": 10,
+        "max": 90,
         "default": 25
       }
     ]
@@ -2833,7 +2847,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "media-sources",
     "cat": "Control Deck",
     "name": "Fontes de mídia",
-    "desc": "Escolha qual player de mídia o Control Deck controla.",
+    "desc": "Fixa qual player os cartões de mídia controlam, ou segue o que estiver tocando.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2965,6 +2979,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "minutes",
         "label": "Minutos",
         "type": "number",
+        "min": 1,
+        "max": 180,
         "default": 30
       }
     ]
@@ -2973,7 +2989,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "brightness",
     "cat": "Control Deck",
     "name": "Brilho da tela",
-    "desc": "Brilho de monitores com controles DDC/CI.",
+    "desc": "Brilho das telas que aceitam controle pelo Windows (DDC/CI ou tela de notebook).",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3111,7 +3127,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "app-dock",
     "cat": "Control Deck",
     "name": "Dock de aplicativos",
-    "desc": "Abre aplicativos e projetos configurados.",
+    "desc": "Abre os programas e sites cadastrados em Atalhos.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3129,8 +3145,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
+        "label": "Atalhos (nenhum selecionado = todos os compatíveis)",
+        "type": "shortcuts",
         "default": []
       }
     ]
@@ -3139,7 +3155,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "hotkeys",
     "cat": "Control Deck",
     "name": "Atalhos de teclado",
-    "desc": "Atalhos de teclado de aplicativos atribuídos.",
+    "desc": "Envia ao PC as combinações de teclas e comandos cadastrados em Atalhos.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3157,8 +3173,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
+        "label": "Atalhos (nenhum selecionado = todos os compatíveis)",
+        "type": "shortcuts",
         "default": []
       }
     ]
@@ -3167,7 +3183,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "macro-pad",
     "cat": "Control Deck",
     "name": "Pad de macros",
-    "desc": "Executa cadeias de ações configuradas.",
+    "desc": "Macros e comandos do Tokibi cadastrados em Atalhos, com teclas escolhidas para este cartão.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3185,8 +3201,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
+        "label": "Atalhos (nenhum selecionado = todos os compatíveis)",
+        "type": "shortcuts",
         "default": []
       }
     ]
@@ -3195,7 +3211,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "window-layouts",
     "cat": "Control Deck",
     "name": "Layouts de janela",
-    "desc": "Aplica posições de janela configuradas.",
+    "desc": "Encaixa a janela em uso em metades, cantos ou no centro da tela.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3217,7 +3233,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "project-launcher",
     "cat": "Control Deck",
     "name": "Lançador de projetos",
-    "desc": "Abre projetos e pastas configurados.",
+    "desc": "Abre os programas e projetos cadastrados em Atalhos.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3235,8 +3251,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
+        "label": "Atalhos (nenhum selecionado = todos os compatíveis)",
+        "type": "shortcuts",
         "default": []
       }
     ]
@@ -3273,7 +3289,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "presentation",
     "cat": "Control Deck",
     "name": "Controle remoto de apresentação",
-    "desc": "Controles de apresentação configurados.",
+    "desc": "Passa slides e controla a apresentação aberta no PC.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3294,8 +3310,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "display-profiles",
     "cat": "Control Deck",
-    "name": "Perfis de tela",
-    "desc": "Perfis configurados de resolução, taxa de atualização e organização de monitores.",
+    "name": "Cenas de brilho",
+    "desc": "Aplica um brilho pronto em todas as telas compatíveis: Noite, Leitura, Trabalho ou Claro.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3412,7 +3428,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "task-runner",
     "cat": "Control Deck",
     "name": "Build e testes",
-    "desc": "Executa tarefas configuradas de build e teste com retorno de status.",
+    "desc": "Roda os testes e builds do projeto Tokibi. Funciona quando o aplicativo é aberto pela pasta do código.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3433,8 +3449,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "dev-servers",
     "cat": "Control Deck",
-    "name": "Servidores de desenvolvimento",
-    "desc": "Inicia e para servidores de desenvolvimento definidos no computador.",
+    "name": "Servidores do Tokibi",
+    "desc": "Mostra por onde os aparelhos acessam o Tokibi e liga ou desliga a rede local.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3528,7 +3544,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "soundboard",
     "cat": "Control Deck",
     "name": "Mesa de efeitos sonoros",
-    "desc": "Reproduz sons locais configurados por um dispositivo selecionado.",
+    "desc": "Toca seis efeitos prontos na saída de som padrão do PC.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3611,8 +3627,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "audio-routing",
     "cat": "Control Deck",
-    "name": "Roteamento de aplicativos",
-    "desc": "Roteamento de saída por aplicativo configurado.",
+    "name": "Foco de aplicativo",
+    "desc": "Destaca um aplicativo: Solo silencia os outros e Foco abaixa o volume deles. Não muda a saída de som de cada aplicativo.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -4573,15 +4589,15 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
         }
       },
       {
-        "type": "gauge",
-        "title": "Medidor",
-        "sub": "GPUTEMP",
+        "type": "stat",
+        "title": "Bloco de métrica",
+        "sub": "NET",
         "x": 10,
         "y": 0,
         "w": 2,
         "h": 3,
         "options": {
-          "metric": "gputemp"
+          "metric": "net"
         }
       },
       {

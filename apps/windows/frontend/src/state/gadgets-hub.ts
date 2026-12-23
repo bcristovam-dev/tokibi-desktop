@@ -609,9 +609,23 @@ export interface GadgetsLyricLine {
 /** Sessão SMTC disponível no Windows para alternância em `media-sources`. */
 export interface GadgetsMediaSessionInfo {
   id: string;
-  label: string;
-  active: boolean;
+  appName: string;
+  provider: string;
+  title: string;
+  artist: string;
   playing: boolean;
+  selected: boolean;
+  /** Estado e comandos do player. Ausentes em hosts anteriores à 0.7.0. */
+  posSec?: number | null;
+  durSec?: number | null;
+  canPlayPause?: boolean;
+  canNext?: boolean;
+  canPrev?: boolean;
+  canSeek?: boolean;
+  canShuffle?: boolean;
+  canRepeat?: boolean;
+  shuffle?: boolean | null;
+  repeat?: string;
 }
 
 /** Telemetria real agregada dos módulos nativos (`Foco`, `Ritual`, `Clima`, `Painel Dev`, `Música`). */
@@ -670,6 +684,7 @@ export interface GadgetsLiveSignals {
   musicCanPrev?: boolean;
   musicCanSeek?: boolean;
   mediaSessions?: GadgetsMediaSessionInfo[];
+  mediaSourcePinned?: boolean;
   musicShuffle?: boolean | null;
   musicRepeat?: string;
   musicSleepRemainingSec?: number | null;
@@ -729,6 +744,13 @@ export interface GadgetsAudioEndpoint {
   volumePercent: number;
   muted: boolean;
   isDefault: boolean;
+  /** Padrão do Windows para chamadas. Ausente em hosts anteriores à 0.7.0, como os campos abaixo. */
+  isDefaultCommunications?: boolean;
+  peakPercent?: number;
+  leftPeakPercent?: number;
+  rightPeakPercent?: number;
+  leftBalancePercent?: number;
+  rightBalancePercent?: number;
 }
 
 /** Sessão ativa no mixer WASAPI por aplicativo. */
@@ -785,10 +807,17 @@ export interface GadgetsDeckTaskStatus {
   id: string;
   label: string;
   kind: string;
-  running: boolean;
-  lastExitOk?: boolean | null;
-  lastSummary: string;
-  updatedEpoch: number;
+  /** `idle`, `running`, `succeeded` ou `failed`. */
+  status: string;
+  summary: string;
+  port?: number | null;
+  active: boolean;
+}
+
+/** Bateria de um aparelho sem fio conectado ao PC. */
+export interface GadgetsDeviceBattery {
+  name: string;
+  percent: number;
 }
 
 /** Monitor físico detectado via DDC/CI ou WMI com estado de brilho atual. */
@@ -828,6 +857,8 @@ export interface GadgetsSystemTelemetry {
   memoryUsedPercent: number;
   memoryUsedMb: number;
   memoryTotalMb: number;
+  /** Percentuais recentes de memória. Ausente em hosts anteriores ao histórico de RAM. */
+  memoryHistory?: number[];
   uptimeSeconds: number;
   gpuName: string;
   gpuPercent: number;
@@ -855,6 +886,7 @@ export interface GadgetsSystemTelemetry {
   pingOk: boolean;
   displayProfiles?: GadgetsDisplayMode[];
   devTasks?: GadgetsDeckTaskStatus[];
+  deviceBatteries?: GadgetsDeviceBattery[];
 }
 
 /** Evento incremental leve emitido pelo coletor Windows enquanto a aba está visível. */
@@ -881,8 +913,9 @@ export type GadgetsAudioControlCommand =
   | { kind: "device_mute"; deviceId: string; muted: boolean }
   | { kind: "app_volume"; sessionKey: string; percent: number }
   | { kind: "app_mute"; sessionKey: string; muted: boolean }
-  | { kind: "channel_balance"; leftPercent: number; rightPercent: number }
-  | { kind: "push_to_talk"; active: boolean }
+  | { kind: "set_default_device"; deviceId: string; role: string }
+  | { kind: "channel_balance"; leftPercent: number; rightPercent: number; deviceId?: string }
+  | { kind: "push_to_talk"; active: boolean; deviceId?: string | null; hold?: boolean }
   | { kind: "apply_audio_profile"; profileId: string }
   | { kind: "set_ducking"; enabled: boolean; levelPercent: number }
   | { kind: "set_app_routing"; mode: string; sessionKey?: string | null };
@@ -896,7 +929,9 @@ export type GadgetsDeckCommand =
   | { kind: "display_scene"; sceneId: string }
   | { kind: "app_console_key"; actionId: string }
   | { kind: "dev_task_action"; taskId: string; op: string }
-  | { kind: "media_sleep_timer"; minutes: number }
+  | { kind: "steam_launch"; appId: number }
+  | { kind: "media_sleep_timer"; minutes: number; sourceId?: string }
+  | { kind: "media_control"; action: string; sourceId?: string; positionSec?: number }
   | { kind: "media_mode"; mode: string }
   | { kind: "media_select_source"; sourceId: string };
 
@@ -1009,6 +1044,7 @@ export function makeDefaultSystemTelemetry(): GadgetsSystemTelemetry {
     memoryUsedPercent: 0,
     memoryUsedMb: 0,
     memoryTotalMb: 0,
+    memoryHistory: [],
     uptimeSeconds: 0,
     gpuName: "Adaptador gráfico local",
     gpuPercent: 0,
@@ -1046,7 +1082,7 @@ export function makeDefaultSystemTelemetry(): GadgetsSystemTelemetry {
       appSessions: [],
       leftBalancePercent: 100,
       rightBalancePercent: 100,
-      activeProfileId: "balanced",
+      activeProfileId: "",
       pushToTalkActive: false,
       duckingEnabled: false,
       duckingLevelPercent: 35,

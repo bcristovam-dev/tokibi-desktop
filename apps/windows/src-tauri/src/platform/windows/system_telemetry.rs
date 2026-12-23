@@ -26,6 +26,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(windows)]
 use tokibi_contracts::gadgets_hub::{
+    GadgetsDeviceBatteryV1,
     GadgetsAudioEndpointV1, GadgetsAudioSessionV1, GadgetsAudioTelemetryV1,
     GadgetsDiskTelemetryV1, GadgetsMonitorBrightnessV1, GadgetsNetworkAdapterV1,
     GadgetsPowerPlanV1, GadgetsProcessSampleV1, GADGETS_TELEMETRY_HISTORY_LEN,
@@ -36,7 +37,7 @@ use tokibi_core::gadgets_hub::{
 };
 
 #[cfg(windows)]
-use windows::core::{Interface, BOOL, BSTR, GUID, PCWSTR, PWSTR};
+use windows::core::{IUnknown, Interface, BOOL, BSTR, GUID, HRESULT, PCWSTR, PWSTR};
 #[cfg(windows)]
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapEncoder, BitmapPixelFormat};
 #[cfg(windows)]
@@ -68,9 +69,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 #[cfg(windows)]
 use windows::Win32::Media::Audio::{
-    eCapture, eMultimedia, eRender, AudioSessionStateActive, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    DEVICE_STATE_ACTIVE,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive, ERole,
+    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 #[cfg(windows)]
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -132,10 +133,36 @@ use windows::Win32::System::Wmi::{
 };
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    ExtractIconExW, SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+    ExtractIconExW, SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
 };
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL, HICON};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyIcon, DrawIconEx, DI_NORMAL, HICON, SW_SHOWNORMAL,
+};
+
+/// Intervalo entre leituras da bateria dos aparelhos Bluetooth.
+#[cfg(windows)]
+const DEVICE_BATTERY_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Prazo sem renovação para o apertar-para-falar devolver o microfone ao estado anterior.
+#[cfg(windows)]
+const PUSH_TO_TALK_LEASE: Duration = Duration::from_millis(5_000);
+
+/// Quantidade de picos de áudio guardados para o histórico de níveis.
+#[cfg(windows)]
+const AUDIO_PEAK_HISTORY_LEN: usize = 48;
+
+/// Classe COM `PolicyConfigClient`, usada pelo Painel de Controle de som. Não é documentada pela Microsoft.
+#[cfg(windows)]
+const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+/// Interface `IPolicyConfig` do Windows 7 em diante.
+#[cfg(windows)]
+const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+
+/// Posição de `SetDefaultEndpoint` na tabela de `IPolicyConfig`: três métodos de `IUnknown` e dez anteriores.
+#[cfg(windows)]
+const POLICY_CONFIG_SET_DEFAULT_SLOT: usize = 13;
 
 /// Intervalo rápido de amostragem enquanto a aba `Gadgets` está aberta em primeiro plano.
 #[cfg(windows)]
@@ -730,16 +757,22 @@ struct WindowsTelemetryCollector {
     wmi_services: Option<IWbemServices>,
     /// Conjunto de GUIDs válidos de planos de energia enumerados na última coleta.
     known_power_guids: HashMap<String, GUID>,
-    /// Históricos rolantes acumulados em memória (`36` amostras + `16` picos WASAPI).
+    /// Históricos rolantes acumulados em memória (`36` amostras + `48` picos WASAPI).
     cpu_history: Vec<u8>,
     gpu_history: Vec<u8>,
+    memory_history: Vec<u8>,
     net_history_kbps: Vec<u32>,
     audio_peak_history: Vec<u8>,
     /// Último perfil de áudio aplicado (`balanced`, `call_focus`, `music_hi`, `silent_night` ou `""`).
     active_profile_id: String,
     /// Estado de transmissão ativa por apertar-para-falar (`push-to-talk`) e backup do mudo prévio.
     push_to_talk_active: bool,
-    ptt_prev_mic_muted: Option<bool>,
+    /// Entrada aberta pelo apertar-para-falar: ID interno WASAPI e mudo que ela tinha antes.
+    ptt_saved: Option<(String, bool)>,
+    /// Instante em que a fala termina se a interface não renovar o comando.
+    ptt_deadline: Option<Instant>,
+    /// Mudo de cada endpoint antes do silêncio de emergência, pelo ID interno WASAPI.
+    panic_saved: HashMap<String, bool>,
     /// Preferências e volumes salvos para redução automática durante fala (`audio-ducking`).
     ducking_enabled: bool,
     ducking_level_percent: u8,
@@ -748,6 +781,11 @@ struct WindowsTelemetryCollector {
     routing_mode: String,
     routing_target_key: Option<String>,
     routing_saved: HashMap<String, (f32, bool)>,
+    /// Última leitura das baterias Bluetooth e o instante em que foi feita.
+    device_batteries: Vec<GadgetsDeviceBatteryV1>,
+    device_batteries_at: Option<Instant>,
+    /// Pede a restauração das sessões antes de aplicar outro modo ou outro aplicativo.
+    routing_changed: bool,
 }
 
 /// Ponteiros PDH encapsulados com fechamento garantido no `Drop`.
@@ -2107,7 +2145,7 @@ fn collect_wasapi_audio(
                         } else {
                             continue;
                         };
-                        if !seen_keys.insert(session_key.clone()) {
+                        if seen_keys.contains(&session_key) {
                             continue;
                         }
                         let raw_app = if is_sys {
@@ -2136,6 +2174,8 @@ fn collect_wasapi_audio(
                             .unwrap_or(0);
 
                         if active || peak_pct > 0 || is_sys {
+                            // Marca só a sessão listada, porque um aplicativo pode ter outra inativa antes dela.
+                            seen_keys.insert(session_key.clone());
                             audio.app_sessions.push(GadgetsAudioSessionV1 {
                                 session_key,
                                 app_name,
@@ -2158,10 +2198,10 @@ fn collect_wasapi_audio(
         None
     };
 
-    // Histórico curto de até 16 picos reais WASAPI sem inventar bandas FFT.
+    // Histórico curto de picos reais WASAPI sem inventar bandas FFT.
     collector.audio_peak_history.push(audio.master_peak_percent);
-    if collector.audio_peak_history.len() > 16 {
-        let excess = collector.audio_peak_history.len() - 16;
+    if collector.audio_peak_history.len() > AUDIO_PEAK_HISTORY_LEN {
+        let excess = collector.audio_peak_history.len() - AUDIO_PEAK_HISTORY_LEN;
         collector.audio_peak_history.drain(0..excess);
     }
     audio.peak_history = collector.audio_peak_history.clone();
@@ -2222,6 +2262,9 @@ fn collect_wasapi_audio(
         (eRender, "out", &default_out_id, &mut audio.outputs),
         (eCapture, "in", &default_in_id, &mut audio.inputs),
     ] {
+        let call_id = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eCommunications) }
+            .ok()
+            .and_then(|dev| read_audio_device_id(&dev));
         if let Ok(col) = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) } {
             if let Ok(count) = unsafe { col.GetCount() } {
                 for idx in 0..count.min(8) {
@@ -2233,16 +2276,39 @@ fn collect_wasapi_audio(
                     };
                     let short_id = format!("{prefix}_{idx}");
                     let friendly = read_audio_device_friendly_name(&dev, &short_id);
+                    let to_percent = |v: f32| (v * 100.0).round().clamp(0.0, 100.0) as u8;
                     let (mut vol, mut muted) = (100u8, false);
+                    let mut balance: Option<(u8, u8)> = None;
                     if let Ok(ep_vol) = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
                         if let Ok(s) = unsafe { ep_vol.GetMasterVolumeLevelScalar() } {
-                            vol = (s * 100.0).round().clamp(0.0, 100.0) as u8;
+                            vol = to_percent(s);
                         }
                         if let Ok(m) = unsafe { ep_vol.GetMute() } {
                             muted = m.as_bool();
                         }
+                        if unsafe { ep_vol.GetChannelCount() }.unwrap_or(0) >= 2 {
+                            if let (Ok(l), Ok(r)) = (
+                                unsafe { ep_vol.GetChannelVolumeLevelScalar(0) },
+                                unsafe { ep_vol.GetChannelVolumeLevelScalar(1) },
+                            ) {
+                                balance = Some((to_percent(l), to_percent(r)));
+                            }
+                        }
                     }
+                    let mut peaks = (0u8, 0u8, 0u8);
+                    // SAFETY: leitura do medidor na mesma thread MTA que ativou o endpoint.
+                    if let Ok(meter) = unsafe { dev.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) } {
+                        let peak = unsafe { meter.GetPeakValue() }.map(to_percent).unwrap_or(0);
+                        let mut channels = [0.0f32; 2];
+                        peaks = if unsafe { meter.GetChannelsPeakValues(&mut channels) }.is_ok() {
+                            (peak, to_percent(channels[0]), to_percent(channels[1]))
+                        } else {
+                            (peak, peak, peak)
+                        };
+                    }
+                    let (left_balance_percent, right_balance_percent) = balance.unwrap_or((vol, vol));
                     let is_def = def_id_opt.as_deref() == Some(real_id.as_str());
+                    let is_call_def = call_id.as_deref() == Some(real_id.as_str());
                     new_ep_map.insert(short_id.clone(), real_id);
                     target_vec.push(GadgetsAudioEndpointV1 {
                         id: short_id,
@@ -2250,6 +2316,12 @@ fn collect_wasapi_audio(
                         volume_percent: vol,
                         muted,
                         is_default: is_def,
+                        is_default_communications: is_call_def,
+                        peak_percent: peaks.0,
+                        left_peak_percent: peaks.1,
+                        right_peak_percent: peaks.2,
+                        left_balance_percent,
+                        right_balance_percent,
                     });
                 }
             }
@@ -2257,6 +2329,171 @@ fn collect_wasapi_audio(
     }
     collector.audio_endpoint_map = new_ep_map;
     audio
+}
+
+/// Chave fechada (`sys` ou `pid_N`) de uma sessão do mixer.
+#[cfg(windows)]
+fn audio_session_key(ctrl2: &IAudioSessionControl2) -> String {
+    // SAFETY: consultas de leitura na thread MTA proprietária da sessão.
+    if unsafe { ctrl2.IsSystemSoundsSession() }.is_ok() {
+        "sys".to_owned()
+    } else {
+        format!("pid_{}", unsafe { ctrl2.GetProcessId() }.unwrap_or(0))
+    }
+}
+
+/// Devolve volume e mudo às sessões alteradas pelo foco de aplicativo.
+///
+/// # Parâmetros
+/// - `collector`: guarda os valores anteriores, esvaziados ao final (entrada/saída).
+/// - `sess_enum`: sessões da saída padrão (entrada).
+#[cfg(windows)]
+fn restore_routed_sessions(collector: &mut WindowsTelemetryCollector, sess_enum: &IAudioSessionEnumerator) {
+    let count = unsafe { sess_enum.GetCount() }.unwrap_or(0).min(32);
+    // Um aplicativo pode ter várias sessões com a mesma chave; todas voltam ao valor guardado.
+    for idx in 0..count {
+        let Ok(ctrl) = (unsafe { sess_enum.GetSession(idx) }) else {
+            continue;
+        };
+        let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+            continue;
+        };
+        if let Some((orig_v, orig_m)) = collector.routing_saved.get(&audio_session_key(&ctrl2)) {
+            if let Ok(sv) = ctrl.cast::<ISimpleAudioVolume>() {
+                let _ = unsafe { sv.SetMasterVolume(orig_v.clamp(0.0, 1.0), ptr::null()) };
+                let _ = unsafe { sv.SetMute(*orig_m, ptr::null()) };
+            }
+        }
+    }
+    collector.routing_saved.clear();
+}
+
+/// Devolve às sessões o volume anterior à redução automática durante a fala.
+///
+/// # Parâmetros
+/// - `collector`: guarda os volumes anteriores, esvaziados ao final (entrada/saída).
+/// - `sess_enum`: sessões da saída padrão (entrada).
+#[cfg(windows)]
+fn restore_ducked_sessions(collector: &mut WindowsTelemetryCollector, sess_enum: &IAudioSessionEnumerator) {
+    let count = unsafe { sess_enum.GetCount() }.unwrap_or(0).min(32);
+    // Só a primeira sessão de cada chave foi atenuada, por isso cada valor é usado uma vez.
+    for idx in 0..count {
+        let Ok(ctrl) = (unsafe { sess_enum.GetSession(idx) }) else {
+            continue;
+        };
+        let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+            continue;
+        };
+        if let Some(orig_v) = collector.ducking_saved_volumes.remove(&audio_session_key(&ctrl2)) {
+            if let Ok(sv) = ctrl.cast::<ISimpleAudioVolume>() {
+                let _ = unsafe { sv.SetMasterVolume(orig_v.clamp(0.0, 1.0), ptr::null()) };
+            }
+        }
+    }
+    collector.ducking_saved_volumes.clear();
+}
+
+/// Desfaz foco e ducking na saída padrão atual, antes de trocar de saída ou encerrar o coletor.
+#[cfg(windows)]
+fn release_session_overrides(collector: &mut WindowsTelemetryCollector, enumerator: &IMMDeviceEnumerator) {
+    if collector.routing_saved.is_empty() && collector.ducking_saved_volumes.is_empty() {
+        return;
+    }
+    // SAFETY: executado exclusivamente na thread MTA proprietária do coletor.
+    let sessions = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }
+        .and_then(|dev| unsafe { dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
+        .and_then(|mgr| unsafe { mgr.GetSessionEnumerator() });
+    if let Ok(sess_enum) = sessions {
+        // O ducking foi aplicado por cima do foco, então sai primeiro.
+        restore_ducked_sessions(collector, &sess_enum);
+        restore_routed_sessions(collector, &sess_enum);
+    }
+}
+
+/// Encerra a fala em andamento e devolve ao microfone usado o mudo que ele tinha.
+///
+/// # Retorno
+/// `Ok(())` quando não havia fala ou o mudo foi restaurado; código estável em falha.
+#[cfg(windows)]
+fn release_push_to_talk(
+    collector: &mut WindowsTelemetryCollector,
+    enumerator: &IMMDeviceEnumerator,
+) -> Result<(), &'static str> {
+    collector.push_to_talk_active = false;
+    collector.ptt_deadline = None;
+    let Some((real_id, prev_muted)) = collector.ptt_saved.take() else {
+        return Ok(());
+    };
+    let ep = open_endpoint_volume(enumerator, &real_id)?;
+    // SAFETY: endpoint ativado nesta mesma thread MTA.
+    unsafe { ep.SetMute(prev_muted, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
+}
+
+/// Ativa o controle de volume do endpoint pelo ID interno WASAPI.
+#[cfg(windows)]
+fn open_endpoint_volume(
+    enumerator: &IMMDeviceEnumerator,
+    real_id: &str,
+) -> Result<IAudioEndpointVolume, &'static str> {
+    let wid = to_wide_null(real_id);
+    // SAFETY: `wid` termina em NUL e vive durante a chamada.
+    let dev = unsafe { enumerator.GetDevice(PCWSTR(wid.as_ptr())) }
+        .map_err(|_| "wasapi_device_not_found")?;
+    unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
+        .map_err(|_| "wasapi_endpoint_volume_failed")
+}
+
+/// Pede ao Windows que `real_id` seja o endpoint padrão em `role`, pela interface não documentada `IPolicyConfig`.
+///
+/// # Parâmetros
+/// - `real_id`: ID interno obtido na enumeração WASAPI, nunca texto recebido da interface (entrada).
+/// - `role`: função do Windows que muda (entrada).
+///
+/// # Retorno
+/// `Ok(())` quando o Windows aceita o pedido; o chamador confirma lendo o padrão novamente.
+#[cfg(windows)]
+fn set_default_endpoint(real_id: &str, role: ERole) -> Result<(), &'static str> {
+    /// Assinatura de `IPolicyConfig::SetDefaultEndpoint`.
+    type SetDefaultEndpointFn = unsafe extern "system" fn(*mut c_void, PCWSTR, i32) -> HRESULT;
+    const FAILED: &str = "audio_default_switch_failed";
+
+    // SAFETY: executado na thread MTA do coletor. `query` só devolve ponteiro se a classe implementar o IID.
+    let client = unsafe { CoCreateInstance::<_, IUnknown>(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) }
+        .map_err(|_| FAILED)?;
+    let mut raw: *mut c_void = ptr::null_mut();
+    let found = unsafe { client.query(&IID_POLICY_CONFIG, &mut raw) };
+    if found.is_err() || raw.is_null() {
+        return Err(FAILED);
+    }
+    // SAFETY: `raw` recebeu uma referência COM própria, liberada quando `policy` sai de escopo.
+    let policy = unsafe { IUnknown::from_raw(raw) };
+    let wid = to_wide_null(real_id);
+    // SAFETY: a tabela pertence ao IID confirmado acima, cuja posição 13 é `SetDefaultEndpoint`.
+    let result = unsafe {
+        let vtable = *policy.as_raw().cast::<*const *const c_void>();
+        let method: SetDefaultEndpointFn =
+            std::mem::transmute::<*const c_void, SetDefaultEndpointFn>(*vtable.add(POLICY_CONFIG_SET_DEFAULT_SLOT));
+        method(policy.as_raw(), PCWSTR(wid.as_ptr()), role.0)
+    };
+    if result.is_ok() { Ok(()) } else { Err(FAILED) }
+}
+
+/// Abre a página de som das Configurações do Windows. O endereço é fixo e não recebe dados da interface.
+#[cfg(windows)]
+fn open_sound_settings() {
+    let verb = to_wide_null("open");
+    let target = to_wide_null("ms-settings:sound");
+    // SAFETY: textos terminados em NUL e válidos durante a chamada.
+    let _ = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
 }
 
 /// Aplica e restaura atenuação reversível de sessões WASAPI para `audio-ducking` e `audio-routing`.
@@ -2274,47 +2511,17 @@ fn sync_wasapi_session_overrides(
     };
     let count = unsafe { sess_enum.GetCount() }.unwrap_or(0).min(32);
 
-    // Restaura routing prévio caso modo volte a `"normal"`.
-    if !should_route && !collector.routing_saved.is_empty() {
-        for idx in 0..count {
-            let Ok(ctrl) = (unsafe { sess_enum.GetSession(idx) }) else {
-                continue;
-            };
-            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
-                continue;
-            };
-            let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
-            let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
-            let key = if is_sys { "sys".to_owned() } else { format!("pid_{pid}") };
-            if let Some((orig_v, orig_m)) = collector.routing_saved.remove(&key) {
-                if let Ok(sv) = ctrl.cast::<ISimpleAudioVolume>() {
-                    let _ = unsafe { sv.SetMasterVolume(orig_v.clamp(0.0, 1.0), ptr::null()) };
-                    let _ = unsafe { sv.SetMute(orig_m, ptr::null()) };
-                }
-            }
-        }
-        collector.routing_saved.clear();
+    let routing_ends = !should_route || collector.routing_changed;
+    collector.routing_changed = false;
+    // O ducking foi aplicado por cima do foco: sai primeiro e, se ainda valer, volta neste mesmo ciclo.
+    if (!should_duck || (routing_ends && !collector.routing_saved.is_empty()))
+        && !collector.ducking_saved_volumes.is_empty()
+    {
+        restore_ducked_sessions(collector, &sess_enum);
     }
-
-    // Restaura volumes de ducking caso o microfone fique ocioso ou ducking seja desligado.
-    if !should_duck && !collector.ducking_saved_volumes.is_empty() {
-        for idx in 0..count {
-            let Ok(ctrl) = (unsafe { sess_enum.GetSession(idx) }) else {
-                continue;
-            };
-            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
-                continue;
-            };
-            let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
-            let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
-            let key = if is_sys { "sys".to_owned() } else { format!("pid_{pid}") };
-            if let Some(orig_v) = collector.ducking_saved_volumes.remove(&key) {
-                if let Ok(sv) = ctrl.cast::<ISimpleAudioVolume>() {
-                    let _ = unsafe { sv.SetMasterVolume(orig_v.clamp(0.0, 1.0), ptr::null()) };
-                }
-            }
-        }
-        collector.ducking_saved_volumes.clear();
+    // Restaura as sessões quando o foco termina ou muda de modo ou de aplicativo.
+    if routing_ends && !collector.routing_saved.is_empty() {
+        restore_routed_sessions(collector, &sess_enum);
     }
 
     // Aplica solo / redução aos concorrentes quando `audio-routing` está selecionado.
@@ -2338,12 +2545,16 @@ fn sync_wasapi_session_overrides(
             };
             let cur_v = unsafe { sv.GetMasterVolume() }.unwrap_or(1.0);
             let cur_m = unsafe { sv.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
-            collector.routing_saved.entry(key.clone()).or_insert((cur_v, cur_m));
+            // A redução vale uma vez por aplicativo; repeti-la a cada coleta levaria o volume a zero.
+            let first_time = !collector.routing_saved.contains_key(&key);
+            if first_time {
+                collector.routing_saved.insert(key.clone(), (cur_v, cur_m));
+            }
             if key == target_key {
                 let _ = unsafe { sv.SetMute(false, ptr::null()) };
             } else if collector.routing_mode == "solo" {
                 let _ = unsafe { sv.SetMute(true, ptr::null()) };
-            } else if collector.routing_mode == "duck_others" {
+            } else if collector.routing_mode == "duck_others" && first_time {
                 let _ = unsafe { sv.SetMasterVolume((cur_v * 0.25).min(0.25), ptr::null()) };
             }
         }
@@ -2414,7 +2625,8 @@ fn execute_wasapi_control(
         }
         GadgetsAudioControlCommandV1::MicMute { muted } => {
             collector.push_to_talk_active = false;
-            collector.ptt_prev_mic_muted = None;
+            collector.ptt_saved = None;
+            collector.ptt_deadline = None;
             let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) }
                 .map_err(|_| "wasapi_input_unavailable")?;
             let ep = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
@@ -2431,22 +2643,50 @@ fn execute_wasapi_control(
                 .map_err(|_| "wasapi_set_mic_volume_failed")
         }
         GadgetsAudioControlCommandV1::PanicMute { muted } => {
-            collector.active_profile_id = if *muted {
-                "silent_night".to_owned()
-            } else {
-                String::new()
-            };
-            if let Ok(out_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) } {
-                if let Ok(ep) = unsafe { out_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
-                    let _ = unsafe { ep.SetMute(*muted, ptr::null()) };
+            collector.active_profile_id.clear();
+            let _ = release_push_to_talk(collector, &enumerator);
+            if !*muted && !collector.panic_saved.is_empty() {
+                // Cada dispositivo volta ao mudo que tinha antes do silêncio de emergência.
+                for (real_id, prev_muted) in std::mem::take(&mut collector.panic_saved) {
+                    if let Ok(ep) = open_endpoint_volume(&enumerator, &real_id) {
+                        let _ = unsafe { ep.SetMute(prev_muted, ptr::null()) };
+                    }
+                }
+                return Ok(());
+            }
+            let mut targets = Vec::new();
+            for flow in [eRender, eCapture] {
+                if !*muted {
+                    // Sem estado guardado, o usuário silenciou à mão: religa somente os dispositivos padrão.
+                    if let Ok(dev) = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eMultimedia) } {
+                        targets.push(dev);
+                    }
+                    continue;
+                }
+                let Ok(col) = (unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }) else {
+                    continue;
+                };
+                for idx in 0..unsafe { col.GetCount() }.unwrap_or(0) {
+                    if let Ok(dev) = unsafe { col.Item(idx) } {
+                        targets.push(dev);
+                    }
                 }
             }
-            if let Ok(in_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) } {
-                if let Ok(ep) = unsafe { in_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
-                    let _ = unsafe { ep.SetMute(*muted, ptr::null()) };
+            let mut failed = targets.is_empty();
+            for dev in targets {
+                let Ok(ep) = (unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }) else {
+                    failed = true;
+                    continue;
+                };
+                if *muted {
+                    if let (Some(real_id), Ok(prev)) = (read_audio_device_id(&dev), unsafe { ep.GetMute() }) {
+                        // Um segundo toque não pode trocar o estado original pelo mudo já aplicado.
+                        collector.panic_saved.entry(real_id).or_insert(prev.as_bool());
+                    }
                 }
+                failed |= unsafe { ep.SetMute(*muted, ptr::null()) }.is_err();
             }
-            Ok(())
+            if failed { Err("wasapi_panic_mute_incomplete") } else { Ok(()) }
         }
         GadgetsAudioControlCommandV1::DeviceVolume { device_id, percent } => {
             let Some(real_id) = collector.audio_endpoint_map.get(device_id) else {
@@ -2472,14 +2712,56 @@ fn execute_wasapi_control(
                 .map_err(|_| "wasapi_endpoint_volume_failed")?;
             unsafe { ep.SetMute(*muted, ptr::null()) }.map_err(|_| "wasapi_set_mute_failed")
         }
+        GadgetsAudioControlCommandV1::SetDefaultDevice { device_id, role } => {
+            let real_id = collector
+                .audio_endpoint_map
+                .get(device_id)
+                .cloned()
+                .ok_or("unknown_audio_device_id")?;
+            let roles: &[ERole] = match role.as_str() {
+                "all" => &[eConsole, eMultimedia, eCommunications],
+                "console" => &[eConsole, eMultimedia],
+                "communications" => &[eCommunications],
+                _ => return Err("unknown_audio_role"),
+            };
+            let flow = if device_id.starts_with("in_") { eCapture } else { eRender };
+            // As sessões alteradas pertencem à saída atual e precisam voltar antes da troca.
+            if flow == eRender {
+                release_session_overrides(collector, &enumerator);
+            }
+            let mut switched = true;
+            for role in roles {
+                // Confere no próprio Windows, porque a interface não documentada pode aceitar o pedido sem aplicá-lo.
+                switched &= set_default_endpoint(&real_id, *role).is_ok()
+                    && unsafe { enumerator.GetDefaultAudioEndpoint(flow, *role) }
+                        .ok()
+                        .and_then(|dev| read_audio_device_id(&dev))
+                        .is_some_and(|id| id == real_id);
+            }
+            if switched {
+                Ok(())
+            } else {
+                open_sound_settings();
+                Err("audio_default_switch_failed")
+            }
+        }
         GadgetsAudioControlCommandV1::ChannelBalance {
             left_percent,
             right_percent,
+            device_id,
         } => {
-            let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }
-                .map_err(|_| "wasapi_output_unavailable")?;
-            let ep = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
-                .map_err(|_| "wasapi_endpoint_volume_failed")?;
+            let ep = match device_id {
+                Some(id) => {
+                    let real_id = collector.audio_endpoint_map.get(id).ok_or("unknown_audio_device_id")?;
+                    open_endpoint_volume(&enumerator, real_id)?
+                }
+                None => {
+                    let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }
+                        .map_err(|_| "wasapi_output_unavailable")?;
+                    unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
+                        .map_err(|_| "wasapi_endpoint_volume_failed")?
+                }
+            };
             let ch_count = unsafe { ep.GetChannelCount() }.unwrap_or(0);
             let l_sc = f32::from((*left_percent).min(100)) / 100.0;
             let r_sc = f32::from((*right_percent).min(100)) / 100.0;
@@ -2493,26 +2775,32 @@ fn execute_wasapi_control(
                     .map_err(|_| "wasapi_set_volume_failed")
             }
         }
-        GadgetsAudioControlCommandV1::PushToTalk { active } => {
-            let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) }
-                .map_err(|_| "wasapi_input_unavailable")?;
-            let ep = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
-                .map_err(|_| "wasapi_endpoint_volume_failed")?;
-            if *active {
-                if !collector.push_to_talk_active {
-                    let prev_m = unsafe { ep.GetMute() }
-                        .map(|m| m.as_bool())
-                        .unwrap_or(true);
-                    collector.ptt_prev_mic_muted = Some(prev_m);
-                }
-                collector.push_to_talk_active = true;
-                unsafe { ep.SetMute(false, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
-            } else {
-                let restore_mute = collector.ptt_prev_mic_muted.take().unwrap_or(true);
-                collector.push_to_talk_active = false;
-                unsafe { ep.SetMute(restore_mute, ptr::null()) }
-                    .map_err(|_| "wasapi_set_mic_mute_failed")
+        GadgetsAudioControlCommandV1::PushToTalk { active, device_id, hold } => {
+            if !*active {
+                return release_push_to_talk(collector, &enumerator);
             }
+            let real_id = match device_id {
+                Some(id) if id.starts_with("in_") => {
+                    collector.audio_endpoint_map.get(id).cloned().ok_or("unknown_audio_device_id")?
+                }
+                Some(_) => return Err("unknown_audio_device_id"),
+                None => unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) }
+                    .ok()
+                    .and_then(|dev| read_audio_device_id(&dev))
+                    .ok_or("wasapi_input_unavailable")?,
+            };
+            // Falar por outro microfone encerra antes a fala do anterior.
+            if collector.ptt_saved.as_ref().is_some_and(|(id, _)| *id != real_id) {
+                release_push_to_talk(collector, &enumerator)?;
+            }
+            let ep = open_endpoint_volume(&enumerator, &real_id)?;
+            if collector.ptt_saved.is_none() {
+                let prev_m = unsafe { ep.GetMute() }.map(|m| m.as_bool()).unwrap_or(true);
+                collector.ptt_saved = Some((real_id, prev_m));
+            }
+            collector.push_to_talk_active = true;
+            collector.ptt_deadline = hold.then(|| Instant::now() + PUSH_TO_TALK_LEASE);
+            unsafe { ep.SetMute(false, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
         }
         GadgetsAudioControlCommandV1::ApplyAudioProfile { profile_id } => {
             let clean = profile_id.trim().to_ascii_lowercase();
@@ -2525,7 +2813,8 @@ fn execute_wasapi_control(
             };
             collector.active_profile_id = clean;
             collector.push_to_talk_active = false;
-            collector.ptt_prev_mic_muted = None;
+            collector.ptt_saved = None;
+            collector.ptt_deadline = None;
             if let Ok(out_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) } {
                 if let Ok(ep) = unsafe { out_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
                     let _ = unsafe { ep.SetMasterVolumeLevelScalar(f32::from(out_vol) / 100.0, ptr::null()) };
@@ -2555,6 +2844,7 @@ fn execute_wasapi_control(
                 "duck_others" => "duck_others",
                 _ => return Err("unknown_app_routing_mode"),
             };
+            collector.routing_changed = true;
             collector.routing_mode = clean_mode.to_owned();
             collector.routing_target_key = if clean_mode == "normal" {
                 None
@@ -2579,6 +2869,8 @@ fn execute_wasapi_control(
             let sess_enum = unsafe { mgr.GetSessionEnumerator() }
                 .map_err(|_| "wasapi_session_enum_failed")?;
             let count = unsafe { sess_enum.GetCount() }.unwrap_or(0);
+            let mut found = false;
+            // Navegadores e jogos podem abrir várias sessões; o ajuste vale para todas do aplicativo.
             for idx in 0..count.min(32) {
                 let Ok(ctrl) = (unsafe { sess_enum.GetSession(idx) }) else {
                     continue;
@@ -2586,31 +2878,28 @@ fn execute_wasapi_control(
                 let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                     continue;
                 };
-                let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
-                let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
-                let cur_key = if is_sys {
-                    "sys".to_owned()
-                } else {
-                    format!("pid_{pid}")
-                };
-                if cur_key != *session_key {
+                if audio_session_key(&ctrl2) != *session_key {
                     continue;
                 }
                 let sv = ctrl
                     .cast::<ISimpleAudioVolume>()
                     .map_err(|_| "wasapi_simple_volume_unavailable")?;
-                return match cmd {
+                match cmd {
                     GadgetsAudioControlCommandV1::AppVolume { percent: p, .. } => {
                         let scalar = f32::from((*p).min(100)) / 100.0;
                         unsafe { sv.SetMasterVolume(scalar, ptr::null()) }
-                            .map_err(|_| "wasapi_app_volume_failed")
+                            .map_err(|_| "wasapi_app_volume_failed")?;
                     }
                     GadgetsAudioControlCommandV1::AppMute { muted: m, .. } => {
                         unsafe { sv.SetMute(*m, ptr::null()) }
-                            .map_err(|_| "wasapi_app_mute_failed")
+                            .map_err(|_| "wasapi_app_mute_failed")?;
                     }
                     _ => unreachable!(),
-                };
+                }
+                found = true;
+            }
+            if found {
+                return Ok(());
             }
             Err("unknown_audio_session_key")
         }
@@ -3034,6 +3323,8 @@ fn collect_full_sample(
         let avail_mb = mem_ex.ullAvailPhys / (1024 * 1024);
         mem_used_mb = mem_total_mb.saturating_sub(avail_mb);
         mem_pct = (mem_ex.dwMemoryLoad.min(100)) as u8;
+        // Uma consulta que falhou fica fora do histórico para não criar uma queda falsa até zero.
+        push_telemetry_history(&mut collector.memory_history, mem_pct, GADGETS_TELEMETRY_HISTORY_LEN);
     }
     // SAFETY: função somente leitura de contagem monotônica de boot.
     let uptime_seconds = unsafe { GetTickCount64() } / 1000;
@@ -3081,6 +3372,11 @@ fn collect_full_sample(
     let fg_info = crate::deck_actions::read_foreground_window_info(&pid_names);
     let (battery_present, battery_percent, battery_charging, ac_online, power_plans) =
         collect_power_and_plans(collector);
+    // A carga muda devagar e a consulta percorre os dispositivos do Windows.
+    if collector.device_batteries_at.is_none_or(|at| at.elapsed() >= DEVICE_BATTERY_INTERVAL) {
+        collector.device_batteries = crate::device_batteries::read_device_batteries();
+        collector.device_batteries_at = Some(Instant::now());
+    }
     let audio = collect_wasapi_audio(collector, &pid_names);
     let displays = collect_displays_brightness(collector);
     let display_profiles = crate::deck_actions::collect_display_modes();
@@ -3097,6 +3393,7 @@ fn collect_full_sample(
         memory_used_percent: mem_pct,
         memory_used_mb: mem_used_mb,
         memory_total_mb: mem_total_mb,
+        memory_history: collector.memory_history.clone(),
         uptime_seconds,
         gpu_name,
         gpu_percent: gpu_pct,
@@ -3113,6 +3410,7 @@ fn collect_full_sample(
         battery_present,
         battery_percent,
         battery_charging,
+        device_batteries: collector.device_batteries.clone(),
         ac_online,
         idle_seconds,
         audio,
@@ -3181,17 +3479,23 @@ fn run_windows_telemetry_worker(
         known_power_guids: HashMap::new(),
         cpu_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
         gpu_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
+        memory_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
         net_history_kbps: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
-        audio_peak_history: Vec::with_capacity(16),
+        audio_peak_history: Vec::with_capacity(AUDIO_PEAK_HISTORY_LEN),
         active_profile_id: String::new(),
         push_to_talk_active: false,
-        ptt_prev_mic_muted: None,
+        ptt_saved: None,
+        ptt_deadline: None,
+        panic_saved: HashMap::new(),
         ducking_enabled: false,
         ducking_level_percent: 30,
         ducking_saved_volumes: HashMap::new(),
         routing_mode: "normal".to_owned(),
         routing_target_key: None,
         routing_saved: HashMap::new(),
+        routing_changed: false,
+        device_batteries: Vec::new(),
+        device_batteries_at: None,
     };
 
     let startup_op = OperationalLogger::new_operation_id();
@@ -3253,6 +3557,10 @@ fn run_windows_telemetry_worker(
         } else {
             IDLE_POLL_INTERVAL
         };
+        // Durante a fala, acorda no prazo para devolver o microfone se a interface sumir.
+        let wait = collector
+            .ptt_deadline
+            .map_or(wait, |end| wait.min(end.saturating_duration_since(Instant::now())));
         let force_emit_sample = match rx.recv_timeout(wait) {
             Ok(TelemetryWorkerMsg::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(TelemetryWorkerMsg::SetStreaming(next_streaming)) => {
@@ -3293,6 +3601,13 @@ fn run_windows_telemetry_worker(
             }
             Err(RecvTimeoutError::Timeout) => false,
         };
+        let ptt_expired = collector.ptt_deadline.is_some_and(|end| Instant::now() >= end);
+        if ptt_expired {
+            if let Some(enumerator) = open_device_enumerator() {
+                let _ = release_push_to_talk(&mut collector, &enumerator);
+            }
+        }
+        let force_emit_sample = force_emit_sample || ptt_expired;
 
         let (sample, fg_info) = collect_full_sample(&mut collector, &read_net_cfg());
         {
@@ -3316,6 +3631,19 @@ fn run_windows_telemetry_worker(
             crate::performance_observability::record_telemetry_idle_run();
         }
     }
+
+    // Ao encerrar, microfone e aplicativos voltam ao estado anterior aos ajustes temporários.
+    if let Some(enumerator) = open_device_enumerator() {
+        let _ = release_push_to_talk(&mut collector, &enumerator);
+        release_session_overrides(&mut collector, &enumerator);
+    }
+}
+
+/// Abre o enumerador de dispositivos de áudio na thread MTA atual.
+#[cfg(windows)]
+fn open_device_enumerator() -> Option<IMMDeviceEnumerator> {
+    // SAFETY: chamado somente na thread do coletor, com COM já inicializado.
+    unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()
 }
 
 #[cfg(all(test, windows))]

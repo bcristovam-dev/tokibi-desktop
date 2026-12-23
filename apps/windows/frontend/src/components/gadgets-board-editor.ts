@@ -2,11 +2,15 @@
  * Layout próprio da placa ESP32-S3 (480×320) no editor do Painel: grade 4×3, texto de cada cartão,
  * detecção de conexão e o desenho em HTML da tela e das abas. Os eventos ficam no módulo.
  */
-import { GADGETS_WIDGET_CATALOG } from "../state/gadgets-hub-catalog.js";
+import { GADGETS_WIDGET_CATALOG, type GadgetsCatalogItem } from "../state/gadgets-hub-catalog.js";
 import type { GadgetsBoardPage, GadgetsHubSnapshot, GadgetsWidgetPlacement, GadgetsShortcutConfig } from "../state/gadgets-hub.js";
 import { deckBoardCard } from "./gadgets-board-deck.js";
 import { type BoardCard, renderBoardTileInner } from "./gadgets-board-screen.js";
 import { escapeHubHtml, getWidgetSvgIcon } from "./gadgets-hub-live-preview.js";
+import { chosenAiProviders } from "../state/ai-quotas.js";
+import { controlShortcuts } from "../state/panel-control.js";
+import { panelMetrics, savedProcessSort, type PanelMetric } from "../state/panel-telemetry.js";
+import { renderWidgetOptionsEditorHtml } from "./gadgets-widget-options.js";
 import { pageLabelHtml, renderPageIconPickerHtml, splitPageName } from "./gadgets-page-editor.js";
 
 export const BOARD_COLS = 4;
@@ -22,9 +26,9 @@ export const BOARD_TYPES: readonly string[] = [
   // Control Deck: teclas de comandos.
   "power-plans", "audio-profiles", "display-profiles", "desktops", "window-layouts", "presentation", "soundboard",
   "app-console", "media-modes", "media-sleep", "media-sources", "media-remote", "task-runner", "dev-servers",
-  "panic-mute", "push-to-talk", "audio-routing",
+  "panic-mute", "push-to-talk", "audio-routing", "audio-outputs", "audio-inputs",
   // Control Deck: barras que se arrastam.
-  "audio-mixer", "app-volume", "device-volume", "audio-outputs", "audio-inputs", "microphone", "brightness",
+  "audio-mixer", "app-volume", "device-volume", "microphone", "brightness",
   "audio-ducking", "media-seek",
   // Leitura.
   "gauge", "battery", "batteries", "chargecare", "topprocs", "processes", "audio-meter", "spectrum", "audio-balance",
@@ -34,6 +38,24 @@ export const BOARD_TYPES: readonly string[] = [
 
 /** Cartões que mostram teclas de atalho na placa. */
 const KEY_TYPES: readonly string[] = ["shortcuts", "button", "app-dock", "hotkeys", "macro-pad", "project-launcher"];
+
+/** Opções do catálogo que a placa aplica em cada cartão. Métrica, ordenação e atalho único têm campos próprios. */
+const BOARD_OPTION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "audio-mixer": ["application"], "app-volume": ["application"], "device-volume": ["device"], microphone: ["device"],
+  "audio-balance": ["device"], "audio-meter": ["device"], "push-to-talk": ["device"], "audio-outputs": ["role", "labels"],
+  "audio-inputs": ["role", "labels"], "audio-ducking": ["level"], "media-remote": ["player"], "media-seek": ["player"],
+  "media-modes": ["player"], "media-sleep": ["player", "minutes"], lyrics: ["lookup", "offset"],
+  shortcuts: ["ids"], "app-dock": ["ids"], hotkeys: ["ids"], "macro-pad": ["ids"], "project-launcher": ["ids"], brightness: ["device"],
+  "app-console": ["control", "dial"], quotas: ["providers"], codexbar: ["providers"], quotaring: ["provider", "limit"],
+  batteries: ["phone"], chargecare: ["low", "high"],
+};
+
+/** Definição do catálogo reduzida às opções que a placa aplica, ou `undefined` quando não há nenhuma. */
+export function boardOptionSpec(type: string): GadgetsCatalogItem | undefined {
+  const keys = BOARD_OPTION_KEYS[type];
+  const def = keys && GADGETS_WIDGET_CATALOG.find((item) => item.type === type);
+  return def ? { ...def, options: def.options.filter((opt) => keys.includes(opt.key)) } : undefined;
+}
 
 /** Tamanhos prontos na grade da placa. */
 export const BOARD_SIZES = [
@@ -161,21 +183,7 @@ export function boardKeyLayout(w: number, h: number): { columns: number; capacit
 /** Atalhos que viram teclas num cartão, na ordem em que a placa os numera. */
 export function boardKeys(block: GadgetsWidgetPlacement, shortcuts: readonly GadgetsShortcutConfig[]): GadgetsShortcutConfig[] {
   const { capacity } = boardKeyLayout(block.w, block.h);
-  if (block.type === "button") {
-    const chosen = shortcuts.find((s) => s.id === block.options?.id) ?? shortcuts[0];
-    return chosen ? [chosen] : [];
-  }
-  if (block.type === "shortcuts") return shortcuts.slice(0, capacity);
-  const ids = String(block.options?.ids ?? "").split(",").map((v) => v.trim()).filter(Boolean);
-  const fits = (s: GadgetsShortcutConfig): boolean => {
-    if (ids.length) return ids.includes(s.id);
-    if (block.type === "app-dock") return s.action === "program" || s.action === "url";
-    if (block.type === "hotkeys" || block.type === "macro-pad") return s.action === "macro" || s.action === "command";
-    const hint = `${s.id} ${s.label}`.toLowerCase();
-    return s.action === "program" || ["code", "git", "wt", "proj"].some((k) => hint.includes(k));
-  };
-  const chosen = shortcuts.filter(fits).slice(0, capacity);
-  return chosen.length ? chosen : shortcuts.slice(0, capacity);
+  return controlShortcuts(block, shortcuts).slice(0, capacity);
 }
 
 // ---------------------------------------------------------------- Conteúdo dos cartões (igual a `board_card` no Rust)
@@ -195,14 +203,10 @@ const rate = (kbps: number): string =>
 const temperature = (value: number | null | undefined): string =>
   value === null || value === undefined ? "--°" : `${value}°`;
 
-/** Métrica escolhida no bloco de métrica. */
-function statMetric(block: GadgetsWidgetPlacement): string {
-  const hint = `${block.id} ${block.title} ${block.sub} ${block.options?.metric ?? ""}`.toLowerCase();
-  if (hint.includes("gpu")) return "gpu";
-  if (hint.includes("ram") || hint.includes("mem")) return "ram";
-  if (hint.includes("rede") || hint.includes("net")) return "net";
-  if (hint.includes("battery") || hint.includes("bateria")) return "battery";
-  return "cpu";
+/** Métrica exibida por um bloco da placa. O Gráfico mostra a primeira série e, sem escolha, a rede. */
+export function boardMetric(block: GadgetsWidgetPlacement): PanelMetric {
+  const fallback = block.type === "chart" ? "net" : "cpu";
+  return panelMetrics(block, fallback)[0] ?? fallback;
 }
 
 function metricCard(card: BoardCard, metric: string, snapshot: GadgetsHubSnapshot, width: number): void {
@@ -210,7 +214,15 @@ function metricCard(card: BoardCard, metric: string, snapshot: GadgetsHubSnapsho
   card.kind = "chart";
   card.icon = metric;
   card.live = true;
-  if (metric === "gpu") {
+  if (sys.collectedAtEpoch <= 0 || metric === "gputemp") {
+    // Antes da primeira coleta, ou sem sensor, a placa informa a ausência em vez de mostrar zero.
+    const labels: Record<string, string> = { cpu: "CPU", gpu: "GPU", gputemp: "GPU °C", ram: "MEMÓRIA", net: "REDE", battery: "BATERIA" };
+    card.icon = metric === "gputemp" ? "gpu" : metric;
+    card.label = labels[metric] ?? "CPU";
+    card.value = "--";
+    card.sub = metric === "gputemp" ? "Leitura indisponível" : "Aguardando o PC";
+    card.live = false;
+  } else if (metric === "gpu") {
     card.label = "GPU";
     card.value = `${sys.gpuPercent}%`;
     card.percent = percent(sys.gpuPercent);
@@ -221,6 +233,7 @@ function metricCard(card: BoardCard, metric: string, snapshot: GadgetsHubSnapsho
     card.value = `${sys.memoryUsedPercent}%`;
     card.percent = percent(sys.memoryUsedPercent);
     card.sub = `${gigabytes(sys.memoryUsedMb)} de ${gigabytes(sys.memoryTotalMb)} GB`;
+    card.samples = (sys.memoryHistory ?? []).slice(-MAX_SAMPLES).map(percent);
   } else if (metric === "net") {
     card.label = "REDE";
     card.value = rate(sys.netRxKbps);
@@ -264,9 +277,9 @@ export function summarizeBoardBlock(
   const month = today.getMonth();
   const day = today.getDate();
   switch (block.type) {
-    case "stat": metricCard(card, statMetric(block), snapshot, block.w); break;
+    case "stat":
+    case "chart": metricCard(card, boardMetric(block), snapshot, block.w); break;
     case "gpu": metricCard(card, "gpu", snapshot, block.w); break;
-    case "chart": metricCard(card, "net", snapshot, block.w); break;
     case "clock": {
       card.kind = "time";
       card.icon = "clock";
@@ -415,11 +428,15 @@ export function summarizeBoardBlock(
       card.value = "Uso por provedor";
       const remaining = snapshot.config.general.ai.quotaDisplay !== "used";
       card.sub = remaining ? "restante" : "usado";
-      card.rows = (sig.aiQuotas ?? []).filter((q) => q.windows.length > 0).slice(0, 3).map((q) => ({
-        label: clamp(q.title, 12),
-        value: percent(remaining ? q.windows[0].remainingPercent : q.windows[0].usedPercent),
-        text: clamp(q.windows[0].label, 10),
-      }));
+      const single = block.type === "quotaring";
+      const wanted = chosenAiProviders(single ? block.options?.provider : block.options?.providers);
+      const limit = single ? Number(block.options?.limit ?? 0) || 0 : 0;
+      card.rows = (sig.aiQuotas ?? []).filter((q) => (!wanted.length || wanted.includes(q.provider)) && q.windows[limit])
+        .slice(0, single ? 1 : 3).map((q) => ({
+          label: clamp(q.title, 12),
+          value: percent(remaining ? q.windows[limit].remainingPercent : q.windows[limit].usedPercent),
+          text: clamp(q.windows[limit].label, 10),
+        }));
       break;
     }
     case "meters": {
@@ -608,14 +625,21 @@ export function renderBoardActionsHtml(m: BoardStageModel): string {
 export function renderBoardBlockTabHtml(
   selected: GadgetsWidgetPlacement | null,
   shortcuts: readonly GadgetsShortcutConfig[] = [],
+  snapshot?: GadgetsHubSnapshot,
 ): string {
   if (!selected) {
     return '<p class="gh-sc-hint">Clique em um widget da tela para mudar o tamanho, ou abra a aba <b>Adicionar</b>.</p>';
   }
   const def = GADGETS_WIDGET_CATALOG.find((item) => item.type === selected.type);
-  const metric = selected.type === "stat"
-    ? `<label class="gh-pgh-card"><span class="gh-pgh-title">O que mostrar</span><select class="gh-input" id="gh-sel-board-metric">${BOARD_METRICS.map(([value, label]) =>
-        `<option value="${value}" ${(selected.options?.metric || "cpu") === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>`
+  const spec = boardOptionSpec(selected.type);
+  const metrics = selected.type === "gauge" ? BOARD_METRICS.filter(([value]) => value !== "net") : BOARD_METRICS;
+  const metric = ["stat", "gauge", "chart"].includes(selected.type)
+    ? `<label class="gh-pgh-card"><span class="gh-pgh-title">O que mostrar</span><select class="gh-input" id="gh-sel-board-metric">${metrics.map(([value, label]) =>
+        `<option value="${value}" ${boardMetric(selected) === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>`
+    : "";
+  const sort = selected.type === "topprocs" || selected.type === "processes"
+    ? `<label class="gh-pgh-card"><span class="gh-pgh-title">Ordenar por</span><select class="gh-input" id="gh-sel-board-sort">${[["cpu", "Uso de CPU (%)"], ["ram", "Memória (MB)"]].map(([value, label]) =>
+        `<option value="${value}" ${savedProcessSort(selected) === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>`
     : "";
   const key = selected.type === "button" && shortcuts.length
     ? `<label class="gh-pgh-card"><span class="gh-pgh-title">Qual atalho o botão aciona</span><select class="gh-input" id="gh-sel-board-shortcut">${shortcuts.map((s) =>
@@ -640,7 +664,9 @@ export function renderBoardBlockTabHtml(
       `<button type="button" class="gh-btn is-sm ${selected.h === n ? "is-mint" : ""}" data-gh-bh="${n}" aria-pressed="${selected.h === n}">${n}</button>`).join("")}</div>
     <span class="gh-pgh-help">Arraste o bloco para mudar de lugar, ou puxe o canto de baixo para mudar o tamanho.</span>
     ${metric}
+    ${sort}
     ${key}
+    ${spec && snapshot ? `<div class="gh-pgh-card" id="gh-board-options">${renderWidgetOptionsEditorHtml(selected, spec, snapshot)}</div>` : ""}
     ${keysHint}
     <div class="gh-blk-actions">
       <button type="button" class="gh-btn is-sm" id="gh-btn-board-dup">Fazer uma cópia</button>
@@ -728,7 +754,7 @@ export function renderBoardSectionHtml(m: BoardSectionModel): string {
   else if (!m.page) side = '<p class="gh-sc-hint">Crie uma página da placa para começar a adicionar widgets.</p>';
   else if (m.sideTab === "add") side = m.addTabHtml;
   else if (m.sideTab === "page") side = renderBoardPageTabHtml(m.page, index, pages.length, m.confirmRemovePage, m.iconPickerOpen);
-  else side = renderBoardBlockTabHtml(selected, m.snapshot.config.shortcuts);
+  else side = renderBoardBlockTabHtml(selected, m.snapshot.config.shortcuts, m.snapshot);
   const sideKey = `esp32:${m.sideTab}:${m.page?.id ?? ""}:${m.sideTab === "block" ? m.selectedId : ""}`;
   return `
     ${renderBoardPagesDockHtml(m)}

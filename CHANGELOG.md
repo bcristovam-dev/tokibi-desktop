@@ -4,7 +4,39 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 > O primeiro instalador planejado para release usa `0.1.0`. Após a primeira release, cada entrega do app incrementa a versão e registra a mudança neste arquivo. A data da versão publicada vem da release confirmada no GitHub. [Procedimento de versionamento](skills/tokibi-versionamento/SKILL.md)
 
-## [0.6.0] - Em desenvolvimento
+## [0.7.0] - Em desenvolvimento
+
+- Bloco de métrica, Medidor, Gráfico, Memória & discos, Detalhes da GPU e Principais processos usam o mesmo renderizador no Painel, no Companion e no Smart Stack.
+- Gráfico respeita as séries escolhidas e pode sobrepor CPU, GPU, RAM e rede. A memória ganhou histórico próprio. Na placa ESP32-S3, o cartão mostra a primeira série escolhida.
+- A métrica salva em Bloco de métrica e Medidor prevalece sobre o título do cartão. Páginas antigas sem essa opção continuam usando o título. PC sem bateria e leituras ainda não recebidas aparecem como "--".
+- Principais processos respeita **Ordenar por** no Painel, no Companion e na placa. Os botões CPU e RAM mudam somente o cartão tocado.
+- Escolha da saída de som e Escolha do microfone trocam o dispositivo padrão do Windows, para tudo, multimídia ou chamadas. Se o Windows recusar, o cartão avisa e as configurações de som são abertas. Na placa, cada tecla escolhe um dispositivo.
+- Volume do aplicativo controla somente o aplicativo escolhido. Volume do dispositivo, Microfone, Balanço, Níveis de áudio e Apertar para falar usam o dispositivo escolhido e avisam quando ele não está conectado.
+- Silêncio de emergência alcança todas as saídas e microfones e, no segundo toque, devolve o estado de cada um.
+- Apertar para falar devolve o microfone ao estado anterior se a interface sumir durante a fala. O encerramento do Tokibi também desfaz a fala, o ducking e o foco de aplicativo.
+- O Roteamento de aplicativos passou a se chamar Foco de aplicativo. A redução dos outros aplicativos deixou de se repetir até zerar o volume deles.
+- Os 14 cartões de áudio usam o mesmo renderizador no Painel e no Companion, respeitam título e layout e podem entrar no Smart Stack. As Barras de áudio, antes chamadas de espectro, mostram os picos recentes.
+- Fontes de mídia mostra o nome dos players, fixa o escolhido e permite voltar a seguir o que estiver tocando. Controle, Posição, Aleatório e repetir e Timer para dormir podem ter um player próprio e avisam quando ele não está aberto.
+- Timer para dormir usa os minutos do cartão e baixa o volume do player, com recuo para o volume geral quando ele não é encontrado no mixer. O prazo deixou de depender de uma tela aberta. Se o player recusar a pausa, ele fica mudo antes de o volume voltar.
+- **Mudança de comportamento:** a busca de letras no LRCLIB passou a exigir a opção do cartão, que vem desligada. Antes, título e artista eram enviados mesmo com ela desligada. Letras ganhou ajuste de tempo, aviso de faixa instrumental e até 160 versos.
+- Os seis cartões de mídia usam o mesmo renderizador no Painel e no Companion e podem entrar no Smart Stack.
+- O editor da placa ESP32-S3 ganhou as opções de dispositivo, aplicativo, player, minutos e letras dos cartões de áudio e mídia.
+- Os cartões de atalhos respeitam a escolha e a ordem dos atalhos. Um atalho removido mostra aviso e não dá mais lugar a outro. Grade de atalhos respeita as colunas.
+- Segurar uma tecla no Painel ou no Companion aciona o segundo atalho cadastrado nela.
+- Macros, Apresentação e Console enviam as teclas à última janela usada quando o Tokibi está em foco. Setas e teclas de navegação são enviadas como as do teclado comum.
+- Layouts de janela ganhou os cantos inferiores e Restaurar. Apresentação ganhou iniciar do slide atual. O Console muda as teclas para navegadores e editores de código, e pode ocultar o zoom ou ficar sem enviar teclas.
+- Brilho da tela pode controlar só um monitor. Perfis de tela passou a se chamar Cenas de brilho, indica a cena em uso, e a cena Noite aplica os 25% anunciados no lugar de 20%.
+- Os 14 cartões de controle do PC usam o mesmo renderizador no Painel e no Companion e podem entrar no Smart Stack.
+- Bateria do telefone mostra o celular, com carga, estado e temperatura. Baterias lista os aparelhos Bluetooth que informam carga ao Windows, o PC e o celular. Cuidado com a bateria avisa quando a carga sai da faixa escolhida. Antes, os três mostravam a bateria do PC.
+- Regras lista cada regra e ganhou o botão de pausar por 1 hora, também no Companion.
+- Steam respeita as opções do cartão no Companion, que passou a mostrar os jogos recentes e a abrir jogos quando a opção do cartão está ligada. A opção vem desligada.
+- Build e testes voltou a executar as tarefas e mostra o andamento e o resultado de cada uma. O cartão de servidores passou a se chamar Servidores do Tokibi, e o botão liga ou desliga a rede local conforme o que está escrito nele.
+- As cotas de IA respeitam os provedores, a troca de páginas e o limite escolhidos, inclusive na placa. Um provedor desligado mostra aviso e não dá mais lugar a outro. ChatGPT entrou nas opções no lugar do Gemini CLI, que não tem coletor.
+- Os 50 cartões da Onda 2 podem entrar no Smart Stack.
+- A capa de mídia deixou de se perder no caminho até a placa ESP32-S3. A correção depende de gravar o firmware atualizado na placa.
+- Detalhes da GPU deixou de anunciar temperatura, potência, ventoinha e escolha de placa, que o coletor não lê.
+
+## [0.6.0] - Tag registrada no Git
 
 - Relógio analógico, Relógios mundiais, Progresso do tempo, Contagem regressiva e Lua passaram a usar no Companion os mesmos renderizadores do Painel. Esses cartões também podem ser usados como camadas do Smart Stack.
 - Relógio digital passou a respeitar as linhas escolhidas e a exibir cotas dos provedores selecionados. Clima respeita as opções de sensação térmica e máxima/mínima, e Previsão respeita o modo horário ou diário.

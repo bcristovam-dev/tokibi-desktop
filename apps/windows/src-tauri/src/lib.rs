@@ -14,6 +14,9 @@ mod credential_vault;
 #[path = "platform/windows/deck_actions.rs"]
 mod deck_actions;
 #[cfg(windows)]
+#[path = "platform/windows/device_batteries.rs"]
+mod device_batteries;
+#[cfg(windows)]
 #[path = "platform/windows/device_bridges.rs"]
 mod device_bridges;
 

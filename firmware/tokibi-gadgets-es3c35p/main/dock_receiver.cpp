@@ -28,6 +28,10 @@ constexpr size_t kMaxPayload = 8192;
 constexpr uint32_t kCoverBytes = 4 + kDockCoverEdge * kDockCoverEdge * 2;
 constexpr uint32_t kFullFrameBytes = 480 * 320 * 2;
 constexpr int64_t kTimeoutUs = 800000;
+/// Buffer do driver USB. Quando ele enche, o ESP-IDF 5.4.5 descarta os bytes sem avisar, e a capa tem 25 KB.
+constexpr uint32_t kUsbBufferBytes = 16384;
+/// Leitura por volta da tarefa. Precisa esvaziar o buffer mais rápido do que a USB Full Speed o enche.
+constexpr size_t kUsbReadBytes = 4096;
 
 /// Estado do enquadramento, mantido exclusivamente pela tarefa USB.
 struct Receiver {
@@ -578,7 +582,7 @@ void consume(Receiver &rx, uint8_t byte)
 void receive_task(void *unused)
 {
     (void)unused;
-    usb_serial_jtag_driver_config_t cfg{.tx_buffer_size = 1024, .rx_buffer_size = 8192};
+    usb_serial_jtag_driver_config_t cfg{.tx_buffer_size = 1024, .rx_buffer_size = kUsbBufferBytes};
     const auto status = usb_serial_jtag_driver_install(&cfg);
     if (status != ESP_OK) {
         state.store(DockReceiverState::Unavailable);
@@ -589,13 +593,14 @@ void receive_task(void *unused)
     usb_serial_jtag_vfs_use_driver();
     state.store(DockReceiverState::Ready);
     ESP_LOGI(kTag, "event=rx_ready transport=usb max_bytes=%u", unsigned(kMaxPayload));
-    uint8_t chunk[256];
+    static uint8_t chunk[kUsbReadBytes];  // fora da pilha de 8 KB desta tarefa
     int64_t last_data = 0, last_log = 0;
     // Lê blocos curtos até o reset. Timeouts liberam o quadro incompleto.
     for (;;) {
         const int size = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(25));
         const auto now = esp_timer_get_time();
-        if (receiver.header_used && now - last_data > kTimeoutUs) {
+        // Só um intervalo sem dados vence o quadro. Se a tarefa ficou parada, os bytes que esperavam continuam valendo.
+        if (size <= 0 && receiver.header_used && now - last_data > kTimeoutUs) {
             ++receiver.timeouts;
             reset_frame(receiver);
         }

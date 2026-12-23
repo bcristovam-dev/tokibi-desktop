@@ -3,6 +3,13 @@ export const PANEL_STACK_TYPES = new Set([
   "clock", "analog", "worldclock", "progress", "countdown", "moon", "weather", "forecast", "media", "calendar", "sun", "air",
   "timer", "stopwatch", "counter", "checklist", "note", "label", "pagebuttons",
   "breathe", "quote", "pomodoro", "focus-profile", "playlists",
+  "stat", "gauge", "chart", "meters", "gpu", "topprocs",
+  "spectrum", "audio-mixer", "app-volume", "device-volume", "audio-balance", "audio-meter", "panic-mute", "microphone",
+  "audio-inputs", "audio-outputs", "push-to-talk", "audio-profiles", "audio-ducking", "audio-routing",
+  "media-sources", "media-remote", "media-seek", "media-modes", "media-sleep", "lyrics",
+  "shortcuts", "button", "app-dock", "hotkeys", "macro-pad", "project-launcher", "window-layouts", "desktops",
+  "display-profiles", "brightness", "power-plans", "presentation", "app-console", "soundboard",
+  "quotas", "codexbar", "quotaring", "battery", "batteries", "chargecare", "rules", "steam-playing", "task-runner", "dev-servers",
 ]);
 
 const DEFAULT_LAYERS = ["clock", "weather", "media"];
