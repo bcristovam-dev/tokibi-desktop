@@ -54,6 +54,14 @@ const TOKIBI_ANDROID_PACKAGE: &str = "com.tokibi.companion";
 const MAX_ADB_OUTPUT_BYTES: usize = 16 * 1024;
 /// Limite máximo para conexão e escrita TCP no firmware `ESP32-S3` em rede local.
 const ESP32_TCP_TIMEOUT: Duration = Duration::from_millis(2_000);
+/// Bytes por escrita serial nos pacotes do deck. Cada fatia cabe inteira no buffer USB de 16 KiB da placa.
+///
+/// Cada escrita também espera a leitura pendente da mesma porta. Com fatias de 2 KiB, a capa levava cerca de 3 s.
+const ESP32_PACED_CHUNK_BYTES: usize = 12 * 1024;
+/// Espera entre escritas do deck, para a placa esvaziar o buffer antes da próxima fatia.
+const ESP32_PACED_CHUNK_PAUSE: Duration = Duration::from_millis(10);
+/// Acima disto o pacote é um quadro `RGB565` completo, enviado sem espera em fatias de 16 KiB.
+const ESP32_PACED_MAX_BYTES: usize = 64 * 1024;
 /// Arquivo (em `%LOCALAPPDATA%\com.tokibi.desktop`) que, se existir, desliga a aprovação pelo deck e libera a porta COM.
 ///
 /// Serve para gravar o firmware (`idf.py flash`) ou abrir o monitor serial sem fechar o Tokibi.
@@ -1913,14 +1921,14 @@ impl DeckSerialLink {
         self.alive.load(Ordering::SeqCst)
     }
 
-    /// Grava o pacote inteiro em fatias de até 16 KiB, uma escrita por vez.
+    /// Grava o pacote inteiro no ritmo de [`write_paced`], uma escrita por vez.
     fn write(&self, payload: &[u8]) -> Result<(), &'static str> {
         use windows::Win32::Storage::FileSystem::WriteFile;
         let _serial = match self.write_lock.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        for chunk in payload.chunks(16 * 1024) {
+        write_paced(payload, |chunk| {
             let mut written = 0u32;
             // SAFETY: fatia válida e `written` inicializado na stack; o handle vive enquanto `self` existir.
             unsafe {
@@ -1930,8 +1938,8 @@ impl DeckSerialLink {
             if (written as usize) != chunk.len() {
                 return Err("esp32_serial_short_write");
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 
@@ -1993,6 +2001,33 @@ impl DeckSerialLink {
     }
 }
 
+/// Divide `payload` nas escritas seriais e chama `write` para cada fatia, na ordem.
+///
+/// O driver USB da placa perde bytes quando recebe uma capa de 25 KB de uma vez. As esperas entre as
+/// fatias dão tempo de ela ler. Pacotes pequenos cabem em uma fatia e seguem sem espera.
+///
+/// # Parâmetros
+/// - `payload`: pacotes `TKB1` já montados (entrada).
+/// - `write`: grava uma fatia e devolve erro se ela não foi aceita inteira (entrada).
+///
+/// # Retorno
+/// O primeiro erro de escrita, sem tentar as fatias seguintes.
+fn write_paced(
+    payload: &[u8],
+    mut write: impl FnMut(&[u8]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let paced = payload.len() <= ESP32_PACED_MAX_BYTES;
+    let size = if paced { ESP32_PACED_CHUNK_BYTES } else { 16 * 1024 };
+    // Percorre as fatias até a última ou o primeiro erro, esperando somente entre duas escritas.
+    for (index, chunk) in payload.chunks(size).enumerate() {
+        if paced && index > 0 {
+            thread::sleep(ESP32_PACED_CHUNK_PAUSE);
+        }
+        write(chunk)?;
+    }
+    Ok(())
+}
+
 /// Abre porta `COMn` via Win32 (`CreateFileW` + `SetCommState` + `WriteFile`) enviando pacote binário `TKB1`.
 #[cfg(windows)]
 fn write_serial_frame_win32(port_name: &str, baud_rate: u32, payload: &[u8]) -> Result<(), &'static str> {
@@ -2050,8 +2085,7 @@ fn write_serial_frame_win32(port_name: &str, baud_rate: u32, payload: &[u8]) -> 
         let _ = PurgeComm(handle, PURGE_RXCLEAR | PURGE_TXCLEAR);
     }
 
-    // Grava o quadro inteiro em fatias de até 16 KiB para não saturar filas de driver USB-CDC/UART.
-    for chunk in payload.chunks(16 * 1024) {
+    write_paced(payload, |chunk| {
         let mut written = 0u32;
         // SAFETY: slice válida na stack/heap acompanhada de `written` inicializado na stack.
         unsafe {
@@ -2061,8 +2095,8 @@ fn write_serial_frame_win32(port_name: &str, baud_rate: u32, payload: &[u8]) -> 
         if (written as usize) != chunk.len() {
             return Err("esp32_serial_short_write");
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(not(windows))]
@@ -2101,6 +2135,28 @@ mod tests {
     use std::net::TcpListener;
     use tokibi_core::esp32_rgb565::{crc32_ieee, ESP32_FRAMEBUFFER_BYTES};
     use tokibi_core::gadgets_hub::default_gadgets_config;
+
+    /// Confere que a capa sai em fatias menores que o buffer da placa, sem perder bytes, e que um erro interrompe o envio.
+    #[test]
+    fn capa_sai_em_fatias_que_a_placa_consegue_ler() {
+        let packet: Vec<u8> = (0..26_600u32).map(|i| i as u8).collect();
+        let mut sizes = Vec::new();
+        let mut sent = Vec::new();
+        write_paced(&packet, |chunk| {
+            sizes.push(chunk.len());
+            sent.extend_from_slice(chunk);
+            Ok(())
+        })
+        .expect("envio");
+        assert_eq!(sizes, [12_288, 12_288, 2_024]);
+        assert_eq!(sent, packet);
+        let mut calls = 0;
+        let failed = write_paced(&packet, |_| {
+            calls += 1;
+            Err("esp32_serial_write_failed")
+        });
+        assert_eq!((failed, calls), (Err("esp32_serial_write_failed"), 1));
+    }
 
     #[test]
     fn parser_adb_devices_extrai_aparelhos_e_rejeita_linhas_ruido() {

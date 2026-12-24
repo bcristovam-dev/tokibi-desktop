@@ -31,7 +31,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tokibi_contracts::gadgets_hub::{
     GadgetsAiConfigV1, GadgetsAiHookPreviewV1, GadgetsAudioControlCommandV1,
@@ -57,7 +57,8 @@ use tokibi_core::panel_focus::{PanelFocus, PanelFocusAction};
 use tokibi_core::esp32_board_deck::{board_keys_for, board_levels_for, BoardCmd, LevelTarget};
 use tokibi_core::deck_pet::{deck_pet, BoardPetEvent, PetSnapshot};
 use tokibi_core::gadgets_hub::{
-    default_gadgets_config, external_shortcut_url, lookup_widget_dependency_spec, sanitize_plain_text, GadgetsHubEngine,
+    default_gadgets_config, external_shortcut_url, lookup_widget_dependency_spec, lyrics_lookup_enabled,
+    media_audio_session_key, sanitize_plain_text, steam_launch_enabled, GadgetsHubEngine,
 };
 use tokibi_core::weather::{forecast_model_to_str, sanitize_city_query, temperature_unit_to_str};
 
@@ -78,9 +79,25 @@ struct SleepTimerState {
     active: bool,
     end_at_epoch: i64,
     total_sec: u32,
-    saved_master_vol: Option<u8>,
-    last_step_vol: Option<u8>,
+    /// Muda a cada início ou cancelamento e encerra a thread do timer anterior.
+    generation: u64,
+    /// Player escolhido no cartão; `None` usa o selecionado no fim do prazo.
+    source_id: Option<String>,
+    /// Volume em redução nos últimos 30 segundos.
+    fade: Option<SleepFade>,
 }
+
+/// Volume reduzido pelo timer para dormir e o valor a devolver.
+#[derive(Debug, Clone)]
+struct SleepFade {
+    /// Sessão do mixer; `None` reduz o volume principal quando o player não é encontrado.
+    session_key: Option<String>,
+    base: u8,
+    last: u8,
+}
+
+/// ID da mídia vista pela extensão ou por players locais, sem sessão SMTC própria.
+const DESKTOP_MEDIA_SOURCE_ID: &str = "tokibi_desktop_media";
 
 /// Estado compartilhado entre comandos Tauri da moldura principal e a engine pura `GadgetsHubEngine`.
 #[derive(Clone)]
@@ -167,12 +184,16 @@ impl EngineWebhookSink {
         &self,
         webhook_server: GadgetsWebhookServerStatusV1,
     ) -> GadgetsHubSnapshotV1 {
-        let (prev_dev, ai_cfg) = {
+        let (prev_dev, ai_cfg, lyrics_on) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+            (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
         };
         let smtc = self.media_smtc.current_snapshot();
         let mut signals = collect_live_signals(&self.app, false, prev_dev, Some(&smtc));
@@ -189,6 +210,7 @@ impl EngineWebhookSink {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
+            lyrics_on,
             &webhook_server,
             now_epoch,
             &mut signals,
@@ -225,9 +247,13 @@ impl WebhookCommandSink for EngineWebhookSink {
     /// Serializa páginas `12×6`, sinais ao vivo, resumo de telemetria e metadados seguros para Android APK / iOS PWA sem jamais vazar atalhos privados ou tokens.
     fn state_snapshot_json(&self) -> Result<Value, &'static str> {
         let now_epoch = current_unix_epoch_seconds();
-        let (prev_dev, ai_cfg) = {
+        let (prev_dev, ai_cfg, lyrics_on) = {
             let guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
-            (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+            (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
         };
         let smtc = self.media_smtc.current_snapshot();
         let mut signals = collect_live_signals(&self.app, false, prev_dev, Some(&smtc));
@@ -246,6 +272,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
+            lyrics_on,
             &srv_status,
             now_epoch,
             &mut signals,
@@ -295,6 +322,7 @@ impl WebhookCommandSink for EngineWebhookSink {
                     "externalUrl": external_shortcut_url(s).is_ok(),
                     "toggle": s.toggle,
                     "active": s.active,
+                    "longPressId": s.long_press_id,
                 })
             })
             .collect();
@@ -343,6 +371,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             "memoryUsedPercent": system.memory_used_percent,
             "memoryUsedMb": system.memory_used_mb,
             "memoryTotalMb": system.memory_total_mb,
+            "memoryHistory": system.memory_history,
             "netRxKbps": system.net_rx_kbps,
             "netTxKbps": system.net_tx_kbps,
             "netHistoryKbps": system.net_history_kbps,
@@ -360,6 +389,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             "batteryPresent": system.battery_present,
             "batteryPercent": system.battery_percent,
             "batteryCharging": system.battery_charging,
+            "deviceBatteries": system.device_batteries,
             "acOnline": system.ac_online,
             "idleSeconds": system.idle_seconds,
             "audioMasterVolume": system.audio.master_volume_percent,
@@ -418,6 +448,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             "webhooks": guard.engine.webhooks(),
             "notifications": guard.engine.notifications(),
             "rulesPausedUntilEpoch": guard.engine.rules_paused_until_epoch(),
+            "rules": cfg.rules.iter().map(|r| json!({ "id": r.id, "name": r.name, "enabled": r.enabled })).collect::<Vec<_>>(),
             "paging": {
                 "pendingPageId": guard.engine.pending_page_switch().map(|p| p.page_id.clone()),
                 "pendingInSec": guard
@@ -1019,24 +1050,21 @@ impl GadgetsHubRuntimeManager {
             let (_, hhmm) = current_local_date_and_time();
             let day_code = current_local_day_code();
             let now_epoch = current_unix_epoch_seconds();
-            let (cached_dev, ai_cfg) = {
+            let (cached_dev, ai_cfg, lyrics_on) = {
                 let guard = match inner_for_tick.lock() {
                     Ok(g) => g,
                     Err(poisoned) => poisoned.into_inner(),
                 };
-                (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+                (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
             };
             let smtc_snap = media_for_tick.get().map(SmtcMediaHandle::current_snapshot);
             let mut signals = collect_live_signals(&app_handle, false, cached_dev, smtc_snap.as_ref());
             let mut enriched_sample = sample.clone();
             if let Some(tel_h) = tel_for_tick.get() {
-                reconcile_sleep_timer(
-                    now_epoch,
-                    sample.audio.master_volume_percent,
-                    &sleep_for_tick,
-                    tel_h,
-                    media_for_tick.get(),
-                );
                 let srv_st = server_for_tick
                     .get()
                     .and_then(|w| w.upgrade())
@@ -1050,6 +1078,7 @@ impl GadgetsHubRuntimeManager {
                     &sleep_for_tick,
                     &ai_for_tick,
                     &ai_cfg,
+                    lyrics_on,
                     &srv_st,
                     now_epoch,
                     &mut signals,
@@ -1158,12 +1187,16 @@ impl GadgetsHubRuntimeManager {
             let (_, hhmm) = current_local_date_and_time();
             let day_code = current_local_day_code();
             let now_epoch = current_unix_epoch_seconds();
-            let (cached_dev, ai_cfg) = {
+            let (cached_dev, ai_cfg, lyrics_on) = {
                 let guard = match inner_for_smtc.lock() {
                     Ok(g) => g,
                     Err(poisoned) => poisoned.into_inner(),
                 };
-                (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+                (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
             };
             let mut signals = collect_live_signals(&app_for_smtc, false, cached_dev, Some(smtc_snap));
             let mut system = tel_for_smtc.current_snapshot();
@@ -1181,6 +1214,7 @@ impl GadgetsHubRuntimeManager {
                 &sleep_for_smtc,
                 &ai_for_smtc,
                 &ai_cfg,
+                lyrics_on,
                 &webhook_status,
                 now_epoch,
                 &mut signals,
@@ -1385,6 +1419,7 @@ impl GadgetsHubRuntimeManager {
     /// Persiste a configuração validada e encerra coletor Windows, SMTC e listeners HTTP/TLS ao sair do app.
     pub(crate) fn shutdown(&self) {
         self.webhook_server.shutdown();
+        cancel_sleep_timer(&self.telemetry, &self.sleep_timer);
         self.media_smtc.shutdown();
         self.telemetry.shutdown();
         let guard = match self.inner.lock() {
@@ -1398,12 +1433,16 @@ impl GadgetsHubRuntimeManager {
 
     /// Constrói o snapshot completo combinando estado do Hub, sinais dos motores Tokibi e telemetria Windows.
     fn build_snapshot(&self, app: &AppHandle) -> GadgetsHubSnapshotV1 {
-        let (prev_dev, ai_cfg) = {
+        let (prev_dev, ai_cfg, lyrics_on) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+            (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
         };
         let smtc = self.media_smtc.current_snapshot();
         let mut signals = collect_live_signals(app, true, prev_dev, Some(&smtc));
@@ -1421,6 +1460,7 @@ impl GadgetsHubRuntimeManager {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
+            lyrics_on,
             &webhook_status,
             now_epoch,
             &mut signals,
@@ -1472,12 +1512,16 @@ impl GadgetsHubRuntimeManager {
         F: FnOnce(&mut GadgetsHubManagerInner) -> Result<(), &'static str>,
     {
         let op_id = OperationalLogger::new_operation_id();
-        let (prev_dev, ai_cfg) = {
+        let (prev_dev, ai_cfg, lyrics_on) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+            (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
         };
         let smtc = self.media_smtc.current_snapshot();
         let mut signals = collect_live_signals(app, false, prev_dev, Some(&smtc));
@@ -1495,6 +1539,7 @@ impl GadgetsHubRuntimeManager {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
+            lyrics_on,
             &webhook_status,
             now_epoch,
             &mut signals,
@@ -1596,6 +1641,7 @@ fn enrich_wave2_telemetry_and_signals(
     sleep_timer: &Arc<Mutex<SleepTimerState>>,
     ai_telemetry: &AiTelemetryHandle,
     ai_cfg: &GadgetsAiConfigV1,
+    lyrics_on: bool,
     webhook_status: &GadgetsWebhookServerStatusV1,
     now_epoch: i64,
     signals: &mut GadgetsLiveSignalsV1,
@@ -1635,7 +1681,7 @@ fn enrich_wave2_telemetry_and_signals(
 
     let app_clone = app.clone();
     let srv_clone = server_ref.cloned();
-    let lyr = lyrics_cache.resolve_or_fetch(&signals.music_title, &signals.music_artist, move || {
+    let lyr = lyrics_cache.resolve_or_fetch(&signals.music_title, &signals.music_artist, lyrics_on, move || {
         if let Some(mgr) = app_clone.try_state::<GadgetsHubRuntimeManager>() {
             let snap = mgr.build_snapshot(&app_clone);
             emit_main_event(&app_clone, GADGETS_HUB_STATE_EVENT, &snap);
@@ -1650,52 +1696,152 @@ fn enrich_wave2_telemetry_and_signals(
     signals.lyrics_lines = lyr.lines;
 }
 
-/// Atualiza o timer para dormir aplicando fade suave WASAPI nos últimos `30s` e pausando SMTC no encerramento.
-fn reconcile_sleep_timer(
-    now_epoch: i64,
-    current_master_vol: u8,
-    sleep_timer: &Arc<Mutex<SleepTimerState>>,
+/// Inicia ou troca o timer para dormir. Uma thread própria mantém o prazo, porque a coleta de telemetria
+/// pode esperar 30 segundos quando nenhuma tela está aberta.
+///
+/// # Parâmetros
+/// - `minutes`: prazo de 1 a 180 minutos (entrada).
+/// - `source_id`: player a pausar; `None` usa o selecionado no fim (entrada).
+fn start_sleep_timer(
+    app: &AppHandle,
     telemetry: &SystemTelemetryHandle,
-    media_smtc: Option<&SmtcMediaHandle>,
-) {
-    let action: Option<(Option<u8>, bool)> = {
-        let mut guard = match sleep_timer.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
+    media_smtc: &SmtcMediaHandle,
+    sleep_timer: &Arc<Mutex<SleepTimerState>>,
+    minutes: u16,
+    source_id: Option<String>,
+) -> Result<(), &'static str> {
+    // Um timer anterior pode já ter baixado o volume.
+    cancel_sleep_timer(telemetry, sleep_timer);
+    let generation = {
+        let mut st = sleep_timer.lock().map_err(|_| "sleep_timer_lock_poisoned")?;
+        let total_sec = u32::from(minutes) * 60;
+        *st = SleepTimerState {
+            active: true,
+            end_at_epoch: current_unix_epoch_seconds().saturating_add(i64::from(total_sec)),
+            total_sec,
+            generation: st.generation.wrapping_add(1),
+            source_id,
+            fade: None,
         };
-        if !guard.active {
-            None
-        } else if now_epoch >= guard.end_at_epoch {
-            let restore = guard.saved_master_vol.take();
-            guard.active = false;
-            guard.last_step_vol = None;
-            Some((restore, true))
-        } else {
-            let rem = (guard.end_at_epoch - now_epoch) as u32;
-            if rem <= 30 {
-                let base_vol = *guard.saved_master_vol.get_or_insert(current_master_vol.max(10));
-                let scaled = ((u32::from(base_vol) * rem) / 30).min(100) as u8;
-                if guard.last_step_vol != Some(scaled) {
-                    guard.last_step_vol = Some(scaled);
-                    Some((Some(scaled), false))
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        }
+        st.generation
     };
-    if let Some((vol_opt, pause_now)) = action {
-        if pause_now {
-            if let Some(smtc) = media_smtc {
-                let _ = smtc.control_media("pause", None);
+    let (app, telemetry, media_smtc) = (app.clone(), telemetry.clone(), media_smtc.clone());
+    let timer = Arc::clone(sleep_timer);
+    std::thread::Builder::new()
+        .name("tokibi-sleep-timer".to_owned())
+        .spawn(move || {
+            while step_sleep_timer(&app, &telemetry, &media_smtc, &timer, generation) {
+                std::thread::sleep(Duration::from_secs(1));
             }
+        })
+        .map(|_| ())
+        .map_err(|_| {
+            // Sem a thread, o cartão não pode indicar um prazo que nunca terminaria.
+            if let Ok(mut st) = sleep_timer.lock() {
+                st.active = false;
+            }
+            "sleep_timer_thread_failed"
+        })
+}
+
+/// Cancela o timer e devolve o volume reduzido, sem pausar a mídia.
+fn cancel_sleep_timer(telemetry: &SystemTelemetryHandle, sleep_timer: &Arc<Mutex<SleepTimerState>>) {
+    let fade = {
+        let mut st = sleep_timer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let generation = st.generation.wrapping_add(1);
+        std::mem::replace(&mut *st, SleepTimerState { generation, ..SleepTimerState::default() }).fade
+    };
+    if let Some(fade) = fade {
+        let _ = apply_sleep_volume(telemetry, &fade, fade.base);
+    }
+}
+
+/// Ajusta o volume que o timer controla: o do player ou, sem ele, o principal.
+fn apply_sleep_volume(telemetry: &SystemTelemetryHandle, fade: &SleepFade, percent: u8) -> Result<(), &'static str> {
+    telemetry.apply_audio_control(match &fade.session_key {
+        Some(key) => GadgetsAudioControlCommandV1::AppVolume { session_key: key.clone(), percent },
+        None => GadgetsAudioControlCommandV1::MasterVolume { percent },
+    })
+}
+
+/// Avança o timer em um segundo: reduz o volume no fim do prazo e depois pausa e devolve o volume.
+///
+/// # Retorno
+/// `true` enquanto este timer continua valendo.
+fn step_sleep_timer(
+    app: &AppHandle,
+    telemetry: &SystemTelemetryHandle,
+    media_smtc: &SmtcMediaHandle,
+    sleep_timer: &Arc<Mutex<SleepTimerState>>,
+    generation: u64,
+) -> bool {
+    let mut finished = None;
+    let mut step = None;
+    {
+        let mut st = sleep_timer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !st.active || st.generation != generation {
+            return false;
         }
-        if let Some(v) = vol_opt {
-            let _ = telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MasterVolume { percent: v });
+        let left = st.end_at_epoch - current_unix_epoch_seconds();
+        if left <= 0 {
+            finished = Some((st.source_id.take(), st.fade.take()));
+            st.active = false;
+        } else if left <= 30 {
+            if st.fade.is_none() {
+                let audio = telemetry.current_snapshot().audio;
+                let selected = media_smtc.current_snapshot();
+                let source = st.source_id.clone().or_else(|| selected.playing.then_some(selected.selected_source_id));
+                let session = source
+                    .and_then(|id| media_audio_session_key(&id, &audio.app_sessions))
+                    .and_then(|key| audio.app_sessions.iter().find(|s| s.session_key == key));
+                let base = session.map_or(audio.master_volume_percent, |s| s.volume_percent);
+                st.fade = Some(SleepFade { session_key: session.map(|s| s.session_key.clone()), base, last: base });
+            }
+            if let Some(fade) = st.fade.as_mut() {
+                let level = (i64::from(fade.base) * left / 30).clamp(0, 100) as u8;
+                if level != fade.last {
+                    fade.last = level;
+                    step = Some((fade.clone(), level));
+                }
+            }
         }
     }
+    if let Some((fade, level)) = step {
+        let _ = apply_sleep_volume(telemetry, &fade, level);
+        return true;
+    }
+    let Some((source_id, fade)) = finished else {
+        return true;
+    };
+    let paused = match &source_id {
+        Some(id) => media_smtc.control_source(id, "pause", None),
+        None => control_desktop_or_smtc_media(app, media_smtc, "pause", None),
+    } == Ok(true);
+    let after = media_smtc.current_snapshot();
+    let still_playing = !paused
+        && match &source_id {
+            Some(id) => after.media_sessions.iter().any(|s| s.id == *id && s.playing),
+            None => after.playing,
+        };
+    if let Some(fade) = fade {
+        if still_playing {
+            // O player recusou a pausa. Silencia antes de devolver o volume, para o som não voltar alto.
+            let _ = telemetry.apply_audio_control(match &fade.session_key {
+                Some(key) => GadgetsAudioControlCommandV1::AppMute { session_key: key.clone(), muted: true },
+                None => GadgetsAudioControlCommandV1::MasterMute { muted: true },
+            });
+        } else {
+            // O player ainda pode estar terminando a própria transição de pausa.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let _ = apply_sleep_volume(telemetry, &fade, fade.base);
+    }
+    if let Some(mgr) = app.try_state::<GadgetsHubRuntimeManager>() {
+        let snap = mgr.build_snapshot(app);
+        emit_main_event(app, GADGETS_HUB_STATE_EVENT, &snap);
+        let _ = mgr.webhook_server.notify_state_changed();
+    }
+    false
 }
 
 /// Executa de forma segura um atalho cadastrado (`Program` allowlisted, `Url` `https://`/`tokibi://`, `Command` fechado ou `Macro`).
@@ -1827,7 +1973,7 @@ fn execute_deck_command_with_deps(
         }
         GadgetsDeckCommandV1::DisplayScene { scene_id } => {
             let pct = match scene_id.trim().to_ascii_lowercase().as_str() {
-                "night" => 20u8,
+                "night" => 25u8,
                 "reading" => 50u8,
                 "work" => 80u8,
                 "bright" => 100u8,
@@ -1848,12 +1994,27 @@ fn execute_deck_command_with_deps(
         GadgetsDeckCommandV1::AppConsoleKey { action_id } => {
             execute_app_console_action(&action_id).map(str::to_owned)
         }
-        GadgetsDeckCommandV1::DevTaskAction { task_id, .. } => {
+        GadgetsDeckCommandV1::SteamLaunch { app_id } => {
+            let allowed = steam_launch_enabled(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config());
+            if !allowed {
+                return Err("steam_launch_not_allowed");
+            }
+            let steam = app
+                .try_state::<crate::steam_telemetry::SteamTelemetryHandle>()
+                .ok_or("steam_telemetry_unavailable")?;
+            steam.launch_installed_game(app_id).map(|title| format!("Abrindo {title}"))
+        }
+        GadgetsDeckCommandV1::DevTaskAction { task_id, op } => {
             if task_id == "tokibi_hub_lan" {
                 let target = {
                     let mut guard = inner.lock().map_err(|_| "hub_lock_poisoned")?;
                     let mut next = guard.engine.config().clone();
-                    next.general.webhook_lan_enabled = !next.general.webhook_lan_enabled;
+                    // O pedido diz o estado desejado; repetir o comando não pode desfazer o anterior.
+                    next.general.webhook_lan_enabled = match op.as_str() {
+                        "start" => true,
+                        "stop" => false,
+                        _ => return Err("unknown_dev_task_op"),
+                    };
                     guard.engine.apply_config(next.clone())?;
                     if let Some(p) = guard.storage_path.as_deref() {
                         let _ = write_persisted_gadgets_config(p, guard.engine.config());
@@ -1873,9 +2034,9 @@ fn execute_deck_command_with_deps(
                     weak_srv.reconfigure(target);
                 }
                 return Ok(if lan_on {
-                    "HTTPS LAN ativado".to_owned()
+                    "Rede local ligada".to_owned()
                 } else {
-                    "HTTPS LAN desligado".to_owned()
+                    "Rede local desligada".to_owned()
                 });
             }
             if task_id == "tokibi_hub_http" {
@@ -1901,29 +2062,31 @@ fn execute_deck_command_with_deps(
                 })
                 .map(str::to_owned)
         }
-        GadgetsDeckCommandV1::MediaSleepTimer { minutes } => {
-            let now_epoch = current_unix_epoch_seconds();
-            let mut st = sleep_timer.lock().map_err(|_| "sleep_timer_lock_poisoned")?;
+        GadgetsDeckCommandV1::MediaSleepTimer { minutes, source_id } => {
             if minutes == 0 {
-                let restore = st.saved_master_vol.take();
-                *st = SleepTimerState::default();
-                drop(st);
-                if let Some(v) = restore {
-                    let _ = telemetry.apply_audio_control(GadgetsAudioControlCommandV1::MasterVolume { percent: v });
-                }
+                cancel_sleep_timer(telemetry, sleep_timer);
                 Ok("Timer para dormir cancelado".to_owned())
             } else {
                 let clamped = minutes.clamp(1, 180);
-                let total_sec = u32::from(clamped) * 60;
-                *st = SleepTimerState {
-                    active: true,
-                    end_at_epoch: now_epoch.saturating_add(i64::from(total_sec)),
-                    total_sec,
-                    saved_master_vol: None,
-                    last_step_vol: None,
-                };
-                Ok(format!("Sleep timer: {clamped} min"))
+                start_sleep_timer(app, telemetry, media_smtc, sleep_timer, clamped, own_media_source(source_id))?;
+                Ok(format!("Pausa em {clamped} min"))
             }
+        }
+        GadgetsDeckCommandV1::MediaControl { action, source_id, position_sec } => {
+            let (clean, label) = match action.as_str() {
+                "playpause" => ("playpause", "Reproduzir / Pausar"),
+                "next" => ("next", "Próxima faixa"),
+                "prev" => ("prev", "Faixa anterior"),
+                "seek" => ("seek", "Posição atualizada"),
+                "shuffle_toggle" => ("shuffle_toggle", "Aleatório alternado"),
+                "repeat_cycle" => ("repeat_cycle", "Repetição alternada"),
+                _ => return Err("media_action_invalid"),
+            };
+            let accepted = match own_media_source(source_id) {
+                Some(id) => media_smtc.control_source(&id, clean, position_sec)?,
+                None => control_desktop_or_smtc_media(app, media_smtc, clean, position_sec)?,
+            };
+            if accepted { Ok(label.to_owned()) } else { Err("media_action_rejected") }
         }
         GadgetsDeckCommandV1::MediaMode { mode } => {
             let clean = match mode.trim().to_ascii_lowercase().as_str() {
@@ -1932,7 +2095,9 @@ fn execute_deck_command_with_deps(
                 "source_next" => "source_next",
                 _ => return Err("unknown_media_mode"),
             };
-            let _ = media_smtc.control_media(clean, None)?;
+            if !media_smtc.control_media(clean, None)? {
+                return Err("media_action_rejected");
+            }
             Ok(match clean {
                 "shuffle_toggle" => "Aleatório alternado".to_owned(),
                 "repeat_cycle" => "Repetição alternada".to_owned(),
@@ -1940,10 +2105,17 @@ fn execute_deck_command_with_deps(
             })
         }
         GadgetsDeckCommandV1::MediaSelectSource { source_id } => {
-            media_smtc.select_source(&source_id)?;
-            Ok(format!("Fonte selecionada: {source_id}"))
+            // A mídia sem sessão SMTC só pode ser seguida no modo automático.
+            let automatic = source_id == "auto" || source_id == DESKTOP_MEDIA_SOURCE_ID;
+            media_smtc.select_source(if automatic { "auto" } else { &source_id })?;
+            Ok(if automatic { "Player automático".to_owned() } else { "Player fixado".to_owned() })
         }
     }
+}
+
+/// Player pedido pelo cartão; vazio ou mídia sem sessão própria voltam ao controle unificado.
+fn own_media_source(source_id: Option<String>) -> Option<String> {
+    source_id.filter(|id| !id.is_empty() && id != DESKTOP_MEDIA_SOURCE_ID)
 }
 
 /// Retorna a abreviatura em inglês minúsculo do dia da semana local (`"sun"`, `"mon"`, ...) para regras.
@@ -2044,12 +2216,16 @@ fn collect_live_signals(
     out.media_sessions = smtc_active
         .map(|s| s.media_sessions.clone())
         .unwrap_or_default();
+    // Com um player fixado, os cartões mostram e controlam somente ele.
+    let pinned = smtc_active.is_some_and(|s| s.pinned);
+    out.media_source_pinned = pinned;
 
     // Prioriza o motor unificado de mídia do Tokibi Desktop (SMTC + extensão do navegador + DAWs/players locais).
     if let Some(rich) = rich_media.as_ref().filter(|r| {
-        r.playing
-            || smtc_active.is_none()
-            || !smtc_active.is_some_and(|s| s.playing)
+        !pinned
+            && (r.playing
+                || smtc_active.is_none()
+                || !smtc_active.is_some_and(|s| s.playing))
     }) {
         out.music_source = GadgetsMediaPlaybackSourceV1::WindowsSmtc;
         out.music_playing = rich.playing;
@@ -2076,16 +2252,26 @@ fn collect_live_signals(
                 || sess.app_name.eq_ignore_ascii_case(&out.music_provider)
         });
         if out.media_sessions.is_empty() || (rich.playing && !has_matching_session) {
+            // Só um player pode aparecer como selecionado.
+            for item in &mut out.media_sessions {
+                item.selected = false;
+            }
             out.media_sessions.insert(
                 0,
                 GadgetsMediaSessionInfoV1 {
-                    id: "tokibi_desktop_media".to_owned(),
+                    id: DESKTOP_MEDIA_SOURCE_ID.to_owned(),
                     app_name: out.music_provider.clone(),
                     provider: provider_lower,
                     title: out.music_title.clone(),
                     artist: out.music_artist.clone(),
                     playing: out.music_playing,
                     selected: true,
+                    pos_sec: out.music_pos_sec,
+                    dur_sec: out.music_dur_sec,
+                    can_play_pause: out.music_can_play_pause,
+                    can_next: out.music_can_next,
+                    can_prev: out.music_can_prev,
+                    ..GadgetsMediaSessionInfoV1::default()
                 },
             );
         }
@@ -2183,7 +2369,8 @@ fn control_desktop_or_smtc_media(
         _ => None,
     };
 
-    if normalized == "pause" {
+    let smtc_snap = media_smtc.current_snapshot();
+    if normalized == "pause" && !smtc_snap.pinned {
         if let Some(desktop_media) = app.try_state::<crate::media_smtc::MediaHandle>() {
             let snap = desktop_media.snapshot();
             if snap.available && snap.playing && desktop_media.control("play_pause").is_ok() {
@@ -2193,11 +2380,13 @@ fn control_desktop_or_smtc_media(
     }
 
     if let Some(desktop_act) = rich_action {
-        let smtc_snap = media_smtc.current_snapshot();
-        // Usa controle unificado primeiro quando não há sessão SMTC manual fixada ou quando há player local/extensão ativo.
-        if smtc_snap.selected_source_id.is_empty() || !smtc_snap.has_session {
+        // O controle unificado vem primeiro quando o que toca é um player local ou a extensão, sem player fixado.
+        if !smtc_snap.pinned && (!smtc_snap.has_session || !smtc_snap.playing) {
             if let Some(desktop_media) = app.try_state::<crate::media_smtc::MediaHandle>() {
-                if desktop_media.snapshot().available && desktop_media.control(desktop_act).is_ok()
+                let current = desktop_media.snapshot();
+                if current.available
+                    && (current.playing || !smtc_snap.has_session)
+                    && desktop_media.control(desktop_act).is_ok()
                 {
                     return Ok(true);
                 }
@@ -3697,12 +3886,16 @@ fn collect_esp32_push_inputs(
     GadgetsSystemTelemetryV1,
     String,
 ) {
-    let (cached_dev, ai_cfg) = {
+    let (cached_dev, ai_cfg, lyrics_on) = {
         let guard = match mgr.inner.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        (guard.cached_dev_metrics, guard.engine.config().general.ai.clone())
+        (
+                guard.cached_dev_metrics,
+                guard.engine.config().general.ai.clone(),
+                lyrics_lookup_enabled(guard.engine.config()),
+            )
     };
     let smtc = mgr.media_smtc.current_snapshot();
     let mut signals = collect_live_signals(app, false, cached_dev, Some(&smtc));
@@ -3719,6 +3912,7 @@ fn collect_esp32_push_inputs(
         &mgr.sleep_timer,
         &mgr.ai_telemetry,
         &ai_cfg,
+        lyrics_on,
         &mgr.webhook_server.current_status(),
         now_epoch,
         &mut signals,
@@ -3775,6 +3969,11 @@ fn collect_esp32_push_inputs(
                 (v.key.clone(), value, v.sub.clone())
             }),
             rules_live: u32::try_from(rules.len()).unwrap_or(u32::MAX),
+            rules_paused: guard.engine.rules_paused_until_epoch().is_some(),
+            phone_battery: guard.engine.webhooks().iter().find(|v| v.key == "phone_battery").and_then(|v| {
+                let percent = v.value_display.trim().parse::<u8>().ok().filter(|p| *p <= 100)?;
+                Some((percent, v.sub.to_lowercase().contains("carregando")))
+            }),
         });
         (page, cfg_snapshot, anim, badge)
     };
@@ -4036,6 +4235,7 @@ fn board_block_at(
         &mgr.sleep_timer,
         &mgr.ai_telemetry,
         &config.general.ai,
+        lyrics_lookup_enabled(&config),
         &mgr.webhook_server.current_status(),
         current_unix_epoch_seconds(),
         &mut signals,
@@ -4067,9 +4267,6 @@ fn run_board_cmd(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, cmd: BoardCmd,
                 return Err(POWER_OPT_IN_REQUIRED);
             }
             mgr.telemetry.apply_power_plan(&guid)?;
-        }
-        BoardCmd::Media(action) => {
-            control_desktop_or_smtc_media(app, &mgr.media_smtc, action, None)?;
         }
     }
     Ok(Some(label.to_owned()))
@@ -4120,11 +4317,14 @@ fn board_level(
         })?,
         (LevelTarget::Ducking { enabled }, None) => telemetry.apply_audio_control(GadgetsAudioControlCommandV1::SetDucking {
             enabled: !enabled,
-            level_percent: audio.ducking_level_percent,
+            level_percent: level.percent,
         })?,
-        (LevelTarget::Seek { dur }, Some(p)) => {
+        (LevelTarget::Seek { dur, source }, Some(p)) => {
             let target = u32::try_from(u64::from(*dur) * u64::from(p) / 100).unwrap_or(0);
-            control_desktop_or_smtc_media(app, &mgr.media_smtc, "seek", Some(target))?;
+            match source {
+                Some(id) => mgr.media_smtc.control_source(id, "seek", Some(target))?,
+                None => control_desktop_or_smtc_media(app, &mgr.media_smtc, "seek", Some(target))?,
+            };
         }
         _ => return Ok(None),
     }

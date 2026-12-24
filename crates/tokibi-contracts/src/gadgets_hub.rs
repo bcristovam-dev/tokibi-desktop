@@ -785,6 +785,26 @@ pub struct GadgetsMediaSessionInfoV1 {
     pub playing: bool,
     /// `true` quando esta sessão é o alvo atualmente controlado pelo Control Deck.
     pub selected: bool,
+    /// Posição atual em segundos, quando o player informa.
+    pub pos_sec: Option<u32>,
+    /// Duração em segundos, quando o player informa.
+    pub dur_sec: Option<u32>,
+    /// O player aceita tocar ou pausar.
+    pub can_play_pause: bool,
+    /// O player aceita avançar de faixa.
+    pub can_next: bool,
+    /// O player aceita voltar de faixa.
+    pub can_prev: bool,
+    /// O player aceita mudar a posição.
+    pub can_seek: bool,
+    /// O player aceita ligar e desligar o modo aleatório.
+    pub can_shuffle: bool,
+    /// O player aceita trocar o modo de repetição.
+    pub can_repeat: bool,
+    /// Modo aleatório, quando o player informa.
+    pub shuffle: Option<bool>,
+    /// Repetição: `"none"`, `"track"`, `"list"` ou vazio quando o player não informa.
+    pub repeat: String,
 }
 
 /// Fonte efetiva do estado de reprodução compartilhado com o dock e o Mobile.
@@ -878,6 +898,16 @@ pub struct GadgetsDeckTaskStatusV1 {
     pub port: Option<u16>,
     /// `true` quando está em execução ativa no momento.
     pub active: bool,
+}
+
+/// Bateria de um aparelho sem fio conectado ao PC (`batteries`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDeviceBatteryV1 {
+    /// Nome curto do aparelho.
+    pub name: String,
+    /// Carga (`0..=100`).
+    pub percent: u8,
 }
 
 /// Notificação recente exibida no widget `Notificações` (`inbox`) e testes locais de Webhook.
@@ -1059,6 +1089,9 @@ pub struct GadgetsLiveSignalsV1 {
     /// Lista sanitizada das sessões SMTC atualmente abertas no Windows (`media-sources`).
     #[serde(default)]
     pub media_sessions: Vec<GadgetsMediaSessionInfoV1>,
+    /// `true` quando o usuário fixou um player em Fontes de mídia; `false` segue o que estiver tocando.
+    #[serde(default)]
+    pub media_source_pinned: bool,
     /// Estado real de reprodução aleatória quando suportado pela sessão SMTC (`None` = não reportado).
     #[serde(default)]
     pub music_shuffle: Option<bool>,
@@ -1080,7 +1113,7 @@ pub struct GadgetsLiveSignalsV1 {
     /// Chave atual de faixa associada ao cache de letras (`Title|Artist`).
     #[serde(default)]
     pub lyrics_track_key: String,
-    /// Estado atual da busca/sincronia de letras (`"idle"`, `"loading"`, `"synced"`, `"plain"`, `"unavailable"`).
+    /// Estado atual da busca/sincronia de letras (`"idle"`, `"off"`, `"loading"`, `"synced"`, `"plain"`, `"instrumental"`, `"unavailable"`).
     #[serde(default = "default_lyrics_status_slug")]
     pub lyrics_status: String,
     /// Versos sanitizados da música atual carregados via cache local/LRCLIB.
@@ -1459,6 +1492,7 @@ impl Default for GadgetsLiveSignalsV1 {
             sync_toast_seq: 0,
             sync_toast_text: String::new(),
             media_sessions: Vec::new(),
+            media_source_pinned: false,
             music_shuffle: None,
             music_repeat: default_repeat_mode_slug(),
             music_sleep_remaining_sec: None,
@@ -1696,6 +1730,24 @@ pub struct GadgetsAudioEndpointV1 {
     pub muted: bool,
     /// Indica se este endpoint é o dispositivo multimídia padrão do Windows.
     pub is_default: bool,
+    /// Indica se este endpoint é o padrão do Windows para chamadas.
+    #[serde(default)]
+    pub is_default_communications: bool,
+    /// Pico instantâneo do endpoint (`0..=100`).
+    #[serde(default)]
+    pub peak_percent: u8,
+    /// Pico instantâneo do canal esquerdo (`0..=100`).
+    #[serde(default)]
+    pub left_peak_percent: u8,
+    /// Pico instantâneo do canal direito (`0..=100`).
+    #[serde(default)]
+    pub right_peak_percent: u8,
+    /// Ganho do canal esquerdo (`0..=100`). Igual ao volume quando o endpoint é mono.
+    #[serde(default)]
+    pub left_balance_percent: u8,
+    /// Ganho do canal direito (`0..=100`). Igual ao volume quando o endpoint é mono.
+    #[serde(default)]
+    pub right_balance_percent: u8,
 }
 
 /// Sessão de áudio por aplicativo enumerada no mixer WASAPI (`audio-mixer` / `app-volume`).
@@ -1734,7 +1786,7 @@ pub struct GadgetsAudioTelemetryV1 {
     pub left_balance_percent: u8,
     /// Ganho do canal direito na saída padrão WASAPI (`0..=100`, widget `audio-balance`).
     pub right_balance_percent: u8,
-    /// Janela recente de até `16` picos reais WASAPI para visualização de nível sem simular FFT falsa.
+    /// Janela recente de até `48` picos reais WASAPI para visualização de nível sem simular FFT falsa.
     pub peak_history: Vec<u8>,
     /// Nome amigável curto do dispositivo de saída padrão.
     pub default_output_name: String,
@@ -1872,6 +1924,8 @@ pub struct GadgetsSystemTelemetryV1 {
     pub memory_used_mb: u64,
     /// Memória física total instalada em MiB.
     pub memory_total_mb: u64,
+    /// Histórico rolante de até `36` percentuais recentes de memória física (`0..=100`).
+    pub memory_history: Vec<u8>,
     /// Tempo de atividade contínua do sistema em segundos (`GetTickCount64`).
     pub uptime_seconds: u64,
     /// Nome curto do adaptador gráfico principal (DXGI `IDXGIAdapter3`).
@@ -1904,6 +1958,9 @@ pub struct GadgetsSystemTelemetryV1 {
     pub battery_percent: Option<u8>,
     /// `true` enquanto carregando.
     pub battery_charging: bool,
+    /// Aparelhos Bluetooth conectados que informam carga.
+    #[serde(default)]
+    pub device_batteries: Vec<GadgetsDeviceBatteryV1>,
     /// `true` quando alimentado na tomada AC.
     pub ac_online: bool,
     /// Segundos sem entrada de teclado/mouse via `GetLastInputInfo`.
@@ -1941,6 +1998,7 @@ impl Default for GadgetsSystemTelemetryV1 {
             memory_used_percent: 0,
             memory_used_mb: 0,
             memory_total_mb: 0,
+            memory_history: Vec::new(),
             uptime_seconds: 0,
             gpu_name: "Adaptador gráfico local".to_owned(),
             gpu_percent: 0,
@@ -1957,6 +2015,7 @@ impl Default for GadgetsSystemTelemetryV1 {
             battery_present: false,
             battery_percent: None,
             battery_charging: false,
+            device_batteries: Vec::new(),
             ac_online: true,
             idle_seconds: 0,
             audio: GadgetsAudioTelemetryV1::default(),
@@ -2008,7 +2067,7 @@ pub enum GadgetsAudioControlCommandV1 {
     MicMute { muted: bool },
     /// Ajusta o volume/ganho do microfone padrão (`0..=100`).
     MicVolume { percent: u8 },
-    /// Silêncio de emergência simultâneo em saída padrão e microfone padrão.
+    /// Silencia todas as saídas e entradas ativas, ou devolve a cada uma o mudo que tinha antes.
     PanicMute { muted: bool },
     /// Ajusta volume de um endpoint enumerado pelo seu ID curto opaco (`out_0`, `in_0`).
     DeviceVolume { device_id: String, percent: u8 },
@@ -2018,10 +2077,28 @@ pub enum GadgetsAudioControlCommandV1 {
     AppVolume { session_key: String, percent: u8 },
     /// Alterna mudo de uma sessão de aplicativo listada pelo `session_key`.
     AppMute { session_key: String, muted: bool },
-    /// Ajusta volumes independentes dos canais esquerdo/direito na saída padrão WASAPI (`audio-balance`).
-    ChannelBalance { left_percent: u8, right_percent: u8 },
+    /// Torna padrão do Windows um endpoint enumerado (`out_0`, `in_0`).
+    /// `role` aceita `all`, `console` (multimídia) ou `communications` (chamadas).
+    SetDefaultDevice { device_id: String, role: String },
+    /// Ajusta volumes independentes dos canais esquerdo/direito (`audio-balance`).
+    ChannelBalance {
+        left_percent: u8,
+        right_percent: u8,
+        /// Saída enumerada; ausente usa a saída padrão.
+        #[serde(default)]
+        device_id: Option<String>,
+    },
     /// Ativa ou solta transmissão momentânea do microfone restaurando o mudo anterior (`push-to-talk`).
-    PushToTalk { active: bool },
+    PushToTalk {
+        active: bool,
+        /// Entrada enumerada; ausente usa o microfone padrão.
+        #[serde(default)]
+        device_id: Option<String>,
+        /// `true` quando a interface renova o comando enquanto o botão está pressionado.
+        /// Sem renovação, o microfone volta sozinho ao estado anterior.
+        #[serde(default)]
+        hold: bool,
+    },
     /// Aplica perfil de áudio fechado no WASAPI (`balanced`, `call_focus`, `music_hi`, `silent_night`).
     ApplyAudioProfile { profile_id: String },
     /// Habilita/desabilita redução automática de volume de aplicativos durante uso do microfone (`audio-ducking`).
@@ -2049,13 +2126,30 @@ pub enum GadgetsDeckCommandV1 {
     DisplayScene { scene_id: String },
     /// Dispara tecla de macro contextual segura mapeada ao app em foco (`save`, `palette`, `close_tab`, `next_tab`, `prev_tab`, `find`, `term`, `undo`, `zoom_in`, `zoom_out`, `reload`).
     AppConsoleKey { action_id: String },
+    /// Abre um jogo instalado, se algum cartão salvo da Steam permitir abrir jogos.
+    SteamLaunch { app_id: u32 },
     /// Executa ou encerra tarefa allowlisted pelo ID registrado em `dev_tasks` (`run`, `start`, `stop`).
     DevTaskAction { task_id: String, op: String },
     /// Configura (`minutes > 0`) ou cancela (`0`) timer para dormir com atenuação gradual WASAPI + pausa SMTC.
-    MediaSleepTimer { minutes: u16 },
+    MediaSleepTimer {
+        minutes: u16,
+        /// Player a pausar; ausente usa o que estiver selecionado no fim do prazo.
+        #[serde(default)]
+        source_id: Option<String>,
+    },
+    /// Controla um player (`playpause`, `next`, `prev`, `seek`, `shuffle_toggle`, `repeat_cycle`).
+    MediaControl {
+        action: String,
+        /// Player pelo ID da lista de sessões; ausente usa o selecionado.
+        #[serde(default)]
+        source_id: Option<String>,
+        /// Posição em segundos, usada somente em `seek`.
+        #[serde(default)]
+        position_sec: Option<u32>,
+    },
     /// Alterna modo de reprodução SMTC (`shuffle_toggle`, `repeat_cycle`, `source_next`).
     MediaMode { mode: String },
-    /// Seleciona pelo ID qual player SMTC aberto recebe os comandos do Deck (`media-sources`).
+    /// Fixa pelo ID qual player SMTC aberto recebe os comandos do Deck (`media-sources`); `auto` volta a seguir o que toca.
     MediaSelectSource { source_id: String },
 }
 

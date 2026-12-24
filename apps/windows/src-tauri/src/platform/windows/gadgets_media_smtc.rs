@@ -87,6 +87,8 @@ pub(crate) struct SmtcMediaSnapshot {
     pub playing: bool,
     /// Identificador curto da sessão selecionada (`media-sources`).
     pub selected_source_id: String,
+    /// `true` quando a sessão foi escolhida pelo usuário, e não por estar tocando.
+    pub pinned: bool,
     /// Lista sanitizada das sessões de mídia atualmente abertas no Windows.
     pub media_sessions: Vec<GadgetsMediaSessionInfoV1>,
     /// Identificador curto normalizado da origem (`spotify`, `edge`, `chrome`, `firefox`, `prime_video`, `tokibi`, ...).
@@ -122,6 +124,8 @@ enum SmtcWorkerMsg {
     WakeFromEvent,
     /// Executa ação de transporte (`playpause`, `pause`, `next`, `prev`, `seek`, `shuffle_toggle`, `repeat_cycle`, `source_next`) e devolve confirmação booleana.
     Control {
+        /// Player pelo ID; `None` usa a sessão selecionada.
+        target: Option<String>,
         action: String,
         position_sec: Option<u32>,
         reply: Sender<Result<bool, &'static str>>,
@@ -171,7 +175,9 @@ struct SmtcStructuralSig {
     has_session: bool,
     playing: bool,
     selected_source_id: String,
-    session_count: usize,
+    pinned: bool,
+    /// Resume os outros players abertos, sem a posição, que muda a cada segundo.
+    sessions_hash: u64,
     provider: String,
     title: String,
     artist: String,
@@ -198,11 +204,17 @@ impl SmtcStructuralSig {
         if let Some(art) = &snap.artwork_data_url {
             art.hash(&mut h);
         }
+        let mut sessions = DefaultHasher::new();
+        for item in &snap.media_sessions {
+            (&item.id, &item.title, item.playing, item.selected, item.dur_sec).hash(&mut sessions);
+            (item.can_seek, item.can_next, item.can_prev, item.shuffle, &item.repeat).hash(&mut sessions);
+        }
         Self {
             has_session: snap.has_session,
             playing: snap.playing,
             selected_source_id: snap.selected_source_id.clone(),
-            session_count: snap.media_sessions.len(),
+            pinned: snap.pinned,
+            sessions_hash: sessions.finish(),
             provider: snap.provider.clone(),
             title: snap.title.clone(),
             artist: snap.artist.clone(),
@@ -431,6 +443,33 @@ impl SmtcMediaHandle {
         action: &str,
         position_sec: Option<u32>,
     ) -> Result<bool, &'static str> {
+        self.send_control(None, action, position_sec)
+    }
+
+    /// Executa a ação em um player específico, sem recorrer às teclas de mídia do Windows.
+    ///
+    /// # Parâmetros
+    /// - `source_id`: ID devolvido em `media_sessions` (entrada).
+    /// - `action`, `position_sec`: mesma operação fechada de [`Self::control_media`] (entrada).
+    ///
+    /// # Retorno
+    /// `Ok(false)` quando o player recusa; `unknown_media_source_id` quando ele não está aberto.
+    pub(crate) fn control_source(
+        &self,
+        source_id: &str,
+        action: &str,
+        position_sec: Option<u32>,
+    ) -> Result<bool, &'static str> {
+        self.send_control(Some(source_id.chars().take(40).collect()), action, position_sec)
+    }
+
+    /// Valida a ação, envia à thread SMTC e aguarda a confirmação por tempo limitado.
+    fn send_control(
+        &self,
+        target: Option<String>,
+        action: &str,
+        position_sec: Option<u32>,
+    ) -> Result<bool, &'static str> {
         let clean_action = match action.trim().to_ascii_lowercase().as_str() {
             "playpause" | "play_pause" => "playpause",
             "pause" => "pause",
@@ -451,6 +490,7 @@ impl SmtcMediaHandle {
             if self
                 .tx
                 .send(SmtcWorkerMsg::Control {
+                    target,
                     action: clean_action.to_owned(),
                     position_sec,
                     reply: reply_tx,
@@ -466,7 +506,7 @@ impl SmtcMediaHandle {
         }
         #[cfg(not(windows))]
         {
-            let _ = (clean_action, position_sec);
+            let _ = (target, clean_action, position_sec);
             Err("smtc_windows_only")
         }
     }
@@ -474,7 +514,7 @@ impl SmtcMediaHandle {
     /// Seleciona manualmente pelo `source_id` qual player aberto no Windows passa a ser controlado.
     ///
     /// # Parâmetros
-    /// - `source_id`: identificador curto sanitizado retornado na lista `media_sessions` (entrada).
+    /// - `source_id`: identificador retornado em `media_sessions`, ou `auto` para seguir o que estiver tocando (entrada).
     pub(crate) fn select_source(&self, source_id: &str) -> Result<(), &'static str> {
         #[cfg(windows)]
         {
@@ -647,6 +687,57 @@ fn friendly_session_app_label(provider: &str, raw_app_id: &str) -> String {
     }
 }
 
+/// Preenche em `info` posição, duração, modos e comandos aceitos por `session`.
+///
+/// # Parâmetros
+/// - `session`: player SMTC aberto (entrada).
+/// - `info`: resumo com `playing` já definido, usado para avançar a posição (entrada/saída).
+#[cfg(windows)]
+fn fill_session_transport(
+    session: &GlobalSystemMediaTransportControlsSession,
+    info: &mut GadgetsMediaSessionInfoV1,
+) {
+    let playback = session.GetPlaybackInfo().ok();
+    if let Some(controls) = playback.as_ref().and_then(|p| p.Controls().ok()) {
+        info.can_play_pause =
+            controls.IsPlayEnabled().unwrap_or(false) || controls.IsPauseEnabled().unwrap_or(false);
+        info.can_next = controls.IsNextEnabled().unwrap_or(false);
+        info.can_prev = controls.IsPreviousEnabled().unwrap_or(false);
+        info.can_seek = controls.IsPlaybackPositionEnabled().unwrap_or(false);
+        info.can_shuffle = controls.IsShuffleEnabled().unwrap_or(false);
+        info.can_repeat = controls.IsRepeatEnabled().unwrap_or(false);
+    }
+    info.shuffle = playback
+        .as_ref()
+        .and_then(|p| p.IsShuffleActive().ok())
+        .and_then(|r| r.Value().ok());
+    info.repeat = playback
+        .as_ref()
+        .and_then(|p| p.AutoRepeatMode().ok())
+        .and_then(|r| r.Value().ok())
+        .map(|mode| match mode {
+            MediaPlaybackAutoRepeatMode::Track => "track",
+            MediaPlaybackAutoRepeatMode::List => "list",
+            _ => "none",
+        })
+        .unwrap_or("")
+        .to_owned();
+    let Ok(timeline) = session.GetTimelineProperties() else {
+        return;
+    };
+    let start = timeline.StartTime().map(|t| t.duration).unwrap_or(0);
+    let length = timeline.EndTime().map(|t| t.duration).unwrap_or(0).saturating_sub(start);
+    info.dur_sec = (length > 0).then(|| (length / WINRT_TICKS_PER_SEC).clamp(1, 86_400) as u32);
+    info.pos_sec = compute_effective_position_seconds(
+        timeline.Position().map(|t| t.duration).unwrap_or(0),
+        start,
+        info.dur_sec,
+        timeline.LastUpdatedTime().map(|d| d.universal_time).unwrap_or(0),
+        current_winrt_utc_ticks(),
+        info.playing,
+    );
+}
+
 /// Enumera sessões SMTC abertas e escolhe a selecionada (preferência manual > tocando > sessão atual do Windows).
 #[cfg(windows)]
 fn pick_and_list_smtc_sessions(
@@ -698,7 +789,7 @@ fn pick_and_list_smtc_sessions(
                 == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
             let provider = friendly_media_provider(&raw_aumid, &format!("{title} {artist}"));
             let app_name = friendly_session_app_label(&provider, &raw_aumid);
-            let info = GadgetsMediaSessionInfoV1 {
+            let mut info = GadgetsMediaSessionInfoV1 {
                 id: id.clone(),
                 app_name,
                 provider,
@@ -709,8 +800,9 @@ fn pick_and_list_smtc_sessions(
                 },
                 artist,
                 playing,
-                selected: false,
+                ..GadgetsMediaSessionInfoV1::default()
             };
+            fill_session_transport(&sess, &mut info);
             entries.push((id, sess, info));
         }
     }
@@ -723,15 +815,16 @@ fn pick_and_list_smtc_sessions(
                 .unwrap_or_default();
             let id = build_smtc_session_id(&raw_aumid, &[]);
             let provider = friendly_media_provider(&raw_aumid, "");
-            let info = GadgetsMediaSessionInfoV1 {
+            let mut info = GadgetsMediaSessionInfoV1 {
                 id: id.clone(),
                 app_name: friendly_session_app_label(&provider, &raw_aumid),
                 provider,
                 title: "Sessão ativa".to_owned(),
                 artist: String::new(),
-                playing: false,
                 selected: true,
+                ..GadgetsMediaSessionInfoV1::default()
             };
+            fill_session_transport(&cur, &mut info);
             return (Some((id, cur)), vec![info]);
         }
         return (None, Vec::new());
@@ -1075,7 +1168,6 @@ fn poll_smtc_once(
 
     let props = session.TryGetMediaPropertiesAsync().and_then(|op| op.join()).ok();
     let pb = session.GetPlaybackInfo().ok();
-    let tl = session.GetTimelineProperties().ok();
 
     let raw_title = props
         .as_ref()
@@ -1118,84 +1210,35 @@ fn poll_smtc_once(
         .as_ref()
         .and_then(|p| p.PlaybackStatus().ok())
         == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-    let controls = pb.as_ref().and_then(|p| p.Controls().ok());
-    let can_play_pause = controls.as_ref().is_some_and(|c| {
-        c.IsPlayEnabled().unwrap_or(false) || c.IsPauseEnabled().unwrap_or(false)
-    });
-    let can_next = controls
-        .as_ref()
-        .is_some_and(|c| c.IsNextEnabled().unwrap_or(false));
-    let can_prev = controls
-        .as_ref()
-        .is_some_and(|c| c.IsPreviousEnabled().unwrap_or(false));
-    let can_seek = controls
-        .as_ref()
-        .is_some_and(|c| c.IsPlaybackPositionEnabled().unwrap_or(false));
-
-    let (dur_sec, pos_sec) = if let Some(ref timeline) = tl {
-        let start_ticks = timeline.StartTime().map(|t| t.duration).unwrap_or(0);
-        let end_ticks = timeline.EndTime().map(|t| t.duration).unwrap_or(0);
-        let raw_pos = timeline.Position().map(|t| t.duration).unwrap_or(0);
-        let updated_ticks = timeline
-            .LastUpdatedTime()
-            .map(|d| d.universal_time)
-            .unwrap_or(0);
-        let dur = end_ticks.saturating_sub(start_ticks);
-        let dur_sec_opt = if dur > 0 {
-            Some((dur / WINRT_TICKS_PER_SEC).clamp(1, 86_400) as u32)
-        } else {
-            None
-        };
-        let pos_opt = compute_effective_position_seconds(
-            raw_pos,
-            start_ticks,
-            dur_sec_opt,
-            updated_ticks,
-            current_winrt_utc_ticks(),
-            playing,
-        );
-        (dur_sec_opt, pos_opt)
-    } else {
-        (None, None)
-    };
-
     let rev_val = revision.load(Ordering::Relaxed);
     let artwork_data_url =
         read_and_encode_smtc_thumbnail(&session, &title, &artist, rev_val, artwork_cache, Instant::now());
 
-    let shuffle_active = pb
-        .as_ref()
-        .and_then(|p| p.IsShuffleActive().ok())
-        .and_then(|r| r.Value().ok());
-    let repeat_mode = pb
-        .as_ref()
-        .and_then(|p| p.AutoRepeatMode().ok())
-        .and_then(|r| r.Value().ok())
-        .map(|mode| match mode {
-            MediaPlaybackAutoRepeatMode::Track => "track",
-            MediaPlaybackAutoRepeatMode::List => "list",
-            _ => "none",
-        })
-        .unwrap_or("none")
-        .to_owned();
+    // A lista já traz posição, modos e comandos de cada player, inclusive do selecionado.
+    let transport = media_sessions
+        .iter()
+        .find(|s| s.id == selected_source_id)
+        .cloned()
+        .unwrap_or_default();
 
     SmtcMediaSnapshot {
         has_session: true,
         playing,
+        pinned: preferred_id.is_some(),
         selected_source_id,
         media_sessions,
         provider,
         title,
         artist,
         artwork_data_url,
-        pos_sec,
-        dur_sec,
-        can_play_pause,
-        can_next,
-        can_prev,
-        can_seek,
-        shuffle_active,
-        repeat_mode,
+        pos_sec: transport.pos_sec,
+        dur_sec: transport.dur_sec,
+        can_play_pause: transport.can_play_pause,
+        can_next: transport.can_next,
+        can_prev: transport.can_prev,
+        can_seek: transport.can_seek,
+        shuffle_active: transport.shuffle,
+        repeat_mode: if transport.repeat.is_empty() { "none".to_owned() } else { transport.repeat },
     }
 }
 
@@ -1306,7 +1349,10 @@ fn run_smtc_worker(
             Ok(SmtcWorkerMsg::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(SmtcWorkerMsg::WakeFromEvent) | Err(RecvTimeoutError::Timeout) => {}
             Ok(SmtcWorkerMsg::SelectSource { source_id, reply }) => {
-                let res = if let Some(ref mgr) = manager {
+                let res = if source_id == "auto" {
+                    preferred_source_id = None;
+                    Ok(())
+                } else if let Some(ref mgr) = manager {
                     let (_, list) = pick_and_list_smtc_sessions(mgr, None);
                     if list.iter().any(|s| s.id == source_id) {
                         preferred_source_id = Some(source_id);
@@ -1339,6 +1385,7 @@ fn run_smtc_worker(
                 }
             }
             Ok(SmtcWorkerMsg::Control {
+                target,
                 action,
                 position_sec,
                 reply,
@@ -1346,6 +1393,7 @@ fn run_smtc_worker(
                 let res = execute_smtc_control(
                     manager.as_ref(),
                     &mut preferred_source_id,
+                    target.as_deref(),
                     &action,
                     position_sec,
                 );
@@ -1395,11 +1443,19 @@ fn run_smtc_worker(
 fn execute_smtc_control(
     manager: Option<&GlobalSystemMediaTransportControlsSessionManager>,
     preferred_source_id: &mut Option<String>,
+    target: Option<&str>,
     action: &str,
     position_sec: Option<u32>,
 ) -> Result<bool, &'static str> {
     if let Some(mgr) = manager {
-        let (picked, list) = pick_and_list_smtc_sessions(mgr, preferred_source_id.as_deref());
+        let (picked, list) =
+            pick_and_list_smtc_sessions(mgr, target.or(preferred_source_id.as_deref()));
+        // Um player fixado que foi fechado não pode repassar o comando a outro.
+        if let Some(id) = target {
+            if !picked.as_ref().is_some_and(|(sid, _)| sid == id) {
+                return Err("unknown_media_source_id");
+            }
+        }
         if action == "source_next" {
             if list.len() > 1 {
                 let cur_idx = picked
@@ -1472,10 +1528,13 @@ fn execute_smtc_control(
                 }
                 _ => false,
             };
-            if ok {
-                return Ok(true);
+            if ok || target.is_some() {
+                return Ok(ok);
             }
         }
+    }
+    if target.is_some() {
+        return Err("smtc_manager_unavailable");
     }
     let fallback_ok = match action {
         "playpause" => send_virtual_media_key(VK_MEDIA_PLAY_PAUSE),

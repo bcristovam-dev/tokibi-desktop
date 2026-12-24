@@ -256,12 +256,6 @@ fn summarize_widget_for_esp32(
     system: &GadgetsSystemTelemetryV1,
     hhmm: &str,
 ) -> (String, String, u16) {
-    let metric = w
-        .options
-        .get("metric")
-        .map(String::as_str)
-        .unwrap_or_default();
-    let hint = format!("{} {} {} {metric}", w.id, w.title, w.sub).to_ascii_lowercase();
     let mint = rgb888_to_rgb565(0x2E, 0xE0, 0xB6);
     let lime = rgb888_to_rgb565(0x84, 0xCC, 0x16);
     let violet = rgb888_to_rgb565(0xA7, 0x8B, 0xFA);
@@ -270,17 +264,18 @@ fn summarize_widget_for_esp32(
 
     match w.widget_type.as_str() {
         "stat" => {
-            if hint.contains("gpu") {
+            let metric = crate::esp32_board::board_metric(w, "cpu");
+            if metric == "gpu" {
                 return ("GPU".to_owned(), format!("{}%", system.gpu_percent), lime);
             }
-            if hint.contains("ram") || hint.contains("mem") {
+            if metric == "ram" {
                 return (
                     "RAM".to_owned(),
                     format!("{}%", system.memory_used_percent),
                     violet,
                 );
             }
-            if hint.contains("rede") || hint.contains("net") {
+            if metric == "net" {
                 let val = if let Some(ms) = system.ping_ms.filter(|_| system.ping_ok) {
                     format!("{} KB/s {}ms", system.net_rx_kbps, ms)
                 } else {
@@ -288,11 +283,14 @@ fn summarize_widget_for_esp32(
                 };
                 return ("REDE".to_owned(), val, amber);
             }
-            if hint.contains("battery") || hint.contains("bateria") {
+            if metric == "battery" {
                 let val = system
                     .battery_percent
                     .map_or_else(|| "--".to_owned(), |v| format!("{v}%"));
                 return ("BATERIA".to_owned(), val, lime);
+            }
+            if metric == "gputemp" {
+                return ("GPU *C".to_owned(), "--".to_owned(), lime);
             }
             ("CPU".to_owned(), format!("{}%", system.cpu_percent), mint)
         }
@@ -803,6 +801,7 @@ mod tests {
             ..Default::default()
         };
         let system = GadgetsSystemTelemetryV1 {
+            collected_at_epoch: 1,
             cpu_history: vec![40; 60],
             gpu_history: vec![10; 60],
             net_history_kbps: vec![900; 60],

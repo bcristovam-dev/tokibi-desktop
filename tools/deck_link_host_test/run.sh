@@ -10,4 +10,7 @@ rustc --edition 2021 gen.rs -o "$OUT/gen" && "$OUT/gen"
 gcc -c -O1 -I "$CJSON" "$CJSON/cJSON.c" -o "$OUT/cjson.o"
 g++ -std=c++17 -Wall -I "$CJSON" -I stubs -I stubs/freertos -o "$OUT/host_test" host_test.cpp "$OUT/cjson.o"
 "$OUT/host_test"
+# Capa de 25 KB pela USB simulada, com o buffer do driver que descarta o excedente.
+g++ -std=c++17 -O1 -I "$CJSON" -I stubs -I stubs/freertos -o "$OUT/cover_flow_test" cover_flow_test.cpp "$OUT/cjson.o"
+"$OUT/cover_flow_test"
 "$OUT/gen"

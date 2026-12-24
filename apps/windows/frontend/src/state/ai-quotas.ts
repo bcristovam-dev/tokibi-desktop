@@ -24,6 +24,17 @@ function escAiHtml(text: unknown): string {
     .replaceAll("'", "&#39;");
 }
 
+/** Lê uma opção liga/desliga gravada como texto, com `fallback` quando não há valor salvo. */
+function readAiFlag(value: unknown, fallback: boolean): boolean {
+  const raw = String(value ?? "").trim().toLowerCase();
+  return raw === "" ? fallback : raw !== "false" && raw !== "0";
+}
+
+/** Provedores escolhidos em um cartão, gravados em JSON, por vírgulas ou como lista. */
+export function chosenAiProviders(value: unknown): string[] {
+  return String(Array.isArray(value) ? value.join(",") : value ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
 /** Formata inteiros grandes de tokens em notação compacta (`167.2M`, `238.7k`, `450`).
  * @param count Quantidade total de tokens (entrada).
  * @returns Texto compacto legível.
@@ -186,17 +197,10 @@ export function renderAiQuotasWidgetHtml(params: {
   const quotaMode = aiConfig?.quotaDisplay === "used" ? "used" : "remaining";
 
   // Filtra provedores escolhidos no widget quando configurados pelo usuário.
-  const rawProvs = options.providers;
-  const selectedProvs = Array.isArray(rawProvs)
-    ? rawProvs.map((v) => String(v).trim().toLowerCase()).filter(Boolean)
-    : typeof rawProvs === "string"
-      ? rawProvs.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
-      : [];
-
-  let items = selectedProvs.length
+  const selectedProvs = chosenAiProviders(options.providers);
+  const items = selectedProvs.length
     ? quotas.filter((q) => selectedProvs.includes(q.provider.toLowerCase()))
     : quotas.slice();
-  if (!items.length && quotas.length) items = quotas.slice();
 
   if (!items.length) {
     return `
@@ -205,16 +209,16 @@ export function renderAiQuotasWidgetHtml(params: {
           ${renderAiProviderMarkHtml("codex", 14)}
           <span class="aiq-brand-title">Cotas de IA</span>
         </div>
-        <div class="aiq-empty">Nenhum provedor habilitado ou coletado ainda.</div>
-        <div class="aiq-note is-muted">Configure provedores e hooks em Geral › IA &amp; Hooks.</div>
+        <div class="aiq-empty">${quotas.length ? "Os provedores deste cartão estão desligados." : "Nenhum provedor ligado ainda."}</div>
+        <div class="aiq-note is-muted">Ligue os provedores em Geral › IA &amp; Hooks.</div>
       </div>
     `;
   }
 
-  const showOverview = widgetType === "codexbar" && Boolean(options.showOverview);
+  const showOverview = widgetType === "codexbar" && readAiFlag(options.showOverview, false);
   const pageSizeRaw = Number(options.pageSize ?? 2);
   const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw === 0 ? items.length : Math.max(1, Math.min(4, Math.round(pageSizeRaw || 2)));
-  const rotate = options.rotate !== false;
+  const rotate = readAiFlag(options.rotate, true);
   const intervalRaw = Number(options.rotateInterval ?? 8);
   const intervalSec = Number.isFinite(intervalRaw) && intervalRaw >= 2 ? Math.round(intervalRaw) : 8;
 
@@ -225,7 +229,7 @@ export function renderAiQuotasWidgetHtml(params: {
 
   const cardsPool: string[] = [];
   if (showOverview) {
-    cardsPool.push(renderCodexbarOverviewCard(items, nowEpoch));
+    cardsPool.push(renderCodexbarOverviewCard(items, quotaMode, nowEpoch));
   }
 
   for (let i = 0; i < items.length; i += 1) {
@@ -234,7 +238,7 @@ export function renderAiQuotasWidgetHtml(params: {
         items[i],
         quotaMode,
         nowEpoch,
-        totalPages > 1 && i === Math.min(startIdx + pageSize - 1, totalSlots - 1),
+        totalPages > 1 && i + (showOverview ? 1 : 0) === Math.min(startIdx + pageSize, totalSlots) - 1,
         totalPages,
         curPage,
       ),
@@ -246,7 +250,7 @@ export function renderAiQuotasWidgetHtml(params: {
   return `<div class="${gridCls}">${visibleCards.join("")}</div>`;
 }
 
-function renderCodexbarOverviewCard(items: GadgetsAiProviderQuota[], nowEpoch: number): string {
+function renderCodexbarOverviewCard(items: GadgetsAiProviderQuota[], quotaMode: "remaining" | "used", nowEpoch: number): string {
   const readyCount = items.filter((i) => i.status === "ready").length;
   const totTokens = items.reduce((acc, q) => acc + (q.sessionTotalTokens || 0), 0);
   return `
@@ -259,7 +263,7 @@ function renderCodexbarOverviewCard(items: GadgetsAiProviderQuota[], nowEpoch: n
       <div style="display:grid; gap:6px; flex:1; align-content:center;">
         ${items.slice(0, 4).map((q) => {
           const w0 = q.windows[0];
-          const pctTxt = w0 ? `${w0.remainingPercent}% livre` : (q.status === "needs_auth" ? "Sem login" : "Sem dados");
+          const pctTxt = w0 ? (quotaMode === "used" ? `${w0.usedPercent}% usado` : `${w0.remainingPercent}% livre`) : (q.status === "needs_auth" ? "Sem login" : "Sem dados");
           return `
             <div class="aiq-meta-row">
               <span>${escAiHtml(q.title)}</span>
@@ -270,7 +274,7 @@ function renderCodexbarOverviewCard(items: GadgetsAiProviderQuota[], nowEpoch: n
       </div>
       <div class="aiq-meta">
         <div class="aiq-meta-row"><span>Tokens acumulados</span><strong>${formatCompactTokens(totTokens)}</strong></div>
-        <div class="aiq-meta-line">${formatRelativeAgePt(nowEpoch, nowEpoch, "Atualizado ")}</div>
+        <div class="aiq-meta-line">${formatRelativeAgePt(Math.max(0, ...items.map((q) => q.updatedAtEpoch ?? 0)) || null, nowEpoch, "Atualizado ")}</div>
       </div>
     </div>
   `;
@@ -380,9 +384,11 @@ export function renderAiQuotaRingCardHtml(params: {
   nowEpoch: number;
 }): string {
   const { quotas = [], aiConfig, options = {}, nowEpoch } = params;
-  const reqProv = String(options.provider || "codex").toLowerCase();
+  const reqProv = String(options.provider || "claude").trim().toLowerCase();
   const limitIdx = Number(options.limit || 0) || 0;
-  const match = quotas.find((q) => q.provider.toLowerCase().includes(reqProv)) || quotas[0];
+  const match = quotas.find((q) => q.provider.toLowerCase() === reqProv)
+    // Sem escolha salva, mostra o primeiro provedor ligado.
+    ?? (options.provider ? undefined : quotas[0]);
   const colorMap: Record<string, string> = {
     claude: "#f06c4e",
     antigravity: "#38bdf8",
@@ -391,14 +397,14 @@ export function renderAiQuotaRingCardHtml(params: {
   };
   const label = match ? match.title.toUpperCase() : reqProv.toUpperCase();
   const col = colorMap[match?.provider || "codex"] || "#2ee0b6";
-  const win = match?.windows[Math.min(limitIdx, Math.max(0, (match?.windows.length || 1) - 1))];
+  const win = match?.windows[limitIdx];
 
   if (!win) {
     return `
       <span style="font-size:9.5px; font-weight:700; color:${col}; text-align:center;">${escAiHtml(label)}</span>
       ${buildAiQuotaRingSvg(0, "--", "rgba(255,255,255,0.22)", -1, 58)}
       <span style="font-size:9.5px; color:${match?.status === "needs_auth" ? "#f06c4e" : "#8a94a3"}; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">
-        ${escAiHtml(match?.status === "needs_auth" ? "Sem login ativo" : "Aguardando cota")}
+        ${escAiHtml(!match ? "Provedor desligado" : match.status === "needs_auth" ? "Sem login ativo" : match.windows.length ? "Sem este limite" : "Aguardando cota")}
       </span>
     `;
   }

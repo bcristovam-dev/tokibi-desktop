@@ -1,4 +1,91 @@
+## 2026-12-23
+
+### Quinto lote da Onda 2 do Painel
+
+- Criado `state/panel-status.ts` com o renderizador de baterias, Regras, Steam, Build e testes e Servidores do Tokibi. As cópias do Painel e do Companion foram removidas. As cotas continuam em `state/ai-quotas.ts`. No ar, que não é da Onda 2, ficou separado de Regras e sem mudança.
+- Os três cartões de bateria eram o mesmo. O Companion mostrava 100% em PC sem bateria. Agora o celular vem de `phone_battery`, e `device_batteries.rs` lê os aparelhos Bluetooth pelas propriedades do Windows, uma vez por minuto. Aparelhos com receptor USB próprio não aparecem.
+- As telas liam `running` e `lastSummary` das tarefas, mas o host envia `active`, `status` e `summary`. O tipo do frontend agora segue o contrato.
+- A tarefa de testes da interface apontava para `apps/windows/tests`, que não existe. Ela passou a conferir os tipos com o TypeScript do projeto.
+- Build e testes procurava um `Cargo.toml` na raiz, que não existe, e por isso nenhuma tarefa rodava. A raiz agora é achada pelas pastas do projeto, e o Cargo recebe o caminho do manifesto do Core.
+- O botão da rede local invertia o estado a cada pedido. Agora `start` liga e `stop` desliga. O acesso por `127.0.0.1` não tem botão, porque Parar não parava nada.
+- `rotate: "false"` e `showOverview: "false"` chegavam como texto e eram tratados como ligados. As cotas também trocavam um provedor desligado por outro.
+- O contrato ganhou `SteamLaunch` e `device_batteries`, com valor padrão. `/api/state` leva `rules` somente com ID, nome e estado. `steam_launch_enabled` só deixa abrir jogos quando um cartão salvo autoriza.
+- Passaram os TypeScripts do Desktop e do Mobile, os 133 testes do Core com o substituto local do `serde`, 79 verificações de renderização no Chrome, os testes dos lotes anteriores e o Companion com host simulado: bateria, pausa, rede local e abertura de jogo. `device_batteries.rs` passou na checagem de tipos fora do Windows, sem ligar com a DLL.
+- Em `system_telemetry.rs`, `deck_actions.rs`, `gadgets_hub_engine.rs` e `lib.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- O executável debug gravado às 09:14 no Windows do Bryan é posterior a todas as fontes Rust dos lotes 2 a 5 e contém textos novos do lote 5. A correção de Build e testes veio depois e ainda precisa ser compilada.
+- Os 50 cartões da Onda 2 estão no código. Pendentes: APK, instalador e SBOM da `0.7.0` e os testes com aparelhos, players e janelas reais. O commit e a publicação são feitos pelo Bryan.
+
+### Quarto lote da Onda 2 do Painel
+
+- Criado `state/panel-control.ts` com o renderizador dos 14 cartões de atalhos, janelas, áreas de trabalho, brilho, energia, apresentação, console e efeitos sonoros. As cópias do Painel e do Companion foram removidas, e os cartões entraram no Smart Stack.
+- O editor grava `ids` em JSON, mas as telas e a placa separavam a opção só por vírgulas. A escolha nunca correspondia e o cartão mostrava todos os atalhos. `controlShortcuts` e `esp32_board_keys` agora aceitam JSON, vírgulas ou linhas e mantêm a ordem.
+- Um atalho removido era substituído pelo primeiro da lista, inclusive no Botão grande. O cartão agora avisa e não aciona nada.
+- O campo de toque longo já existia no cadastro, sem efeito. `startShortcutHold` atende o Painel e o Companion, e o resumo do Hub passou a levar `longPressId`. A placa continua sem toque longo.
+- `focus_external_window` devolve o foco à última janela antes de macros, apresentação e console, porque um clique no Painel deixava as teclas no próprio Tokibi. Combinações com a tecla Windows não trocam o foco.
+- `send_key_chord` marca setas e teclas de navegação com `KEYEVENTF_EXTENDEDKEY`.
+- O Console usa conjuntos por aplicativo no Painel e no Companion. Na placa o conjunto é fixo, porque o toque é achado pela posição. A opção de enviar teclas passou a valer e vem ligada, para manter os cartões existentes funcionando.
+- Retiradas do catálogo as promessas de perfis de resolução, imagem no Botão grande, sons próprios e botão giratório, que não existem no código.
+- O leitor de comandos do lote de mídia passou a se chamar `readPanelDeckAction` e atende também os cartões deste lote. O editor da placa ganhou a escolha de atalhos, de tela e as opções do Console.
+- Passaram os TypeScripts do Desktop e do Mobile, os 132 testes do Core com o substituto local do `serde`, 70 verificações de renderização no Chrome e o Companion com host simulado: atalho, toque longo, janela, aviso de falha, brilho e energia. Os testes dos lotes anteriores também passaram, assim como `npm run version:check` e `git diff --check`. O bundle Mobile foi regenerado.
+- Em `deck_actions.rs` e `gadgets_hub_engine.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- Pendentes: `cargo check` no Windows para os lotes de áudio, mídia e controle, novo APK e teste nas janelas reais.
+
+### Terceiro lote da Onda 2 do Painel
+
+- Criado `state/panel-media.ts` com o renderizador de Fontes de mídia, Controle de mídia, Posição, Aleatório e repetir, Timer para dormir e Letras. As cópias do Painel e do Companion foram removidas, e os cartões entraram no Smart Stack.
+- As telas liam `label` e `active`, mas o host envia `appName` e `selected`. Por isso Fontes de mídia aparecia sem nome e sem seleção. O tipo do frontend agora segue o contrato.
+- Cada sessão de mídia passou a levar posição, duração, modos e comandos aceitos. O contrato ganhou `MediaControl`, `source_id` no timer e `media_source_pinned`. Os campos novos têm valor padrão. Um player fixado que foi fechado devolve erro e não repassa o comando a outro.
+- Com um player fixado, os sinais e os comandos usam somente ele. Antes, o cartão podia mostrar o player que tocava e controlar o fixado.
+- O timer para dormir ganhou uma thread própria, porque a coleta espera 30 s sem telas abertas. Ele reduz a sessão do mixer achada por `media_audio_session_key`, cancela sem perder o volume original e é desfeito ao encerrar o app.
+- A busca de letras era feita sempre, apesar de a opção vir desligada. `lyrics_lookup_enabled` agora libera a consulta somente quando um cartão ou uma camada salva autoriza. Os estados `loading` e `instrumental` passaram a ser reconhecidos pelas telas.
+- O editor da placa não oferecia as opções aplicadas por ela nos cartões de áudio e mídia. `boardOptionSpec` reaproveita o editor comum com as opções que a placa usa.
+- Na placa, Controle de mídia ficou com três teclas, porque Parar repetia a pausa. O firmware não mudou.
+- Passaram os TypeScripts do Desktop e do Mobile, os 130 testes do Core com o substituto local do `serde`, 39 verificações de renderização de mídia no Chrome e o Companion com host simulado: escolha de fonte, player fixado, posição, timer e aviso de recusa. Os testes dos lotes de telemetria e áudio também passaram, assim como `npm run version:check` e `git diff --check`. O bundle Mobile foi regenerado.
+- Em `gadgets_media_smtc.rs`, `deck_actions.rs` e `gadgets_hub_engine.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- Pendentes: `cargo check` no Windows para os lotes de áudio e mídia, novo APK e teste com players reais.
+
 ## 2026-12-22
+
+### Segundo lote da Onda 2 do Painel
+
+- Criado `state/panel-audio.ts` com o renderizador dos 14 cartões de áudio da Onda 2. As cópias do Painel e do Companion foram removidas. Cada controle carrega o próprio comando, lido por `readPanelAudioAction` nas duas interfaces. Os cartões entraram no Smart Stack.
+- O contrato ganhou `SetDefaultDevice`, `device_id` no balanço e no apertar-para-falar, `hold` na fala e picos, balanço e padrão de chamadas por dispositivo. Os campos novos têm valor padrão, então comandos do Companion anterior continuam aceitos.
+- A troca do dispositivo padrão usa `IPolicyConfig`, interface não documentada do Windows, por escolha do Bryan. O coletor confere o novo padrão pela API oficial e abre `ms-settings:sound` se a troca não valer.
+- Corrigido o foco de aplicativo, que multiplicava o volume dos outros por 0,25 a cada coleta. A restauração passou a valer para todas as sessões do aplicativo e a acontecer antes de mudar de modo.
+- O apertar-para-falar é renovado a cada 1,5 s e expira em 5 s sem renovação. Os ouvintes de soltura ficam na janela, porque o cartão era montado de novo durante a fala e perdia o evento. A placa alterna com um toque e não usa a expiração.
+- A opção de dispositivo grava o nome no lugar do ID curto, que muda com a ordem do Windows. IDs salvos continuam aceitos. Um alvo ausente não passa mais o controle para outro dispositivo.
+- Na placa, `esp32_board_deck.rs` e o espelho `gadgets-board-deck.ts` seguem as mesmas opções. Escolha da saída e do microfone passaram de barras para teclas. O Balanço mostrava picos e passou a mostrar os canais. O firmware não mudou.
+- Retiradas do catálogo a promessa de espectro por frequência e as opções de queda e de cor única. O espectro real depende de captura em loopback e envio contínuo de quadros.
+- Passaram os TypeScripts do Desktop e do Mobile, os 127 testes do Core com o substituto local do `serde`, 77 verificações de renderização no Chrome e o Companion com host simulado: troca de saída, volume do aplicativo, aviso de falha e fala com renovação e soltura. Passaram também os testes do lote anterior, `npm run version:check` e `git diff --check`. O bundle Mobile foi regenerado.
+- Em `system_telemetry.rs` e `gadgets_hub_engine.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- Pendentes: `cargo check` no Windows, novo APK e teste com dispositivos de som reais. O APK embutido ainda é o do lote anterior. O commit fica para o fim da Onda 2, conforme orientação do Bryan.
+
+### Capa de mídia na placa ESP32-S3
+
+- Relato do Bryan: a capa às vezes não aparece na placa, mas aparece no celular. Ele informou que o restante do lote da `0.7.0` está certo.
+- O log local tinha 7.532 envios à placa, 751 com capa, sem falha de conversão nem de escrita. A perda ocorria na recepção. O driver USB do ESP-IDF 5.4.5 ignora o retorno de `xRingbufferSendFromISR` e descarta os bytes quando o buffer enche. A capa tem 25 KB, o buffer tinha 8 KB e a tarefa lia 256 bytes por milissegundo.
+- `device_bridges.rs` ganhou `write_paced`, que envia os pacotes do deck em fatias de 12 KiB com 10 ms entre elas. A primeira versão usava 2 KiB. No log, o envio com capa subiu de cerca de 0,3 s para 3 s, provavelmente porque cada escrita espera a leitura pendente da mesma porta. As fatias maiores cabem inteiras no buffer novo da placa.
+- `dock_receiver.cpp` passou a usar buffer de 16 KB e leituras de até 4 KB. O prazo de 800 ms deixou de descartar um quadro quando os bytes restantes já estavam esperando.
+- Criado `tools/deck_link_host_test/cover_flow_test.cpp`, que passa a capa pelo `receive_task` real com um driver simulado. Com o firmware anterior, a capa se perde a partir de 400 KB/s no envio direto. Com o corrigido, todos os cenários entregaram.
+- O Bryan gravou o firmware corrigido na placa e confirmou que a capa aparece assim que ela conecta.
+- Com as fatias de 12 KiB compiladas, a sessão das 19:09 às 19:24 registrou 593 envios sem falha. Os sete envios com capa tiveram mediana de 0,5 s e máximo de 1,3 s.
+- Pendente: executar no Windows o teste novo de `device_bridges.rs`, que passou isolado fora dele.
+
+### Primeiro lote da Onda 2 do Painel
+
+- Criado `state/panel-telemetry.ts` com o renderizador de Bloco de métrica, Medidor, Gráfico, Memória & discos, Detalhes da GPU, Principais processos e Processos. Painel e Companion usavam cópias separadas, que foram removidas de `gadgets-hub-live-preview.ts` e `apps/mobile/src/main.ts`. Os seis cartões da Onda 2 entraram no Smart Stack.
+- A opção salva passou a prevalecer sobre o texto do cartão. O título continua valendo para páginas antigas, agora por palavra inteira. O Gráfico lê `metrics`, aceita `down` e `up` do modelo Sistema e sobrepõe várias séries. Principais processos lê `sort`. Ausência de bateria ou de leitura aparece como "--".
+- Adicionado `memoryHistory` ao contrato, ao coletor e ao resumo enviado ao Companion. O campo tem valor padrão, e o pacote da placa mantém o formato.
+- Na placa, `board_metric` em `esp32_board.rs` atende Bloco de métrica, Medidor e Gráfico, com espelho em `gadgets-board-editor.ts`. O Gráfico sem opção continua mostrando rede. O editor da placa ganhou a escolha de métrica no Medidor e no Gráfico e a ordenação de processos.
+- Retiradas do catálogo a opção de adaptador da GPU e as leituras sem suporte no coletor. O modelo que usava temperatura da GPU passou a mostrar rede.
+- Avançada a versão do Desktop para `0.7.0` em desenvolvimento.
+- Passaram o TypeScript do Desktop e do Mobile, 26 verificações de renderização no Chrome, o Companion montado com um host simulado (ordenação de processos e troca de camada), `npm run version:check` e `git diff --check`. O bundle Mobile foi gerado com esbuild `0.28.2` e as opções de `build-mobile.mjs`, e gravado em `generated-mobile` e nos assets do Android.
+- Os 125 testes do Core passaram fora do Windows, com um substituto local do `serde` que valida tipos e regras, sem cobrir a serialização JSON. Em `system_telemetry.rs` e `gadgets_hub_engine.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- No Windows do Bryan passaram `cargo check --offline --locked --manifest-path apps/windows/src-tauri/Cargo.toml`, `npm run build` e a compilação de `npm run tauri:dev`, que iniciou o executável `0.7.0`. O build frontend manteve o aviso de tamanho de chunks.
+- O Gradle `9.2.0` do cache local montou o APK debug. O recurso `tokibi-companion.apk` tem o mesmo SHA-256 da saída do Gradle, e todos os arquivos do bundle dentro dele coincidem com `generated-mobile`. O APK da `0.6.0` foi preservado em `target/companion-builds/tokibi-companion-desktop-0.6.0.apk`.
+- O Bryan testou o lote e informou que, fora a capa na placa, estava tudo certo.
+- Pendentes: o instalador e o SBOM da `0.7.0`.
+- A tag `v0.6.0` aponta para `4eed30a`, o merge do PR #30 em `main`, anterior à Onda 1. O código que corresponde aos artefatos de `target/release-prep/v0.6.0/` está em `b0b1408`. A tag não foi alterada.
 
 ### Preparação local da release Windows v0.6.0
 

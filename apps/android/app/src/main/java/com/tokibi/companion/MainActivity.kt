@@ -692,6 +692,9 @@ class MainActivity : Activity() {
                 put("present", present)
                 put("percent", pct)
                 put("charging", charging)
+                // O Android informa a temperatura em décimos de grau; zero indica ausência.
+                val tenths = intentStatus?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                if (tenths > 0) put("temperatureC", tenths / 10.0)
             }.toString()
         }
 

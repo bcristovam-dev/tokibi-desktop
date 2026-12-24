@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use tokibi_contracts::gadgets_hub::{
-    GadgetsBoardPageV1,
+    GadgetsAudioSessionV1, GadgetsBoardPageV1,
     GadgetsAiConfigV1, GadgetsCompanionModeV1, GadgetsCompanionSyncConfigV1,
     GadgetsConnectionConfigV1, GadgetsDeviceBridgesStatusV1, GadgetsDisplayConfigV1,
     GadgetsGeneralConfigV1, GadgetsHubSnapshotV1, GadgetsLiveCompanionAnimV1, GadgetsLiveSignalsV1,
@@ -1753,6 +1753,74 @@ fn parse_lrc_seconds_millis(sec_str: &str) -> Option<u32> {
     Some(secs.saturating_mul(1_000).saturating_add(millis))
 }
 
+/// Indica se algum cartão de letras salvo autoriza a busca no LRCLIB.
+///
+/// Olha as páginas do celular, as da placa e as camadas do Smart Stack.
+///
+/// # Parâmetros
+/// - `config`: configuração salva do Painel (entrada).
+#[must_use]
+pub fn lyrics_lookup_enabled(config: &GadgetsPersistedConfigV1) -> bool {
+    card_option_enabled(config, &["lyrics"], "lookup")
+}
+
+/// Indica se algum cartão da Steam salvo permite abrir jogos.
+#[must_use]
+pub fn steam_launch_enabled(config: &GadgetsPersistedConfigV1) -> bool {
+    card_option_enabled(config, &["steam-playing", "steam-library"], "allowLaunch")
+}
+
+/// Procura uma opção ligada nos cartões salvos e nas camadas do Smart Stack.
+///
+/// # Parâmetros
+/// - `config`: configuração salva do Painel (entrada).
+/// - `types`: tipos de cartão que têm a opção (entrada).
+/// - `key`: chave da opção liga/desliga (entrada).
+fn card_option_enabled(config: &GadgetsPersistedConfigV1, types: &[&str], key: &str) -> bool {
+    let phone = config.pages.iter().flat_map(|page| page.widgets.iter().chain(&page.board_widgets));
+    let board = config.board_pages.iter().flat_map(|page| &page.board_widgets);
+    let wanted = format!("\"{key}\":\"true\"");
+    phone.chain(board).any(|w| {
+        if types.contains(&w.widget_type.as_str()) {
+            return w.options.get(key).is_some_and(|v| v == "true");
+        }
+        // As opções da camada são gravadas em JSON, sempre com valores de texto.
+        w.widget_type == "stack"
+            && types.iter().any(|kind| {
+                w.options.get(&format!("layer-{kind}")).is_some_and(|raw| {
+                    raw.split_whitespace().collect::<String>().contains(&wanted)
+                }) && w.options.get("widgets").is_some_and(|raw| raw.contains(&format!("\"{kind}\"")))
+            })
+    })
+}
+
+/// Encontra a sessão do mixer que pertence a um player, para baixar somente o volume dele.
+///
+/// # Parâmetros
+/// - `source_id`: ID do player na lista de mídia (`spotify`, `edge`, `chrome_2`, entrada).
+/// - `sessions`: aplicativos com som no mixer (entrada).
+///
+/// # Retorno
+/// Chave da sessão, ou `None` quando não há correspondência segura.
+#[must_use]
+pub fn media_audio_session_key(source_id: &str, sessions: &[GadgetsAudioSessionV1]) -> Option<String> {
+    let plain = |text: &str| text.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().to_lowercase();
+    let wanted = plain(source_id.trim_end_matches(|ch: char| ch.is_ascii_digit()));
+    if wanted.len() < 3 {
+        return None;
+    }
+    let wanted = if wanted == "edge" { "msedge".to_owned() } else { wanted };
+    // Navegadores exigem o nome exato: `msedgewebview2` é usado por outros aplicativos.
+    let exact = matches!(wanted.as_str(), "msedge" | "chrome" | "brave" | "firefox" | "opera" | "tokibi");
+    sessions
+        .iter()
+        .find(|s| {
+            let name = plain(&s.app_name);
+            if exact { name == wanted } else { name.contains(&wanted) }
+        })
+        .map(|s| s.session_key.clone())
+}
+
 /// Sanitiza letra simples sem carimbos de tempo para exibição no widget `lyrics`.
 ///
 /// # Parâmetros
@@ -3374,6 +3442,23 @@ mod tests {
         assert_eq!(lrc[1].time_ms, Some(12_500));
         assert_eq!(lrc[2].time_ms, Some(62_250));
         assert_eq!(sanitize_plain_lyrics("\nLinha 1\n\nLinha 2\n", 8).len(), 2);
+
+        // A busca externa só vale com autorização salva em um cartão ou camada de letras.
+        let mut config = default_gadgets_config();
+        let mut card = config.pages[0].widgets[0].clone();
+        card.widget_type = "lyrics".to_owned();
+        card.options.clear();
+        config.pages[0].widgets = vec![card];
+        assert!(!lyrics_lookup_enabled(&config));
+        config.pages[0].widgets[0].options.insert("lookup".to_owned(), "true".to_owned());
+        assert!(lyrics_lookup_enabled(&config));
+        let stack = &mut config.pages[0].widgets[0];
+        stack.widget_type = "stack".to_owned();
+        stack.options.clear();
+        stack.options.insert("widgets".to_owned(), "[{\"type\":\"lyrics\",\"enabled\":true}]".to_owned());
+        assert!(!lyrics_lookup_enabled(&config));
+        config.pages[0].widgets[0].options.insert("layer-lyrics".to_owned(), "{\"lookup\": \"true\"}".to_owned());
+        assert!(lyrics_lookup_enabled(&config));
 
         assert_eq!(validate_safe_shortcut_url("https://github.com").unwrap(), "https://github.com");
         assert_eq!(validate_safe_shortcut_url("tokibi://focus/start/25").unwrap(), "tokibi://focus/start/25");

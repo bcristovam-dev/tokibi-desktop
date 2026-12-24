@@ -4,7 +4,6 @@ import {
   GADGETS_SHORTCUT_PRESETS,
   resolveLiveAppearanceStyle,
   resolveLiveCompanionState,
-  sanitizeProcessIconDataUrl,
   type GadgetsHubSnapshot,
   type GadgetsLiveCompanionAnim,
   type GadgetsPageConfig,
@@ -24,6 +23,11 @@ import {
   type WeatherWidgetRenderInput,
 } from "../state/calendar-weather.js";
 import { renderSmartStack } from "../state/panel-stack.js";
+import { renderPanelAudio } from "../state/panel-audio.js";
+import { renderPanelControl } from "../state/panel-control.js";
+import { renderPanelMedia } from "../state/panel-media.js";
+import { pushedPhoneBattery, renderPanelStatus } from "../state/panel-status.js";
+import { buildSparkSvg, hasReadings, panelMetrics, renderPanelTelemetry } from "../state/panel-telemetry.js";
 import { formatTimeZoneClock, readClockParts, renderDigitalClock, renderPanelTimeWidget } from "../state/panel-time.js";
 import { readPanelBool } from "../state/panel-widget-values.js";
 import {
@@ -35,32 +39,6 @@ import {
 import { formatWeatherTempValue } from "../state/weather.js";
 import { getCharacterStageSheet, type CompanionSpriteSheetSpec } from "./companion-fantasy-assets.js";
 import { mapDemoGlance, mapDemoTime, renderMapExample, widgetTone, type createMapDemo } from "./widget-map-demo.js";
-
-/** Converte cor hexadecimal `#RRGGBB` em `rgba(r, g, b, alpha)` para realce sutil de monogramas de processo. */
-function hexToProcRgba(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "");
-  const r = parseInt(clean.slice(0, 2), 16) || 46;
-  const g = parseInt(clean.slice(2, 4), 16) || 224;
-  const b = parseInt(clean.slice(4, 6), 16) || 182;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/** Renderiza o ícone PNG `24×24` real do processo Windows ou fallback monograma determinístico. */
-function renderDesktopProcessIconBadge(name: string, iconDataUrl: string | null | undefined): string {
-  const safeUrl = sanitizeProcessIconDataUrl(iconDataUrl);
-  if (safeUrl) {
-    return `<span class="gh-lp-proc-ico"><img src="${escapeHubHtml(safeUrl)}" alt="" width="20" height="20" decoding="async" /></span>`;
-  }
-  const tones = ["#2ee0b6", "#58a6ff", "#a78bfa", "#f59e0b", "#ec4899", "#84cc16", "#38bdf8", "#fb7185"];
-  let hash = 0;
-  // Acumula os códigos do nome do executável para escolher cor fixa consistente ao monograma fallback.
-  for (let i = 0; i < name.length; i += 1) {
-    hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
-  }
-  const tone = tones[Math.abs(hash) % tones.length];
-  const initial = (name.trim().charAt(0) || "P").toUpperCase();
-  return `<span class="gh-lp-proc-ico is-mono" style="background:${hexToProcRgba(tone, 0.16)}; border-color:${hexToProcRgba(tone, 0.42)}; color:${tone};">${escapeHubHtml(initial)}</span>`;
-}
 
 /** Constrói entrada padronizada do motor compartilhado de Clima/Calendário a partir dos sinais do Hub.
  * @param cfg Configuração persistida do Hub (entrada).
@@ -190,36 +168,6 @@ function resolveDesktopAlbumPalette(
   return { fill: "#9a3412", accent: "#f59e0b" };
 }
 
-/** Renderiza grade compacta de botões de atalho filtrados para widgets `app-dock`, `hotkeys`, `macro-pad` e `project-launcher`.
- * @param styleSpan Posicionamento CSS `grid-column`/`grid-row` na grade `12×6`.
- * @param title Rótulo superior em maiúsculas do bloco.
- * @param color Cor hexadecimal de acento do cabeçalho.
- * @param keys Subconjunto de atalhos já filtrados.
- * @param cols Número de colunas na grade interna.
- * @returns Marcação HTML completa do widget.
- */
-function renderShortcutFilteredDeckHtml(
-  styleSpan: string,
-  title: string,
-  color: string,
-  keys: GadgetsPersistedConfig["shortcuts"],
-  cols: number,
-): string {
-  return `
-    <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-      <span class="gh-lp-stat-lbl" style="color:${color};">${escapeHubHtml(title)} (${keys.length})</span>
-      <div class="gh-lp-deck-grid cols-${cols}" style="flex:1;">
-        ${keys.map((sk) => `
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-sc="${escapeHubHtml(sk.id)}" aria-pressed="${sk.active}" style="border-color:${hexColorToRgba(sk.color, sk.active ? 0.85 : 0.35)};">
-            <span style="line-height:0; color:${escapeHubHtml(sk.color)};">${renderShortcutIconSvg(sk.icon, 14)}</span>
-            <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(sk.label)}</span>
-          </button>
-        `).join("") || `<span class="gh-lp-stat-sub">Sem atalhos correspondentes configurados.</span>`}
-      </div>
-    </div>
-  `;
-}
-
 /** Renderiza grade uniforme de comandos fechados do Control Deck (`desktops`, `window-layouts`, `presentation`, `soundboard`).
  * @param styleSpan Posicionamento CSS `grid-column`/`grid-row` na grade `12×6`.
  * @param title Título superior exibido no widget.
@@ -262,7 +210,6 @@ export interface GadgetsLivePreviewUiState {
   device: "android" | "esp32";
   overviewOpen: boolean;
   rotationPaused: boolean;
-  procSort: "ram" | "cpu";
   companionBurstUntilMs: number;
   toastText: string;
   tick: number;
@@ -519,80 +466,6 @@ export function waveBadgeClass(waveLabel: string): string {
   return "is-w2";
 }
 
-function buildLiveSparkSvg(color: string, pts: readonly number[]): string {
-  const w = 220;
-  const h = 44;
-  const safePts = pts.length >= 2 ? pts : [pts[0] ?? 0.04, pts[0] ?? 0.04];
-  const step = w / Math.max(1, safePts.length - 1);
-  const coords: string[] = [];
-  // Converte pontos normalizados em coordenadas poligonais para sparkline OLED inferior.
-  for (let i = 0; i < safePts.length; i += 1) {
-    const px = (i * step).toFixed(1);
-    const py = ((1 - Math.max(0.02, Math.min(0.95, safePts[i]))) * (h - 8) + 4).toFixed(1);
-    coords.push(`${px},${py}`);
-  }
-  const areaPts = `0,${h} ${coords.join(" ")} ${w},${h}`;
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true"><polygon points="${areaPts}" fill="${color}" fill-opacity="0.12" /><polyline points="${coords.join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
-}
-
-/** Normaliza uma série histórica inteira para o intervalo visual `0.03..0.95` usado nos sparklines.
- * @param values Amostras numéricas ordenadas cronologicamente (entrada).
- * @param maxRef Teto máximo de referência (`100` para percentuais, ou pico automático, entrada).
- * @returns Vetor normalizado com pelo menos 2 pontos estáveis.
- */
-function normalizeHistoryPoints(values: readonly number[], maxRef: number): number[] {
-  if (!values.length) return [0.03, 0.03];
-  const peak = Math.max(maxRef, ...values, 1);
-  const out = values.map((v) => Math.max(0.03, Math.min(0.95, (v || 0) / peak)));
-  return out.length === 1 ? [out[0], out[0]] : out;
-}
-
-/** Formata duração contínua do sistema em texto curto (`2d 04h`, `5h 18m` ou `14m`).
- * @param totalSeconds Tempo de atividade em segundos (entrada).
- * @returns String curta em PT-BR.
- */
-function formatUptimeShort(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds || 0));
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
-}
-
-/** Formata décimos de GiB inteiros vindos do backend (`1284` -> `128.4 GB`).
- * @param tenths Quantidade em décimos de GiB (entrada).
- * @returns Texto formatado com 1 casa decimal.
- */
-function formatGbTenths(tenths: number): string {
-  return `${(Math.max(0, tenths || 0) / 10).toFixed(1)} GB`;
-}
-
-function buildQuotaRingSvg(pct: number, color: string, pacePct: number, sizePx: number): string {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const circ = 2 * Math.PI * 19;
-  const offset = (circ * (1 - clamped / 100)).toFixed(2);
-  let paceMark = "";
-  if (pacePct >= 0) {
-    const ang = (pacePct / 100) * 360;
-    // Alinha o traço branco em 3h (+x) antes de girar -90deg para que 0% coincida exatamente no topo.
-    paceMark = `<line x1="38.2" y1="22" x2="43.0" y2="22" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" transform="rotate(${ang.toFixed(1)} 22 22)" />`;
-  }
-  return `
-    <div class="gh-lp-meter-ring" style="position:relative; width:${sizePx}px; height:${sizePx}px; margin:0 auto;">
-      <svg viewBox="0 0 44 44" width="${sizePx}" height="${sizePx}" style="transform:rotate(-90deg); overflow:visible;">
-        <circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="4.2" />
-        ${clamped > 0 ? `<circle cx="22" cy="22" r="19" fill="none" stroke="${color}" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset}" />` : ""}
-        ${paceMark}
-      </svg>
-      <div class="gh-lp-meter-value" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:${sizePx >= 76 ? 18 : 13.5}px; font-weight:500; color:#eef2f6;">
-        ${clamped}<small style="font-size:0.6em; color:#8a94a3; margin-left:1px;">%</small>
-      </div>
-    </div>
-  `;
-}
-
 function renderLiveWidgetHtml(
   w: GadgetsWidgetPlacement,
   wIdx: number,
@@ -656,6 +529,33 @@ function renderLiveWidgetMarkup(
       commitsToday: sig.devCommitsToday,
     }, "gh-lp", escapeHubHtml)}</div>`;
   }
+
+  const telemetry = renderPanelTelemetry(w, sys, "gh-lp", escapeHubHtml);
+  if (telemetry !== null) {
+    const variant = w.type === "stat" || w.type === "gauge" ? ` gh-lp-${w.type}` : "";
+    return `<div class="gh-lp-w gh-lp-card${variant}" style="${styleSpan}">${telemetry}</div>`;
+  }
+
+  const audioCard = renderPanelAudio(w, sys.audio, hasReadings(sys), "gh-lp", escapeHubHtml);
+  if (audioCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${audioCard}</div>`;
+
+  const mediaCard = renderPanelMedia(w, sig, undefined, "gh-lp", escapeHubHtml);
+  if (mediaCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${mediaCard}</div>`;
+
+  const controlCard = renderPanelControl(w, {
+    shortcuts: cfg.shortcuts, foregroundApp: sig.foregroundApp,
+    displays: sys.displays, displayModes: sys.displayProfiles, powerPlans: sys.powerPlans,
+  }, hasReadings(sys), "gh-lp", escapeHubHtml, renderShortcutIconSvg);
+  if (controlCard !== null) {
+    const bare = w.type === "button" || (w.type === "shortcuts" && w.w >= 8 && w.h >= 4);
+    return `<div class="gh-lp-w ${bare ? "is-bare" : "gh-lp-card"}" style="${styleSpan}">${controlCard}</div>`;
+  }
+
+  const statusCard = renderPanelStatus(w, {
+    phone: pushedPhoneBattery(snapshot.webhooks), system: sys, rules: cfg.rules, activeRuleIds: snapshot.activeRuleIds,
+    rulesPausedUntilEpoch: snapshot.rulesPausedUntilEpoch, steam: sig.steamRuntime,
+  }, hasReadings(sys), "gh-lp", escapeHubHtml);
+  if (statusCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${statusCard}</div>`;
 
   const timeCard = renderPanelTimeWidget(w, sig.weatherCity ?? "", escapeHubHtml);
   if (timeCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${timeCard}</div>`;
@@ -795,207 +695,7 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "stat") {
-    const hint = `${w.id} ${w.sub} ${w.title} ${w.options?.metric || ""}`.toLowerCase();
-    let col = "#2ee0b6";
-    let lbl = "CPU";
-    let valMain = hasRealTelemetry ? String(sys.cpuPercent) : "--";
-    let unit = "%";
-    let sub = hasRealTelemetry
-      ? `${sys.cpuBrand}${sys.cpuTempC !== null ? ` · ${sys.cpuTempC}°C` : ` · ${sys.cpuLogicalCores} threads`}`
-      : "Aguardando coletor Windows";
-    let pts = hasRealTelemetry ? normalizeHistoryPoints(sys.cpuHistory, 100) : [0.04, 0.04];
-
-    if (hint.includes("gpu") || (!hint.includes("cpu") && !hint.includes("ram") && !hint.includes("rede") && !hint.includes("net") && wIdx === 3)) {
-      col = "#84cc16";
-      lbl = "GPU";
-      valMain = hasRealTelemetry ? String(sys.gpuPercent) : "--";
-      unit = "%";
-      const vramUsedGb = (sys.gpuVramUsedMb / 1024).toFixed(1);
-      const vramTotGb = (sys.gpuVramTotalMb / 1024).toFixed(1);
-      sub = hasRealTelemetry
-        ? `${sys.gpuName}${sys.gpuVramTotalMb > 0 ? ` · ${vramUsedGb}/${vramTotGb} GB VRAM` : ""}`
-        : "Aguardando coletor DXGI/PDH";
-      pts = hasRealTelemetry ? normalizeHistoryPoints(sys.gpuHistory, 100) : [0.04, 0.04];
-    } else if (hint.includes("ram") || hint.includes("mem") || (!hint.includes("cpu") && !hint.includes("gpu") && !hint.includes("rede") && !hint.includes("net") && wIdx === 4)) {
-      col = "#a78bfa";
-      lbl = "RAM";
-      valMain = hasRealTelemetry ? (sys.memoryUsedMb / 1024).toFixed(1) : "--";
-      unit = "GB";
-      const totGb = (sys.memoryTotalMb / 1024).toFixed(0);
-      sub = hasRealTelemetry ? `${sys.memoryUsedPercent}% de ${totGb} GB em uso` : "Aguardando memória física";
-      const ramPt = Math.max(0.05, Math.min(0.95, sys.memoryUsedPercent / 100));
-      pts = [ramPt, ramPt, ramPt, ramPt];
-    } else if (hint.includes("rede") || hint.includes("net") || wIdx === 5) {
-      col = "#f59e0b";
-      lbl = "REDE";
-      valMain = hasRealTelemetry ? String(sys.netRxKbps) : "--";
-      unit = "KB/s";
-      const pingTxt = sys.pingHost
-        ? (sys.pingOk && sys.pingMs !== null ? ` · ${sys.pingMs} ms` : ` · offline (${sys.pingHost})`)
-        : "";
-      sub = hasRealTelemetry ? `↑ ${sys.netTxKbps} KB/s · ${sys.netAdapterName}${pingTxt}` : "Aguardando tráfego de rede";
-      pts = hasRealTelemetry ? normalizeHistoryPoints(sys.netHistoryKbps, 64) : [0.04, 0.04];
-    }
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-stat" style="${styleSpan}">
-        <span class="gh-lp-stat-lbl" style="color:${col};">${lbl}</span>
-        <div class="gh-lp-stat-val"><span>${escapeHubHtml(valMain)}</span><small>${unit}</small></div>
-        <div class="gh-lp-stat-sub">${escapeHubHtml(sub)}</div>
-        <div class="gh-lp-stat-spark">${buildLiveSparkSvg(col, pts)}</div>
-      </div>
-    `;
-  }
-
-  if (w.type === "gauge") {
-    const hint = `${w.id} ${w.title} ${w.sub} ${w.options?.metric || ""}`.toLowerCase();
-    let label = "CPU";
-    let pct = sys.cpuPercent;
-    let color = "#2ee0b6";
-    if (hint.includes("gpu")) { label = "GPU"; pct = sys.gpuPercent; color = "#84cc16"; }
-    else if (hint.includes("ram") || hint.includes("mem")) { label = "RAM"; pct = sys.memoryUsedPercent; color = "#a78bfa"; }
-    else if (hint.includes("bat")) { label = "BATERIA"; pct = sys.batteryPercent ?? 100; color = "#40d67e"; }
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-gauge" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
-        <span class="gh-lp-stat-lbl" style="color:${color};">${label}</span>
-        ${buildQuotaRingSvg(pct, color, -1, 64)}
-        <span class="gh-lp-stat-sub">${hasRealTelemetry ? "Telemetria Windows" : "Inicializando"}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "chart") {
-    const hint = `${w.id} ${w.title} ${w.sub}`.toLowerCase();
-    let lbl = "PROCESSADOR (CPU)";
-    let main = hasRealTelemetry ? `${sys.cpuPercent}%` : "--%";
-    let sub = hasRealTelemetry ? `${sys.cpuBrand} · ${sys.cpuLogicalCores} threads` : "Aguardando PDH/Win32";
-    let col = "#2ee0b6";
-    let pts = normalizeHistoryPoints(sys.cpuHistory, 100);
-    if (hint.includes("gpu") || hint.includes("vídeo") || hint.includes("video")) {
-      lbl = "PLACA DE VÍDEO (GPU)";
-      main = hasRealTelemetry ? `${sys.gpuPercent}%` : "--%";
-      sub = hasRealTelemetry ? `${sys.gpuName} · VRAM ${(sys.gpuVramUsedMb / 1024).toFixed(1)}/${(sys.gpuVramTotalMb / 1024).toFixed(1)} GB` : "Aguardando DXGI/PDH";
-      col = "#84cc16";
-      pts = normalizeHistoryPoints(sys.gpuHistory, 100);
-    } else if (hint.includes("rede") || hint.includes("net")) {
-      const pingInfo = sys.pingHost
-        ? (sys.pingOk && sys.pingMs !== null ? ` · Ping ${sys.pingMs} ms` : ` · ${sys.pingHost} offline`)
-        : "";
-      lbl = `REDE · ${sys.netAdapterName.toUpperCase()}`;
-      main = hasRealTelemetry ? `↓ ${sys.netRxKbps} · ↑ ${sys.netTxKbps} KB/s` : "-- KB/s";
-      sub = hasRealTelemetry
-        ? `${Math.max(1, sys.netHistoryKbps.length)} amostras (GetIfTable2)${pingInfo}`
-        : "Aguardando IPHelper";
-      col = "#f59e0b";
-      pts = normalizeHistoryPoints(sys.netHistoryKbps, 64);
-    }
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:10px 12px; gap:4px;">
-        <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px;">
-          <span class="gh-lp-stat-lbl" style="color:${col};">${escapeHubHtml(lbl)}</span>
-          <strong style="font-size:15px; color:#eef2f6;">${escapeHubHtml(main)}</strong>
-        </div>
-        <div class="gh-lp-stat-sub">${escapeHubHtml(sub)}</div>
-        <div style="position:relative; flex:1; min-height:44px;">${buildLiveSparkSvg(col, pts)}</div>
-      </div>
-    `;
-  }
-
-  if (w.type === "meters") {
-    const vramPct = sys.gpuVramTotalMb > 0 ? Math.min(100, Math.round((sys.gpuVramUsedMb / sys.gpuVramTotalMb) * 100)) : 0;
-    const rows = [
-      { lbl: `RAM ${(sys.memoryUsedMb / 1024).toFixed(1)}/${(sys.memoryTotalMb / 1024).toFixed(0)} GB`, pct: sys.memoryUsedPercent, col: "#a78bfa" },
-      ...(sys.gpuVramTotalMb > 0 ? [{ lbl: `VRAM ${sys.gpuVramUsedMb}/${sys.gpuVramTotalMb} MB`, pct: vramPct, col: "#84cc16" }] : []),
-      ...sys.disks.slice(0, 3).map((d) => ({
-        lbl: `${d.mount} ${formatGbTenths(d.usedGbTenths)}/${formatGbTenths(d.totalGbTenths)}`,
-        pct: d.usedPercent,
-        col: d.usedPercent >= 88 ? "#e84a58" : "#2ee0b6",
-      })),
-    ];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#a78bfa;">MEMÓRIA &amp; DISCOS</span>
-          <span style="font-size:10px; color:#8a94a3;">Uptime: ${escapeHubHtml(formatUptimeShort(sys.uptimeSeconds))}</span>
-        </div>
-        <div style="display:grid; gap:5px;">
-          ${rows.map((r) => `
-            <div style="display:grid; gap:2px;">
-              <div style="display:flex; justify-content:space-between; font-size:10px;"><span>${escapeHubHtml(r.lbl)}</span><strong style="color:${r.col};">${r.pct}%</strong></div>
-              <div style="height:4px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;"><div style="width:${r.pct}%; height:100%; background:${r.col};"></div></div>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "gpu") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#84cc16;">DETALHES DA GPU</span>
-          <strong style="font-size:16px; color:#eef2f6;">${sys.gpuPercent}%</strong>
-        </div>
-        <div style="font-size:11.5px; font-weight:600; color:#eef2f6;">${escapeHubHtml(sys.gpuName)}</div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:10px; color:#8a94a3;">
-          <div>VRAM Dedicada:<br><strong style="color:#eef2f6;">${sys.gpuVramUsedMb} / ${sys.gpuVramTotalMb} MB</strong></div>
-          <div>Mem. Compartilhada:<br><strong style="color:#eef2f6;">${sys.gpuSharedMb} MB</strong></div>
-        </div>
-        <div style="height:36px;">${buildLiveSparkSvg("#84cc16", normalizeHistoryPoints(sys.gpuHistory, 100))}</div>
-      </div>
-    `;
-  }
-
-  if (w.type === "topprocs" || w.type === "processes") {
-    const procs = [...sys.topProcesses].sort((a, b) =>
-      ui.procSort === "cpu"
-        ? b.cpuPercentTenths - a.cpuPercentTenths || b.memoryMb - a.memoryMb
-        : b.memoryMb - a.memoryMb || b.cpuPercentTenths - a.cpuPercentTenths,
-    );
-    const isFull = w.type === "processes" || (w.w >= 8 && w.h >= 4);
-    const limit = isFull ? 24 : 5;
-    const shown = procs.slice(0, limit);
-    const maxVal = Math.max(
-      1,
-      ...shown.map((p) => (ui.procSort === "cpu" ? p.cpuPercentTenths : p.memoryMb)),
-    );
-    const ramTotGb = sys.memoryTotalMb ? Math.round(sys.memoryTotalMb / 1024) : 0;
-    const ramUsedGb = sys.memoryUsedMb ? (sys.memoryUsedMb / 1024).toFixed(1) : "0.0";
-    const summaryTxt = ui.procSort === "cpu"
-      ? `CPU ${sys.cpuPercent}%`
-      : (ramTotGb > 0 ? `RAM ${sys.memoryUsedPercent}% (${ramUsedGb}/${ramTotGb} GB)` : `RAM ${sys.memoryUsedPercent}%`);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <div class="gh-lp-proc-head">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">PROCESSOS (${procs.length})</span>
-          <span class="gh-lp-proc-summary">${escapeHubHtml(summaryTxt)}</span>
-          <div style="display:inline-flex; gap:4px;">
-            <button type="button" class="gh-cat-chip" data-gh-lp-procsort="ram" aria-pressed="${ui.procSort === "ram"}" style="padding:2px 7px;">RAM</button>
-            <button type="button" class="gh-cat-chip" data-gh-lp-procsort="cpu" aria-pressed="${ui.procSort === "cpu"}" style="padding:2px 7px;">CPU</button>
-          </div>
-        </div>
-        <div class="gh-lp-proc-grid ${isFull ? "is-full" : ""}">
-          ${shown.map((p) => {
-            const val = ui.procSort === "cpu" ? p.cpuPercentTenths : p.memoryMb;
-            const relPct = Math.max(2, Math.min(100, Math.round((val / maxVal) * 100)));
-            return `
-            <div class="gh-lp-proc-row">
-              ${renderDesktopProcessIconBadge(p.name, p.iconDataUrl)}
-              <span class="gh-lp-proc-name"><strong>${escapeHubHtml(p.name)}</strong>${p.instanceCount > 1 ? ` <small>×${p.instanceCount}</small>` : ""}</span>
-              <span class="gh-lp-proc-mem ${ui.procSort === "ram" ? "is-primary" : ""}">${p.memoryMb} MB</span>
-              <span class="gh-lp-proc-cpu ${ui.procSort === "cpu" ? "is-primary" : ""}">${(p.cpuPercentTenths / 10).toFixed(1)}%</span>
-              <span class="gh-lp-proc-bar" aria-hidden="true"><i style="width:${relPct}%; background:${ui.procSort === "cpu" ? "#2ee0b6" : "#a78bfa"};"></i></span>
-            </div>
-          `;
-          }).join("") || `<span class="gh-lp-stat-sub">Aguardando Toolhelp Windows...</span>`}
-        </div>
-        ${w.type === "processes" ? `<span style="font-size:9.5px; color:#8a94a3; flex-shrink:0;">Leitura nativa Onda 2 · Encerrar processo permanece bloqueado até Opt-in Onda 3.</span>` : ""}
-      </div>
-    `;
-  }
-
-  if (w.type === "volume" || w.type === "device-volume") {
+  if (w.type === "volume") {
     return `
       <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1012,149 +712,13 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "microphone") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; ${sys.audio.micInUse ? "border-color:rgba(240,108,78,0.55);" : ""}">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:${sys.audio.micInUse ? "#f06c4e" : "#58a6ff"};">MICROFONE</span>
-          <span style="font-size:10px; font-weight:700; color:${sys.audio.micInUse ? "#f06c4e" : "#8a94a3"};">${sys.audio.micInUse ? "● EM USO" : (sys.audio.micMuted ? "MUDO" : "LIVRE")}</span>
-        </div>
-        <div style="font-size:11px; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(sys.audio.defaultInputName)}</div>
-        <div style="height:5px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;"><div style="width:${sys.audio.micPeakPercent}%; height:100%; background:#f06c4e;"></div></div>
-        <div style="display:flex; align-items:center; gap:6px;">
-          <button type="button" class="gh-btn is-sm" data-gh-lp-wasapi-mic-mute="${sys.audio.micMuted ? "unmute" : "mute"}" ${sys.audio.micAvailable ? "" : "disabled"}>${sys.audio.micMuted ? "Abrir Mic" : "Silenciar Mic"}</button>
-          <input type="range" class="gh-lp-vol-range" data-gh-lp-wasapi-mic-vol="1" min="0" max="100" value="${sys.audio.micVolumePercent}" ${sys.audio.micAvailable ? "" : "disabled"} aria-label="Ganho do microfone" />
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "panic-mute") {
-    const bothMuted = sys.audio.masterMuted && (!sys.audio.micAvailable || sys.audio.micMuted);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; align-items:center; text-align:center; ${bothMuted ? "border-color:#e84a58;" : ""}">
-        <span class="gh-lp-stat-lbl" style="color:#e84a58;">SILÊNCIO DE EMERGÊNCIA</span>
-        <button type="button" class="gh-btn ${bothMuted ? "is-mint" : "is-red"}" data-gh-lp-panic-mute="${bothMuted ? "unmute" : "mute"}">
-          ${bothMuted ? "Restaurar Saída + Mic" : "Silenciar Saída + Mic"}
-        </button>
-        <span class="gh-lp-stat-sub">Controlado diretamente via WASAPI</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-meter" || w.type === "spectrum") {
-    const bars = sys.audio.peakHistory.length ? sys.audio.peakHistory : [0, 0, 0, 0, 0, 0, 0, 0];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#40d67e;">MEDIDOR WASAPI (L/R)</span>
-          <span style="font-size:10.5px; color:#8a94a3;">L ${sys.audio.leftPeakPercent}% · R ${sys.audio.rightPeakPercent}%</span>
-        </div>
-        <div style="display:flex; align-items:flex-end; gap:4px; height:48px; padding:4px 0;">
-          ${bars.map((v) => `<span style="flex:1; height:${Math.max(8, v)}%; border-radius:3px 3px 0 0; background:${v > 82 ? "#f06c4e" : "#2ee0b6"};"></span>`).join("")}
-        </div>
-        <span class="gh-lp-stat-sub">Picos reais recentes de ${escapeHubHtml(sys.audio.defaultOutputName)}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-mixer" || w.type === "app-volume") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">MIXER DE APLICATIVOS</span>
-          <span style="font-size:10px; color:#8a94a3;">${sys.audio.appSessions.length} sessões</span>
-        </div>
-        <div style="display:grid; gap:5px; overflow:hidden;">
-          ${sys.audio.appSessions.slice(0, 4).map((sess) => `
-            <div style="display:grid; grid-template-columns:minmax(0,1fr) 74px 44px; gap:6px; align-items:center; font-size:10.5px;">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${sess.active ? "🔊 " : ""}${escapeHubHtml(sess.appName)}</span>
-              <input type="range" class="gh-lp-vol-range" data-gh-lp-app-vol="${escapeHubHtml(sess.sessionKey)}" min="0" max="100" value="${sess.volumePercent}" aria-label="Volume de ${escapeHubHtml(sess.appName)}" />
-              <button type="button" class="gh-btn is-sm" data-gh-lp-app-mute="${escapeHubHtml(sess.sessionKey)}" data-gh-muted="${sess.muted ? "0" : "1"}">${sess.muted ? "Mudo" : `${sess.volumePercent}%`}</button>
-            </div>
-          `).join("") || `<span class="gh-lp-stat-sub">Nenhuma sessão de áudio ativa no momento.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-outputs" || w.type === "audio-inputs") {
-    const list = w.type === "audio-outputs" ? sys.audio.outputs : sys.audio.inputs;
-    const title = w.type === "audio-outputs" ? "SAÍDAS DE ÁUDIO" : "ENTRADAS DE ÁUDIO";
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">${title} (${list.length})</span>
-        <div style="display:grid; gap:4px; overflow:hidden;">
-          ${list.slice(0, 4).map((ep) => `
-            <div style="display:grid; grid-template-columns:minmax(0,1fr) 68px 46px; gap:6px; align-items:center; font-size:10.5px;">
-              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${ep.isDefault ? "★ " : ""}${escapeHubHtml(ep.name)}</span>
-              <input type="range" class="gh-lp-vol-range" data-gh-lp-dev-vol="${escapeHubHtml(ep.id)}" min="0" max="100" value="${ep.volumePercent}" aria-label="Volume ${escapeHubHtml(ep.name)}" />
-              <button type="button" class="gh-btn is-sm" data-gh-lp-dev-mute="${escapeHubHtml(ep.id)}" data-gh-muted="${ep.muted ? "0" : "1"}">${ep.muted ? "Mudo" : `${ep.volumePercent}%`}</button>
-            </div>
-          `).join("") || `<span class="gh-lp-stat-sub">Nenhum dispositivo detectado via WASAPI.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "brightness") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#f4a83e;">BRILHO DAS TELAS (${sys.displays.length})</span>
-        <div style="display:grid; gap:5px; overflow:hidden;">
-          ${sys.displays.slice(0, 3).map((disp) => `
-            <div style="display:grid; gap:2px;">
-              <div style="display:flex; justify-content:space-between; font-size:10.5px;">
-                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(disp.name)}</span>
-                <span style="color:#f4a83e;">${disp.supportsControl ? `${disp.brightnessPercent}% (${escapeHubHtml(disp.backend)})` : "Leitura"}</span>
-              </div>
-              <input type="range" class="gh-lp-vol-range" data-gh-lp-brightness="${escapeHubHtml(disp.monitorId)}" min="0" max="100" value="${disp.brightnessPercent}" ${disp.supportsControl ? "" : "disabled"} aria-label="Brilho ${escapeHubHtml(disp.name)}" />
-            </div>
-          `).join("") || `<span class="gh-lp-stat-sub">Aguardando monitores DDC/CI ou WMI.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "batteries" || w.type === "chargecare" || w.type === "battery") {
-    const pct = sys.batteryPercent ?? 100;
-    const statusTxt = !sys.batteryPresent
-      ? "Desktop na tomada (AC)"
-      : sys.batteryCharging
-        ? "Carregando"
-        : (sys.acOnline ? "AC conectada" : "Em bateria");
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <span class="gh-lp-stat-lbl" style="color:#40d67e;">ENERGIA &amp; BATERIA</span>
-        <strong style="font-size:22px; font-weight:400;">${sys.batteryPresent ? `${pct}%` : "AC"}</strong>
-        <span class="gh-lp-stat-sub">${escapeHubHtml(statusTxt)} · Ocioso ${sys.idleSeconds}s</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "power-plans") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#f4a83e;">PLANOS DE ENERGIA (${sys.powerPlans.length})</span>
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          ${sys.powerPlans.slice(0, 4).map((pl) => `
-            <button type="button" class="gh-cat-chip" data-gh-lp-power-plan="${escapeHubHtml(pl.guid)}" aria-pressed="${pl.active}" style="padding:5px 9px;">
-              ${pl.active ? "● " : ""}${escapeHubHtml(pl.name)}
-            </button>
-          `).join("") || `<span class="gh-lp-stat-sub">Aguardando esquemas ` + "`powrprof`" + `.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "rules" || w.type === "onair") {
-    const liveCount = snapshot.activeRuleIds.length;
+  if (w.type === "onair") {
     const onAir = sys.audio.micInUse;
     return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; ${onAir && w.type === "onair" ? "border-color:#e84a58;" : ""}">
-        <span class="gh-lp-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">${w.type === "onair" ? "NO AR (MICROFONE)" : "REGRAS AO VIVO"}</span>
-        <strong style="font-size:20px; font-weight:500;">${w.type === "onair" ? (onAir ? "ON AIR" : "LIVRE") : `${liveCount} ativa(s)`}</strong>
-        <span class="gh-lp-stat-sub">${w.type === "onair" ? escapeHubHtml(sys.audio.defaultInputName) : `${cfg.rules.length} configuradas no Core`}</span>
+      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; ${onAir ? "border-color:#e84a58;" : ""}">
+        <span class="gh-lp-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">NO AR (MICROFONE)</span>
+        <strong style="font-size:20px; font-weight:500;">${onAir ? "ON AIR" : "LIVRE"}</strong>
+        <span class="gh-lp-stat-sub">${escapeHubHtml(sys.audio.defaultInputName)}</span>
       </div>
     `;
   }
@@ -1169,24 +733,6 @@ function renderLiveWidgetMarkup(
           nowEpoch: Math.floor(Date.now() / 1000),
           widgetType: w.type,
         })}
-      </div>
-    `;
-  }
-
-  if (w.type === "shortcuts") {
-    const fullDeck = w.w >= 8 && w.h >= 4;
-    const keys = cfg.shortcuts.slice(0, fullDeck ? 12 : 8);
-    return `
-      <div class="gh-lp-w ${fullDeck ? "is-bare" : "gh-lp-card"}" style="${styleSpan}">
-        ${fullDeck ? "" : `<div style="display:flex; justify-content:space-between;"><span style="font-size:9.5px; font-weight:700; color:#58a6ff;">ATALHOS (${cfg.shortcuts.length})</span><span style="font-size:9.5px; color:#8a94a3;">Toque para validar</span></div>`}
-        <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); ${fullDeck ? "grid-template-rows:repeat(3, minmax(0, 1fr)); height:100%;" : ""} gap:${fullDeck ? "8px" : "6px"};">
-          ${keys.map((sk) => `
-            <button type="button" data-gh-lp-sc="${escapeHubHtml(sk.id)}" style="border-radius:14px; background:${hexColorToRgba(sk.color, sk.active ? 0.24 : 0.1)}; border:1px solid ${hexColorToRgba(sk.color, sk.active ? 0.8 : 0.38)}; padding:7px 5px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; color:#eef2f6; cursor:pointer; font:inherit;">
-              <span style="line-height:0;">${renderShortcutIconSvg(sk.icon, fullDeck ? 18 : 14)}</span>
-              <span style="font-size:${fullDeck ? "11.5px" : "9.5px"}; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">${escapeHubHtml(sk.label)}</span>
-            </button>
-          `).join("")}
-        </div>
       </div>
     `;
   }
@@ -1258,113 +804,6 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "lyrics") {
-    const lines = sig.lyricsLines || [];
-    const curMs = (sig.musicPosSec ?? 0) * 1000;
-    let activeLineIdx = -1;
-    // Percorre linhas sincronizadas pelo timestamp LRC identificando o verso atual até o tempo tocado.
-    for (let i = 0; i < lines.length; i += 1) {
-      const t = lines[i].timeMs;
-      if (typeof t === "number" && t <= curMs) activeLineIdx = i;
-    }
-    const startIdx = Math.max(0, activeLineIdx >= 0 ? activeLineIdx - 1 : 0);
-    const windowLines = lines.slice(startIdx, startIdx + 6);
-    const statusMap: Record<string, string> = {
-      idle: "Toque uma música no PC para carregar a letra",
-      searching: "Buscando letra sincronizada (lrclib)...",
-      instrumental: "Faixa instrumental detectada",
-      unavailable: "Letra indisponível para esta faixa",
-    };
-    const emptyMsg = statusMap[sig.lyricsStatus || "idle"] || "Sem letra ativa";
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <span class="gh-lp-stat-lbl" style="color:#b280ff;">LETRAS SINCRONIZADAS</span>
-          <span style="font-size:10px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(sig.musicTitle || "Mídia PC")}</span>
-        </div>
-        <div class="gh-lp-lyrics-box">
-          ${windowLines.length
-            ? windowLines.map((ln, idx) => `
-              <div class="gh-lp-lyric-line ${(startIdx + idx) === activeLineIdx ? "is-active" : ""}">
-                ${escapeHubHtml(ln.text)}
-              </div>
-            `).join("")
-            : `<span class="gh-lp-stat-sub" style="margin-top:4px;">${escapeHubHtml(emptyMsg)}</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "button") {
-    const optId = typeof w.options?.id === "string" ? w.options.id : "";
-    const sk = cfg.shortcuts.find((s) => s.id === optId) || cfg.shortcuts[0];
-    if (!sk) {
-      return `
-        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:center;">
-          <span class="gh-lp-stat-sub gh-lp-shortcut-empty">Configure ao menos 1 atalho para Botão grande</span>
-        </div>
-      `;
-    }
-    const showLabel = String(w.options?.showLabel ?? "") !== "false";
-    return `
-      <button type="button" class="gh-lp-w gh-lp-card" data-gh-lp-sc="${escapeHubHtml(sk.id)}" style="${styleSpan}; align-items:center; justify-content:center; gap:7px; background:${hexColorToRgba(sk.color, sk.active ? 0.25 : 0.12)}; border-color:${hexColorToRgba(sk.color, sk.active ? 0.88 : 0.45)}; cursor:pointer;">
-        <span style="line-height:0; color:${escapeHubHtml(sk.color)};">${renderShortcutIconSvg(sk.icon, 26)}</span>
-        ${showLabel ? `<strong style="font-size:12.5px; color:#eef2f6;">${escapeHubHtml(sk.label)}</strong>` : ""}
-      </button>
-    `;
-  }
-
-  if (w.type === "app-dock" || w.type === "hotkeys" || w.type === "macro-pad" || w.type === "project-launcher") {
-    const rawIds = w.options?.ids as unknown;
-    const optIds = Array.isArray(rawIds)
-      ? rawIds.map((x) => String(x))
-      : String(rawIds || "").split(",").map((s) => s.trim()).filter(Boolean);
-    const byKind = cfg.shortcuts.filter((sk) => {
-      if (optIds.length) return optIds.includes(sk.id);
-      if (w.type === "app-dock") return sk.action === "program" || sk.action === "url";
-      if (w.type === "hotkeys" || w.type === "macro-pad") return sk.action === "macro" || sk.action === "command";
-      const hay = `${sk.id} ${sk.label} ${sk.target}`.toLowerCase();
-      return hay.includes("code") || hay.includes("git") || hay.includes("wt") || hay.includes("proj") || sk.action === "program";
-    });
-    const keys = (byKind.length ? byKind : cfg.shortcuts).slice(0, w.w >= 6 ? 8 : 4);
-    const titleMap: Record<string, [string, string]> = {
-      "app-dock": ["DOCK DE APLICATIVOS", "#2ee0b6"],
-      hotkeys: ["ATALHOS DE TECLADO", "#58a6ff"],
-      "macro-pad": ["PAD DE MACROS", "#b280ff"],
-      "project-launcher": ["LANÇADOR DE PROJETOS", "#f4a83e"],
-    };
-    const [lbl, col] = titleMap[w.type] || ["ATALHOS", "#58a6ff"];
-    return renderShortcutFilteredDeckHtml(styleSpan, lbl, col, keys, w.w >= 6 ? 4 : 2);
-  }
-
-  if (w.type === "app-console") {
-    const fgApp = sig.foregroundApp || "desktop";
-    const fgTitle = sig.foregroundTitle || "Janela em foco no Windows";
-    const actions: Array<[string, string]> = [
-      ["palette", "Paleta"],
-      ["save", "Salvar"],
-      ["find", "Buscar"],
-      ["term", "Terminal"],
-      ["prev_tab", "Aba ◀"],
-      ["next_tab", "Aba ▶"],
-      ["zoom_out", "Zoom -"],
-      ["zoom_in", "Zoom +"],
-    ];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">CONSOLE · ${escapeHubHtml(fgApp.toUpperCase())}</span>
-          <span style="font-size:9.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px;">${escapeHubHtml(fgTitle)}</span>
-        </div>
-        <div class="gh-lp-deck-grid cols-4" style="flex:1;">
-          ${actions.slice(0, w.w >= 6 ? 8 : 4).map(([actId, lbl]) => `
-            <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="app_console_key:${actId}">${escapeHubHtml(lbl)}</button>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
   if (w.type === "quotaring") {
     return `
       <div class="gh-lp-w gh-lp-card" style="${styleSpan}; align-items:center; justify-content:space-between; text-align:center;">
@@ -1374,294 +813,6 @@ function renderLiveWidgetMarkup(
           options: w.options,
           nowEpoch: Math.floor(Date.now() / 1000),
         })}
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-balance") {
-    const lPct = sys.audio.leftBalancePercent ?? 100;
-    const rPct = sys.audio.rightBalancePercent ?? 100;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">BALANÇO L / R</span>
-          <button type="button" class="gh-cat-chip" data-gh-lp-balance-center="1" style="padding:2px 7px;">100 / 100</button>
-        </div>
-        <div style="display:grid; gap:5px; font-size:10.5px;">
-          <div style="display:grid; grid-template-columns:22px 1fr 34px; gap:6px; align-items:center;">
-            <strong>L</strong>
-            <input type="range" class="gh-lp-vol-range" data-gh-lp-balance="left" min="0" max="100" value="${lPct}" aria-label="Canal esquerdo" />
-            <span style="text-align:right; color:#8a94a3;">${lPct}%</span>
-          </div>
-          <div style="display:grid; grid-template-columns:22px 1fr 34px; gap:6px; align-items:center;">
-            <strong>R</strong>
-            <input type="range" class="gh-lp-vol-range" data-gh-lp-balance="right" min="0" max="100" value="${rPct}" aria-label="Canal direito" />
-            <span style="text-align:right; color:#8a94a3;">${rPct}%</span>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "push-to-talk") {
-    const active = Boolean(sys.audio.pushToTalkActive);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; ${active ? "border-color:#f06c4e;" : ""}">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:${active ? "#f06c4e" : "#58a6ff"};">APERTAR PARA FALAR</span>
-          <span style="font-size:10px; color:#8a94a3;">${active ? "TRANSMITINDO" : (sys.audio.micMuted ? "MIC MUDO" : "SOLTO")}</span>
-        </div>
-        <button type="button" class="gh-lp-ptt-btn ${active ? "is-live" : ""}" data-gh-lp-ptt="1" ${sys.audio.micAvailable ? "" : "disabled"}>
-          ${active ? "● Falando (solte para mutar)" : "Segure para falar (PTT)"}
-        </button>
-        <div style="height:4px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;"><div style="width:${sys.audio.micPeakPercent}%; height:100%; background:#f06c4e;"></div></div>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-profiles") {
-    const activeProf = sys.audio.activeProfileId || "balanced";
-    const profiles: Array<[string, string]> = [
-      ["balanced", "Equilibrado"],
-      ["call_focus", "Chamadas"],
-      ["music_hi", "Música"],
-      ["silent_night", "Noturno"],
-    ];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#58a6ff;">PERFIS DE ÁUDIO (WASAPI)</span>
-        <div class="gh-lp-deck-grid" style="flex:1;">
-          ${profiles.map(([pid, lbl]) => `
-            <button type="button" class="gh-lp-deck-btn" data-gh-lp-audio-profile="${pid}" aria-pressed="${activeProf === pid}">${escapeHubHtml(lbl)}</button>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-ducking") {
-    const enabled = Boolean(sys.audio.duckingEnabled);
-    const level = sys.audio.duckingLevelPercent ?? 35;
-    const duckNow = Boolean(sys.audio.duckingActive);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; ${duckNow ? "border-color:#f4a83e;" : ""}">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#f4a83e;">DUCKING AUTOMÁTICO</span>
-          <button type="button" class="gh-cat-chip" data-gh-lp-duck-toggle="${enabled ? "0" : "1"}" aria-pressed="${enabled}" style="padding:2px 8px;">
-            ${enabled ? (duckNow ? "Atenuando" : "Ativo") : "Desligado"}
-          </button>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 38px; gap:6px; align-items:center;">
-          <input type="range" class="gh-lp-vol-range" data-gh-lp-duck-level="1" min="15" max="85" value="${level}" aria-label="Nível de ducking durante voz" />
-          <span style="font-size:10.5px; text-align:right; color:#eef2f6;">${level}%</span>
-        </div>
-        <span class="gh-lp-stat-sub">Reduz apps em segundo plano quando o mic estiver ativo</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "audio-routing") {
-    const mode = sys.audio.appRoutingMode || "normal";
-    const targetKey = sys.audio.appRoutingTargetKey || "";
-    const sessions = sys.audio.appSessions.slice(0, 4);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-          <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">ROTEAMENTO WASAPI</span>
-          <button type="button" class="gh-cat-chip" data-gh-lp-route-mode="normal" aria-pressed="${mode === "normal"}" style="padding:2px 6px;">Normal</button>
-        </div>
-        <div class="gh-lp-scroll-list">
-          ${sessions.map((s) => {
-            const isSolo = mode === "solo" && targetKey === s.sessionKey;
-            const isDuck = mode === "duck_others" && targetKey === s.sessionKey;
-            return `
-              <div class="gh-lp-task-row">
-                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(s.appName)}</span>
-                <div style="display:inline-flex; gap:4px;">
-                  <button type="button" class="gh-cat-chip" data-gh-lp-route-app="${escapeHubHtml(s.sessionKey)}" data-gh-route="solo" aria-pressed="${isSolo}" style="padding:1px 6px;">Solo</button>
-                  <button type="button" class="gh-cat-chip" data-gh-lp-route-app="${escapeHubHtml(s.sessionKey)}" data-gh-route="duck_others" aria-pressed="${isDuck}" style="padding:1px 6px;">Foco</button>
-                </div>
-              </div>
-            `;
-          }).join("") || `<span class="gh-lp-stat-sub">Nenhuma sessão de áudio aberta no Windows.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-sources") {
-    const sources = sig.mediaSessions || [];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">FONTES DE MÍDIA (${sources.length})</span>
-          <button type="button" class="gh-cat-chip" data-gh-lp-deck="media_mode:source_next" style="padding:2px 7px;">Alternar</button>
-        </div>
-        <div class="gh-lp-scroll-list">
-          ${sources.slice(0, 4).map((src) => `
-            <button type="button" class="gh-lp-deck-btn" style="justify-content:space-between;" data-gh-lp-deck="media_select_source:${escapeHubHtml(src.id)}" aria-pressed="${src.active}">
-              <span>${src.playing ? "▶ " : ""}${escapeHubHtml(src.label)}</span>
-              <span style="color:#8a94a3;">${src.active ? "Ativo" : "Selecionar"}</span>
-            </button>
-          `).join("") || `<span class="gh-lp-stat-sub">Nenhum player SMTC aberto no momento.</span>`}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-remote") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <div style="min-width:0;">
-          <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">CONTROLE SMTC</span>
-          <div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(sig.musicTitle || "Nada tocando")}</div>
-          <div style="font-size:10px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(sig.musicArtist || sig.musicProvider || "Windows")}</div>
-        </div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-media="prev">⏮</button>
-          <button type="button" class="gh-lp-deck-btn" style="flex:1;" data-gh-lp-media="playpause">${sig.musicPlaying ? "⏸ Pausar" : "▶ Tocar"}</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-media="pause">⏹</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-media="next">⏭</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-seek") {
-    const pos = sig.musicPosSec ?? 0;
-    const dur = sig.musicDurSec ?? 0;
-    const pct = dur > 0 ? Math.min(100, Math.round((pos / dur) * 100)) : 0;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">POSIÇÃO DA FAIXA</span>
-          <span style="font-size:10px; color:#8a94a3;">${formatMinutesSeconds(pos)} / ${formatMinutesSeconds(dur)}</span>
-        </div>
-        <div class="gh-lp-bar" id="gh-lp-media-scrub" title="Clique para buscar posição">
-          <div class="gh-lp-bar-track"><div class="gh-lp-bar-fill" style="width:${pct}%;"><span class="gh-lp-bar-thumb"></span></div></div>
-        </div>
-        <div class="gh-lp-deck-grid">
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-seekrel="-15" ${sig.musicCanSeek ? "" : "disabled"}>↺ -15s</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-seekrel="15" ${sig.musicCanSeek ? "" : "disabled"}>+15s ↻</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-modes") {
-    const shuf = sig.musicShuffle === true;
-    const rep = sig.musicRepeat || "none";
-    const repLbl = rep === "track" ? "Repetir: 1" : (rep === "list" ? "Repetir: Tudo" : "Repetir: Off");
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:#b280ff;">MODOS SMTC</span>
-        <div class="gh-lp-deck-grid cols-3" style="flex:1;">
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_mode:shuffle_toggle" aria-pressed="${shuf}">${shuf ? "🔀 Ativo" : "🔀 Ordem"}</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_mode:repeat_cycle" aria-pressed="${rep !== "none"}">🔁 ${escapeHubHtml(repLbl)}</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_mode:source_next">🎧 Player</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "media-sleep") {
-    const rem = sig.musicSleepRemainingSec;
-    const active = typeof rem === "number" && rem > 0;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px; ${active ? "border-color:#b280ff;" : ""}">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#b280ff;">SLEEP TIMER</span>
-          <strong style="font-size:13px;">${active ? formatMinutesSeconds(rem!) : "Inativo"}</strong>
-        </div>
-        <div class="gh-lp-deck-grid cols-4">
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_sleep_timer:15">15m</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_sleep_timer:30">30m</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_sleep_timer:60">60m</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="media_sleep_timer:0" ${active ? "" : "disabled"}>Parar</button>
-        </div>
-        <span class="gh-lp-stat-sub">Atenua volume gradualmente nos últimos 30 s e pausa SMTC</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "desktops") {
-    return renderDeckActionCardHtml(styleSpan, "ÁREAS DE TRABALHO", "#58a6ff", [
-      ["desktop_action:prev", "◀ Anterior"],
-      ["desktop_action:next", "Próxima ▶"],
-      ["desktop_action:new", "+ Nova área"],
-      ["desktop_action:taskview", "Visão geral"],
-    ], 2);
-  }
-
-  if (w.type === "window-layouts") {
-    return renderDeckActionCardHtml(styleSpan, "LAYOUT DE JANELA", "#2ee0b6", [
-      ["window_layout:left", "◧ Esq. 50%"],
-      ["window_layout:right", "◨ Dir. 50%"],
-      ["window_layout:max", "⬜ Maximizar"],
-      ["window_layout:center", "▣ Centro"],
-      ["window_layout:top_left", "◰ Sup. Esq."],
-      ["window_layout:top_right", "◳ Sup. Dir."],
-    ], 3);
-  }
-
-  if (w.type === "presentation") {
-    return renderDeckActionCardHtml(styleSpan, "APRESENTAÇÃO", "#f4a83e", [
-      ["presentation:prev", "◀ Slide Ant."],
-      ["presentation:next", "Próximo ▶"],
-      ["presentation:start", "Iniciar F5"],
-      ["presentation:blank", "Tela Escura"],
-      ["presentation:end", "Sair ESC"],
-    ], 2);
-  }
-
-  if (w.type === "soundboard") {
-    return renderDeckActionCardHtml(styleSpan, "MESA DE EFEITOS (PCM)", "#b280ff", [
-      ["sound_cue:chime", "🔔 Sino"],
-      ["sound_cue:bell", "🔊 Chamada"],
-      ["sound_cue:success", "✨ Vitória"],
-      ["sound_cue:alert", "⚠ Alerta"],
-      ["sound_cue:fanfare", "🎺 Fanfarra"],
-      ["sound_cue:click", "◉ Clique"],
-    ], 3);
-  }
-
-  if (w.type === "display-profiles") {
-    const modes = sys.displayProfiles || [];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#f4a83e;">PERFIS DE TELA</span>
-          <span style="font-size:9.5px; color:#8a94a3;">${modes[0] ? `${modes[0].width}×${modes[0].height} @ ${modes[0].refreshHz}Hz` : "Monitor ativo"}</span>
-        </div>
-        <div class="gh-lp-deck-grid cols-4">
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="display_scene:night">🌙 25%</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="display_scene:reading">📖 50%</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="display_scene:work">💼 80%</button>
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="display_scene:bright">☀ 100%</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "task-runner" || w.type === "dev-servers") {
-    const isSrv = w.type === "dev-servers";
-    const items = (sys.devTasks || []).filter((t) => (isSrv ? t.kind === "server" : t.kind === "task"));
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; padding:10px 12px;">
-        <span class="gh-lp-stat-lbl" style="color:${isSrv ? "#40d67e" : "#58a6ff"};">${isSrv ? "SERVIDORES & PORTAS" : "BUILD & TESTES"}</span>
-        <div class="gh-lp-scroll-list">
-          ${items.slice(0, 4).map((t) => `
-            <div class="gh-lp-task-row">
-              <div style="min-width:0;">
-                <div style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t.running ? "● " : ""}${escapeHubHtml(t.label)}</div>
-                <div style="font-size:9.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(t.lastSummary)}</div>
-              </div>
-              <button type="button" class="gh-cat-chip" data-gh-lp-deck="dev_task_action:${escapeHubHtml(t.id)}:${isSrv ? (t.running ? "stop" : "start") : "run"}" aria-pressed="${t.running}" style="padding:3px 8px;">
-                ${isSrv ? (t.running ? "Parar" : "Ativar") : (t.running ? "Rodando" : "Executar")}
-              </button>
-            </div>
-          `).join("") || `<span class="gh-lp-stat-sub">Aguardando catálogo seguro do backend Rust.</span>`}
-        </div>
       </div>
     `;
   }
@@ -2181,113 +1332,6 @@ function renderExtendedCatalogWidgetHtml(
       </div>
     `;
   };
-
-  if (w.type === "steam-playing") {
-    const rt = sig.steamRuntime;
-    const activeGame = rt?.activeGame ?? null;
-    const recentList = rt?.recentGames || [];
-    const showCover = lpOptBool(w, "showCover", true);
-    const showTimer = lpOptBool(w, "showSessionTimer", true);
-    const showPlaytime = lpOptBool(w, "showPlaytime", true);
-    const showHw = lpOptBool(w, "showHardwareStats", true);
-    const idleBehavior = lpOptStr(w, "idleBehavior", "recent");
-    const allowLaunch = lpOptBool(w, "allowLaunch", false);
-    const isMapMock = w.id.startsWith("map_") && !activeGame && recentList.length === 0;
-
-    if (activeGame || isMapMock) {
-      const title = activeGame ? activeGame.title : "Hollow Knight";
-      const stateLbl = activeGame ? (activeGame.stateLabel || "Jogando agora") : "Jogando agora";
-      const sessSec = activeGame ? activeGame.sessionSec : 2_310;
-      const playMin = activeGame ? activeGame.playtimeMinutes : 2_550;
-      const playHours = playMin > 0 ? `${(playMin / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local";
-      const matchingItem = activeGame ? recentList.find((g) => g.appId === activeGame.appId) : undefined;
-      const diskLbl = matchingItem && matchingItem.sizeOnDiskMb > 0
-        ? `${(matchingItem.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB em disco`
-        : `${rt?.installedCount || 0} jogos locais`;
-      const coverUrl = showCover ? activeGame?.coverDataUrl : null;
-      const hasCover = Boolean(coverUrl && coverUrl.startsWith("data:image/"));
-      return `
-        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:11px 13px; border-color:rgba(62,207,142,0.52); background:linear-gradient(155deg, rgba(14,44,36,0.94), rgba(10,14,20,0.98));">
-          ${hasCover ? `<img src="${escapeHubHtml(coverUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.24; filter:blur(14px) saturate(1.3) scale(1.18); pointer-events:none;" />` : ""}
-          <div style="position:relative; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span class="gh-lp-stat-lbl" style="color:#3ecf8e;">● STEAM · ${escapeHubHtml(stateLbl.toUpperCase())}</span>
-              ${activeGame ? `<span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(255,255,255,0.08); color:#cbd5e1;">#${activeGame.appId}</span>` : ""}
-            </div>
-            ${showTimer ? `<span class="gh-lp-pill" style="border-color:rgba(62,207,142,0.52); background:rgba(16,46,36,0.82); color:#d1fae5; font-weight:700; font-variant-numeric:tabular-nums;">⏱ ${escapeHubHtml(formatMinutesSeconds(sessSec))}</span>` : ""}
-          </div>
-          <div style="position:relative; flex:1; display:flex; align-items:center; gap:12px; min-width:0;">
-            ${showCover ? renderSteamThumb(coverUrl, 96, 56, 9, "rgba(62,207,142,0.58)", 24) : ""}
-            <div style="min-width:0; display:grid; gap:4px; flex:1;">
-              <strong style="font-size:16.5px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHubHtml(title)}</strong>
-              ${showPlaytime ? `<span class="gh-lp-stat-sub" style="color:#cbd5e1;">🏆 <strong style="color:#f8fafc;">${escapeHubHtml(playHours)}</strong> · 💾 ${escapeHubHtml(diskLbl)}</span>` : `<span class="gh-lp-stat-sub" style="color:#cbd5e1;">💾 ${escapeHubHtml(diskLbl)}</span>`}
-            </div>
-          </div>
-          ${showHw ? `<div style="position:relative;">${renderSteamGamerHudHtml()}</div>` : ""}
-        </div>
-      `;
-    }
-
-    if (idleBehavior === "launcher" && recentList.length > 0) {
-      return `
-        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">STEAM · INICIAR RÁPIDO</span>
-            <span style="font-size:10px; color:#8a94a3;">${rt?.installedCount || recentList.length} jogos</span>
-          </div>
-          <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
-            ${recentList.slice(0, 3).map((g) => `
-              <div style="flex:1; min-height:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.07); font-size:11px;">
-                <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-                  ${showCover ? renderSteamThumb(g.coverDataUrl, 44, 26, 5, "rgba(96,165,250,0.28)", 14) : ""}
-                  <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; color:#eef2f6;">${escapeHubHtml(g.title)}</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                  ${showPlaytime && g.playtimeMinutes > 0 ? `<span style="color:#8a94a3; font-size:10px;">${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h</span>` : ""}
-                  ${allowLaunch ? `<button type="button" class="gh-btn is-sm is-mint" data-gh-lp-steam-launch="${g.appId}">▶ Jogar</button>` : ""}
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-      `;
-    }
-
-    const lastGame = idleBehavior === "recent" ? recentList[0] : undefined;
-    if (lastGame) {
-      const coverUrl = showCover ? lastGame.coverDataUrl : null;
-      const hasCover = Boolean(coverUrl && coverUrl.startsWith("data:image/"));
-      const playHours = lastGame.playtimeMinutes > 0
-        ? `${(lastGame.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h acumuladas`
-        : `${lastGame.sizeOnDiskMb > 0 ? `${(lastGame.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Instalado"}`;
-      return `
-        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:11px 13px;">
-          ${hasCover ? `<img src="${escapeHubHtml(coverUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.12; filter:blur(12px) scale(1.15); pointer-events:none;" />` : ""}
-          <div style="position:relative; display:flex; justify-content:space-between; align-items:center; gap:6px;">
-            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">STEAM · ÚLTIMO JOGO</span>
-            <span style="font-size:10px; color:#8a94a3;">${rt?.installedCount || 0} na biblioteca</span>
-          </div>
-          <div style="position:relative; flex:1; display:flex; align-items:center; gap:10px; min-width:0;">
-            ${showCover ? renderSteamThumb(coverUrl, 68, 40, 7, "rgba(96,165,250,0.34)", 18) : ""}
-            <div style="min-width:0; display:grid; gap:2px; flex:1;">
-              <strong style="font-size:14.5px; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(lastGame.title)}</strong>
-              ${showPlaytime ? `<span class="gh-lp-stat-sub">${escapeHubHtml(playHours)}</span>` : ""}
-            </div>
-            ${allowLaunch ? `<button type="button" class="gh-btn is-sm is-mint" data-gh-lp-steam-launch="${lastGame.appId}">▶ Abrir</button>` : ""}
-          </div>
-          <span class="gh-lp-stat-sub" style="position:relative;">Nenhum jogo aberto agora · atualização automática</span>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; padding:11px 13px;">
-        <span class="gh-lp-stat-lbl" style="color:#60a5fa;">JOGANDO AGORA · STEAM</span>
-        <strong style="font-size:14px; color:#eef2f6;">${rt?.steamInstalled ? "Nenhuma partida aberta" : "Steam não detectada"}</strong>
-        <span class="gh-lp-stat-sub">${rt?.steamInstalled ? `${rt.installedCount} jogos prontos na biblioteca local` : "Instale ou abra a Steam para acompanhar sessões"}</span>
-      </div>
-    `;
-  }
 
   if (w.type === "steam-library") {
     const rt = sig.steamRuntime;
@@ -2896,7 +1940,7 @@ function renderLiveWidgetHtmlFooterFallback(w: GadgetsWidgetPlacement, styleSpan
       <span class="gh-lp-stat-lbl" style="color:${col};">${escapeHubHtml((def?.name || w.title).toUpperCase())}</span>
       <strong style="font-size:18px; font-weight:400;">${escapeHubHtml(w.sub || `${w.w}×${w.h}`)}</strong>
       <span class="gh-lp-stat-sub">${escapeHubHtml(def?.wave || "Tokibi Gadgets")}</span>
-      <div class="gh-lp-stat-spark">${buildLiveSparkSvg(col, [0.18, 0.30, 0.22, 0.36, 0.25, 0.40, 0.24, 0.32])}</div>
+      <div class="gh-lp-stat-spark">${buildSparkSvg([{ color: col, points: [0.18, 0.30, 0.22, 0.36, 0.25, 0.40, 0.24, 0.32] }])}</div>
     </div>
   `;
 }
@@ -3023,12 +2067,13 @@ export function renderLivePreviewDeviceHtml(
     const clk = readClockParts(cfg.general.display.hour12, false);
     const sys = snapshot.system;
     const items = page.widgets.length ? page.widgets.slice(0, 4) : [{ type: "blank", title: "Grade vazia", sub: "Adicione widgets", id: "" }];
-    const summarizeEsp = (it: { type?: string; title: string; sub: string; id?: string }): { lbl: string; val: string } => {
-      const hint = `${it.id || ""} ${it.sub} ${it.title}`.toLowerCase();
+    const summarizeEsp = (it: { type?: string; title: string; sub: string; id?: string; options?: Record<string, string> }): { lbl: string; val: string } => {
       if (it.type === "stat") {
-        if (hint.includes("gpu")) return { lbl: "GPU", val: `${sys.gpuPercent}%` };
-        if (hint.includes("ram")) return { lbl: "RAM", val: `${sys.memoryUsedPercent}%` };
-        if (hint.includes("rede") || hint.includes("net")) return { lbl: "REDE", val: `${sys.netRxKbps} KB/s` };
+        const metric = panelMetrics({ ...it, id: it.id ?? "", type: "stat" })[0];
+        if (metric === "gpu") return { lbl: "GPU", val: `${sys.gpuPercent}%` };
+        if (metric === "ram") return { lbl: "RAM", val: `${sys.memoryUsedPercent}%` };
+        if (metric === "net") return { lbl: "REDE", val: `${sys.netRxKbps} KB/s` };
+        if (metric === "battery") return { lbl: "BATERIA", val: sys.batteryPercent === null ? "--" : `${sys.batteryPercent}%` };
         return { lbl: "CPU", val: `${sys.cpuPercent}%` };
       }
       if (it.type === "pomodoro") return { lbl: "FOCO", val: formatMinutesSeconds(sig.focusRemainingSec) };

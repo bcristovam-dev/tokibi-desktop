@@ -4,6 +4,11 @@
  * e das barras precisam ser idênticos, porque o PC resolve o toque pela posição).
  */
 import type { GadgetsHubSnapshot, GadgetsWidgetPlacement } from "../state/gadgets-hub.js";
+import { batteryRows, careAdvice, careBattery, careRange, pushedPhoneBattery } from "../state/panel-status.js";
+import { chosenDisplays } from "../state/panel-control.js";
+import { activeLyric, lyricOffset, panelMediaPlayer, sleepMinutes } from "../state/panel-media.js";
+import { chosenEndpoint, chosenSessions, duckingLevel, endpointLabel } from "../state/panel-audio.js";
+import { panelMetrics, savedProcessSort, sortProcesses } from "../state/panel-telemetry.js";
 import { panelQuoteOptions, quoteIndex, quoteParts } from "../state/panel-widgets.js";
 import type { BoardCard, BoardRow } from "./gadgets-board-screen.js";
 
@@ -69,7 +74,7 @@ function allDeckKeys(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot
   switch (block.type) {
     case "power-plans": return sys.powerPlans.map((p) => key(p.name, p.active, AMBER));
     case "audio-profiles": {
-      const current = audio.activeProfileId || "balanced";
+      const current = audio.activeProfileId ?? "";
       return [["balanced", "Equilibrado"], ["call_focus", "Chamadas"], ["music_hi", "Música"], ["silent_night", "Noturno"]]
         .map(([id, label]) => key(label, id === current, BLUE));
     }
@@ -80,50 +85,55 @@ function allDeckKeys(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot
     case "window-layouts":
       return fixed([
         ["left", "Esq. 50%"], ["right", "Dir. 50%"], ["max", "Maximizar"], ["center", "Centro"],
-        ["top_left", "Sup. esq."], ["top_right", "Sup. dir."],
+        ["top_left", "Sup. esq."], ["top_right", "Sup. dir."], ["bottom_left", "Inf. esq."], ["bottom_right", "Inf. dir."],
       ], MINT);
     case "presentation":
       return fixed([
         ["prev", "Slide ant."], ["next", "Próximo"], ["start", "Iniciar"], ["blank", "Tela escura"], ["end", "Sair"],
+        ["current", "Slide atual"],
       ], AMBER);
     case "soundboard":
       return fixed([
         ["chime", "Sino"], ["bell", "Chamada"], ["success", "Vitória"], ["alert", "Alerta"], ["fanfare", "Fanfarra"],
         ["click", "Clique"],
       ], VIOLET);
-    case "app-console":
-      return fixed([
-        ["palette", "Paleta"], ["save", "Salvar"], ["find", "Buscar"], ["term", "Terminal"], ["prev_tab", "Aba ant."],
-        ["next_tab", "Próx. aba"], ["zoom_out", "Zoom -"], ["zoom_in", "Zoom +"],
-      ], BLUE);
-    case "media-modes":
-      return [
-        key("Aleatório", sig.musicShuffle === true, VIOLET),
-        key("Repetir", !["", "none"].includes(sig.musicRepeat ?? ""), VIOLET),
-        key("Player", false, VIOLET),
+    case "app-console": {
+      if (block.options?.control === "false") return [];
+      const keys: Array<readonly [string, string]> = [
+        ["palette", "Paleta"], ["save", "Salvar"], ["find", "Buscar"], ["term", "Terminal"], ["prev_tab", "Aba ant."], ["next_tab", "Próx. aba"],
       ];
-    case "media-sleep":
+      return fixed(block.options?.dial === "false" ? keys : [...keys, ["zoom_out", "Zoom -"], ["zoom_in", "Zoom +"]], BLUE);
+    }
+    case "media-modes": {
+      const player = panelMediaPlayer(block.options, sig);
       return [
-        key("15 min", false, VIOLET), key("30 min", false, VIOLET), key("60 min", false, VIOLET),
-        key("Parar", sig.musicSleepRemainingSec !== null && sig.musicSleepRemainingSec !== undefined, RED),
+        ...(player?.canShuffle ? [key("Aleatório", player.shuffle, VIOLET)] : []),
+        ...(player?.canRepeat ? [key(player.repeat === "track" ? "Repetir uma" : "Repetir", ["track", "list"].includes(player.repeat), VIOLET)] : []),
       ];
+    }
+    case "media-sleep": {
+      const left = sig.musicSleepRemainingSec;
+      return [
+        ...(left != null ? [key(`Parar ${Math.ceil(left / 60)}m`, true, RED)] : []),
+        ...sleepMinutes(block.options).map((minutes) => key(`${minutes} min`, false, VIOLET)),
+      ];
+    }
     case "media-sources":
-      return (sig.mediaSessions ?? []).map((s) => {
-        const info = s as unknown as { appName?: string; label?: string; provider?: string; selected?: boolean; active?: boolean };
-        return key(info.appName || info.label || info.provider || "", info.selected ?? info.active ?? false, VIOLET);
-      });
-    case "media-remote":
       return [
-        key("Anterior", false, VIOLET),
-        key(sig.musicPlaying ? "Pausar" : "Tocar", sig.musicPlaying, VIOLET),
-        key("Parar", false, VIOLET),
-        key("Próxima", false, VIOLET),
+        ...(sig.mediaSessions ?? []).map((item) => key(item.appName || item.provider, item.selected, VIOLET)),
+        ...(sig.mediaSourcePinned ? [key("Automático", false, VIOLET)] : []),
       ];
+    case "media-remote": {
+      const player = panelMediaPlayer(block.options, sig);
+      return player ? [
+        key("Anterior", false, VIOLET), key(player.playing ? "Pausar" : "Tocar", player.playing, VIOLET), key("Próxima", false, VIOLET),
+      ] : [];
+    }
     case "task-runner":
     case "dev-servers": {
       const servers = block.type === "dev-servers";
-      return (sys.devTasks ?? []).filter((t) => (t.kind === "server") === servers)
-        .map((t) => key(t.label, t.running, servers ? GREEN : BLUE));
+      return (sys.devTasks ?? []).filter((t) => (t.kind === "server") === servers && t.id !== "tokibi_hub_http")
+        .map((t) => key(t.label, t.active, servers ? GREEN : BLUE));
     }
     case "panic-mute": {
       const both = audio.masterMuted && (!audio.micAvailable || audio.micMuted);
@@ -133,6 +143,12 @@ function allDeckKeys(block: GadgetsWidgetPlacement, snapshot: GadgetsHubSnapshot
       const active = audio.pushToTalkActive === true;
       return [key(active ? "Falando" : "Falar", active, RED)];
     }
+    case "audio-outputs":
+    case "audio-inputs":
+      return (block.type === "audio-outputs" ? audio.outputs : audio.inputs).map((d) => key(
+        endpointLabel(block.options, d.name),
+        block.options?.role === "communications" ? d.isDefaultCommunications === true : d.isDefault, MINT,
+      ));
     case "audio-routing": {
       const mode = audio.appRoutingMode || "normal";
       const keys = [key("Normal", mode === "normal", BLUE)];
@@ -157,43 +173,52 @@ export function boardDeckLevels(block: GadgetsWidgetPlacement, snapshot: Gadgets
   const sig = snapshot.liveSignals;
   switch (block.type) {
     case "audio-mixer":
-    case "app-volume":
-      return audio.appSessions.map((s) => level(s.appName, s.volumePercent, percentText(s.volumePercent, s.muted), true, s.muted));
-    case "audio-outputs":
-    case "audio-inputs":
-      return (block.type === "audio-outputs" ? audio.outputs : audio.inputs)
-        .map((d) => level(d.name, d.volumePercent, percentText(d.volumePercent, d.muted), true, d.muted));
+    case "app-volume": {
+      const rows = chosenSessions(block, audio.appSessions)
+        .map((s) => level(s.appName, s.volumePercent, percentText(s.volumePercent, s.muted), true, s.muted));
+      const wanted = block.options?.application?.trim();
+      return rows.length || !wanted ? rows : [level(wanted, 0, "Sem som", false, false, true)];
+    }
     case "device-volume": {
-      const wanted = String(block.options?.device ?? "");
-      const picked = audio.outputs.find((d) => wanted !== "" && (d.id === wanted || d.name === wanted))
-        ?? audio.outputs.find((d) => d.isDefault) ?? audio.outputs[0];
-      if (picked) return [level(picked.name, picked.volumePercent, percentText(picked.volumePercent, picked.muted), true, picked.muted)];
+      const picked = chosenEndpoint(block.options, audio.outputs);
+      if (picked === null) return [level(block.options?.device?.trim() ?? "", 0, "Ausente", false, false, true)];
+      const device = picked ?? audio.outputs.find((d) => d.isDefault);
+      if (device) return [level(device.name, device.volumePercent, percentText(device.volumePercent, device.muted), true, device.muted)];
       return [level(
         audio.defaultOutputName || "Saída padrão", audio.masterVolumePercent,
         percentText(audio.masterVolumePercent, audio.masterMuted), true, audio.masterMuted,
       )];
     }
-    case "microphone":
+    case "microphone": {
+      const device = chosenEndpoint(block.options, audio.inputs);
+      if (device === null) return [level(block.options?.device?.trim() ?? "", 0, "Ausente", false, false, true)];
+      if (device) return [level(device.name, device.volumePercent, percentText(device.volumePercent, device.muted), true, device.muted)];
       return [level(
         audio.defaultInputName || "Microfone", audio.micVolumePercent,
         audio.micInUse && !audio.micMuted ? "Em uso" : percentText(audio.micVolumePercent, audio.micMuted),
         audio.micAvailable, audio.micMuted, !audio.micAvailable,
       )];
+    }
     case "brightness":
-      return sys.displays.map((d) => level(
+      if (block.options?.device?.trim() && !chosenDisplays(block.options, sys.displays).length) {
+        return [level(block.options.device.trim(), 0, "Ausente", false, false, true)];
+      }
+      return chosenDisplays(block.options, sys.displays).map((d) => level(
         d.name, d.brightnessPercent, d.supportsControl ? `${d.brightnessPercent}%` : "Leitura", false, false, !d.supportsControl,
       ));
     case "audio-ducking": {
       const enabled = audio.duckingEnabled === true;
-      const value = audio.duckingLevelPercent ?? 30;
+      const value = duckingLevel(block.options, audio);
       return [level("Ducking", value, enabled ? `${value}%` : "Desligado", true, !enabled)];
     }
     case "media-seek": {
-      const dur = sig.musicDurSec ?? 0;
-      const pos = Math.min(sig.musicPosSec ?? 0, dur);
+      const player = panelMediaPlayer(block.options, sig);
+      if (!player) return [level(block.options?.player?.trim() ?? "", 0, "Fechado", false, false, true)];
+      const { dur } = player;
+      const pos = Math.min(player.pos, dur);
       return [level(
-        sig.musicTitle || "Posição", dur === 0 ? 0 : percentOf(pos, dur),
-        dur === 0 ? "--" : `${minutes(pos)}/${minutes(dur)}`, false, false, !(dur > 0 && sig.musicCanSeek === true),
+        player.title || "Posição", dur === 0 ? 0 : percentOf(pos, dur),
+        dur === 0 ? "--" : `${minutes(pos)}/${minutes(dur)}`, false, false, !(dur > 0 && player.canSeek),
       )];
     }
     default: return null;
@@ -265,18 +290,30 @@ export function deckBoardCard(input: DeckCardInput): boolean {
   const day = today.getDate();
   switch (block.type) {
     case "gauge": {
-      const hint = `${block.id} ${block.title} ${block.sub} ${block.options?.metric ?? ""}`.toLowerCase();
-      const metric = hint.includes("gpu") ? "gpu" : hint.includes("ram") || hint.includes("mem") ? "ram"
-        : hint.includes("bat") ? "battery" : "cpu";
-      input.metric(card, metric);
+      input.metric(card, panelMetrics(block)[0]);
       card.samples = [];
       return true;
     }
     case "battery":
+    case "chargecare": {
+      const phone = pushedPhoneBattery(snapshot.webhooks);
+      const care = block.type === "chargecare";
+      const reading = care ? careBattery(phone, sys) : phone;
+      card.kind = "metric";
+      card.icon = "battery";
+      card.label = care && !phone && reading ? "BATERIA DO PC" : "CELULAR";
+      card.value = reading ? `${reading.percent}%` : "--";
+      if (reading) card.percent = reading.percent;
+      card.sub = !reading ? "Sem leitura" : care ? careAdvice(reading, careRange(block.options)) : reading.charging ? "Carregando" : "Em bateria";
+      return true;
+    }
     case "batteries":
-    case "chargecare":
-      input.metric(card, "battery");
-      card.sub = sys.batteryPresent ? (sys.batteryCharging ? "Carregando" : "Em bateria") : "Desktop na tomada";
+      card.kind = "meters";
+      card.icon = "battery";
+      card.label = "BATERIAS";
+      card.rows = batteryRows(block.options, pushedPhoneBattery(snapshot.webhooks), sys).slice(0, MAX_ROWS)
+        .map((item) => rowOf(clamp(item.name, 12), item.percent, ""));
+      card.value = card.rows.length ? "Carga dos aparelhos" : "Sem leitura";
       return true;
     case "topprocs":
     case "processes":
@@ -285,8 +322,12 @@ export function deckBoardCard(input: DeckCardInput): boolean {
       card.label = "PROCESSOS";
       card.value = `CPU ${sys.cpuPercent}%`;
       card.sub = `Memória ${sys.memoryUsedPercent}%`;
-      card.rows = sys.topProcesses.slice(0, MAX_ROWS).map((p) =>
-        rowOf(clamp(p.name, 26), 0, `${Math.floor(p.cpuPercentTenths / 10)},${p.cpuPercentTenths % 10}%`));
+      {
+        const sort = savedProcessSort(block);
+        card.rows = sortProcesses(sys.topProcesses, sort).slice(0, MAX_ROWS).map((p) =>
+          rowOf(clamp(p.name, 26), 0, sort === "ram" ? `${p.memoryMb} MB`
+            : `${Math.floor(p.cpuPercentTenths / 10)},${p.cpuPercentTenths % 10}%`));
+      }
       card.live = true;
       return true;
     case "audio-meter":
@@ -294,17 +335,30 @@ export function deckBoardCard(input: DeckCardInput): boolean {
       card.kind = "chart";
       card.icon = "eq";
       card.label = "ÁUDIO";
-      card.value = `L ${sys.audio.leftPeakPercent} · R ${sys.audio.rightPeakPercent}`;
-      card.sub = clamp(sys.audio.defaultOutputName ?? "", 40);
-      card.samples = sys.audio.peakHistory.slice(-24).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+      {
+        // O histórico existe só para a saída padrão. Outra saída mostra os níveis do momento.
+        const picked = chosenEndpoint(block.options, sys.audio.outputs);
+        const other = picked && !picked.isDefault ? picked : undefined;
+        const source = other ?? sys.audio;
+        card.value = picked === null ? "--" : `L ${source.leftPeakPercent ?? 0} · R ${source.rightPeakPercent ?? 0}`;
+        card.sub = clamp(picked === null ? `${block.options?.device?.trim()} ausente` : other?.name ?? sys.audio.defaultOutputName ?? "", 40);
+        card.samples = picked === null || other ? [] : sys.audio.peakHistory.slice(-24).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+      }
       card.live = true;
       return true;
-    case "audio-balance":
+    case "audio-balance": {
       card.kind = "meters";
       card.label = "BALANÇO";
+      const picked = chosenEndpoint(block.options, sys.audio.outputs);
+      if (picked === null) {
+        card.value = clamp(`${block.options?.device?.trim()} ausente`, 40);
+        return true;
+      }
+      const source = picked ?? sys.audio;
       card.value = "Canais L e R";
-      card.rows = [rowOf("L", sys.audio.leftPeakPercent, ""), rowOf("R", sys.audio.rightPeakPercent, "")];
+      card.rows = [rowOf("L", source.leftBalancePercent ?? 100, ""), rowOf("R", source.rightBalancePercent ?? 100, "")];
       return true;
+    }
     case "push": {
       card.kind = "info";
       const pushed = snapshot.webhooks[0];
@@ -348,8 +402,13 @@ export function deckBoardCard(input: DeckCardInput): boolean {
     case "rules":
       card.kind = "info";
       card.label = "REGRAS AO VIVO";
-      card.value = String(snapshot.activeRuleIds.length);
-      card.sub = "Regras valendo agora";
+      if ((snapshot.rulesPausedUntilEpoch ?? 0) * 1000 > Date.now()) {
+        card.value = "Pausadas";
+        card.sub = "Retome no Painel ou no celular";
+      } else {
+        card.value = String(snapshot.activeRuleIds.length);
+        card.sub = "Regras valendo agora";
+      }
       return true;
     case "onair": {
       const on = sys.audio.micInUse;
@@ -366,20 +425,14 @@ export function deckBoardCard(input: DeckCardInput): boolean {
       card.icon = "note";
       card.label = clamp(sig.musicTitle ? sig.musicTitle.toUpperCase() : "LETRAS", 32);
       card.live = sig.musicPlaying;
-      const now = (sig.musicPosSec ?? 0) * 1000;
       const lines = sig.lyricsLines ?? [];
-      let current = "";
-      for (let i = lines.length - 1; i >= 0; i -= 1) {
-        const line = lines[i];
-        if (typeof line.timeMs === "number" && line.timeMs <= now && line.text.trim()) {
-          current = line.text;
-          break;
-        }
-      }
-      card.value = current ? clamp(current, 60)
-        : sig.lyricsStatus === "searching" ? "Buscando a letra…"
-        : sig.lyricsStatus === "instrumental" ? "Faixa instrumental"
-        : sig.lyricsStatus === "unavailable" ? "Letra indisponível" : "Toque uma música no PC";
+      const status = block.options?.lookup === "true" ? sig.lyricsStatus : "off";
+      const active = activeLyric(lines, sig.musicPosSec ?? 0, lyricOffset(block.options));
+      const texts: Record<string, string> = {
+        off: "Ligue a busca nas opções", synced: "♪", loading: "Buscando a letra…", instrumental: "Faixa instrumental",
+        plain: "Letra sem sincronia", unavailable: "Letra indisponível",
+      };
+      card.value = status !== "off" && active >= 0 ? clamp(lines[active].text, 60) : texts[status ?? ""] ?? "Toque uma música no PC";
       return true;
     }
     case "sun": {
