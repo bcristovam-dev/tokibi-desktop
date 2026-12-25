@@ -336,6 +336,30 @@
   background: #1b1d22;
 }
 
+/* Mosaico nos outros monitores: a faixa clara vai de ponta a ponta e a bandeja continua no bloco escuro. */
+[data-format="mosaico"][data-fill] > .taskbar-preview {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-inline: 0;
+  margin-bottom: 0;
+  padding-inline: calc(12 * var(--bar-unit));
+  isolation: isolate;
+}
+[data-format="mosaico"][data-fill] .taskbar-preview-dock { grid-column: 1; justify-self: start; }
+[data-format="mosaico"][data-fill] .taskbar-preview-tray { grid-column: 2; margin-inline-end: calc(-6 * var(--bar-unit)); }
+[data-format="mosaico"][data-fill] > .taskbar-preview::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: 1px solid var(--chrome-edge);
+  border-width: 1px 0 0;
+  background: var(--chrome);
+  box-shadow: var(--sheen), 0 5px 13px #0b121f44;
+  content: "";
+}
+[data-format="mosaico"][data-fill] .taskbar-preview-dock::before { content: none; }
+[data-format="mosaico"][data-fill] .taskbar-preview-tray::before { inset-block: calc(6 * var(--bar-unit)); border-radius: calc(10 * var(--bar-unit)); box-shadow: 0 1px 3px #3b2f2455; }
+[data-style="natal"][data-format="mosaico"][data-fill] .taskbar-preview-tray::after { content: none; }
+
 /* Tom dos blocos de ícone do Mosaico (preferência do usuário), independente do acabamento da barra. */
 [data-format="mosaico"][data-tile-tone="branco"] > .taskbar-preview,
 [data-format="mosaico"][data-tile-tone="branco"] {

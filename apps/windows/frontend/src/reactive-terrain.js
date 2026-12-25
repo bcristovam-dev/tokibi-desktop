@@ -1,7 +1,5 @@
 // @ts-check
 
-import { projectLagoonCoast } from "./lagoon-shore.js";
-
 /** @typedef {{x: number, y: number}} Point */
 /** @typedef {import("./scene-motion.js").PaintedScene} PaintedScene */
 /** @typedef {{left: number, top: number, right: number, bottom: number}} IconRect */
@@ -13,11 +11,8 @@ const FRAME_INTERVAL = 42;
 const MAX_WIDTH = 1152;
 const MAX_HEIGHT = 648;
 const cloudTexture = new URL("./assets/lagoon-clouds.png", import.meta.url).href;
-const cloudSprites = [
-  { left: 0, top: 312, width: 256, height: 166 },
-  { left: 0, top: 167, width: 384, height: 144 },
-  { left: 0, top: 0, width: 512, height: 165 },
-];
+// Recorte da nuvem única usada em todos os grupos da Enseada, dentro da folha de nuvens.
+const cloudSprite = { left: 0, top: 312, width: 256, height: 166 };
 const palettes = {
   lagoon: {
     texture: cloudTexture,
@@ -324,27 +319,12 @@ function drawSaoPauloGroup(ctx, { points, opacity, lights }) {
   ctx.restore();
 }
 
-/** @param {CanvasRenderingContext2D} ctx @param {Platform} platform */
-function drawLagoonGround(ctx, {x, y, points, opacity}) {
-  ctx.save();
-  ctx.globalAlpha = opacity;
-  const soil = ctx.createLinearGradient(x - 25, y - 45, x + 25, y + 50);
-  soil.addColorStop(0, "#ecd3a960");
-  soil.addColorStop(.43, "#7b634d3b");
-  soil.addColorStop(1, "#38271983");
-  trace(ctx, points, 4);
-  ctx.fillStyle = "#3a301d4d";
-  ctx.fill();
-  trace(ctx, points);
-  ctx.fillStyle = soil;
-  ctx.fill();
-  ctx.strokeStyle = "#f9e3b17a";
-  ctx.lineWidth = 1.45;
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** @param {CanvasRenderingContext2D} ctx @param {Platform} platform @param {HTMLImageElement} texture */
+/**
+ * Desenha a nuvem sob um grupo, esticada para cobrir todos os ícones.
+ * @param {CanvasRenderingContext2D} ctx Contexto em pixels de layout.
+ * @param {Platform} platform Forma e opacidade interpoladas do grupo atual.
+ * @param {HTMLImageElement} texture Folha de nuvens já carregada.
+ */
 function drawLagoonCloud(ctx, { points, opacity }, texture) {
   const left = Math.min(...points.map(point => point.x));
   const right = Math.max(...points.map(point => point.x));
@@ -352,21 +332,12 @@ function drawLagoonCloud(ctx, { points, opacity }, texture) {
   const bottom = Math.max(...points.map(point => point.y));
   const height = bottom - top + 20;
   const width = Math.max(right - left + 28, height * .88);
-  const ratio = width / height;
-  // Blend neighboring bank shapes as groups stretch during a drag.
-  const compact = 1 - Math.min(1, Math.max(0, (ratio - 1.34) / .35));
-  const wide = Math.min(1, Math.max(0, (ratio - 2.28) / .44));
-  const weights = [compact, 1 - compact - wide, wide];
   const x = (left + right - width) / 2;
   const y = (top + bottom - height) / 2 + 2;
 
   ctx.save();
-  for (let i = 0; i < cloudSprites.length; i++) {
-    if (weights[i] <= 0) continue;
-    const sprite = cloudSprites[i];
-    ctx.globalAlpha = opacity * .82 * weights[i];
-    ctx.drawImage(texture, sprite.left, sprite.top, sprite.width, sprite.height, x, y, width, height);
-  }
+  ctx.globalAlpha = opacity * .82;
+  ctx.drawImage(texture, cloudSprite.left, cloudSprite.top, cloudSprite.width, cloudSprite.height, x, y, width, height);
   ctx.restore();
 }
 
@@ -442,8 +413,8 @@ function retarget(previous, groups, margin, now, duration) {
   ];
 }
 
-/** @param {HTMLCanvasElement} canvas @param {Element} [art] */
-export function createReactiveTerrain(canvas, art = canvas) {
+/** @param {HTMLCanvasElement} canvas */
+export function createReactiveTerrain(canvas) {
   /** @type {Transition[]} */
   let transitions = [];
   let width = 0, height = 0, timer = 0, lastFrame = -Infinity;
@@ -453,8 +424,6 @@ export function createReactiveTerrain(canvas, art = canvas) {
   let pattern = null;
   /** @type {PaintedScene | null} */
   let activeTheme = null;
-  /** @type {ReturnType<typeof projectLagoonCoast> | null} */
-  let shore = null;
   let palette = palettes.lagoon;
 
   /** @param {string} url */
@@ -475,22 +444,15 @@ export function createReactiveTerrain(canvas, art = canvas) {
     if (!ctx || !width || !height) return;
     const now = performance.now();
     lastFrame = now;
-    if (!shore && !pattern && texture?.naturalWidth) pattern = ctx.createPattern(texture, "repeat");
+    if (activeTheme !== "lagoon" && !pattern && texture?.naturalWidth) pattern = ctx.createPattern(texture, "repeat");
     ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
     transitions = transitions.filter(item => item.to.opacity > 0 || now < item.started + item.duration);
-    if (shore && transitions.length) {
-      const platforms = transitions.map(item => interpolate(item, now));
+    if (activeTheme === "lagoon") {
+      // Na Enseada, todo grupo é uma nuvem, sobre a água ou sobre a terra.
       if (texture?.naturalWidth) {
-        ctx.save();
-        ctx.clip(shore.sea, "evenodd");
-        for (const platform of platforms) drawLagoonCloud(ctx, platform, texture);
-        ctx.restore();
+        for (const item of transitions) drawLagoonCloud(ctx, interpolate(item, now), texture);
       }
-      ctx.save();
-      ctx.clip(shore.land);
-      for (const platform of platforms) drawLagoonGround(ctx, platform);
-      ctx.restore();
     } else if (activeTheme === "natal-em-sao-paulo") {
       // O cordão acompanha uma forma por grupo, incluindo os grupos que estão desaparecendo após o arraste.
       for (const item of transitions) drawSaoPauloGroup(ctx, interpolate(item, now));
@@ -512,7 +474,6 @@ export function createReactiveTerrain(canvas, art = canvas) {
     pattern = null;
     texture = null;
     activeTheme = null;
-    shore = null;
     if (width || height) {
       width = height = 0;
       canvas.width = canvas.height = 1;
@@ -548,9 +509,6 @@ export function createReactiveTerrain(canvas, art = canvas) {
       }
       const duration = !animate || document.hidden || resized ? 0 : dragging ? 105 : 320;
       const targets = groups.length <= 48 ? groups : [...groups].sort((a, b) => b.length - a.length).slice(0, 48);
-      if (theme === "lagoon") {
-        shore = projectLagoonCoast(art, canvas, w, h);
-      }
       if (targets.length && theme !== "natal-em-sao-paulo") loadTexture(theme === "lagoon" ? cloudTexture : palette.texture);
       transitions = retarget(resized ? [] : transitions, targets, margin, now, duration);
       if (duration > 0) {

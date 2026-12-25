@@ -1,0 +1,92 @@
+/* Opções de um cartão do Notch. A mesma folha serve ao iframe isolado e à tela de ajustes. */
+.notch-card-form { display: grid; gap: 10px; min-width: 0; color: #f7f6f3; font-size: 12px; }
+.notch-card-form [hidden] { display: none; }
+.notch-card-form :is(button, input) { font: inherit; }
+.notch-card-form :is(button, input):focus-visible { outline: 2px solid #f2d59b; outline-offset: 2px; }
+.notch-card-form-field { display: grid; gap: 6px; min-width: 0; }
+.notch-card-form-label { color: #d0d4df; font-size: 11px; }
+.notch-card-form-note { color: #b9b4bf; font-size: 11px; line-height: 1.4; }
+.notch-card-form-line { display: flex; align-items: center; gap: 6px; }
+.notch-card-form-zones { display: grid; gap: 6px; }
+.notch-card-form-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.notch-card-form-chip {
+  min-height: 27px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid #ffffff24;
+  border-radius: 14px;
+  background: #ffffff0d;
+  color: #f0edf2;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+button.notch-card-form-chip { cursor: pointer; }
+button.notch-card-form-chip:hover:not(:disabled) { background: #ffffff1f; }
+.notch-card-form-chip:is([aria-pressed="true"], [data-on]) { border-color: #f2d59b8f; background: #f2d59b26; color: #ffe9bd; }
+.notch-card-form-chip:disabled { cursor: default; }
+.notch-card-form .notch-card-form-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border: 1px solid #ffffff2b;
+  border-radius: 8px;
+  background: #0000004d;
+  color: #fff;
+}
+.notch-card-form-input::placeholder { color: #a9a4b0; }
+.notch-card-form-link {
+  justify-self: start;
+  min-height: 26px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: #f2d59b;
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.notch-card-form-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.notch-card-form-toggle i {
+  flex: none;
+  width: 34px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: 10px;
+  background: #ffffff2e;
+  transition: background-color .15s ease;
+}
+.notch-card-form-toggle i::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform .15s ease;
+}
+.notch-card-form-toggle[aria-checked="true"] i { background: #e2b45c; }
+.notch-card-form-toggle[aria-checked="true"] i::before { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) {
+  .notch-card-form-toggle i, .notch-card-form-toggle i::before { transition: none; }
+}

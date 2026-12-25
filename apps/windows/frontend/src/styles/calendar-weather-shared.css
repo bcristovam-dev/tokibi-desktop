@@ -89,79 +89,13 @@
   box-shadow: 0 2px 10px rgba(236, 198, 114, 0.36);
 }
 
-.tk-agenda-root {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  height: 100%;
-  min-height: 0;
-}
 
-.tk-agenda-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
-.tk-soon-pill {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #ecc672;
-  background: rgba(236, 198, 114, 0.12);
-  border: 1px solid rgba(236, 198, 114, 0.28);
-}
 
-.tk-agenda-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.065);
-}
 
-.tk-agenda-ico {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: rgba(125, 143, 168, 0.14);
-  color: #9eb3cc;
-  display: grid;
-  place-items: center;
-  flex: 0 0 32px;
-}
 
-.tk-agenda-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
 
-.tk-agenda-copy strong {
-  font-size: clamp(10.5px, 4.4cqh, 12px);
-  font-weight: 600;
-  color: #eef2f6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
-.tk-agenda-copy span {
-  font-size: clamp(9.5px, 3.8cqh, 11px);
-  color: #8a94a3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .tk-wx-root {
   position: relative;

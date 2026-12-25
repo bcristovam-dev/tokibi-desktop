@@ -20,7 +20,7 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsShortcutV1,
 };
 use tokibi_core::gadgets_hub::{
-    parse_lrc_lyrics, parse_safe_macro_keys, sanitize_plain_lyrics, sanitize_plain_text,
+    parse_lrc_lyrics, parse_safe_macro_keys, sanitize_plain_lyrics, sanitize_plain_text, start_app_code,
     validate_allowlisted_program_target, validate_safe_shortcut_args_and_cwd,
     validate_safe_shortcut_url,
 };
@@ -47,7 +47,7 @@ use windows::Win32::System::Threading::{
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY, VK_BACK,
+    KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK,
     VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2,
     VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU,
     VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
@@ -684,6 +684,146 @@ pub(crate) fn send_key_chord(vks: &[VIRTUAL_KEY]) -> Result<(), &'static str> {
     }
 }
 
+/// Digita um texto na janela em uso, caractere por caractere. Cada quebra de linha vira a tecla Enter.
+///
+/// # Parâmetros
+/// - `text`: trecho guardado neste PC, já limitado em tamanho (entrada).
+#[cfg(windows)]
+pub(crate) fn type_text_in_window(text: &str) -> Result<(), &'static str> {
+    focus_external_window()?;
+    let unit = |code: u16, up: bool| {
+        let enter = code == u16::from(b'\n');
+        let mut flags = if enter { Default::default() } else { KEYEVENTF_UNICODE };
+        if up {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: if enter { VK_RETURN } else { VIRTUAL_KEY(0) },
+                    wScan: if enter { 0 } else { code },
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    // Blocos pequenos com uma pausa: alguns programas perdem teclas quando tudo chega de uma vez.
+    for block in units.chunks(32) {
+        let keys: Vec<INPUT> = block.iter().flat_map(|code| [unit(*code, false), unit(*code, true)]).collect();
+        // SAFETY: vetor contíguo e válido de `INPUT` durante a chamada síncrona.
+        let sent = unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
+        if sent != keys.len() as u32 {
+            return Err("win32_send_input_failed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    Ok(())
+}
+
+/// Abre o ditado do Windows (Win + H) na janela em uso.
+#[cfg(windows)]
+pub(crate) fn open_windows_dictation() -> Result<(), &'static str> {
+    focus_external_window()?;
+    send_key_chord(&[VK_LWIN, VIRTUAL_KEY(u16::from(b'H'))])
+}
+
+/// Envia um atalho à janela de reunião ou de voz aberta e devolve o foco à janela anterior.
+///
+/// # Parâmetros
+/// - `wanted`: aplicativo escolhido no cartão, ou `None` para o que estiver mais à frente (entrada).
+/// - `action`: ação de `call_shortcut` (entrada).
+///
+/// # Retorno
+/// Aplicativo que recebeu o atalho.
+#[cfg(windows)]
+pub(crate) fn send_call_shortcut(wanted: Option<&str>, action: &str) -> Result<&'static str, &'static str> {
+    use tokibi_core::call_cards::{call_app, call_shortcut};
+    let mut found = None;
+    let mut open_app = false;
+    for window in windows_in_order() {
+        // SAFETY: consultas de leitura à janela enumerada agora.
+        if !unsafe { IsWindowVisible(window) }.as_bool() {
+            continue;
+        }
+        let mut pid = 0_u32;
+        let mut title = [0_u16; 160];
+        // SAFETY: `pid` e `title` são locais e vivem durante as chamadas.
+        let size = unsafe {
+            let _ = GetWindowThreadProcessId(window, Some(&mut pid));
+            GetWindowTextW(window, &mut title)
+        };
+        // Janelas auxiliares desses programas não têm título.
+        if size <= 0 || pid == 0 {
+            continue;
+        }
+        let title = String::from_utf16_lossy(&title[..size as usize]);
+        let Some(app) = call_app(&query_process_short_name(pid), &title) else { continue };
+        if wanted.is_some_and(|wanted| wanted != app) || call_shortcut(app, "discord_mute").is_some() != action.starts_with("discord_") {
+            continue;
+        }
+        open_app = true;
+        if let Some(keys) = call_shortcut(app, action) {
+            found = Some((window, app, keys));
+            break;
+        }
+    }
+    let (window, app, keys) = found.ok_or(if open_app { "call_key_missing" } else { "call_window_missing" })?;
+    // SAFETY: consulta de leitura.
+    let previous = unsafe { GetForegroundWindow() };
+    bring_forward(window)?;
+    execute_macro_expression(keys)?;
+    // Compartilhar e sair abrem uma escolha nessa janela, então o foco fica nela.
+    if !matches!(action, "share" | "leave") && previous != window && !previous.is_invalid() {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let _ = bring_forward(previous);
+    }
+    Ok(app)
+}
+
+/// Janelas do Windows, da que está mais à frente para a mais ao fundo.
+#[cfg(windows)]
+fn windows_in_order() -> Vec<HWND> {
+    extern "system" fn collect(window: HWND, list: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `list` aponta para o vetor local de `windows_in_order`, vivo até o fim de `EnumWindows`.
+        unsafe { &mut *(list.0 as *mut Vec<HWND>) }.push(window);
+        windows::core::BOOL(1)
+    }
+    let mut list: Vec<HWND> = Vec::new();
+    // SAFETY: o ponteiro vale durante a chamada, que é síncrona.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM((&mut list as *mut Vec<HWND>) as isize)) };
+    list
+}
+
+/// Traz a janela para a frente e confirma a troca de foco.
+#[cfg(windows)]
+fn bring_forward(window: HWND) -> Result<(), &'static str> {
+    // SAFETY: consultas e pedidos de foco para uma janela obtida agora; `INPUT` zerado é um evento de mouse sem efeito.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindow(window, SW_RESTORE);
+        }
+        if !SetForegroundWindow(window).as_bool() {
+            // O Windows só deixa trocar o foco quem enviou a última entrada, e um evento vazio basta.
+            let nothing: INPUT = std::mem::zeroed();
+            SendInput(&[nothing], std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(window);
+        }
+        for _ in 0..12 {
+            if GetForegroundWindow() == window {
+                // O programa ainda escolhe qual parte da janela recebe as teclas.
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    Err("call_focus_refused")
+}
+
 /// Devolve o foco à última janela usada quando o próprio Tokibi está em primeiro plano.
 ///
 /// Um clique no Painel coloca o Tokibi em foco, e as teclas enviadas em seguida ficariam nele.
@@ -1118,6 +1258,54 @@ pub(crate) fn open_validated_external_url(raw_url: &str) -> Result<(), &'static 
     if clean.to_ascii_lowercase().starts_with("tokibi://") {
         return Err("internal_tokibi_route");
     }
+    open_in_browser(&clean)
+}
+
+/// Abre o endereço de uma reunião, que costuma passar do limite dos atalhos.
+///
+/// # Parâmetros
+/// - `url`: endereço escolhido por `meeting_link`, que só aceita `https` e serviços conhecidos (entrada).
+#[cfg(windows)]
+pub(crate) fn open_meeting_url(url: &str) -> Result<(), &'static str> {
+    match tokibi_core::calendar_feeds::meeting_link(url) {
+        Some(clean) if clean == url => open_in_browser(&clean),
+        _ => Err("event_link_missing"),
+    }
+}
+
+/// Abre a página em que a pessoa autoriza o Tokibi no Spotify, no Google, na Microsoft ou no GitHub, entra no Plex ou
+/// copia o endereço da agenda.
+///
+/// # Parâmetros
+/// - `url`: endereço montado pelo próprio Tokibi (entrada).
+#[cfg(windows)]
+pub(crate) fn open_account_page(url: &str) -> Result<(), &'static str> {
+    let known = [
+        "https://accounts.spotify.com/authorize?",
+        "https://app.plex.tv/auth#?",
+        "https://accounts.google.com/o/oauth2/v2/auth?",
+        "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?",
+        "https://github.com/login/device",
+        "https://calendar.google.com/calendar/u/0/r/settings",
+        "https://outlook.live.com/calendar/0/options/calendar/SharedCalendars",
+    ]
+    .iter()
+    .any(|start| url.starts_with(start));
+    if known && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"') { open_in_browser(url) } else { Err("account_page_invalid") }
+}
+
+/// Abre um aplicativo do menu Iniciar.
+///
+/// # Parâmetros
+/// - `target`: `shell:AppsFolder\\...` montado com um código que o próprio Windows listou (entrada).
+#[cfg(windows)]
+pub(crate) fn open_start_app(target: &str) -> Result<(), &'static str> {
+    if target.starts_with("shell:AppsFolder\\") { open_in_browser(target).map_err(|_| "app_open_failed") } else { Err("app_missing") }
+}
+
+/// Entrega ao Windows um endereço já conferido, sem invocar um interpretador de comandos.
+#[cfg(windows)]
+fn open_in_browser(clean: &str) -> Result<(), &'static str> {
     let op_w: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let url_w: Vec<u16> = clean.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: strings terminadas em NUL válidas durante `ShellExecuteW` síncrono.
@@ -1138,13 +1326,17 @@ pub(crate) fn open_validated_external_url(raw_url: &str) -> Result<(), &'static 
     }
 }
 
-/// Inicia programa desktop estritamente contido na permit-list de `GadgetsShortcutV1` sem invocar shell.
+/// Inicia um programa do menu Iniciar (`app:código`) ou da permit-list de `GadgetsShortcutV1`, sem invocar shell.
 #[cfg(windows)]
 pub(crate) fn launch_allowlisted_shortcut_program(
     sc: &GadgetsShortcutV1,
 ) -> Result<(), &'static str> {
     if sc.action != GadgetsShortcutActionV1::Program {
         return Err("invalid_program_shortcut_kind");
+    }
+    // Um programa escolhido na lista deste PC abre pelo menu Iniciar, sem argumentos nem pasta.
+    if let Some(code) = start_app_code(&sc.target) {
+        return open_start_app(&format!(r"shell:AppsFolder\{code}"));
     }
     let canonical = validate_allowlisted_program_target(&sc.target)?;
     let (clean_args, clean_cwd) = validate_safe_shortcut_args_and_cwd(&sc.args, &sc.cwd)?;

@@ -13,6 +13,17 @@ export interface GroupTitle {
   title: string;
 }
 
+/** Mudança de nome feita na área de trabalho e já conferida pelo Core. */
+interface DesktopTitleChange {
+  id: string;
+  x: number;
+  y: number;
+  /** Nome novo; vazio remove o atual. */
+  title: string;
+  /** Composição anterior, quando o nome só acompanhou o grupo que ganhou ou perdeu ícones. */
+  from: string | null;
+}
+
 const STORAGE_KEY = "tokibi-desktop.wallpaper-group-titles.v2";
 const LEGACY_KEY = "tokibi-desktop.wallpaper-group-titles.v1";
 const MAX_TITLES = 32;
@@ -194,6 +205,39 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     announce(title ? "Título do grupo salvo." : "Título do grupo removido.");
   }
 
+  /**
+   * Guarda o nome dado (ou levado) pela própria área de trabalho, sem abrir os diálogos de Ambientes.
+   * @param payload Conteúdo do evento `wallpaper-group-title`.
+   */
+  function applyDesktopTitle(payload: unknown): void {
+    const change = parseDesktopTitle(payload);
+    if (!change) return;
+    const { id, x, y, title, from } = change;
+    const previous = titles;
+    const existing = titles.find(entry => entry.id === id);
+    const carried = from ? titles.find(entry => entry.id === from) : undefined;
+    // O grupo mudou, mas o nome já tinha sido removido ou trocado aqui: não há o que levar.
+    if (from && (!carried || existing)) {
+      changed();
+      return;
+    }
+    if (carried) titles = titles.map(entry => entry === carried ? { ...entry, id, x, y } : entry);
+    else if (!title) titles = titles.filter(entry => entry !== existing);
+    else if (existing) titles = titles.map(entry => entry === existing ? { ...entry, x, y, title } : entry);
+    else if (titles.length < MAX_TITLES) titles = [...titles, { id, x, y, title }];
+    else {
+      announce("Você já tem 32 títulos de grupo salvos.");
+      return;
+    }
+    if (!persistTitles()) {
+      titles = previous;
+      return;
+    }
+    matchTitles();
+    render();
+    if (!from) announce(title ? "Título do grupo salvo." : "Título do grupo removido.");
+  }
+
   /** Grava as composições em armazenamento local e só propaga ao wallpaper após a gravação. */
   function persistTitles(): boolean {
     try {
@@ -234,8 +278,22 @@ export function setupWallpaperGroups(announce: (message: string) => void) {
     },
     getTitles: () => titles.map((title) => ({ ...title })),
     setGroups,
+    applyDesktopTitle,
     onTitlesChanged: (callback: () => void) => { changed = callback; },
   };
+}
+
+/**
+ * Valida a mudança recebida da área de trabalho.
+ * @param value Conteúdo bruto do evento.
+ */
+function parseDesktopTitle(value: unknown): DesktopTitleChange | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { id, x, y, title, from } = value as Record<string, unknown>;
+  const unit = (part: unknown): part is number => typeof part === "number" && part >= 0 && part <= 1;
+  if (!isGroupIdentity(id) || !unit(x) || !unit(y) || typeof title !== "string" || title.length > 32) return undefined;
+  if (from !== null && from !== undefined && !isGroupIdentity(from)) return undefined;
+  return { id, x, y, title: title.trim(), from: isGroupIdentity(from) ? from : null };
 }
 
 function isDesktopGroup(value: unknown): value is DesktopGroup {

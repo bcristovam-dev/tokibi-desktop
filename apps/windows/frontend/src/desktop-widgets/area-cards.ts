@@ -1,8 +1,9 @@
 import type { BarSize } from "./catalog";
 import { widgetById } from "./catalog";
 import type { FeedKind, Feeds } from "./bar-feeds";
-import { fillWidgetPanel, openWidgetSettings, paintLead, tickWidgetClocks, widgetActions, widgetInnerAction, widgetAreaBody, widgetClocksRunning, widgetFace, widgetFeedKinds, widgetNeedsSetup, type WidgetFace } from "./bar-widgets";
+import { fillWidgetPanel, paintLead, pickWidgetPaths, tickWidgetClocks, widgetActions, widgetInnerAction, widgetAreaBody, widgetClocksRunning, widgetFace, widgetFeedKinds, widgetIsBlocked, widgetNeedsSetup, type WidgetFace } from "./bar-widgets";
 import { areaFace } from "./area-faces";
+import { widgetGuide } from "./widget-guide";
 import { cardPixels, cellOrigin, fitsGrid, type AreaGrid, type AreaLayout, type AreaWidgetEntry } from "./area-model";
 
 /** Opções de `mountAreaCards`. */
@@ -11,6 +12,11 @@ export interface AreaCardsOptions {
   feeds: Feeds;
   /** `true` na janela da área de trabalho: o clique aciona o widget (Pomodoro, Timer…). `false` no editor. */
   interactive: boolean;
+  /**
+   * Abre as opções de um cartão: no clique em um que ainda não funciona e no botão direito dos que não o usam.
+   * @param uid Cartão.
+   */
+  onOptions?(uid: string): void;
 }
 
 /** Controle devolvido por `mountAreaCards`. */
@@ -24,6 +30,10 @@ export interface AreaCardsHandle {
   update(layout: AreaLayout, grid: AreaGrid): number;
   /** Elemento de um cartão, para o editor ligar arrastar e selecionar. @param uid Identificador do cartão. */
   card(uid: string): HTMLElement | undefined;
+  /** Diz se falta algo para o cartão funcionar. @param uid Cartão. */
+  needsSetup(uid: string): boolean;
+  /** Mostra um aviso curto por cima de um cartão, por alguns segundos. @param uid Cartão. @param text Aviso. */
+  notice(uid: string, text: string): void;
   /** Desliga assinaturas e timers. */
   dispose(): void;
 }
@@ -115,16 +125,49 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
     return node;
   }
 
+  /** Mostra um aviso curto por cima de um cartão. @param uid Cartão. @param text Aviso; vazio não mostra nada. */
+  function notice(uid: string, text: string): void {
+    const root = nodes.get(uid)?.root;
+    if (!root || !text) return;
+    root.querySelector(":scope > .dw-notice")?.remove();
+    const note = make("p", "dw-notice");
+    note.setAttribute("role", "status");
+    note.textContent = text;
+    root.append(note);
+    window.setTimeout(() => note.remove(), 4_000);
+  }
+  // Os botões de dentro do desenho avisam por evento, sem conhecer o cartão em que estão.
+  surface.addEventListener("dw-notice", (event) => {
+    const uid = event.target instanceof Element ? event.target.closest<HTMLElement>(".dw-card")?.dataset.uid : undefined;
+    if (uid && event instanceof CustomEvent && typeof event.detail === "string") notice(uid, event.detail);
+  });
+
+  /** Diz se falta algo para o cartão ter conteúdo, nele mesmo ou em outra tela do Tokibi. @param node Cartão. */
+  const needsSetup = (node: CardNode): boolean => widgetNeedsSetup(node.entry.id, node.entry.config) || widgetIsBlocked(node.entry.id, feeds)
+    // Com o painel de opções, o clique também explica o que se resolve fora do Tokibi.
+    || (options.onOptions !== undefined && widgetGuide(node.entry.id, node.entry.config, feeds).tone === "missing");
+
+  /** Marca o cartão como botão só enquanto o clique faz algo: um cartão sem cidade ou sem conta leva ao ajuste. @param node Cartão. */
+  function syncButton(node: CardNode): void {
+    const actions = widgetActions(node.entry.id);
+    const button = Boolean(actions.click || actions.secondary) || needsSetup(node);
+    if ((node.root.getAttribute("role") === "button") === button) return;
+    if (button) {
+      node.root.tabIndex = 0;
+      node.root.setAttribute("role", "button");
+    } else {
+      node.root.removeAttribute("tabindex");
+      node.root.removeAttribute("role");
+    }
+  }
+
   /**
    * Liga o clique, o botão direito e a roda do mouse de um cartão da janela da área.
    * @param node Cartão já criado.
    */
   function bindNode(node: CardNode): void {
     const actions = widgetActions(node.entry.id);
-    if (actions.click || actions.secondary || widgetNeedsSetup(node.entry.id, node.entry.config)) {
-      node.root.tabIndex = 0;
-      node.root.setAttribute("role", "button");
-    }
+    syncButton(node);
     node.root.addEventListener("click", (event) => {
       // Botão próprio do desenho (volta, pular fase, minutos): roda a ação dele e não o clique do cartão.
       const inner = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-act]") : null;
@@ -134,9 +177,15 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
         schedule();
         return;
       }
-      // Cartão ainda sem configuração: leva o usuário ao ajuste dele no Tokibi.
-      if (widgetNeedsSetup(node.entry.id, node.entry.config)) {
-        openWidgetSettings(node.entry.id, node.entry.uid);
+      // Cartão ainda sem conteúdo: a escolha abre ali mesmo.
+      if (needsSetup(node)) {
+        const { uid, id } = node.entry;
+        // Prateleira e Pastas favoritas abrem a janela do Windows; os outros explicam o que falta ao lado do cartão.
+        if (id !== "shelf" && id !== "favs") {
+          options.onOptions?.(uid);
+          return;
+        }
+        void pickWidgetPaths(id, uid).then((text) => notice(uid, text));
         return;
       }
       if (!actions.click) return;
@@ -145,7 +194,13 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
       schedule();
     });
     node.root.addEventListener("contextmenu", (event) => {
-      if (!actions.secondary) return;
+      if (!actions.secondary) {
+        if (options.onOptions) {
+          event.preventDefault();
+          options.onOptions(node.entry.uid);
+        }
+        return;
+      }
       event.preventDefault();
       actions.secondary();
       renderAll();
@@ -166,6 +221,7 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
    */
   function paint(node: CardNode, now: Date): void {
     const { entry } = node;
+    if (interactive) syncButton(node);
     // Widgets com conteúdo próprio desenham no `body` e só refazem o DOM quando a chave muda.
     const context = { w: entry.w, h: entry.h, now, feeds, config: entry.config, uid: entry.uid };
     const designed = areaFace(entry.id, context);
@@ -287,7 +343,11 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
         const node = nodes.get(entry.uid)!;
         const { left, top } = cellOrigin(entry.col, entry.row);
         const { width, height } = cardPixels(entry.w, entry.h);
-        node.root.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+        // Muda só a posição e o tamanho: trocar o `style` inteiro apagaria a cor e o respiro que `paint` pôs no cartão.
+        node.root.style.left = `${left}px`;
+        node.root.style.top = `${top}px`;
+        node.root.style.width = `${width}px`;
+        node.root.style.height = `${height}px`;
         if (node.root.parentElement !== surface) surface.append(node.root);
       }
       for (const [uid, node] of [...nodes]) {
@@ -303,6 +363,11 @@ export function mountAreaCards(surface: HTMLElement, options: AreaCardsOptions):
       return current.widgets.length - shown.length;
     },
     card: (uid) => nodes.get(uid)?.root,
+    needsSetup(uid) {
+      const node = nodes.get(uid);
+      return node !== undefined && needsSetup(node);
+    },
+    notice,
     dispose() {
       disposed = true;
       window.clearTimeout(tick);

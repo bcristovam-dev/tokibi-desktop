@@ -19,6 +19,7 @@ internal sealed class WallpaperWindow : Form
     private readonly System.Windows.Forms.Timer shellWatch = new() { Interval = 1200 };
     private readonly System.Windows.Forms.Timer dragWatch = new() { Interval = 42 };
     private readonly DesktopDragPreview dragTracker = new();
+    private readonly GroupTitleOverlay titleOverlay;
     private System.Threading.Timer? desktopLayoutTimer;
     private string? lastDesktopLayout;
     private int layoutReadActive;
@@ -34,6 +35,10 @@ internal sealed class WallpaperWindow : Form
     private bool manuallyPaused;
     private bool animationPaused;
     private bool waitingForLayer;
+    /// <summary>Tempo com o monitor coberto antes de devolver memória, para uma troca rápida de janela não contar.</summary>
+    private static readonly TimeSpan MemoryRestDelay = TimeSpan.FromSeconds(10);
+    private DateTime? coveredSince;
+    private bool memoryReduced;
     private int missingMonitorTicks;
     private DateTime gpuFailureWindowStart;
     private int gpuFailureCount;
@@ -52,6 +57,10 @@ internal sealed class WallpaperWindow : Form
     public WallpaperWindow(JsonLineProtocol protocol)
     {
         this.protocol = protocol;
+        titleOverlay = new GroupTitleOverlay(
+            () => isStarted && !animationPaused && attachedLayer is { } layer && latestIcons is { } layout
+                ? (layout.Monitor, layer.IconViewHandle) : null,
+            (area, title) => protocol.WriteGroupTitle(area.Id, area.X, area.Y, title));
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -71,6 +80,7 @@ internal sealed class WallpaperWindow : Form
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             shellWatch.Dispose();
             dragWatch.Dispose();
+            titleOverlay.Dispose();
             desktopLayoutTimer?.Dispose();
             monitorLock?.Dispose();
             if (browser.CoreWebView2 is { } core)
@@ -583,7 +593,8 @@ internal sealed class WallpaperWindow : Form
     /// <param name="manualPause">Indica se a pausa manual ou temporária do host deve manter a cena parada.</param>
     private void RefreshPlayback(bool manualPause)
     {
-        var shouldPause = manualPause || waitingForLayer || (TargetScreen is { } screen && DesktopCoverage.IsCovered(screen));
+        var covered = TargetScreen is { } screen && DesktopCoverage.IsCovered(screen);
+        var shouldPause = manualPause || waitingForLayer || covered;
         if (animationPaused != shouldPause)
         {
             var core = browser.CoreWebView2 ?? throw new InvalidOperationException("renderer_unavailable");
@@ -591,7 +602,26 @@ internal sealed class WallpaperWindow : Form
             animationPaused = shouldPause;
             desktopLayoutTimer?.Change(shouldPause ? Timeout.Infinite : 250, shouldPause ? Timeout.Infinite : 900);
         }
+        RefreshMemoryTarget(covered);
         RefreshDragWatch();
+    }
+
+    /// <summary>Pede ao WebView2 que devolva memória enquanto um jogo ou programa em tela cheia cobre o wallpaper.</summary>
+    /// <param name="covered">Indica se o monitor do wallpaper está coberto agora.</param>
+    private void RefreshMemoryTarget(bool covered)
+    {
+        coveredSince = covered ? coveredSince ?? DateTime.UtcNow : null;
+        var reduce = coveredSince is { } since && DateTime.UtcNow - since >= MemoryRestDelay;
+        if (reduce == memoryReduced || browser.CoreWebView2 is not { } core) return;
+        memoryReduced = reduce;
+        try
+        {
+            core.MemoryUsageTargetLevel = reduce ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch (Exception exception) when (exception is COMException or InvalidOperationException or NotImplementedException)
+        {
+            // Um WebView2 antigo pode não ter esse controle; a cena continua só pausada.
+        }
     }
 
     private void PublishArtworkQuality()
@@ -624,7 +654,20 @@ internal sealed class WallpaperWindow : Form
             using var document = JsonDocument.Parse(args.WebMessageAsJson, new JsonDocumentOptions { MaxDepth = 4 });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "desktopLayoutReport" ||
+                !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String)
+                return;
+            if (type.GetString() == "desktopGroupsArea")
+            {
+                if (GroupArea.TryParseReport(root, out var areas, out var scale, out var full))
+                    titleOverlay.Update(areas, scale, full);
+                return;
+            }
+            if (type.GetString() == "groupTitleMove")
+            {
+                ForwardTitleMove(root);
+                return;
+            }
+            if (type.GetString() != "desktopLayoutReport" ||
                 !root.TryGetProperty("groups", out var groupsValue) || groupsValue.ValueKind != JsonValueKind.Array || groupsValue.GetArrayLength() > 32)
                 return;
 
@@ -653,6 +696,17 @@ internal sealed class WallpaperWindow : Form
         {
             // WebView2 may reject a property read when its message is not an object.
         }
+    }
+
+    /// <summary>Valida e repassa ao Core o nome que acompanhou um grupo cujos ícones mudaram.</summary>
+    /// <param name="root">Mensagem do renderizador com a composição anterior e a atual.</param>
+    private void ForwardTitleMove(JsonElement root)
+    {
+        if (!GroupArea.TryReadIdentity(root, "from", out var previousId) || !GroupArea.TryReadIdentity(root, "id", out var id) ||
+            !GroupArea.TryReadUnit(root, "x", out var x) || !GroupArea.TryReadUnit(root, "y", out var y) ||
+            !GroupArea.TryReadTitle(root, "title", out var title) || title.Length == 0)
+            return;
+        protocol.WriteGroupTitle(id, x, y, title, previousId);
     }
 
     /// <summary>Inicia ou reinicia a leitura periódica da posição dos ícones na área de trabalho.</summary>
@@ -759,6 +813,7 @@ internal sealed class WallpaperWindow : Form
     {
         shellWatch.Stop();
         dragWatch.Stop();
+        titleOverlay.Clear();
         desktopLayoutTimer?.Dispose();
         desktopLayoutTimer = null;
         if (!isStarted) return;

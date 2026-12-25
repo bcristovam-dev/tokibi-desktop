@@ -17,12 +17,13 @@ import {
   type PetClip,
   type PetFormId,
 } from "./pets-catalog";
+import { imageReady, lazyImages, openImage, type LazyPicture } from "./lazy-images";
 import { EVOLUTIONS, type EvoSprite } from "./pets-evolutions";
 
 /** Imagens carregadas da Succubus: folhas por forma e camadas dos efeitos do ovo. */
 export interface PetAssets {
-  sheets: Record<PetFormId, HTMLImageElement>;
-  fx: Record<FxId, Record<FxLayer, HTMLImageElement>>;
+  sheets: Record<PetFormId, LazyPicture>;
+  fx: Record<FxId, Record<FxLayer, LazyPicture>>;
 }
 
 /** Fases do palco: ovo em espera, clarão, ruptura, caixão, forma já nascida e cena de evolução. */
@@ -56,37 +57,20 @@ export interface PetStageOptions {
   feetY?: number;
 }
 
-/** Carrega uma imagem e rejeita se o arquivo estiver ausente ou corrompido.
- * @param file Nome do arquivo dentro de `PETS_ASSET_BASE`.
- * @returns Imagem decodificada, pronta para `drawImage`.
+/**
+ * Prepara a arte do pet. Cada folha só é aberta quando o palco a desenha (veja `lazy-images.ts`); aqui abre apenas a
+ * primeira, para o pet já aparecer inteiro e para avisar quem chamou se a arte não estiver na máquina.
+ * @param first Forma que vai aparecer primeiro.
+ * @returns Conjunto de imagens usado pelo `PetStage`; falha se a folha pedida não abrir.
  */
-function loadImage(file: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Falha ao carregar " + file));
-    image.src = PETS_ASSET_BASE + file;
-  });
-}
-
-/** Carrega todas as folhas e camadas necessárias; falha inteira se qualquer arquivo faltar.
- * @returns Conjunto de imagens usado pelo `PetStage`.
- */
-export async function loadPetAssets(): Promise<PetAssets> {
+export async function loadPetAssets(first: PetFormId = "humana"): Promise<PetAssets> {
   const forms: PetFormId[] = ["humana", "palida", "padrao", "roxa", "vermelha"];
   const effects: FxId[] = ["heartbeat", "orb", "coffin", "sigil", "wings", "eclipse", "rift", "pillar", "circle"];
-  const sheetImages = await Promise.all(forms.map((form) => loadImage(`sheet-${form}.png`)));
-  const sheets = {} as Record<PetFormId, HTMLImageElement>;
-  // Associa cada folha carregada ao identificador da forma, na mesma ordem da lista.
-  forms.forEach((form, index) => { sheets[form] = sheetImages[index] as HTMLImageElement; });
-  const fx = {} as Record<FxId, Record<FxLayer, HTMLImageElement>>;
-  // Carrega as 4 camadas de cada efeito em paralelo e monta o mapa efeito -> camada -> imagem.
-  for (const effect of effects) {
-    const layerImages = await Promise.all(FX_LAYERS.map((layer) => loadImage(`fx-${effect}-${layer}.png`)));
-    const layers = {} as Record<FxLayer, HTMLImageElement>;
-    FX_LAYERS.forEach((layer, index) => { layers[layer] = layerImages[index] as HTMLImageElement; });
-    fx[effect] = layers;
-  }
+  const sheetUrl = (form: PetFormId): string => `${PETS_ASSET_BASE}sheet-${form}.png`;
+  const sheets = lazyImages(forms, sheetUrl);
+  const fx = {} as Record<FxId, Record<FxLayer, LazyPicture>>;
+  for (const effect of effects) fx[effect] = lazyImages(FX_LAYERS, (layer) => `${PETS_ASSET_BASE}fx-${effect}-${layer}.png`);
+  if (!(await openImage(sheetUrl(first)))) throw new Error(`Falha ao carregar sheet-${first}.png`);
   return { sheets, fx };
 }
 
@@ -561,7 +545,8 @@ export class PetStage {
       }
     }
     ctx.putImageData(image, 0, 0);
-    this.dissolved.set(key, canvas);
+    // Com a folha ainda abrindo o recorte sairia vazio; só guarda o que foi feito com a imagem pronta.
+    if (imageReady(this.assets.fx[fx][layer])) this.dissolved.set(key, canvas);
     return canvas;
   }
 

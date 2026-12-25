@@ -9,16 +9,22 @@ import {
   parseMediaWave,
   type TopNotchMediaSnapshot,
 } from "../notch-media";
-import { mountTopNotchFrame, parseTopNotchPresentation, type TopNotchPresentation } from "../top-notch-content";
+import { mountTopNotchFrame, parseTopNotchPresentation, type NotchCardChange, type TopNotchPresentation } from "../top-notch-content";
+import "../notch-card-form.js";
 import { setupTopNotchWeather } from "../top-notch-weather";
 import {
   isKnownNotchTab, isNotchModule, NOTCH_MODULES, notchPanelId, parseNotchTabProfile, visibleNotchTabs,
   type NotchTabId, type NotchTabProfile,
 } from "./notch-tabs";
 import {
-  isNotchWidget, NOTCH_WIDGET_IDS, notchWidgetCatalogEntry, notchWidgetLabel, parseNotchWidgets, type NotchWidgetId,
+  isNotchWidget, notchWidgetLabel, parseNotchWidgets, type NotchWidgetId,
 } from "./notch-widgets";
-import { MAX_NOTCH_PAGES, type NotchPage, type NotchPageId } from "./notch-pages";
+import { notchCardCity } from "./notch-card-city";
+import {
+  NOTCH_CARD_FIELDS, notchZoneChoices, parseNotchCardOptions, parseNotchCardOptionsMap, resolveNotchCardOptions,
+  type NotchCardOptionsMap,
+} from "./notch-card-options";
+import { isNotchPageId, MAX_NOTCH_PAGES, type NotchPage, type NotchPageId } from "./notch-pages";
 import { createNotchPageEditor } from "./notch-page-editor";
 import { createNotchPageIcon, DEFAULT_NOTCH_PAGE_ICON } from "./notch-page-icons";
 
@@ -39,6 +45,9 @@ export interface NotchPreferences {
   bottomTabs: NotchTabProfile;
   topWidgets: NotchWidgetId[];
   bottomWidgets: NotchWidgetId[];
+  /** Opções dos cartões da aba Widgets de cada Notch. Os das abas próprias levam as suas na página. */
+  topWidgetOptions: NotchCardOptionsMap;
+  bottomWidgetOptions: NotchCardOptionsMap;
   showSteamGame: boolean;
 }
 
@@ -63,6 +72,8 @@ export const DEFAULT_NOTCH_PREFERENCES: NotchPreferences = {
   bottomTabs: parseNotchTabProfile(),
   topWidgets: [],
   bottomWidgets: [],
+  topWidgetOptions: {},
+  bottomWidgetOptions: {},
   showSteamGame: true,
 };
 
@@ -71,6 +82,7 @@ export type TaskbarNotchPreferences = Pick<NotchPreferences, "bottomEnabled" | "
   initialModule: NotchTabId;
   visibleTabs?: NotchTabId[];
   widgets?: NotchWidgetId[];
+  widgetOptions?: NotchCardOptionsMap;
   pages?: NotchPage[];
 };
 
@@ -85,6 +97,7 @@ export function taskbarNotchPreferences(preferences: NotchPreferences): TaskbarN
     initialModule: preferences.bottomTabs.initialModule,
     visibleTabs: visibleNotchTabs(preferences.bottomTabs),
     widgets: preferences.bottomWidgets,
+    widgetOptions: preferences.bottomWidgetOptions,
     pages: preferences.bottomTabs.pages,
   };
 }
@@ -113,19 +126,32 @@ export function parseNotchPreferences(raw: unknown): NotchPreferences {
     bottomTabs: parseNotchTabProfile(value.bottomTabs, value.initialModule, bottomWidgets.length > 0),
     topWidgets,
     bottomWidgets,
+    topWidgetOptions: parseNotchCardOptionsMap(value.topWidgetOptions),
+    bottomWidgetOptions: parseNotchCardOptionsMap(value.bottomWidgetOptions),
     showSteamGame: typeof value.showSteamGame === "boolean" ? value.showSteamGame : DEFAULT_NOTCH_PREFERENCES.showSteamGame,
   };
+}
+
+/** Cartões dos Notches, para a aba Widgets marcar e trocar sem abrir esta tela. */
+export interface NotchSettingsController {
+  /** Diz se o cartão está no Notch. @param id Cartão. @param surface Notch de cima ou da barra. */
+  hasWidget(id: NotchWidgetId, surface: "top" | "bottom"): boolean;
+  /** Coloca o cartão no fim da lista do Notch ou o tira. @param id Cartão. @param surface Notch. @param on `true` para colocar. */
+  setWidget(id: NotchWidgetId, surface: "top" | "bottom", on: boolean): void;
 }
 
 /**
  * Abre a prévia aprovada em um documento isolado e vincula os ajustes da aba Notch.
  * @param preferences Preferências do app atualizadas pelo formulário.
  * @param onSave Callback que persiste as preferências e anuncia a alteração.
+ * @param openWidgets Abre a aba Widgets filtrada pelo Notch.
+ * @returns Leitura e troca dos cartões de cada Notch, usadas pela aba Widgets.
  */
 export function setupNotchSettings(
   preferences: NotchPreferences,
   onSave: (message: string) => void,
-): void {
+  openWidgets: () => void,
+): NotchSettingsController {
   const form = document.querySelector<HTMLFormElement>("#notch-preferences")!;
   const viewNotch = document.querySelector<HTMLElement>("#view-notch")!;
   const previewStatus = document.querySelector<HTMLElement>("#notch-preview-status")!;
@@ -152,14 +178,7 @@ export function setupNotchSettings(
   const newPage = form.querySelector<HTMLButtonElement>("#notch-page-new")!;
   const pageDialog = document.querySelector<HTMLDialogElement>("#notch-page-editor")!;
   const editPage = createNotchPageEditor(pageDialog);
-  const widgetCatalog = document.querySelector<HTMLDialogElement>("#notch-widget-catalog")!;
   const widgetCatalogOpen = form.querySelector<HTMLButtonElement>("#notch-widget-open-catalog")!;
-  const widgetCatalogClose = widgetCatalog.querySelector<HTMLButtonElement>("#notch-widget-close-catalog")!;
-  const widgetSearch = widgetCatalog.querySelector<HTMLInputElement>("#notch-widget-search")!;
-  const widgetFilters = widgetCatalog.querySelector<HTMLElement>("#notch-widget-filters")!;
-  const widgetCatalogList = widgetCatalog.querySelector<HTMLElement>("#notch-widget-catalog-list")!;
-  const widgetEntries = NOTCH_WIDGET_IDS.map(notchWidgetCatalogEntry);
-  const widgetGroups = [...new Set(widgetEntries.map((item) => item.group))];
   const widgetList = form.querySelector<HTMLOListElement>("#notch-widget-list")!;
   const widgetPreview = form.querySelector<HTMLButtonElement>("#notch-preview-widgets")!;
   const widgetEmpty = form.querySelector<HTMLElement>("#notch-widget-empty")!;
@@ -168,7 +187,8 @@ export function setupNotchSettings(
   const sectionButtons = [...form.querySelectorAll<HTMLButtonElement>(".notch-section-selector button")];
   const sections = [...form.querySelectorAll<HTMLElement>(":scope > section")];
   let selectedSurface: "top" | "bottom" = "top";
-  let widgetGroup = "";
+  /** Cartão com as opções abertas na lista da aba Widgets. */
+  let openedCard: NotchWidgetId | undefined;
   const showSteamToggle = viewNotch.querySelector<HTMLInputElement>("#notch-show-steam")!;
   const status = form.querySelector<HTMLOutputElement>("#notch-status")!;
 
@@ -223,7 +243,7 @@ export function setupNotchSettings(
     topOpen = state === "open";
     fitFrames();
     renderControls();
-  }, liveHooks);
+  }, liveHooks, { change: (change) => receiveCardOptions("top", change) });
 
   // Redimensiona o popover da barra com as medidas reais do módulo selecionado.
   const updateBottomPreview = mountTopNotchFrame(bottomFrame, (layout) => {
@@ -240,7 +260,13 @@ export function setupNotchSettings(
     bottomFrame.style.width = `${layout.width}px`;
     bottomFrame.style.height = `${layout.height}px`;
     fitFrames();
-  }, bottomHooks);
+  }, bottomHooks, {
+    change: (change) => receiveCardOptions("bottom", change),
+    editing: () => {
+      keepBottomOpen();
+      bottomPinned = bottomOpen;
+    },
+  });
 
   if (isTauri()) {
     setupTopNotchWeather(topFrame, () => previewVisible && preferences.topEnabled);
@@ -401,7 +427,8 @@ export function setupNotchSettings(
       {
         enabled: preferences.topEnabled,
         presentation: previewPresentation,
-        module: topModule, tabs: topTabs, widgets: preferences.topWidgets, pages: preferences.topTabs.pages, widgetUpdates: previewVisible,
+        module: topModule, tabs: topTabs, widgets: preferences.topWidgets,
+        widgetOptions: preferences.topWidgetOptions, pages: preferences.topTabs.pages, widgetUpdates: previewVisible,
       },
       { enabled: preferences.topEnabled, presentation, module: updateTop ? topModule : undefined, tabs: updateTop ? topTabs : undefined,
         widgets: updateTop ? preferences.topWidgets : undefined, pages: updateTop ? preferences.topTabs.pages : undefined,
@@ -411,7 +438,8 @@ export function setupNotchSettings(
       {
         enabled: bottomOpen,
         presentation: "open",
-        module: bottomModule, tabs: bottomTabs, widgets: preferences.bottomWidgets, pages: preferences.bottomTabs.pages, widgetUpdates: previewVisible,
+        module: bottomModule, tabs: bottomTabs, widgets: preferences.bottomWidgets,
+        widgetOptions: preferences.bottomWidgetOptions, pages: preferences.bottomTabs.pages, widgetUpdates: previewVisible,
       },
       { enabled: bottomOpen, presentation: "open", module: updateBottom || !wasBottomOpen && bottomOpen ? bottomModule : undefined,
         tabs: updateBottom || !wasBottomOpen && bottomOpen ? bottomTabs : undefined,
@@ -446,6 +474,7 @@ export function setupNotchSettings(
       initialModule: preferences.topTabs.initialModule,
       visibleTabs: visibleNotchTabs(preferences.topTabs),
       widgets: preferences.topWidgets,
+      widgetOptions: preferences.topWidgetOptions,
       pages: preferences.topTabs.pages,
       showSteamInMedia: preferences.showSteamGame,
     };
@@ -632,6 +661,7 @@ export function setupNotchSettings(
     const tabs = isTop ? preferences.topTabs : preferences.bottomTabs;
     widgetPreview.disabled = !widgets.length || tabs.hidden.includes("widgets") || !(isTop ? preferences.topEnabled : preferences.bottomEnabled);
     widgetEmpty.hidden = widgets.length > 0;
+    if (!openedCard || !widgets.includes(openedCard)) openedCard = undefined;
     widgetList.replaceChildren(...widgets.map((id, index) => {
       const row = document.createElement("li");
       row.dataset.widgetRow = id;
@@ -640,6 +670,14 @@ export function setupNotchSettings(
       const name = notchWidgetLabel(id);
       label.textContent = name;
       actions.className = "notch-tab-moves";
+      const adjust = document.createElement("button");
+      adjust.type = "button";
+      adjust.className = "settings-action";
+      adjust.dataset.widgetAction = "options";
+      adjust.textContent = "Ajustar";
+      adjust.setAttribute("aria-label", `Ajustar ${name}`);
+      adjust.setAttribute("aria-expanded", String(id === openedCard));
+      actions.append(adjust);
       // Cria as três ações locais com o nome do cartão para navegação por teclado.
       for (const [action, text, verb, disabled] of [
         ["up", "↑", "Subir", index === 0],
@@ -656,73 +694,64 @@ export function setupNotchSettings(
         actions.append(button);
       }
       row.append(label, actions);
+      if (id === openedCard) row.append(cardFormOf(id));
       return row;
     }));
   }
 
-  /** Ignora acentos e caixa na pesquisa de nomes e grupos do catálogo.
-   * @param text Nome, descrição ou termo digitado pela pessoa usuária.
+  /** Monta as opções de um cartão da aba Widgets, com os mesmos controles que aparecem no Notch.
+   * @param id Cartão aberto na lista.
    */
-  function searchableWidgetText(text: string): string {
-    return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR").trim();
+  function cardFormOf(id: NotchWidgetId): HTMLElement {
+    const surface = selectedSurface;
+    const saved = surface === "top" ? preferences.topWidgetOptions : preferences.bottomWidgetOptions;
+    return globalThis.tokibiNotchCards.form({
+      fields: NOTCH_CARD_FIELDS[id], zones: notchZoneChoices(), options: resolveNotchCardOptions(id, saved[id]),
+      onChange: (options) => saveCardOptions(surface, { card: id, options }),
+      weather: notchCardCity(),
+    });
   }
 
-  /** Monta os grupos encontrados com dois destinos independentes em cada linha. */
-  function renderWidgetCatalog(): void {
-    const term = searchableWidgetText(widgetSearch.value);
-    const groups = new Map<string, HTMLElement>();
-    // Marca o filtro ativo sem criar controles novos durante a busca.
-    for (const button of widgetFilters.querySelectorAll("button")) {
-      button.setAttribute("aria-pressed", String(button.dataset.notchWidgetGroup === widgetGroup));
+  /**
+   * Guarda uma mudança feita no próprio Notch ou na prévia e atualiza a lista, se ela mostra o mesmo cartão.
+   * @param surface Notch do cartão.
+   * @param change Cartão e conjunto completo de opções.
+   */
+  function receiveCardOptions(surface: "top" | "bottom", change: NotchCardChange): void {
+    saveCardOptions(surface, change);
+    if (surface === selectedSurface && change.card === openedCard && !change.page) renderWidgetEditor();
+  }
+
+  /**
+   * Guarda as opções de um cartão e atualiza a superfície.
+   * @param surface Notch do cartão.
+   * @param change Cartão e conjunto completo de opções. A aba e o cartão precisam existir na composição atual.
+   */
+  function saveCardOptions(surface: "top" | "bottom", { page, card, options: raw }: NotchCardChange): void {
+    const top = surface === "top";
+    const tabs = top ? preferences.topTabs : preferences.bottomTabs;
+    const message = `Opções do widget salvas no ${top ? "Top Notch" : "Taskbar Notch"}.`;
+    if (page) {
+      const widget = tabs.pages.find(({ id }) => id === page)?.widgets.find(({ id }) => id === card)?.widget;
+      if (!widget) return;
+      const options = parseNotchCardOptions(widget, raw);
+      const pages = tabs.pages.map((item) => item.id !== page ? item : {
+        ...item, widgets: item.widgets.map((placed) => placed.id === card ? { ...placed, options } : placed),
+      });
+      const next = parseNotchTabProfile({ ...tabs, pages }, undefined, (top ? preferences.topWidgets : preferences.bottomWidgets).length > 0);
+      if (top) preferences.topTabs = next;
+      else preferences.bottomTabs = next;
+    } else {
+      if (!isNotchWidget(card) || !(top ? preferences.topWidgets : preferences.bottomWidgets).includes(card)) return;
+      const current = top ? preferences.topWidgetOptions : preferences.bottomWidgetOptions;
+      const next = parseNotchCardOptionsMap({ ...current, [card]: parseNotchCardOptions(card, raw) });
+      if (top) preferences.topWidgetOptions = next;
+      else preferences.bottomWidgetOptions = next;
     }
-    // Percorre apenas os cartões compatíveis e preserva a ordem de categorias do catálogo.
-    for (const item of widgetEntries) {
-      const { id } = item;
-      if (widgetGroup && item.group !== widgetGroup) continue;
-      if (!searchableWidgetText(`${item.name} ${item.group} ${item.description}`).includes(term)) continue;
-      let group = groups.get(item.group);
-      if (!group) {
-        group = document.createElement("section");
-        const heading = document.createElement("h4");
-        heading.textContent = item.group;
-        group.append(heading);
-        groups.set(item.group, group);
-      }
-      const row = document.createElement("div");
-      row.className = "notch-catalog-row";
-      row.dataset.notchCatalogWidget = id;
-      const info = document.createElement("div");
-      const title = document.createElement("strong");
-      const description = document.createElement("small");
-      title.textContent = item.name;
-      description.textContent = item.description;
-      info.append(title, description);
-      const destinations = document.createElement("div");
-      destinations.className = "notch-catalog-destinations";
-      // Mostra cada destino com seu estado real para permitir selecionar um ou ambos.
-      for (const [surface, name, widgets] of [
-        ["top", "Top Notch", preferences.topWidgets],
-        ["bottom", "Taskbar Notch", preferences.bottomWidgets],
-      ] as const) {
-        const label = document.createElement("label");
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.checked = widgets.includes(id);
-        input.dataset.notchCatalogSurface = surface;
-        input.setAttribute("aria-label", `${item.name} no ${name}`);
-        label.append(input, document.createTextNode(name));
-        destinations.append(label);
-      }
-      row.append(info, destinations);
-      group.append(row);
-    }
-    widgetCatalogList.replaceChildren(...groups.values());
-    if (!groups.size) {
-      const empty = document.createElement("p");
-      empty.textContent = "Nenhum widget encontrado.";
-      empty.setAttribute("role", "status");
-      widgetCatalogList.append(empty);
-    }
+    configurePreview(undefined, undefined, surface);
+    status.value = message;
+    onSave(message);
+    if (top) syncTopNotchRuntime();
   }
 
   /** Persiste o perfil editado e encaminha somente a alteração à superfície correspondente.
@@ -758,42 +787,8 @@ export function setupNotchSettings(
       surface, `Widgets do ${top ? "Top Notch" : "Taskbar Notch"} atualizados.`);
   }
 
-  // Abre o catálogo na busca, com a seleção mais recente de cada superfície.
-  widgetCatalogOpen.addEventListener("click", () => {
-    widgetSearch.value = "";
-    widgetGroup = "";
-    renderWidgetCatalog();
-    widgetCatalog.showModal();
-    widgetSearch.focus();
-  });
-  widgetCatalogClose.addEventListener("click", () => widgetCatalog.close());
-  widgetCatalog.addEventListener("close", () => widgetCatalogOpen.focus());
-  widgetSearch.addEventListener("input", renderWidgetCatalog);
-  // Cria filtros estáveis para que trocar de grupo não remova o botão focado.
-  widgetFilters.replaceChildren(...["", ...widgetGroups].map((group) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "settings-action";
-    button.textContent = group || "Todos";
-    button.dataset.notchWidgetGroup = group;
-    button.addEventListener("click", () => {
-      widgetGroup = group;
-      renderWidgetCatalog();
-      widgetCatalogList.scrollTop = 0;
-    });
-    return button;
-  }));
-  // Grava somente o perfil do destino marcado. As caixas permanecem no DOM para preservar o foco.
-  widgetCatalogList.addEventListener("change", (event) => {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) return;
-    const surface = input.dataset.notchCatalogSurface;
-    const id = input.closest<HTMLElement>("[data-notch-catalog-widget]")?.dataset.notchCatalogWidget;
-    if ((surface !== "top" && surface !== "bottom") || !isNotchWidget(id)) return;
-    const widgets = surface === "top" ? preferences.topWidgets : preferences.bottomWidgets;
-    if (input.checked === widgets.includes(id)) return;
-    saveWidgets(input.checked ? [...widgets, id] : widgets.filter((widget) => widget !== id), surface);
-  });
+  // Os cartões são escolhidos na aba Widgets; aqui ficam a ordem e a remoção.
+  widgetCatalogOpen.addEventListener("click", openWidgets);
 
   // Reordena ou remove um cartão e mantém o foco na linha editada quando ainda existe.
   widgetList.addEventListener("click", (event) => {
@@ -805,6 +800,12 @@ export function setupNotchSettings(
     const index = widgets.indexOf(id);
     if (index < 0) return;
     const action = button.dataset.widgetAction;
+    if (action === "options") {
+      openedCard = openedCard === id ? undefined : id;
+      renderWidgetEditor();
+      widgetList.querySelector<HTMLButtonElement>(`[data-widget-row="${id}"] [data-widget-action="options"]`)?.focus();
+      return;
+    }
     widgets.splice(index, 1);
     if (action !== "remove") widgets.splice(index + (action === "up" ? -1 : 1), 0, id);
     saveWidgets(widgets);
@@ -972,7 +973,6 @@ export function setupNotchSettings(
     });
   }
   const syncVisiblePreviewState = (): void => {
-    if (viewNotch.hidden && widgetCatalog.open) widgetCatalog.close();
     if (viewNotch.hidden && pageDialog.open) pageDialog.close();
     void syncPreviewSubscription();
     if (!viewNotch.hidden && document.visibilityState === "visible") syncClock();
@@ -986,6 +986,12 @@ export function setupNotchSettings(
   if (isTauri()) {
     void listen<unknown>("top-notch-media", ({ payload }) => receiveMedia(payload),
       { target: { kind: "WebviewWindow", label: "main" } });
+    // Uma mudança feita no próprio Notch chega pelo Core. Aqui o cartão é conferido e gravado.
+    void listen<unknown>("notch-card-options", ({ payload }) => {
+      const { surface, page, card, options } = (payload ?? {}) as Record<string, unknown>;
+      if (surface !== "top" && surface !== "bottom" || typeof card !== "string" || page && !isNotchPageId(page)) return;
+      receiveCardOptions(surface, { page: isNotchPageId(page) ? page : undefined, card, options: options as NotchCardChange["options"] });
+    }, { target: { kind: "WebviewWindow", label: "main" } });
     void listen<unknown>("top-notch-audio-wave", ({ payload }) => {
       const bars = parseMediaWave(payload);
       if (!bars) return;
@@ -1006,6 +1012,14 @@ export function setupNotchSettings(
   configurePreview(preferences.topState, false, "both");
   syncTopNotchRuntime();
   void syncPreviewSubscription();
+  return {
+    hasWidget: (id, surface) => (surface === "top" ? preferences.topWidgets : preferences.bottomWidgets).includes(id),
+    setWidget(id, surface, on) {
+      const widgets = surface === "top" ? preferences.topWidgets : preferences.bottomWidgets;
+      if (on === widgets.includes(id)) return;
+      saveWidgets(on ? [...widgets, id] : widgets.filter((widget) => widget !== id), surface);
+    },
+  };
 }
 
 /** Instruções retornadas pelo Core. O caminho aponta para a extensão local ou seu manifesto. */

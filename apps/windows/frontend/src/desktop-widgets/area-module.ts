@@ -1,34 +1,47 @@
-import { AREA_MARGIN, areaSizesOf, cardPixels, parseCellSize, type AreaWidgetEntry } from "./area-model";
+import type { WallpaperMonitor } from "../wallpaper-controls";
+import { AREA_MARGIN, areaSizesOf, cardPixels, parseCellSize, type AreaCardStyle, type AreaWidgetEntry } from "./area-model";
 import { mountAreaCards } from "./area-cards";
 import { mountBarWidgets } from "./bar-widgets";
 import { createSampleFeeds, type Feeds } from "./bar-feeds";
-import { WIDGET_CATALOG, WIDGET_CATEGORIES, WIDGET_NEED_LABELS, widgetById, type BarSize, type WidgetCategoryId, widgetClickLines } from "./catalog";
+import { WIDGET_NEED_LABELS, widgetById, type BarSize, widgetClickLines } from "./catalog";
 import { defaultConfig, fillConfigEditor, isConfigurable } from "./widget-config";
 import { BAR_PREVIEW_ROOM, BAR_READY_IDS, BAR_SIZE_WIDTH, MAX_TASKBAR_WIDGETS, defaultTaskbarWidgets, enabledBarWidth, type TaskbarWidgetEntry } from "./model";
 
-/** Prévia desenhada na Galeria; `dispose` desliga relógios e assinaturas. */
+/** Prévia desenhada nas opções; `dispose` desliga relógios e assinaturas. */
 interface PreviewHandle {
   dispose(): void;
 }
 
-/** O que a Galeria desenha em cada prévia. */
+/** Lugar do computador que a prévia e o botão Adicionar usam. */
 type PreviewView = "area" | "bar";
 
 /** Seções da aba Área de Trabalho. */
-export type AreaRoute = "bar" | "area" | "gallery";
+export type AreaRoute = "bar" | "area";
 
 /** O que a aba precisa do aplicativo: ler e gravar a lista e avisar o usuário. */
 export interface AreaModuleOptions {
-  /** Lista atual de widgets da barra (a que está salva nas preferências). */
-  getEntries(): readonly TaskbarWidgetEntry[];
-  /** Grava a lista nova, atualiza as prévias e envia a barra real. */
-  setEntries(next: TaskbarWidgetEntry[]): void;
+  /**
+   * Lista salva de widgets da barra de um monitor.
+   * @param monitor Nome do monitor no Windows; vazio é a barra principal.
+   */
+  getEntries(monitor: string): readonly TaskbarWidgetEntry[];
+  /**
+   * Grava a lista nova de um monitor, atualiza as prévias e envia a barra real.
+   * @param monitor Nome do monitor no Windows; vazio é a barra principal.
+   * @param next Lista completa.
+   * @returns `false` se o limite de monitores com lista própria foi atingido e nada foi gravado.
+   */
+  setEntries(monitor: string, next: TaskbarWidgetEntry[]): boolean;
+  /** Monitores ligados ao computador, o principal primeiro; vazio se o Core não informou. */
+  monitors(): Promise<readonly WallpaperMonitor[]>;
+  /** Avisa que a lista mostrada é de outro monitor, para a faixa de prévia acompanhar. */
+  onBarMonitor(): void;
   /** Anuncia uma mensagem curta a leitores de tela. */
   announce(message: string): void;
   /**
    * Coloca um widget na área de trabalho do monitor escolhido no editor.
    * @param id Id do catálogo.
-   * @param choice Tamanho ("LxA") e configuração escolhidos nas Opções da Galeria.
+   * @param choice Tamanho ("LxA") e configuração escolhidos na aba Widgets.
    * @returns Vazio se adicionou; caso contrário, o motivo curto ("Sem espaço", "Lista cheia").
    */
   addToArea(id: string, choice?: { size?: string; config?: string }): Promise<string>;
@@ -43,21 +56,48 @@ export interface AreaModuleOptions {
   removeFromArea(id: string): number;
   /** Nome do monitor escolhido no editor ("Monitor 1"). */
   areaMonitor(): string;
+  /** Identificador do monitor escolhido no editor. */
+  areaMonitorId(): string;
+  /** Escolhe o monitor do editor da área. @param id Identificador do monitor. */
+  selectAreaMonitor(id: string): void;
+  /** Estilo dos cartões do monitor escolhido no editor. */
+  areaStyle(): AreaCardStyle;
   /** Avisa que a seção visível mudou (o editor liga ou desliga o desenho). @param route Seção agora visível. */
   onRoute?(route: AreaRoute): void;
+  /** Abre a aba Widgets filtrada pelo destino. @param destination Barra ou área de trabalho. */
+  openWidgets(destination: PreviewView): void;
+  /** Avisa que um widget entrou ou saiu da barra ou da área, para a aba Widgets atualizar as marcas de uso. */
+  onPlaced?(): void;
 }
 
 /** Controle devolvido por `setupAreaModule`. */
 export interface AreaModule {
-  /** Redesenha a lista e a Galeria com a lista atual. */
+  /** Redesenha a lista da barra e as opções abertas com a lista atual. */
   sync(): void;
   /** Mostra uma das seções da aba. @param route Seção desejada. */
   openRoute(route: AreaRoute): void;
+  /** Troca o monitor da lista da barra. @param monitor Nome do monitor no Windows; vazio é a barra principal. */
+  selectBarMonitor(monitor: string): void;
+  /** Monitor da lista da barra em exibição; vazio é a barra principal. */
+  barMonitor(): string;
   /**
-   * Mostra a lista da barra com o formulário de configuração do widget aberto e o destaca.
-   * @param id Id do widget no catálogo.
+   * Mostra as opções de um widget dentro da aba Widgets; repetir a mesma escolha só recoloca o painel, sem apagar os ajustes.
+   * @param host Elemento que recebe as opções.
+   * @param id Id do catálogo.
+   * @param view Barra ou área de trabalho.
    */
-  openBarConfig(id: string): void;
+  mountOptions(host: HTMLElement, id: string, view: PreviewView): void;
+  /** Desliga a prévia das opções ao sair da aba Widgets. */
+  releaseOptions(): void;
+  /** Quantas vezes o widget está no destino. @param id Id do catálogo. @param view Barra ou área de trabalho. */
+  countIn(id: string, view: PreviewView): number;
+  /**
+   * Adiciona o widget com tamanho e ajustes padrão.
+   * @param id Id do catálogo.
+   * @param view Barra ou área de trabalho.
+   * @returns Vazio se adicionou; caso contrário, o motivo curto.
+   */
+  quickAdd(id: string, view: PreviewView): Promise<string>;
 }
 
 /**
@@ -112,7 +152,7 @@ const PREVIEW_CONFIG: Readonly<Record<string, string>> = {
 /**
  * Configuração usada para desenhar a prévia: o exemplo, enquanto o widget ainda está no padrão; depois, a que o usuário montou.
  * @param id Id do catálogo.
- * @param config Configuração atual do widget na Galeria.
+ * @param config Configuração atual do widget nas opções.
  */
 export function previewConfig(id: string, config: string | undefined): string | undefined {
   if (config !== defaultConfig(id)) return config;
@@ -124,6 +164,11 @@ export function previewConfig(id: string, config: string | undefined): string | 
   }
   return PREVIEW_CONFIG[id] ?? config;
 }
+
+/** Área útil da prévia nas opções, em pixels. */
+const PREVIEW_BOX = { width: 420, height: 170 } as const;
+/** Área útil da prévia de um cartão: cabe o 2×2 no tamanho real. */
+const CARD_PREVIEW_BOX = { width: 480, height: 246 } as const;
 
 /** As quatro larguras possíveis de um widget na barra, na ordem do controle. */
 const ALL_BAR_SIZES = [1, 2, 3, 4] as const;
@@ -171,7 +216,7 @@ function trashIcon(): SVGSVGElement {
 }
 
 /**
- * Liga as sub-abas da Área de Trabalho, a lista de widgets da barra e a Galeria.
+ * Liga as sub-abas da Área de Trabalho, a lista de widgets da barra e as opções usadas pela aba Widgets.
  * @param options Acesso à lista salva e ao anúncio de mensagens.
  * @returns Controle para redesenhar e trocar de seção.
  */
@@ -182,22 +227,21 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
   const meter = document.querySelector<HTMLElement>("#area-bar-meter")!;
   const track = document.querySelector<HTMLElement>("#area-bar-track")!;
   const note = document.querySelector<HTMLElement>("#area-bar-note")!;
-  const grid = document.querySelector<HTMLUListElement>("#area-gallery-grid")!;
-  const chips = document.querySelector<HTMLElement>("#area-gallery-chips")!;
-  const search = document.querySelector<HTMLInputElement>("#area-gallery-search")!;
-  const count = document.querySelector<HTMLElement>("#area-gallery-count")!;
-  const empty = document.querySelector<HTMLElement>("#area-gallery-empty")!;
-  const optionsName = document.querySelector<HTMLElement>("#area-options-name")!;
-  const optionsBody = document.querySelector<HTMLElement>("#area-options-body")!;
-  const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("#area-gallery-view [data-view]"));
-  let query = "";
-  let category: WidgetCategoryId | "all" = "all";
+  const monitorHost = document.querySelector<HTMLElement>("#area-bar-monitors")!;
+  const resetButton = document.querySelector<HTMLButtonElement>("#area-bar-reset")!;
   /** Controle que tinha o foco antes de a lista ser redesenhada, para devolvê-lo depois. */
   let refocus = "";
   /** Id do widget cuja configuração está aberta na lista (um por vez). */
   let openConfig = "";
+  /** Monitor da lista mostrada: vazio é a barra principal; os outros têm a própria lista. */
+  let barMonitor = "";
+  /** Monitores ligados ao computador, na ordem em que aparecem nos botões. */
+  let monitors: readonly WallpaperMonitor[] = [];
   /** `true` durante a gravação de uma configuração: o formulário aberto já mostra o que o usuário escolheu, então a lista não é redesenhada. */
   let keepForm = false;
+
+  /** Lista da barra do monitor escolhido. */
+  const barEntries = (): readonly TaskbarWidgetEntry[] => options.getEntries(barMonitor);
 
   note.textContent = "Música agora é \"Tocando agora\" e Foco virou \"Pomodoro\"; o que estava ligado antes continua ligado.";
 
@@ -207,13 +251,12 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
    */
   function openRoute(route: AreaRoute): void {
     for (const pane of panes) pane.hidden = pane.dataset.areaPane !== route;
+    // Um monitor pode ter sido ligado ou desligado desde a última visita.
+    if (route === "bar") void refreshMonitors();
     for (const tab of subnav.querySelectorAll<HTMLButtonElement>("[data-area-route]")) {
       if (tab.dataset.areaRoute === route) tab.setAttribute("aria-current", "page");
       else tab.removeAttribute("aria-current");
     }
-    currentRoute = route;
-    // As prévias da Galeria só existem enquanto ela está à vista (relógios e assinaturas não ficam rodando escondidos).
-    if (route === "gallery") renderGallery(); else disposeGallery();
     options.onRoute?.(route);
   }
 
@@ -224,11 +267,10 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
    * @param focusKey Chave `id:ação` do controle que deve recuperar o foco.
    */
   function edit(change: (draft: TaskbarWidgetEntry[]) => void, announcement?: string, focusKey = ""): void {
-    const draft = options.getEntries().map((entry) => ({ ...entry }));
+    const draft = barEntries().map((entry) => ({ ...entry }));
     change(draft);
     refocus = focusKey;
-    options.setEntries(draft);
-    if (announcement) options.announce(announcement);
+    if (options.setEntries(barMonitor, draft) && announcement) options.announce(announcement);
   }
 
   /**
@@ -329,7 +371,7 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
    */
   function moveEntry(from: number, to: number, name: string, focusKey = ""): void {
     if (from === to) return;
-    edit((draft) => { const [moved] = draft.splice(from, 1); if (moved) draft.splice(to, 0, moved); }, `${name} movido para a posição ${to + 1} de ${options.getEntries().length}.`, focusKey);
+    edit((draft) => { const [moved] = draft.splice(from, 1); if (moved) draft.splice(to, 0, moved); }, `${name} movido para a posição ${to + 1} de ${barEntries().length}.`, focusKey);
   }
 
   /**
@@ -371,8 +413,8 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
       marker.remove();
       item.classList.remove("is-dragging");
       if (endEvent.type === "pointerup" && target !== from) {
-        const name = widgetById(options.getEntries()[from]?.id ?? "")?.name ?? "Widget";
-        moveEntry(from, target, name, `${options.getEntries()[from]?.id ?? ""}:grip`);
+        const name = widgetById(barEntries()[from]?.id ?? "")?.name ?? "Widget";
+        moveEntry(from, target, name, `${barEntries()[from]?.id ?? ""}:grip`);
       }
     };
     handle.addEventListener("pointermove", move);
@@ -381,28 +423,75 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
     place(event.clientY);
   }
 
+  /** Rótulo curto de um monitor nos botões e avisos. @param index Posição na lista. */
+  const monitorName = (index: number): string => `Monitor ${index + 1}`;
+
+  /** Nome da barra em exibição, para os textos ("Monitor 2"); vazio quando só há uma barra. */
+  function barMonitorName(): string {
+    if (monitors.length < 2) return "";
+    const index = monitors.findIndex((monitor) => (barMonitor === "" ? monitor.primary : monitor.id === barMonitor));
+    return index >= 0 ? monitorName(index) : "";
+  }
+
+  /** Lê os monitores ligados; se o escolhido foi desconectado, volta para a barra principal. */
+  async function refreshMonitors(): Promise<void> {
+    monitors = await options.monitors();
+    if (barMonitor !== "" && monitors.length > 0 && !monitors.some((monitor) => monitor.id === barMonitor && !monitor.primary)) {
+      selectBarMonitor("");
+      return;
+    }
+    // Só os botões: redesenhar a lista fecharia um formulário aberto.
+    renderBarMonitors();
+  }
+
   /**
-   * Abre a seção da barra com a configuração do widget `id` aberta e a linha destacada por um instante.
-   * @param id Id do widget (só letras minúsculas e números).
+   * Troca o monitor cuja lista de widgets aparece.
+   * @param monitor Nome do monitor no Windows; vazio (ou o do monitor principal) é a barra principal.
    */
-  function openBarConfig(id: string): void {
-    if (!/^[a-z0-9]{1,16}$/.test(id)) return;
-    openRoute("bar");
-    openConfig = isConfigurable(id) && options.getEntries().some((entry) => entry.id === id) ? id : "";
+  function selectBarMonitor(monitor: string): void {
+    const next = monitors.some((item) => item.id === monitor && item.primary) ? "" : monitor;
+    if (next !== barMonitor) {
+      barMonitor = next;
+      openConfig = "";
+      statusText = "";
+      options.onBarMonitor();
+      if (optionsPreview && previewView === "bar") renderOptions();
+      options.onPlaced?.();
+    }
     renderList();
-    const target = list.querySelector<HTMLElement>(`[data-row-id="${id}"]`);
-    if (!target) return;
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
-    target.classList.add("is-highlight");
-    window.setTimeout(() => target.classList.remove("is-highlight"), 2_400);
+  }
+
+  /** Um botão por monitor, com a quantidade de widgets da barra dele; some quando só há um monitor. */
+  function renderBarMonitors(): void {
+    monitorHost.hidden = monitors.length < 2;
+    const focused = document.activeElement instanceof HTMLElement && monitorHost.contains(document.activeElement) ? document.activeElement.dataset.monitor : undefined;
+    monitorHost.replaceChildren(...(monitorHost.hidden ? [] : monitors.map((monitor, index) => {
+      const key = monitor.primary ? "" : monitor.id;
+      const quantity = options.getEntries(key).filter((entry) => entry.enabled).length;
+      const chip = make("button", "area-monitor-chip");
+      chip.type = "button";
+      chip.dataset.monitor = key;
+      chip.setAttribute("aria-pressed", String(key === barMonitor));
+      chip.append(
+        make("strong", undefined, `${monitorName(index)}${monitor.primary ? " · principal" : ""}`),
+        make("small", undefined, `${monitor.width} × ${monitor.height} · ${quantity} ${quantity === 1 ? "widget" : "widgets"}`),
+      );
+      chip.addEventListener("click", () => selectBarMonitor(key));
+      return chip;
+    })));
+    if (focused !== undefined) for (const chip of monitorHost.querySelectorAll<HTMLElement>("[data-monitor]")) if (chip.dataset.monitor === focused) chip.focus();
+    resetButton.textContent = barMonitor === "" ? "Restaurar padrão" : "Copiar do principal";
   }
 
   /** Redesenha a lista da barra e o medidor de largura. */
   function renderList(): void {
-    const entries = options.getEntries();
+    renderBarMonitors();
+    const entries = barEntries();
     const rows = entries.map((entry, index) => row(entry, index, entries.length));
     if (rows.length === 0) {
-      const empty = make("li", "area-bar-empty", "Nenhum widget na barra. Abra a Galeria para adicionar.");
+      const empty = make("li", "area-bar-empty", barMonitor === ""
+        ? "Nenhum widget na barra. Use Adicionar para escolher na aba Widgets."
+        : "Nenhum widget na barra deste monitor. Use Adicionar para escolher ou Copiar do principal.");
       list.replaceChildren(empty);
     } else {
       list.replaceChildren(...rows);
@@ -427,28 +516,27 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
     const definition = widgetById(id);
     if (!definition || definition.barSizes.length === 0) return "Só na área";
     if (!BAR_READY_IDS.has(id)) return "Em breve";
-    if (options.getEntries().some((entry) => entry.id === id)) return "Na barra";
-    if (options.getEntries().length >= MAX_TASKBAR_WIDGETS) return "Lista cheia";
+    if (barEntries().some((entry) => entry.id === id)) return "Na barra";
+    if (barEntries().length >= MAX_TASKBAR_WIDGETS) return "Lista cheia";
     return "";
   }
 
-  /** Estado do painel Opções: o widget escolhido na Galeria e o que ainda vai ser adicionado. */
+  /** Painel de opções emprestado à aba Widgets: o mesmo elemento muda de lugar sem perder o que foi digitado. */
+  const optionsBody = make("div", "area-options-body");
+  /** Widget aberto nas opções e o que ainda vai ser adicionado. */
   let selectedId = "";
   let stagedSize = "";
-  let stagedConfig: string | undefined;
-  let stageArea = true;
-  let stageBar = true;
-  /** Seção visível agora; a Galeria só desenha as prévias enquanto está à vista. */
-  let currentRoute: AreaRoute = "bar";
-  /** Fontes de exemplo das prévias (criadas na primeira vez que a Galeria abre). */
-  let sampleFeeds: Feeds | undefined;
-  /** Cartões da Galeria já montados (um por widget) e o controle de cada prévia, para desligar ao sair. */
-  const galleryCards = new Map<string, { card: HTMLLIElement; handle: PreviewHandle | undefined; area: HTMLButtonElement; bar: HTMLButtonElement; pick: HTMLButtonElement }>();
-  let optionsPreview: PreviewHandle | undefined;
-  /** O que as prévias da Galeria mostram: o cartão da área de trabalho ou o widget dentro da barra de tarefas. */
-  let previewView: PreviewView = "area";
-  /** Largura escolhida nas Opções quando a prévia é a da barra. */
   let stagedBarSize: BarSize | undefined;
+  let stagedConfig: string | undefined;
+  /** Resultado da última ação, mostrado até a pessoa trocar de widget ou de destino. */
+  let statusText = "";
+  /** Fontes de exemplo das prévias (criadas na primeira vez que as opções abrem). */
+  let sampleFeeds: Feeds | undefined;
+  let optionsPreview: PreviewHandle | undefined;
+  /** O que a prévia mostra: o cartão da área de trabalho ou o widget dentro da barra de tarefas. */
+  let previewView: PreviewView = "area";
+  /** Estilo com que a prévia do cartão foi desenhada; se mudar no editor, ela é refeita. */
+  let previewStyle: AreaCardStyle = "vidro";
 
   /**
    * Desenha o widget `id` como cartão da área, reduzido para caber numa caixa, sobre o fundo de `host`.
@@ -478,7 +566,8 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
     stage.style.transform = `scale(${scale})`;
     const handle = mountAreaCards(surface, { feeds: sampleFeeds, interactive: false });
     const entry: AreaWidgetEntry = { uid: `prev-${id}`, id, col: 0, row: 0, w: cell.w, h: cell.h, ...(config ? { config } : {}) };
-    handle.update({ style: "vidro", widgets: [entry] }, { cols: cell.w, rows: cell.h });
+    previewStyle = options.areaStyle();
+    handle.update({ style: previewStyle, widgets: [entry] }, { cols: cell.w, rows: cell.h });
     return handle;
   }
 
@@ -500,7 +589,7 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
     }
   }
 
-  /** Acompanha a faixa da aba Barra: mudou o estilo ou o formato lá, as prévias da Galeria mudam junto. */
+  /** Acompanha a faixa da aba Barra: mudou o estilo ou o formato lá, a prévia das opções muda junto. */
   function watchBarFrames(): void {
     const strip = document.querySelector<HTMLElement>("#area-bar-strip");
     if (barFrameWatch || !strip) return;
@@ -564,7 +653,7 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
   }
 
   /**
-   * Desenha a prévia que a Galeria está mostrando agora (área de trabalho ou barra).
+   * Desenha a prévia do destino aberto (área de trabalho ou barra).
    * @param host Elemento que recebe a prévia.
    * @param id Id do catálogo.
    * @param areaSize Tamanho em células, para a prévia da área.
@@ -578,227 +667,83 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
     return mountPreview(host, id, areaSize, config, box);
   }
 
-  /**
-   * Adiciona um widget à área de trabalho e mostra o resultado por um instante no próprio botão.
-   * @param id Id do widget no catálogo.
-   * @param name Nome do widget, usado na mensagem.
-   * @param control Botão "Área" que recebe o resultado.
-   */
-  async function addToArea(id: string, name: string, control: HTMLButtonElement): Promise<void> {
-    const label = control.querySelector<HTMLElement>(".area-btn-label");
-    const original = label?.textContent ?? "";
-    control.disabled = true;
-    const reason = await options.addToArea(id);
-    if (reason !== "") options.announce(`${name} não foi adicionado à área: ${reason}.`);
-    if (label) label.textContent = reason === "" ? "Adicionado" : reason;
-    // Devolve o botão ao normal depois de um instante, se ele ainda estiver na tela.
-    window.setTimeout(() => {
-      if (!control.isConnected) return;
-      if (label) label.textContent = original;
-      control.disabled = false;
-      refreshGallery();
-      if (selectedId === id) renderOptions();
-    }, 1_800);
+  /** Quantas vezes o widget está no destino. @param id Id do catálogo. @param view Barra ou área de trabalho. */
+  function countIn(id: string, view: PreviewView): number {
+    return view === "bar" ? barEntries().filter((entry) => entry.id === id).length : options.areaCount(id);
   }
 
-  /** Ícone de um botão da Galeria: "grid" para a área, "folder"-like (barra) para a barra. */
-  function iconSvg(kind: "area" | "bar"): SVGSVGElement {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", "area-icon");
-    svg.setAttribute("aria-hidden", "true");
-    const draw = (tag: string, attrs: Record<string, string>): void => {
-      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-      for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
-      svg.append(node);
-    };
-    if (kind === "area") {
-      for (const [x, y] of [[4, 4], [13.5, 4], [4, 13.5], [13.5, 13.5]] as const) draw("rect", { x: String(x), y: String(y), width: "6.5", height: "6.5", rx: "1.6" });
-    } else {
-      draw("rect", { x: "3.5", y: "14", width: "17", height: "6", rx: "2" });
-      draw("path", { d: "M7 17h.01M10.5 17h.01M14 17h.01" });
-    }
-    return svg;
+  /** Motivo pelo qual o widget não pode entrar no destino agora, ou vazio se pode. @param id Id do catálogo. @param view Destino. */
+  function reasonFor(id: string, view: PreviewView): string {
+    return view === "bar" ? blockedReason(id) : options.areaReason(id);
   }
 
   /**
-   * Cria um botão "Área" ou "Barra" do cartão da Galeria.
-   * @param kind Para onde o botão leva o widget.
-   */
-  function placeButton(kind: "area" | "bar"): HTMLButtonElement {
-    const control = make("button", kind === "area" ? "area-btn area-btn-primary area-btn-sm" : "area-btn area-btn-sm");
-    control.type = "button";
-    control.append(iconSvg(kind), make("span", "area-btn-label", kind === "area" ? "Área" : "Barra"));
-    return control;
-  }
-
-  /**
-   * Monta o cartão de um widget na Galeria: prévia, nome, descrição, o que acontece ao clicar e os botões Área e Barra.
-   * @param widget Widget do catálogo.
-   */
-  function buildCard(widget: (typeof WIDGET_CATALOG)[number]): void {
-    const card = make("li", "cat-card");
-    card.dataset.widgetId = widget.id;
-    const preview = make("div", "cat-prev");
-    preview.setAttribute("aria-hidden", "true");
-    const firstSize = widget.areaSizes[0] ?? "2x2";
-    const handle = mountWidgetPreview(preview, widget.id, firstSize, widget.barSizes[0], previewConfig(widget.id, defaultConfig(widget.id)), { width: 214, height: 118 }, 1.25);
-    const body = make("div", "cat-body");
-    const head = make("div", "cat-head");
-    const title = make("h4");
-    const pick = make("button", "cat-pick", widget.name);
-    pick.type = "button";
-    pick.addEventListener("click", () => selectWidget(widget.id));
-    title.append(pick);
-    head.append(title);
-    if (widget.origin === "novo") head.append(make("span", "st-new", "Novo"));
-    const clickLines = widgetClickLines(widget.id);
-    const click = make("div", "cat-click");
-    for (const line of clickLines) click.append(make("span", undefined, line));
-    const buttons = make("div", "gbtns");
-    const area = placeButton("area");
-    area.addEventListener("click", () => { void addToArea(widget.id, widget.name, area); });
-    const bar = placeButton("bar");
-    bar.addEventListener("click", () => {
-      const size = widget.barSizes[0];
-      if (!size) return;
-      edit((draft) => { draft.push({ id: widget.id, size, enabled: true, config: defaultConfig(widget.id) }); }, `${widget.name} adicionado à barra.`);
-    });
-    buttons.append(area, bar);
-    body.append(head, make("p", undefined, widget.description), ...(clickLines.length > 0 ? [click] : []), buttons);
-    card.append(preview, body);
-    galleryCards.set(widget.id, { card, handle, area, bar, pick });
-    grid.append(card);
-  }
-
-  /** Atualiza, em cada cartão, o estado dos botões, o destaque do escolhido e quais cartões o filtro deixa à vista. */
-  function refreshGallery(): void {
-    const needle = query.trim().toLocaleLowerCase("pt-BR");
-    let shown = 0;
-    for (const widget of WIDGET_CATALOG) {
-      const node = galleryCards.get(widget.id);
-      if (!node) continue;
-      const visible = (category === "all" || widget.category === category)
-        && (needle === "" || `${widget.name} ${widget.description}`.toLocaleLowerCase("pt-BR").includes(needle));
-      node.card.hidden = !visible;
-      if (visible) shown += 1;
-      node.card.classList.toggle("picked", selectedId === widget.id);
-      node.pick.setAttribute("aria-pressed", String(selectedId === widget.id));
-      const barReason = blockedReason(widget.id);
-      const areaReason = options.areaReason(widget.id);
-      node.bar.disabled = barReason !== "";
-      node.bar.title = barReason === "" ? `Adicionar ${widget.name} à barra` : `${widget.name} na barra: ${barReason}`;
-      node.bar.setAttribute("aria-label", node.bar.title);
-      node.area.disabled = areaReason !== "";
-      node.area.title = areaReason === "" ? `Adicionar ${widget.name} à área de trabalho` : `${widget.name} na área: ${areaReason}`;
-      node.area.setAttribute("aria-label", node.area.title);
-    }
-    count.textContent = `${shown} de ${WIDGET_CATALOG.length} widgets`;
-    empty.hidden = shown > 0;
-  }
-
-  /**
-   * Troca o que todas as prévias da Galeria mostram: o cartão da área de trabalho ou o widget na barra de tarefas.
-   * @param view Prévia desejada.
-   */
-  function setPreviewView(view: PreviewView): void {
-    if (view === previewView) return;
-    previewView = view;
-    for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
-    for (const widget of WIDGET_CATALOG) {
-      const node = galleryCards.get(widget.id);
-      const host = node?.card.querySelector<HTMLElement>(".cat-prev");
-      if (!node || !host) continue;
-      node.handle?.dispose();
-      node.handle = mountWidgetPreview(host, widget.id, widget.areaSizes[0] ?? "2x2", widget.barSizes[0], previewConfig(widget.id, defaultConfig(widget.id)), { width: 214, height: 118 }, 1.25);
-    }
-    renderOptions();
-    options.announce(view === "bar" ? "Prévias na barra de tarefas." : "Prévias na área de trabalho.");
-  }
-
-  /** Desliga as prévias da Galeria (relógios e assinaturas) e esvazia a lista de cartões. */
-  function disposeGallery(): void {
-    for (const node of galleryCards.values()) node.handle?.dispose();
-    galleryCards.clear();
-    grid.replaceChildren();
-    optionsPreview?.dispose();
-    optionsPreview = undefined;
-  }
-
-  /** Monta a Galeria (se ainda não está montada) e atualiza o que depende da lista atual. */
-  function renderGallery(): void {
-    if (galleryCards.size === 0) for (const widget of WIDGET_CATALOG) buildCard(widget);
-    if (selectedId === "" || !widgetById(selectedId)) selectWidget(WIDGET_CATALOG[0]?.id ?? "", false);
-    refreshGallery();
-    renderOptions();
-  }
-
-  /**
-   * Escolhe um widget da Galeria e abre as opções dele.
+   * Coloca o widget no destino.
    * @param id Id do catálogo.
-   * @param announceIt `false` ao escolher o primeiro widget sozinho.
+   * @param view Barra ou área de trabalho.
+   * @param size Tamanho em células ("LxA") para a área.
+   * @param barSize Largura para a barra.
+   * @param config Ajustes escolhidos, quando houver.
+   * @returns Vazio se adicionou; caso contrário, o motivo curto.
    */
-  function selectWidget(id: string, announceIt = true): void {
-    const definition = widgetById(id);
-    if (!definition) return;
-    selectedId = id;
-    stagedSize = definition.areaSizes[0] ?? "";
-    stagedBarSize = definition.barSizes[0];
-    stagedConfig = defaultConfig(id);
-    stageArea = options.areaReason(id) === "";
-    stageBar = blockedReasonStaged(id) === "";
-    refreshGallery();
-    renderOptions();
-    if (announceIt) options.announce(`Opções de ${definition.name}.`);
-  }
-
-  /** Motivo pelo qual o widget não pode ser adicionado à barra, sem contar se já está nela (a escolha na Galeria também remove). */
-  function blockedReasonStaged(id: string): string {
-    const reason = blockedReason(id);
-    return reason === "Na barra" ? "" : reason;
-  }
-
-  /** Quantas vezes o widget aparece na lista da barra. */
-  function barCount(id: string): number {
-    return options.getEntries().filter((entry) => entry.id === id).length;
+  async function place(id: string, view: PreviewView, size: string, barSize: BarSize | undefined, config: string | undefined): Promise<string> {
+    const reason = reasonFor(id, view);
+    if (reason !== "") return reason;
+    if (view === "area") return options.addToArea(id, { size, ...(config ? { config } : {}) });
+    if (!barSize) return "Só na área";
+    const before = barEntries().length;
+    edit((draft) => { draft.push({ id, size: barSize, enabled: true, ...(config ? { config } : {}) }); });
+    return barEntries().length > before ? "" : "Limite de monitores atingido";
   }
 
   /**
-   * Cria uma linha "Onde mostrar" com chave.
-   * @param label Texto da linha.
-   * @param note Motivo pelo qual a chave está bloqueada, quando houver.
-   * @param on Estado da chave.
-   * @param change Chamado ao virar a chave.
+   * Escolha do monitor que recebe o widget, com um botão por monitor.
+   * @param view Barra ou área de trabalho.
    */
-  function whereRow(label: string, note: string, on: boolean, change: (next: boolean) => void): HTMLElement {
-    const row = make("div", "opt-where");
-    const text = make("span", undefined, label);
-    if (note) text.append(make("small", undefined, note));
-    const toggle = make("button", "area-bar-switch");
-    toggle.type = "button";
-    toggle.setAttribute("role", "switch");
-    toggle.setAttribute("aria-checked", String(on && note === ""));
-    toggle.setAttribute("aria-label", label);
-    toggle.disabled = note !== "";
-    toggle.addEventListener("click", () => change(toggle.getAttribute("aria-checked") !== "true"));
-    row.append(text, toggle);
-    return row;
+  function monitorChoice(view: PreviewView): HTMLElement {
+    const block = make("div", "opt-block");
+    block.append(make("span", "opt-label", "Monitor"));
+    const row = make("div", "area-bar-sizes opt-seg");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", view === "bar" ? "Monitor da barra de tarefas" : "Monitor da área de trabalho");
+    monitors.forEach((monitor, index) => {
+      const key = view === "bar" && monitor.primary ? "" : monitor.id;
+      const chosen = view === "bar" ? barMonitor : options.areaMonitorId();
+      const choice = make("button", "area-bar-size", monitorName(index));
+      choice.type = "button";
+      choice.dataset.monitor = monitor.id;
+      choice.title = `${monitor.width} × ${monitor.height}${monitor.primary ? " · principal" : ""}`;
+      choice.setAttribute("aria-pressed", String(key === chosen));
+      choice.addEventListener("click", () => {
+        if (view === "bar") {
+          selectBarMonitor(key);
+        } else {
+          options.selectAreaMonitor(monitor.id);
+          statusText = "";
+          renderOptions();
+          options.onPlaced?.();
+        }
+        optionsBody.querySelector<HTMLElement>(`[data-monitor="${CSS.escape(monitor.id)}"]`)?.focus();
+      });
+      row.append(choice);
+    });
+    block.append(row);
+    return block;
   }
 
-  /** Redesenha o painel Opções para o widget escolhido. */
+  /** Redesenha as opções do widget escolhido para o destino aberto. */
   function renderOptions(): void {
     const definition = widgetById(selectedId);
     optionsPreview?.dispose();
     optionsPreview = undefined;
     if (!definition) {
-      optionsName.textContent = "Escolha um widget";
-      optionsBody.replaceChildren(make("p", "opt-hint", "Clique num widget da Galeria para ver as opções dele."));
+      optionsBody.replaceChildren();
       return;
     }
-    optionsName.textContent = definition.name;
     const preview = make("div", "cat-prev opt-prev");
     preview.setAttribute("aria-hidden", "true");
-    optionsPreview = mountWidgetPreview(preview, definition.id, stagedSize, stagedBarSize, previewConfig(definition.id, stagedConfig), { width: 290, height: 170 }, 1.6);
+    preview.dataset.view = previewView;
+    optionsPreview = mountWidgetPreview(preview, definition.id, stagedSize, stagedBarSize, previewConfig(definition.id, stagedConfig), previewView === "bar" ? PREVIEW_BOX : CARD_PREVIEW_BOX, 1.6);
     const parts: HTMLElement[] = [preview];
 
     const sizesBlock = make("div", "opt-block");
@@ -842,149 +787,146 @@ export function setupAreaModule(options: AreaModuleOptions): AreaModule {
         const host = optionsBody.querySelector<HTMLElement>(".opt-prev");
         if (!host) return;
         optionsPreview?.dispose();
-        optionsPreview = mountWidgetPreview(host, definition.id, stagedSize, stagedBarSize, previewConfig(definition.id, stagedConfig), { width: 290, height: 170 }, 1.6);
+        optionsPreview = mountWidgetPreview(host, definition.id, stagedSize, stagedBarSize, previewConfig(definition.id, stagedConfig), previewView === "bar" ? PREVIEW_BOX : CARD_PREVIEW_BOX, 1.6);
       });
       configBlock.append(form);
       parts.push(configBlock);
     }
 
-    const whereBlock = make("div", "opt-block");
-    whereBlock.append(make("span", "opt-label", "Onde mostrar"));
-    const areaNote = options.areaReason(definition.id);
-    const barNote = blockedReasonStaged(definition.id);
-    const areaState = areaNote === "" ? `${options.areaCount(definition.id) > 0 ? "Já está na área. " : ""}` : areaNote;
-    whereBlock.append(
-      whereRow(`Área de trabalho · ${options.areaMonitor()}`, areaNote === "" ? "" : areaState, stageArea, (next) => { stageArea = next; renderOptions(); }),
-      whereRow("Barra de tarefas", barNote, stageBar, (next) => { stageBar = next; renderOptions(); }),
-    );
-    parts.push(whereBlock);
+    const clickLines = widgetClickLines(definition.id).filter((line) => line.startsWith(previewView === "bar" ? "Na barra" : "Na área"));
+    if (clickLines.length > 0) parts.push(make("p", "opt-hint", clickLines.join(" ")));
+    if (definition.needs) parts.push(make("span", "need", `Precisa de: ${WIDGET_NEED_LABELS[definition.needs]}`));
 
-    if (definition.needs) {
-      const need = make("span", "need", `Precisa de: ${WIDGET_NEED_LABELS[definition.needs]}`);
-      parts.push(need);
-    }
-
-    const status = make("p", "opt-status");
+    const view = previewView;
+    const amount = countIn(definition.id, view);
+    const reason = reasonFor(definition.id, view);
+    const barName = barMonitorName();
+    const destination = view === "bar" ? `Barra de tarefas${barName ? ` · ${barName}` : ""}` : `Área de trabalho · ${options.areaMonitor()}`;
+    if (monitors.length > 1) parts.push(monitorChoice(view));
+    const status = make("p", "opt-status", statusText || (amount > 0 ? `${destination}: já ${amount === 1 ? "está lá" : `tem ${amount}`}.` : reason ? `${destination}: ${reason.toLocaleLowerCase("pt-BR")}.` : destination));
     status.setAttribute("role", "status");
     const actions = make("div", "opt-actions");
-    const add = make("button", "area-btn area-btn-primary opt-add", "Adicionar");
+    const add = make("button", "area-btn area-btn-primary opt-add", view === "bar" ? "Adicionar à barra" : "Adicionar à área de trabalho");
     add.type = "button";
+    add.disabled = reason !== "";
+    add.addEventListener("click", () => { void commitAdd(definition.id, definition.name); });
     const remove = make("button", "area-btn opt-remove", "Remover");
     remove.type = "button";
-    const inArea = options.areaCount(definition.id) > 0;
-    const inBar = barCount(definition.id) > 0;
-    add.disabled = !((stageArea && areaNote === "") || (stageBar && barNote === "" && !inBar));
-    remove.disabled = !((stageArea && inArea) || (stageBar && inBar));
-    add.addEventListener("click", () => { void commitAdd(definition.id, definition.name, status); });
-    remove.addEventListener("click", () => commitRemove(definition.id, definition.name, status));
+    remove.disabled = amount === 0;
+    remove.addEventListener("click", () => commitRemove(definition.id, definition.name));
     actions.append(add, remove);
     parts.push(actions, status);
     optionsBody.replaceChildren(...parts);
   }
 
   /**
-   * Coloca o widget nos lugares marcados em "Onde mostrar", com o tamanho e os ajustes escolhidos.
+   * Coloca o widget no destino aberto, com o tamanho e os ajustes escolhidos, e mostra o resultado.
    * @param id Id do catálogo.
    * @param name Nome do widget.
-   * @param status Linha que recebe o resultado.
    */
-  async function commitAdd(id: string, name: string, status: HTMLElement): Promise<void> {
-    const definition = widgetById(id);
-    if (!definition) return;
-    const done: string[] = [];
-    const failed: string[] = [];
-    if (stageArea && options.areaReason(id) === "") {
-      const reason = await options.addToArea(id, { size: stagedSize, ...(stagedConfig ? { config: stagedConfig } : {}) });
-      if (reason === "") done.push("área"); else failed.push(`área (${reason.toLocaleLowerCase("pt-BR")})`);
-    }
-    if (stageBar && blockedReason(id) === "") {
-      const size = stagedBarSize ?? definition.barSizes[0];
-      if (size) {
-        edit((draft) => { draft.push({ id, size, enabled: true, ...(stagedConfig ? { config: stagedConfig } : {}) }); });
-        done.push("barra");
-      }
-    }
-    const message = [done.length > 0 ? `${name} adicionado à ${done.join(" e à ")}.` : "", failed.length > 0 ? `Não coube na ${failed.join(" nem na ")}.` : ""].filter(Boolean).join(" ");
-    options.announce(message || `${name}: nada a adicionar.`);
-    refreshGallery();
-    renderOptions();
-    const line = optionsBody.querySelector<HTMLElement>(".opt-status");
-    if (line) line.textContent = message || "Nada a adicionar nos lugares marcados.";
-    void status;
+  async function commitAdd(id: string, name: string): Promise<void> {
+    const view = previewView;
+    const reason = await place(id, view, stagedSize, stagedBarSize, stagedConfig);
+    const barName = barMonitorName();
+    const where = view === "bar" ? `à barra${barName ? ` do ${barName}` : ""}` : "à área de trabalho";
+    finishAction(id, reason === "" ? `${name} adicionado ${where}.` : `${name} não foi adicionado ${where}: ${reason.toLocaleLowerCase("pt-BR")}.`);
   }
 
   /**
-   * Tira o widget dos lugares marcados em "Onde mostrar".
+   * Tira o widget do destino aberto.
    * @param id Id do catálogo.
    * @param name Nome do widget.
-   * @param status Linha que recebe o resultado.
    */
-  function commitRemove(id: string, name: string, status: HTMLElement): void {
-    const done: string[] = [];
-    if (stageArea && options.areaCount(id) > 0 && options.removeFromArea(id) > 0) done.push("área");
-    if (stageBar && barCount(id) > 0) {
-      edit((draft) => { for (let i = draft.length - 1; i >= 0; i -= 1) if (draft[i]?.id === id) draft.splice(i, 1); });
-      done.push("barra");
-    }
-    const message = done.length > 0 ? `${name} removido da ${done.join(" e da ")}.` : `${name}: nada a remover.`;
-    options.announce(message);
-    refreshGallery();
-    renderOptions();
-    const line = optionsBody.querySelector<HTMLElement>(".opt-status");
-    if (line) line.textContent = message;
-    void status;
+  function commitRemove(id: string, name: string): void {
+    if (previewView === "bar") edit((draft) => { for (let i = draft.length - 1; i >= 0; i -= 1) if (draft[i]?.id === id) draft.splice(i, 1); });
+    else options.removeFromArea(id);
+    const barName = barMonitorName();
+    finishAction(id, `${name} removido da ${previewView === "bar" ? `barra${barName ? ` do ${barName}` : ""}` : "área de trabalho"}.`);
   }
 
-  /** Cria os botões de categoria uma única vez. */
-  function renderChips(): void {
-    const items: Array<{ id: WidgetCategoryId | "all"; label: string }> = [{ id: "all", label: "Tudo" }, ...WIDGET_CATEGORIES];
-    chips.replaceChildren(...items.map((item) => {
-      const chip = make("button", "area-chip-button", item.label);
-      chip.type = "button";
-      chip.dataset.category = item.id;
-      chip.setAttribute("aria-pressed", String(item.id === category));
-      chip.addEventListener("click", () => {
-        category = item.id;
-        for (const other of chips.querySelectorAll<HTMLElement>("[data-category]")) other.setAttribute("aria-pressed", String(other.dataset.category === category));
-        refreshGallery();
-      });
-      return chip;
-    }));
+  /** Mostra e anuncia o resultado de uma ação. @param id Widget da ação. @param message Texto do resultado. */
+  function finishAction(id: string, message: string): void {
+    options.announce(message);
+    // A pessoa pode ter trocado de widget enquanto a área respondia.
+    if (selectedId === id) {
+      statusText = message;
+      renderOptions();
+    }
+    options.onPlaced?.();
   }
+
+  /**
+   * Abre as opções de um widget no elemento recebido. Se o widget e o destino forem os mesmos, só recoloca o painel.
+   * @param host Elemento da aba Widgets.
+   * @param id Id do catálogo.
+   * @param view Barra ou área de trabalho.
+   */
+  function mountOptions(host: HTMLElement, id: string, view: PreviewView): void {
+    const definition = widgetById(id);
+    if (!definition) return;
+    const focused = optionsBody.contains(document.activeElement) ? document.activeElement : optionsFocus;
+    if (optionsBody.parentElement !== host) host.replaceChildren(optionsBody);
+    if (selectedId !== id) {
+      selectedId = id;
+      stagedSize = definition.areaSizes[0] ?? "";
+      stagedBarSize = definition.barSizes[0];
+      stagedConfig = defaultConfig(id);
+      statusText = "";
+    } else if (previewView === view && optionsPreview && (view === "bar" || previewStyle === options.areaStyle())) {
+      if (focused instanceof HTMLElement && optionsBody.contains(focused)) focused.focus({ preventScroll: true });
+      return;
+    }
+    if (previewView !== view) statusText = "";
+    previewView = view;
+    renderOptions();
+  }
+
+  /** Último campo usado nas opções, para devolver o foco quando a aba Widgets se redesenha. */
+  let optionsFocus: Element | null = null;
+  optionsBody.addEventListener("focusin", (event) => { optionsFocus = event.target instanceof Element ? event.target : null; });
+  document.addEventListener("focusin", (event) => {
+    if (event.target instanceof Node && !optionsBody.contains(event.target)) optionsFocus = null;
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Node && !optionsBody.contains(event.target)) optionsFocus = null;
+  });
 
   // Todo botão com `data-area-route` (sub-abas e atalhos dentro das seções) troca de seção.
   for (const trigger of document.querySelectorAll<HTMLElement>("[data-area-route]")) {
     trigger.addEventListener("click", () => {
       const route = trigger.dataset.areaRoute;
-      if (route === "bar" || route === "area" || route === "gallery") openRoute(route);
+      if (route === "bar" || route === "area") openRoute(route);
     });
   }
-  document.querySelector("#area-bar-add")?.addEventListener("click", () => openRoute("gallery"));
-  document.querySelector("#area-bar-reset")?.addEventListener("click", () => {
-    options.setEntries(defaultTaskbarWidgets());
-    options.announce("Widgets da barra restaurados para o padrão.");
-  });
-  search.placeholder = `Buscar entre ${WIDGET_CATALOG.length} widgets`;
-  search.addEventListener("input", () => {
-    query = search.value;
-    refreshGallery();
-  });
-  renderChips();
-  for (const button of viewButtons) {
-    button.addEventListener("click", () => setPreviewView(button.dataset.view === "bar" ? "bar" : "area"));
+  // Adicionar leva à aba Widgets, já filtrada pelo lugar de onde a pessoa veio.
+  for (const trigger of document.querySelectorAll<HTMLElement>("[data-open-widgets]")) {
+    trigger.addEventListener("click", () => options.openWidgets(trigger.dataset.openWidgets === "bar" ? "bar" : "area"));
   }
+  resetButton.addEventListener("click", () => {
+    // A barra principal volta à lista padrão; as outras podem começar com os mesmos widgets dela.
+    const next = barMonitor === "" ? defaultTaskbarWidgets() : options.getEntries("").map((entry) => ({ ...entry }));
+    if (options.setEntries(barMonitor, next)) options.announce(barMonitor === "" ? "Widgets da barra restaurados para o padrão." : "Widgets copiados da barra principal.");
+  });
   openRoute("bar");
 
   return {
     sync() {
       if (keepForm) return;
       renderList();
-      if (currentRoute === "gallery") {
-        refreshGallery();
-        renderOptions();
-      }
     },
     openRoute,
-    openBarConfig,
+    selectBarMonitor,
+    barMonitor: () => barMonitor,
+    mountOptions,
+    releaseOptions() {
+      optionsPreview?.dispose();
+      optionsPreview = undefined;
+      optionsBody.remove();
+    },
+    countIn,
+    quickAdd(id, view) {
+      const definition = widgetById(id);
+      return definition ? place(id, view, definition.areaSizes[0] ?? "", definition.barSizes[0], defaultConfig(id)) : Promise.resolve("Indisponível");
+    },
   };
 }

@@ -924,6 +924,502 @@ pub struct GadgetsNotificationItemV1 {
     pub at: String,
 }
 
+/// Notícia ou artigo mostrado nos cartões Hacker News e Feeds.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsWebArticleV1 {
+    pub title: String,
+    /// Endereço `https`, ou vazio quando o artigo não pode ser aberto.
+    pub url: String,
+    /// Publicação em segundos UNIX; `0` quando a fonte não informa.
+    pub epoch: i64,
+    pub points: Option<u32>,
+    pub comments: Option<u32>,
+}
+
+/// Moeda digital com preço e tendência de sete dias.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsWebCoinV1 {
+    pub id: String,
+    /// Moeda do preço (`brl`, `usd` ou `eur`).
+    pub currency: String,
+    pub symbol: String,
+    pub name: String,
+    pub price: f64,
+    pub change_percent: Option<f64>,
+    pub history: Vec<f64>,
+}
+
+/// Feed RSS ou Atom consultado para um cartão.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsWebFeedV1 {
+    pub url: String,
+    pub title: String,
+    pub status: String,
+    pub items: Vec<GadgetsWebArticleV1>,
+}
+
+/// Script autorizado neste PC. O caminho e o conteúdo não saem do host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPcScriptV1 {
+    pub id: String,
+    pub label: String,
+    /// `idle`, `running`, `ok`, `failed`, `timeout`, `changed` ou `missing`.
+    pub status: String,
+    /// Saída da última execução, só dos scripts usados por um cartão com o controle ligado.
+    pub output: String,
+    /// Fim da última execução, em segundos UNIX, ou zero.
+    pub ran_at: i64,
+}
+
+/// Trecho de texto guardado neste PC. O texto não sai do host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPcSnippetV1 {
+    pub id: String,
+    pub label: String,
+}
+
+/// Entidade do Home Assistant escolhida em um cartão.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsHaEntityV1 {
+    /// Código como `light.sala`.
+    pub id: String,
+    pub state: String,
+    pub unit: String,
+    /// Ligado, aberto, destrancado ou em uso.
+    pub on: bool,
+    /// Brilho, velocidade ou abertura de 0 a 100, quando a entidade informa.
+    pub percent: Option<u8>,
+}
+
+/// Aparelhos e serviços da rede local usados pelos cartões.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDeviceStateV1 {
+    /// Nome deste PC, mostrado no cartão Computadores.
+    pub pc_name: String,
+    /// `""`, `off` (não configurado), `loading`, `ready`, `auth` ou `error`.
+    pub ha_status: String,
+    pub entities: Vec<GadgetsHaEntityV1>,
+    /// Última posição enviada por cada controle do Mixer externo, com a chave `cartão:posição`.
+    pub faders: BTreeMap<String, u8>,
+}
+
+/// Amigo da Steam.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamFriendV1 {
+    /// Código próprio deste PC. O SteamID não sai do host.
+    pub id: String,
+    pub name: String,
+    /// `ingame`, `online`, `busy`, `away` ou `offline`.
+    pub state: String,
+    pub game: String,
+    /// Última vez online, ou zero quando a Steam não informa.
+    pub last_seen_epoch: i64,
+    /// Identificador do retrato na rota de imagens, vazio enquanto ele não chega.
+    pub avatar: String,
+    /// Endereço do retrato, usado só pelo host.
+    #[serde(skip)]
+    pub avatar_url: String,
+}
+
+/// Mudança percebida entre duas leituras.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamEventV1 {
+    pub epoch: i64,
+    pub name: String,
+    /// `start`, `stop`, `online` ou `offline`.
+    pub kind: String,
+    pub game: String,
+}
+
+/// Amigos da conta Steam conectada.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSteamFriendsV1 {
+    /// `""`, `off`, `loading`, `ready`, `auth`, `private` ou `error`.
+    pub status: String,
+    pub friends: Vec<GadgetsSteamFriendV1>,
+    pub events: Vec<GadgetsSteamEventV1>,
+    /// Totais de toda a lista, que pode ser maior que `friends`.
+    pub online: u32,
+    pub ingame: u32,
+    pub total: u32,
+}
+
+/// Faixa de uma fila. `id` é o código usado para tocá-la.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsTrackV1 {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+}
+
+/// Rádio tocada por este PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsRadioStateV1 {
+    /// Estação escolhida, como `cartão:posição`.
+    pub station: String,
+    pub name: String,
+    /// `""`, `loading`, `playing` ou `error`.
+    pub status: String,
+    pub volume: u8,
+}
+
+/// Fila do Spotify da conta conectada.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsSpotifyStateV1 {
+    /// `""`, `off`, `loading`, `ready`, `auth`, `premium` ou `error`.
+    pub status: String,
+    pub current: Option<GadgetsTrackV1>,
+    pub queue: Vec<GadgetsTrackV1>,
+    /// A faixa atual está na biblioteca. `None` enquanto não se sabe.
+    pub saved: Option<bool>,
+}
+
+/// Player ligado ao servidor Plex.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPlexPlayerV1 {
+    pub id: String,
+    pub name: String,
+    pub playing: bool,
+    /// O player aceita comandos do servidor.
+    pub remote: bool,
+    /// Posição da faixa atual em `tracks`.
+    pub position: usize,
+    pub tracks: Vec<GadgetsTrackV1>,
+}
+
+/// Playlist do servidor Plex.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPlexPlaylistV1 {
+    pub id: String,
+    pub title: String,
+    /// `audio` ou `video`.
+    pub kind: String,
+    pub items: u32,
+}
+
+/// Servidor Plex conectado.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPlexStateV1 {
+    /// `""`, `off`, `loading`, `ready`, `auth` ou `error`.
+    pub status: String,
+    pub server: String,
+    pub players: Vec<GadgetsPlexPlayerV1>,
+    pub playlists: Vec<GadgetsPlexPlaylistV1>,
+}
+
+/// Rádio, Spotify, Plex e áudio do PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsMusicStateV1 {
+    pub radio: GadgetsRadioStateV1,
+    pub spotify: GadgetsSpotifyStateV1,
+    pub plex: GadgetsPlexStateV1,
+    /// Aparelhos que estão ouvindo o som deste PC.
+    pub listeners: u32,
+}
+
+/// Container do Docker ou do Podman deste PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsContainerV1 {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    /// Projeto do Compose, ou vazio.
+    pub project: String,
+    pub running: bool,
+    /// Situação escrita pelo Docker, como `Up 3 hours (healthy)`.
+    pub detail: String,
+    /// Uso de CPU em décimos de porcento. Só existe com o container ativo.
+    pub cpu_tenths: Option<u32>,
+    /// Memória em uso, como `120MiB`, ou vazio.
+    pub memory: String,
+}
+
+/// Workflow do GitHub Actions escolhido em um cartão.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsWorkflowV1 {
+    /// `dono/repo|arquivo.yml`.
+    pub id: String,
+    /// Última execução: `running`, `ok`, `failed`, `cancelled`, `none` ou `""`.
+    pub status: String,
+    pub branch: String,
+    /// Início da última execução em segundos UNIX.
+    pub epoch: i64,
+}
+
+/// Aplicativo do menu Iniciar. O endereço dele não sai do host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPcAppV1 {
+    pub id: String,
+    pub name: String,
+}
+
+/// Docker, workflows do GitHub e aplicativos do PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsToolStateV1 {
+    /// `""`, `loading`, `ready`, `missing` (não instalado) ou `closed` (sem resposta).
+    pub docker_status: String,
+    pub containers: Vec<GadgetsContainerV1>,
+    /// `""`, `loading`, `ready`, `missing`, `auth` (falta entrar), `disabled` ou `error`.
+    pub github_status: String,
+    pub workflows: Vec<GadgetsWorkflowV1>,
+    pub apps: Vec<GadgetsPcAppV1>,
+}
+
+/// Ocorrência de um evento dos calendários ligados ao Painel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsAgendaEventV1 {
+    pub id: String,
+    pub title: String,
+    pub calendar: String,
+    pub location: String,
+    /// Início e fim em segundos UNIX.
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    /// Datas `AAAA-MM-DD` e horas `HH:MM` no fuso do PC. As horas ficam vazias em um evento de dia inteiro.
+    pub day: String,
+    pub time: String,
+    pub end_day: String,
+    pub end_time: String,
+    /// O evento tem o endereço de uma reunião. O endereço fica no PC.
+    pub link: bool,
+}
+
+/// Situação de uma conta ou cadastro na aba Conexões. Nenhum segredo ou endereço sai do host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsConnectionV1 {
+    /// `obs`, `discord`, `spotify`, `plex`, `steam`, `ha`, `cameras` ou `calendars`.
+    pub id: String,
+    /// Na lista: `off`, `saved` ou `error`. No teste: a situação devolvida pelo serviço.
+    pub state: String,
+    /// Complemento curto, como o nome do servidor ou a quantidade de itens.
+    pub detail: String,
+}
+
+/// Calendário ligado ao Painel. O endereço não sai do host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsAgendaCalendarV1 {
+    pub id: String,
+    pub name: String,
+    /// `loading`, `ready` ou `error`.
+    pub status: String,
+}
+
+/// Próximos eventos dos calendários ligados ao Painel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsAgendaStateV1 {
+    pub calendars: Vec<GadgetsAgendaCalendarV1>,
+    pub events: Vec<GadgetsAgendaEventV1>,
+}
+
+/// Pessoa no canal de voz do Discord.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDiscordMemberV1 {
+    pub name: String,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+/// Canal de voz do Discord em que é possível entrar.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDiscordChannelV1 {
+    pub id: String,
+    pub name: String,
+    pub server: String,
+}
+
+/// Notificação recente do Discord.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDiscordNoticeV1 {
+    pub title: String,
+    pub text: String,
+    pub epoch: i64,
+}
+
+/// Estado do aplicativo do Discord neste PC.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsDiscordStateV1 {
+    /// `""`, `off`, `connecting`, `closed`, `waiting` (falta autorizar no Discord), `denied` ou `ready`.
+    pub status: String,
+    pub muted: bool,
+    pub deafened: bool,
+    /// Canal de voz atual, ou vazio.
+    pub channel_id: String,
+    pub channel: String,
+    pub server: String,
+    pub members: Vec<GadgetsDiscordMemberV1>,
+    pub channels: Vec<GadgetsDiscordChannelV1>,
+    pub notices: Vec<GadgetsDiscordNoticeV1>,
+}
+
+/// Agenda, Discord e reunião em andamento.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsCallStateV1 {
+    pub agenda: GadgetsAgendaStateV1,
+    pub discord: GadgetsDiscordStateV1,
+    /// Cartão Perfis de reunião em uso, ou vazio.
+    pub active_profile: String,
+}
+
+/// Serviço do Windows escolhido em um cartão.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPcServiceV1 {
+    /// Nome interno do serviço no Windows.
+    pub id: String,
+    pub label: String,
+    /// `running`, `stopped`, `starting`, `stopping` ou `paused`.
+    pub status: String,
+}
+
+/// Movimento e toque enviados pelo cartão Trackpad.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPointerInputV1 {
+    pub widget_id: String,
+    /// Passos na ordem em que aconteceram.
+    pub steps: Vec<GadgetsPointerStepV1>,
+}
+
+/// Um passo do Trackpad. O movimento vem antes da rolagem, e a rolagem antes de `act`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPointerStepV1 {
+    pub dx: i32,
+    pub dy: i32,
+    /// Rolagem vertical; 120 equivale a um passo da roda. Positivo sobe.
+    pub wheel: i32,
+    /// Rolagem horizontal; positivo vai para a direita.
+    pub hwheel: i32,
+    /// Vazio, `left`, `right`, `middle`, `down` (segura o botão), `hold` (continua segurando) ou `up`.
+    pub act: String,
+}
+
+/// O que os cartões de comandos do PC podem mostrar e fazer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsPcStateV1 {
+    /// Permissão geral de energia, bloqueio e telas.
+    pub power_allowed: bool,
+    /// Permissão geral de encerrar processos.
+    pub process_allowed: bool,
+    /// Permissão geral do trackpad e do ditado.
+    pub input_allowed: bool,
+    /// `sleep`, `restart` ou `shutdown` durante a contagem, ou vazio.
+    pub pending_power: String,
+    /// Segundos até a ação de energia.
+    pub pending_sec: u32,
+    pub scripts: Vec<GadgetsPcScriptV1>,
+    pub snippets: Vec<GadgetsPcSnippetV1>,
+    /// Só os serviços escolhidos em cartões salvos.
+    pub services: Vec<GadgetsPcServiceV1>,
+}
+
+/// Fonte da cena atual do OBS.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsObsSourceV1 {
+    /// Número da fonte na cena.
+    pub id: i64,
+    pub name: String,
+    pub visible: bool,
+}
+
+/// Entrada de áudio do OBS.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsObsInputV1 {
+    pub name: String,
+    /// Posição do controle, de 0 a 100. O valor 100 equivale a 0 dB.
+    pub percent: u8,
+    pub muted: bool,
+}
+
+/// Estado do OBS deste PC. Só é preenchido quando um cartão ou uma regra o usa.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsObsStateV1 {
+    /// `""` sem uso, `off` sem conexão configurada, `connecting`, `closed`, `auth` ou `ready`.
+    pub status: String,
+    pub scene: String,
+    /// Cenas na ordem do OBS, de cima para baixo.
+    pub scenes: Vec<String>,
+    pub sources: Vec<GadgetsObsSourceV1>,
+    pub inputs: Vec<GadgetsObsInputV1>,
+    /// Segundos no ar, ou `None` fora do ar.
+    pub stream_sec: Option<u32>,
+    /// Segundos gravados, ou `None` sem gravação.
+    pub record_sec: Option<u32>,
+    pub record_paused: bool,
+    /// `None` quando o replay não está habilitado no OBS.
+    pub replay: Option<bool>,
+    /// `None` quando a câmera virtual não está instalada.
+    pub camera: Option<bool>,
+    pub transition: String,
+    pub transitions: Vec<String>,
+    /// `None` em transições sem duração, como o corte.
+    pub transition_ms: Option<u32>,
+}
+
+/// Imagem atual de um cartão Imagem ou Porta-retrato. Os bytes seguem por uma rota própria, a partir do `id`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsCardImageV1 {
+    /// Opções que definem a imagem, montadas por `card_image` no Core.
+    pub source: String,
+    /// Oito dígitos hexadecimais, ou vazio enquanto não há imagem.
+    pub id: String,
+    /// `loading`, `ready`, `error`, `folder_missing` ou `folder_empty`.
+    pub status: String,
+}
+
+/// Dados da internet pedidos pelos cartões salvos. Os estados são `""`, `loading`, `ready` e `error`;
+/// em `error`, os dados anteriores continuam valendo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsWebDataV1 {
+    /// Dia da última cotação do BCE (`AAAA-MM-DD`).
+    pub rates_date: String,
+    pub rates_status: String,
+    /// Unidades de cada moeda por 1 euro, do dia mais antigo ao mais novo.
+    pub rates: std::collections::BTreeMap<String, Vec<f64>>,
+    pub coins: Vec<GadgetsWebCoinV1>,
+    pub coins_status: String,
+    pub stories: Vec<GadgetsWebArticleV1>,
+    pub stories_status: String,
+    pub feeds: Vec<GadgetsWebFeedV1>,
+}
+
 /// Sinais reais não-sensíveis agregados pelo backend Rust dos módulos ativos do Tokibi (`Onda 1`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -955,9 +1451,9 @@ pub struct GadgetsLiveSignalsV1 {
     pub focus_intention: String,
     /// Total de passos do Ritual Diário concluídos hoje.
     pub ritual_done: u32,
-    /// Contagem de tarefas nos cartões da página atual da placa, usada apenas pelo renderizador nativo.
+    /// Tarefas dos cartões da página atual da placa, usadas apenas pelo renderizador nativo e pelo toque na placa.
     #[serde(skip)]
-    pub board_checklists: BTreeMap<String, (usize, usize)>,
+    pub board_checklists: BTreeMap<String, Vec<PanelTaskViewV1>>,
     /// Total de passos programados para o Ritual Diário hoje.
     pub ritual_total: u32,
     /// Temperatura atual vinda do `WeatherRuntimeManager` quando disponível (sempre em °C; UI converte para °F se configurada).
@@ -1137,6 +1633,33 @@ pub struct GadgetsLiveSignalsV1 {
     /// Estado local da Steam (cliente instalado, jogo ativo agora e biblioteca recente sem depender de API web).
     #[serde(default)]
     pub steam_runtime: GadgetsSteamRuntimeV1,
+    /// Câmbio, cripto e notícias dos cartões salvos.
+    #[serde(default)]
+    pub web: GadgetsWebDataV1,
+    /// Imagens dos cartões Imagem e Porta-retrato salvos.
+    #[serde(default)]
+    pub images: Vec<GadgetsCardImageV1>,
+    /// Estado do OBS usado pelos cartões e pela regra `obs-live`.
+    #[serde(default)]
+    pub obs: GadgetsObsStateV1,
+    /// Scripts, trechos e permissões dos cartões de comandos do PC.
+    #[serde(default)]
+    pub pc: GadgetsPcStateV1,
+    /// Agenda, Discord e reuniões.
+    #[serde(default)]
+    pub calls: GadgetsCallStateV1,
+    /// Docker, workflows do GitHub e aplicativos do PC.
+    #[serde(default)]
+    pub tools: GadgetsToolStateV1,
+    /// Home Assistant, mixer externo e nome deste PC.
+    #[serde(default)]
+    pub devices: GadgetsDeviceStateV1,
+    /// Rádio, filas do Spotify e do Plex e aparelhos ouvindo o PC.
+    #[serde(default)]
+    pub music: GadgetsMusicStateV1,
+    /// Amigos da Steam e o que mudou desde que o Tokibi abriu.
+    #[serde(default)]
+    pub steam_friends: GadgetsSteamFriendsV1,
 }
 
 /// Jogo Steam atualmente aberto detectado via Registro Windows (`RunningAppID`) e manifesto local.
@@ -1508,6 +2031,15 @@ impl Default for GadgetsLiveSignalsV1 {
             ai_hooks: Vec::new(),
             ai_last_refresh_epoch: None,
             steam_runtime: GadgetsSteamRuntimeV1::default(),
+            web: GadgetsWebDataV1::default(),
+            images: Vec::new(),
+            obs: GadgetsObsStateV1::default(),
+            pc: GadgetsPcStateV1::default(),
+            calls: GadgetsCallStateV1::default(),
+            tools: GadgetsToolStateV1::default(),
+            devices: GadgetsDeviceStateV1::default(),
+            music: GadgetsMusicStateV1::default(),
+            steam_friends: GadgetsSteamFriendsV1::default(),
         }
     }
 }
@@ -1679,6 +2211,24 @@ pub struct PanelTaskViewV1 {
     pub id: String,
     pub title: String,
     pub done: bool,
+}
+
+/// Leituras de uma placa de vídeo do PC.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GadgetsGpuV1 {
+    /// Nome do adaptador. Placas iguais recebem um número no fim, para a escolha distinguir uma da outra.
+    pub name: String,
+    /// Uso do motor 3D (`0..=100`).
+    pub percent: u8,
+    /// Até `36` amostras recentes do uso (`0..=100`).
+    pub history: Vec<u8>,
+    /// Memória dedicada em uso em MiB.
+    pub vram_used_mb: u64,
+    /// Memória dedicada total em MiB.
+    pub vram_total_mb: u64,
+    /// Memória compartilhada em uso em MiB.
+    pub shared_mb: u64,
 }
 
 /// Telemetria de um volume/unidade montada localmente sem expor caminhos internos do usuário.
@@ -1940,6 +2490,8 @@ pub struct GadgetsSystemTelemetryV1 {
     pub gpu_vram_total_mb: u64,
     /// Memória compartilhada alocada à GPU em MiB.
     pub gpu_shared_mb: u64,
+    /// Todas as placas de vídeo, na ordem do Windows. Os campos `gpu_*` acima resumem a principal.
+    pub gpus: Vec<GadgetsGpuV1>,
     /// Taxa instantânea agregada de recebimento de rede em KiB/s.
     pub net_rx_kbps: u32,
     /// Taxa instantânea agregada de envio de rede em KiB/s.
@@ -1958,6 +2510,9 @@ pub struct GadgetsSystemTelemetryV1 {
     pub battery_percent: Option<u8>,
     /// `true` enquanto carregando.
     pub battery_charging: bool,
+    /// Algum aplicativo está usando a câmera.
+    #[serde(default)]
+    pub camera_in_use: bool,
     /// Aparelhos Bluetooth conectados que informam carga.
     #[serde(default)]
     pub device_batteries: Vec<GadgetsDeviceBatteryV1>,
@@ -2006,6 +2561,7 @@ impl Default for GadgetsSystemTelemetryV1 {
             gpu_vram_used_mb: 0,
             gpu_vram_total_mb: 0,
             gpu_shared_mb: 0,
+            gpus: Vec::new(),
             net_rx_kbps: 0,
             net_tx_kbps: 0,
             net_history_kbps: Vec::new(),
@@ -2015,6 +2571,7 @@ impl Default for GadgetsSystemTelemetryV1 {
             battery_present: false,
             battery_percent: None,
             battery_charging: false,
+            camera_in_use: false,
             device_batteries: Vec::new(),
             ac_online: true,
             idle_seconds: 0,
@@ -2126,8 +2683,91 @@ pub enum GadgetsDeckCommandV1 {
     DisplayScene { scene_id: String },
     /// Dispara tecla de macro contextual segura mapeada ao app em foco (`save`, `palette`, `close_tab`, `next_tab`, `prev_tab`, `find`, `term`, `undo`, `zoom_in`, `zoom_out`, `reload`).
     AppConsoleKey { action_id: String },
-    /// Abre um jogo instalado, se algum cartão salvo da Steam permitir abrir jogos.
-    SteamLaunch { app_id: u32 },
+    /// Abre um jogo instalado pelo cartão `widget_id`, que precisa estar salvo e permitir abrir jogos.
+    SteamLaunch {
+        app_id: u32,
+        #[serde(default)]
+        widget_id: String,
+    },
+    /// Abre no navegador do PC um artigo mostrado pelo cartão `widget_id`, se ele permitir.
+    OpenArticle { widget_id: String, url: String },
+    /// Executa uma ação do PC pelo cartão `widget_id`, que precisa estar salvo e autorizado.
+    ///
+    /// `action`: `lock`, `screen_off`, `sleep`, `restart`, `shutdown`, `power_cancel`, `close_process`,
+    /// `end_process`, `run_script`, `type_snippet`, `type_dictation`, `windows_dictation`, `service_start`,
+    /// `service_stop` ou `service_restart`.
+    Pc {
+        widget_id: String,
+        action: String,
+        /// Nome do processo ou do serviço, código do script ou do trecho, ou o texto ditado.
+        #[serde(default)]
+        target: String,
+    },
+    /// Controla a rádio, o Spotify ou o Plex pelo cartão `widget_id`.
+    ///
+    /// `action`: `radio_play`, `radio_stop`, `radio_volume`, `spotify_play`, `spotify_save`, `spotify_unsave`,
+    /// `plex_play` ou `plex_playlist`.
+    Music {
+        widget_id: String,
+        action: String,
+        #[serde(default)]
+        target: String,
+        /// Volume de 0 a 100, só em `radio_volume`.
+        #[serde(default)]
+        value: i64,
+    },
+    /// Controla um aparelho da rede local pelo cartão `widget_id`.
+    ///
+    /// `action`: `ha_toggle`, `ha_level`, `pad` ou `fader`.
+    Device {
+        widget_id: String,
+        action: String,
+        /// Entidade do Home Assistant ou posição do pad na lista do cartão.
+        target: String,
+        /// Nível de 0 a 100, em `ha_level` e `fader`.
+        #[serde(default)]
+        value: i64,
+    },
+    /// Controla o Docker, inicia um workflow do GitHub ou abre um aplicativo pelo cartão `widget_id`.
+    ///
+    /// `action`: `docker_start`, `docker_stop`, `docker_restart`, `workflow_run` ou `app_open`.
+    Tool {
+        widget_id: String,
+        action: String,
+        /// Código do container, do workflow ou do aplicativo, como aparece no estado.
+        target: String,
+    },
+    /// Executa uma ação de agenda ou de reunião pelo cartão `widget_id`, que precisa estar salvo.
+    ///
+    /// `action`: `open_event`, `mic`, `camera`, `share`, `hand`, `leave`, `discord_mute`, `discord_deafen`,
+    /// `discord_leave`, `discord_join`, `profile_start` ou `profile_end`.
+    Call {
+        widget_id: String,
+        action: String,
+        /// Código do evento ou do canal de voz.
+        #[serde(default)]
+        target: String,
+        /// Estado desejado em `discord_mute` e `discord_deafen`.
+        #[serde(default)]
+        on: bool,
+    },
+    /// Controla o OBS deste PC pelo cartão `widget_id`, que precisa estar salvo e permitir o controle.
+    ///
+    /// `action`: `scene`, `source`, `mute`, `volume`, `stream`, `record`, `pause`, `replay`, `save_replay`,
+    /// `transition`, `duration` ou `camera`. Cada uma usa só os campos de que precisa.
+    Obs {
+        widget_id: String,
+        action: String,
+        /// Cena, entrada de áudio ou transição, como aparece no estado.
+        #[serde(default)]
+        name: String,
+        /// Número da fonte, volume de 0 a 100 ou duração em milissegundos.
+        #[serde(default)]
+        value: i64,
+        /// Estado desejado nas ações de ligar e desligar.
+        #[serde(default)]
+        on: bool,
+    },
     /// Executa ou encerra tarefa allowlisted pelo ID registrado em `dev_tasks` (`run`, `start`, `stop`).
     DevTaskAction { task_id: String, op: String },
     /// Configura (`minutes > 0`) ou cancela (`0`) timer para dormir com atenuação gradual WASAPI + pausa SMTC.

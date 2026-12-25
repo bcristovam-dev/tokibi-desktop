@@ -120,6 +120,10 @@ int main()
         show(name, deliver(kbps, 12288, 10000));
     }
     show("tarefa parada por 1 s, com a USB esperando", deliver(200, 0, 0, 1000000));
+    // O PC parou de enviar no meio da capa. O quadro vence no prazo, mesmo que novos bytes cheguem durante a espera da leitura.
+    const bool expired = !deliver(700, 12000, 810000);
+    printf("%-46s %s\n", "envio interrompido por 810 ms", expired ? "descartado" : "JUNTOU DOIS ENVIOS");
+    failures += !expired;
     printf("falhas=%d\n", failures);
     return failures ? 1 : 0;
 }

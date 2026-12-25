@@ -8,13 +8,28 @@ import {
 } from "./device-policy";
 import { createPagingControls, type PagingDto } from "./paging-controls";
 import { paintTimedPanelWidgets, readPanelWidgetAction, renderPanelWidget, triggerLocalPanelWidget, type PanelViews } from "../../windows/frontend/src/state/panel-widgets.js";
-import { advanceVisibleStacks, moveSmartStack, renderSmartStack } from "../../windows/frontend/src/state/panel-stack.js";
+import { advanceVisibleStacks, moveSmartStack, renderSmartStack, stackLayerWidget } from "../../windows/frontend/src/state/panel-stack.js";
 import { syncFocusCue, unlockFocusCue } from "../../windows/frontend/src/state/panel-focus-cue.js";
 import { audioErrorText, readPanelAudioAction, renderPanelAudio, startPushToTalk, type PanelAudioReadings } from "../../windows/frontend/src/state/panel-audio.js";
 import { clickedShortcut, controlErrorText, renderPanelControl, startShortcutHold } from "../../windows/frontend/src/state/panel-control.js";
 import { mediaErrorText, readPanelDeckAction, renderPanelMedia, type PanelDeckAction, type PanelMediaSignals } from "../../windows/frontend/src/state/panel-media.js";
-import { pushedPhoneBattery, renderPanelStatus, type PanelPhoneBattery } from "../../windows/frontend/src/state/panel-status.js";
-import type { GadgetsDeckTaskStatus, GadgetsDeviceBattery, GadgetsSteamRuntime } from "../../windows/frontend/src/state/gadgets-hub.js";
+import { renderPanelCalls } from "../../windows/frontend/src/state/panel-calls.js";
+import { appSearchFocused, filterApps, renderPanelTools } from "../../windows/frontend/src/state/panel-tools.js";
+import { inputErrorText, renderPanelInput, type PanelVoice } from "../../windows/frontend/src/state/panel-input.js";
+import { renderPanelPc } from "../../windows/frontend/src/state/panel-pc.js";
+import { Dictation } from "./dictation.js";
+import { startTrackpad } from "./trackpad.js";
+import { renderPanelObs } from "../../windows/frontend/src/state/panel-obs.js";
+import { renderPanelSteam } from "../../windows/frontend/src/state/panel-steam.js";
+import { PcListener } from "./listen.js";
+import { musicErrorText, renderPanelMusic, type PanelListen } from "../../windows/frontend/src/state/panel-music.js";
+import { renderPanelDevices, type KnownPc } from "../../windows/frontend/src/state/panel-devices.js";
+import { connectHtmlCards, htmlCardData, parkHtmlCards, renderPanelHtml, syncHtmlCards } from "../../windows/frontend/src/state/panel-html.js";
+import { connectCardImages, renderPanelImage } from "../../windows/frontend/src/state/panel-images.js";
+import { renderPanelWeb } from "../../windows/frontend/src/state/panel-web.js";
+import { renderPanelData } from "../../windows/frontend/src/state/panel-data.js";
+import { confirmTap, pushedPhoneBattery, renderPanelStatus, type PanelPhoneBattery } from "../../windows/frontend/src/state/panel-status.js";
+import type { GadgetsGpu, GadgetsDeckTaskStatus, GadgetsDeviceBattery, GadgetsSteamRuntime, GadgetsCardImage, GadgetsCallState, GadgetsObsState, GadgetsPcState, GadgetsToolState, GadgetsDeviceState, GadgetsMusicState, GadgetsSteamFriends, GadgetsWebData } from "../../windows/frontend/src/state/gadgets-hub.js";
 import { applyProcessSort, buildSparkSvg, hasReadings, renderPanelTelemetry } from "../../windows/frontend/src/state/panel-telemetry.js";
 import { renderDigitalClock, renderPanelTimeWidget } from "../../windows/frontend/src/state/panel-time.js";
 import { readPanelBool } from "../../windows/frontend/src/state/panel-widget-values.js";
@@ -22,9 +37,7 @@ import { applyAccentToMarkup, fontScale, scaleInlineFontSizes } from "../../wind
 import {
   makeInitialWeatherPickerState,
   normalizeWeatherKind,
-  renderAgendaSoonWidgetInnerHtml,
   renderAirConditionsWidgetInnerHtml,
-  renderCalendarMonthWidgetInnerHtml,
   renderSunCycleWidgetInnerHtml,
   renderWeatherForecastWidgetInnerHtml,
   type WeatherPickerUiState,
@@ -75,6 +88,15 @@ interface TokibiAndroidNativeBridge {
   getPhoneBatteryJson(): string;
   /** Aciona vibração tátil curta de confirmação em toques de atalho ou Companion. */
   vibrateShort(): void;
+  /** Vibra por `milliseconds`, até 60. */
+  vibrateFor?(milliseconds: number): void;
+  /** Ouve uma fala. As respostas chegam em `window.__tokibiOnDictation`. */
+  startDictation?(language: string, offline: boolean): void;
+  /** Encerra a fala e pede o resultado. */
+  stopDictation?(): void;
+  /** Toca o som do PC pelo cartão. As respostas chegam em `window.__tokibiOnListen`. */
+  startListen?(widgetId: string): void;
+  stopListen?(): void;
   /** Alterna bloqueio de suspensão da tela (`FLAG_KEEP_SCREEN_ON`) para modo Dock OLED. */
   setKeepScreenOn(enabled: boolean): void;
   /** Solicita recarregamento apontando explicitamente para a URL configurada no app nativo. */
@@ -284,6 +306,15 @@ interface HubMobileStateResponse {
     aiSessions?: GadgetsAiSessionItem[];
     githubSummary?: GadgetsGithubSummary;
     aiLastRefreshEpoch?: number | null;
+    web?: GadgetsWebData;
+    images?: GadgetsCardImage[];
+    obs?: GadgetsObsState;
+    pc?: GadgetsPcState;
+    calls?: Partial<GadgetsCallState>;
+    tools?: Partial<GadgetsToolState>;
+    devices?: Partial<GadgetsDeviceState>;
+    music?: Partial<GadgetsMusicState>;
+    steamFriends?: Partial<GadgetsSteamFriends>;
     steamRuntime?: {
       steamInstalled?: boolean;
       installedCount?: number;
@@ -319,6 +350,7 @@ interface HubMobileStateResponse {
     gpuVramUsedMb?: number;
     gpuVramTotalMb?: number;
     gpuSharedMb?: number;
+    gpus?: GadgetsGpu[];
     memoryUsedPercent?: number;
     memoryUsedMb?: number;
     memoryTotalMb?: number;
@@ -353,6 +385,7 @@ interface HubMobileStateResponse {
     audioInputName?: string;
     micAvailable?: boolean;
     micInUse?: boolean;
+    cameraInUse?: boolean;
     micMuted?: boolean;
     micVolumePercent?: number;
     micPeakPercent?: number;
@@ -385,6 +418,8 @@ interface HubMobileStateResponse {
 }
 
 const STORAGE_KEY_PREFS = "tokibi_mobile_prefs_v1";
+/** Conexões usadas por este celular, no armazenamento privado do aplicativo. */
+const STORAGE_KEY_PCS = "tokibi_mobile_pcs_v1";
 const STORAGE_KEY_CACHE = "tokibi_mobile_cached_state_v1";
 
 /** Escapa texto arbitrário antes de montar HTML evitando injeção via campos dinâmicos.
@@ -484,6 +519,38 @@ function loadConnectionPrefs(): MobileConnectionPrefs {
     // Armazenamento indisponível em modo restrito: mantém padrão seguro.
   }
   return defaults;
+}
+
+/** Conexão guardada de um PC. */
+interface SavedPc {
+  name: string;
+  hostUrl: string;
+  tlsFingerprint: string;
+  bearerToken: string;
+}
+
+const MAX_SAVED_PCS = 8;
+
+/** Lê as conexões guardadas e descarta as que não têm um endereço aceito. */
+function loadSavedPcs(): SavedPc[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY_PCS) || "[]") as Array<Partial<SavedPc>>;
+    return (Array.isArray(raw) ? raw : []).flatMap((item) => {
+      const hostUrl = normalizeHostBaseUrl(String(item?.hostUrl ?? ""));
+      return hostUrl ? [{ hostUrl, name: String(item.name ?? "").slice(0, 64), tlsFingerprint: String(item.tlsFingerprint ?? ""), bearerToken: String(item.bearerToken ?? "") }] : [];
+    }).slice(0, MAX_SAVED_PCS);
+  } catch {
+    return [];
+  }
+}
+
+/** Grava as conexões. Sem armazenamento, a lista vale só até fechar o aplicativo. */
+function saveSavedPcs(list: readonly SavedPc[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY_PCS, JSON.stringify(list));
+  } catch {
+    // Opcional em modo restrito.
+  }
 }
 
 /** Persiste preferências de conexão no armazenamento privado do Android ou no `localStorage` da PWA.
@@ -697,11 +764,17 @@ function resolveAppearanceStyleVars(
 interface MobileRenderExtras {
   panelActivePageId?: string;
   panelConnected?: boolean;
+  /** Situação do ditado deste celular. */
+  voice?: PanelVoice;
   cpuHist: number[];
   gpuHist: number[];
   netHist: number[];
   audioHist: number[];
   weatherPicker: WeatherPickerUiState;
+  /** PCs que este celular já usou. `null` no navegador, que só alcança o PC que abriu a página. */
+  pcs?: readonly KnownPc[] | null;
+  /** Escuta do som do PC neste celular. */
+  listen?: PanelListen | null;
 }
 
 /** Constrói objeto unificado de sinais meteorológicos para os renderizadores compartilhados de clima, sol e ar no Mobile.
@@ -713,7 +786,7 @@ function buildMobileWeatherInput(state: HubMobileStateResponse): WeatherWidgetRe
   const rawMode = String(sig.weatherMode || state.weather?.mode || "auto").toLowerCase();
   return {
     mode: rawMode === "manual" ? "manual" : "auto",
-    city: sig.weatherCity || state.weather?.city || "São Paulo",
+    city: sig.weatherCity || "",
     region: sig.weatherRegion || "",
     countryCode: sig.weatherCountryCode || "BR",
     temperatureUnit: state.weather?.temperatureUnit || "celsius",
@@ -842,6 +915,7 @@ function widgetContainerClass(w: MobileWidgetDto, controlsTop = false): string {
   if (w.type === "stat") return "tm-widget tm-card tm-stat";
   if (w.type === "media") return `tm-widget tm-card tm-media${controlsTop ? " is-controls-top" : ""}`;
   if (w.type === "processes" || w.type === "topprocs") return "tm-widget tm-card tm-procs";
+  if (w.type === "html" && w.options?.transparent === "true") return "tm-widget is-bare";
   return "tm-widget tm-card";
 }
 
@@ -939,7 +1013,7 @@ function renderMobileWidgetMarkup(
   }
 
   // Um host anterior pode omitir os históricos. Nesse caso valem as amostras guardadas neste aparelho.
-  const telemetry = renderPanelTelemetry(w, { ...sys, cpuHistory: cpuSeries, gpuHistory: gpuSeries, netHistoryKbps: netSeries }, "tm", escapeHtml);
+  const telemetry = renderPanelTelemetry(w, { ...sys, cpuHistory: cpuSeries, gpuHistory: gpuSeries, netHistoryKbps: netSeries, pc: sig.pc }, "tm", escapeHtml);
   if (telemetry !== null) return telemetry;
 
   const audioCard = renderPanelAudio(w, readHostAudio(sys, extras.audioHist), hasReadings(sys), "tm", escapeHtml);
@@ -961,6 +1035,45 @@ function renderMobileWidgetMarkup(
     steam: sig.steamRuntime as Partial<GadgetsSteamRuntime> | undefined,
   }, hasReadings(sys), "tm", escapeHtml);
   if (statusCard !== null) return statusCard;
+
+  const pcCard = renderPanelPc(w, sig.pc, "tm", escapeHtml);
+  if (pcCard !== null) return pcCard;
+
+  const inputCard = renderPanelInput(w, sig.pc, "tm", escapeHtml, extras.voice);
+  if (inputCard !== null) return inputCard;
+
+  const steamCard = renderPanelSteam(w, sig.steamFriends, "tm", escapeHtml);
+  if (steamCard !== null) return steamCard;
+
+  const musicCard = renderPanelMusic(w, sig.music, "tm", escapeHtml, extras.listen ?? null);
+  if (musicCard !== null) return musicCard;
+
+  const deviceCard = renderPanelDevices(w, sig.devices, sig.images, "tm", escapeHtml, extras.pcs ?? null);
+  if (deviceCard !== null) return deviceCard;
+
+  const htmlCard = renderPanelHtml(w, "tm", escapeHtml);
+  if (htmlCard !== null) return htmlCard;
+
+  const toolCard = renderPanelTools(w, sig.tools, "tm", escapeHtml);
+  if (toolCard !== null) return toolCard;
+
+  const callCard = renderPanelCalls(w, sig.calls, "tm", escapeHtml);
+  if (callCard !== null) return callCard;
+
+  const obsCard = renderPanelObs(w, sig.obs, "tm", escapeHtml);
+  if (obsCard !== null) return obsCard;
+
+  const imageCard = renderPanelImage(w, sig.images, "tm", escapeHtml);
+  if (imageCard !== null) return imageCard;
+
+  const webCard = renderPanelWeb(w, sig.web, "tm", escapeHtml);
+  if (webCard !== null) return webCard;
+
+  const dataCard = renderPanelData(w, {
+    pushed: state.webhooks ?? [], notifications: state.notifications ?? [],
+    capture: { ...sys, micName: sys.audioInputName },
+  }, hasReadings(sys), "tm", escapeHtml);
+  if (dataCard !== null) return dataCard;
 
   const timeCard = renderPanelTimeWidget(w, sig.weatherCity || state.weather?.city || "", escapeHtml);
   if (timeCard !== null) return timeCard;
@@ -1108,28 +1221,10 @@ function renderMobileWidgetMarkup(
     `;
   }
 
-  if (w.type === "push") {
-    const item = (state.webhooks || [])[0];
-    return `
-      <span class="tm-stat-lbl" style="color:#2ee0b6;">${escapeHtml(item ? `PUSH · ${item.key}` : "WEBHOOK PUSH")}</span>
-      <div class="tm-stat-val">${escapeHtml(item ? `${item.valueDisplay}${item.unit}` : "--")}</div>
-      <span class="tm-stat-sub">${escapeHtml(item ? (item.sub || item.updatedAt) : "Aguardando POST /api/push")}</span>
-    `;
-  }
-
-  if (w.type === "inbox") {
-    const list = (state.notifications || []).slice(0, 3);
-    return `
-      <span class="tm-stat-lbl" style="color:#f4a83e;">NOTIFICAÇÕES (${list.length})</span>
-      <div style="display:grid; gap:4px;">
-        ${list.map((n) => `<div style="font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><strong>${escapeHtml(n.title)}</strong> · ${escapeHtml(n.text)}</div>`).join("") || `<span class="tm-stat-sub">Sem alertas pendentes.</span>`}
-      </div>
-    `;
-  }
-
   if (w.type === "sessions") {
     return renderAiSessionsWidgetHtml({
       sessions: sig.aiSessions,
+      options: w.options,
       commitsToday: sig.devCommitsToday ?? 0,
       widgetW: w.w,
       nowEpoch: Math.floor(Date.now() / 1000),
@@ -1137,16 +1232,7 @@ function renderMobileWidgetMarkup(
   }
 
   if (w.type === "github") {
-    return renderGithubSummaryWidgetHtml(sig.githubSummary);
-  }
-
-  if (w.type === "onair") {
-    const onAir = Boolean(sys.micInUse);
-    return `
-      <span class="tm-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">NO AR (MICROFONE)</span>
-      <div class="tm-stat-val">${onAir ? "ON AIR" : "LIVRE"}</div>
-      <span class="tm-stat-sub">${escapeHtml(sys.audioInputName || "Microfone PC")}</span>
-    `;
+    return renderGithubSummaryWidgetHtml(sig.githubSummary, w.options);
   }
 
   if (w.type === "companion") {
@@ -1177,251 +1263,11 @@ function renderMobileWidgetMarkup(
     });
   }
 
-  if (w.type === "calendar") {
-    return renderCalendarMonthWidgetInnerHtml(new Date(), w.h <= 3);
-  }
-
-  if (w.type === "agenda") {
-    return renderAgendaSoonWidgetInnerHtml(w.h <= 2);
-  }
-
   if (w.type === "sun") {
     return renderSunCycleWidgetInnerHtml(buildMobileWeatherInput(state), {
       showDaylight: w.options?.showDaylight !== "false",
       showMoon: w.options?.showMoon !== "false",
     });
-  }
-
-  /** Renderiza miniatura de capa Steam para os widgets móveis, com ícone fallback quando sem cache. */
-  const renderMobileSteamThumb = (
-    coverDataUrl: string | undefined | null,
-    wPx: number,
-    hPx: number,
-    borderColor: string,
-  ): string => {
-    const ok = typeof coverDataUrl === "string" && coverDataUrl.startsWith("data:image/");
-    return `
-      <div style="width:${wPx}px; height:${hPx}px; flex:0 0 ${wPx}px; border-radius:6px; overflow:hidden; display:flex; align-items:center; justify-content:center; border:1px solid ${borderColor}; background:radial-gradient(circle at 30% 25%, rgba(56,189,248,0.22), rgba(15,23,42,0.94));">
-        ${ok
-          ? `<img src="${escapeHtml(coverDataUrl!)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;" />`
-          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(148,163,184,0.85)" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7.5 12h3M9 10.5v3"/></svg>`}
-      </div>
-    `;
-  };
-
-  /** Renderiza barra HUD gamer compacta com telemetria real (GPU/VRAM, CPU/Temp, RAM e Ping). */
-  const renderMobileSteamHudHtml = (): string => {
-    const gpuPct = sys.gpuPercent ?? 0;
-    const cpuPct = sys.cpuPercent ?? 0;
-    const ramPct = sys.memoryUsedPercent ?? 0;
-    const vramUsedGb = sys.gpuVramUsedMb ? (sys.gpuVramUsedMb / 1024).toFixed(1).replace(".", ",") : "0,0";
-    const vramTotGb = sys.gpuVramTotalMb && sys.gpuVramTotalMb > 0 ? `/${(sys.gpuVramTotalMb / 1024).toFixed(0)}G` : "G";
-    const cpuTemp = typeof sys.cpuTempC === "number" && sys.cpuTempC > 0 ? `${Math.round(sys.cpuTempC)}°C` : "CPU";
-    const ramGb = sys.memoryUsedMb ? `${(sys.memoryUsedMb / 1024).toFixed(0)}G` : "RAM";
-    const pingVal = typeof sys.pingMs === "number" && sys.pingMs >= 0 ? `${Math.round(sys.pingMs)} ms` : (sys.pingOk === false ? "Offline" : "Online");
-    const pingCol = sys.pingOk === false ? "#f87171" : (typeof sys.pingMs === "number" && sys.pingMs > 85 ? "#fbbf24" : "#3ecf8e");
-    const cells: Array<[string, string, number, string]> = [
-      [`GPU · ${vramUsedGb}${vramTotGb}`, `${gpuPct}%`, gpuPct, "#3ecf8e"],
-      [`CPU · ${cpuTemp}`, `${cpuPct}%`, cpuPct, "#60a5fa"],
-      [`RAM · ${ramGb}`, `${ramPct}%`, ramPct, "#a78bfa"],
-      ["REDE · PING", pingVal, sys.pingOk === false ? 15 : 85, pingCol],
-    ];
-    return `
-      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px;">
-        ${cells.map(([lbl, val, pct, col]) => `
-          <div style="padding:4px 6px; border-radius:7px; background:rgba(8,12,18,0.64); border:1px solid rgba(255,255,255,0.08); display:grid; gap:3px; min-width:0;">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; min-width:0;">
-              <span style="font-size:8px; font-weight:700; letter-spacing:0.04em; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(lbl)}</span>
-              <strong style="font-size:10px; color:${col}; font-variant-numeric:tabular-nums; flex-shrink:0;">${escapeHtml(val)}</strong>
-            </div>
-            <div style="height:2.5px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;">
-              <div style="height:100%; width:${Math.max(6, Math.min(100, pct))}%; background:${col}; border-radius:99px;"></div>
-            </div>
-          </div>
-        `).join("")}
-      </div>
-    `;
-  };
-
-  if (w.type === "steam-library") {
-    const rt = sig.steamRuntime;
-    const items = rt?.recentGames || [];
-    const active = rt?.activeGame ?? null;
-    const rawLimit = Number(w.options?.limit || "3");
-    const limit = Number.isFinite(rawLimit) ? Math.max(2, Math.min(6, Math.round(rawLimit))) : 3;
-    const showCover = w.options?.showCover !== "false";
-    const runningRow = items.find((g) => g.runningNow);
-    const hero = active ?? (runningRow
-      ? {
-        appId: runningRow.appId,
-        title: runningRow.title,
-        coverDataUrl: runningRow.coverDataUrl,
-        sessionSec: 0,
-        playtimeMinutes: runningRow.playtimeMinutes,
-        stateLabel: "Jogando",
-      }
-      : null);
-    const others = hero ? items.filter((g) => g.appId !== hero.appId).slice(0, Math.max(1, limit - 1)) : items.slice(0, limit);
-    const hasHeroCover = showCover && Boolean(hero?.coverDataUrl && hero.coverDataUrl.startsWith("data:image/"));
-    const heroMatch = hero ? items.find((g) => g.appId === hero.appId) : undefined;
-    const heroDiskLbl = heroMatch && heroMatch.sizeOnDiskMb > 0
-      ? `${(heroMatch.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB`
-      : "Biblioteca Steam";
-    const totalDiskGb = items.reduce((acc, g) => acc + (g.sizeOnDiskMb || 0), 0) / 1024;
-    const totalHrs = Math.round(items.reduce((acc, g) => acc + (g.playtimeMinutes || 0), 0) / 60);
-
-    return `
-      <div style="display:flex; flex-direction:column; gap:7px; height:100%; min-height:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span class="tm-stat-lbl" style="color:${hero ? "#3ecf8e" : "#60a5fa"};">${hero ? "BIBLIOTECA STEAM · AO VIVO" : "BIBLIOTECA STEAM"}</span>
-          <span style="font-size:10px; color:#9aa4b2;">${rt?.installedCount || items.length} jogos${totalDiskGb >= 1 ? ` · ${totalDiskGb.toFixed(0)} GB` : ""}${totalHrs > 0 ? ` · ${totalHrs} h` : ""}</span>
-        </div>
-        ${hero ? `
-          <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:6px;">
-            <div style="flex:1; min-height:112px; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:10px 11px; border-radius:11px; border:1px solid rgba(62,207,142,0.54); background:linear-gradient(145deg, rgba(15,48,38,0.95), rgba(10,15,21,0.98)); box-shadow:0 8px 22px rgba(0,0,0,0.34);">
-              ${hasHeroCover ? `<img src="${escapeHtml(hero.coverDataUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.25; filter:blur(13px) saturate(1.3) scale(1.18); pointer-events:none;" />` : ""}
-              <div style="position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <span style="font-size:9.5px; font-weight:800; letter-spacing:0.06em; color:#3ecf8e;">● JOGANDO AGORA</span>
-                  <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(255,255,255,0.08); color:#cbd5e1;">#${hero.appId}</span>
-                </div>
-                ${hero.sessionSec > 0 ? `<span class="tm-chip" style="padding:2px 8px; border-color:rgba(62,207,142,0.52); background:rgba(16,46,36,0.82); color:#d1fae5; font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums;">⏱ ${escapeHtml(formatMobileMediaClock(hero.sessionSec))}</span>` : ""}
-              </div>
-              <div style="position:relative; flex:1; display:flex; align-items:center; gap:12px; min-width:0;">
-                ${showCover ? renderMobileSteamThumb(hero.coverDataUrl, 114, 66, "rgba(62,207,142,0.58)") : ""}
-                <div style="position:relative; min-width:0; flex:1; display:grid; gap:4px;">
-                  <strong style="font-size:16px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(hero.title)}</strong>
-                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:10px; color:#cbd5e1;">
-                    <span>🏆 <strong style="color:#f8fafc;">${hero.playtimeMinutes > 0 ? `${(hero.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local"}</strong></span>
-                    <span style="color:#64748b;">•</span>
-                    <span>💾 ${escapeHtml(heroDiskLbl)}</span>
-                  </div>
-                </div>
-              </div>
-              <div style="position:relative;">${renderMobileSteamHudHtml()}</div>
-            </div>
-            ${others.length > 0 ? `
-              <div style="flex:0 0 auto; display:grid; grid-template-columns:repeat(${others.length >= 2 ? 2 : 1}, minmax(0, 1fr)); gap:5px;">
-                ${others.map((g) => {
-                  const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
-                  const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
-                  return `
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:7px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,0.032); border:1px solid rgba(255,255,255,0.07); min-width:0;">
-                      <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1;">
-                        ${showCover ? renderMobileSteamThumb(g.coverDataUrl, 38, 22, "rgba(255,255,255,0.14)") : ""}
-                        <div style="min-width:0; display:grid; gap:1px;">
-                          <span style="font-size:10.5px; font-weight:600; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(g.title)}</span>
-                          <span style="font-size:8.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(hrs)} · ${escapeHtml(diskLbl)}</span>
-                        </div>
-                      </div>
-                      <span style="font-size:9px; color:#60a5fa; font-weight:700; flex-shrink:0;">Pronto</span>
-                    </div>
-                  `;
-                }).join("")}
-              </div>
-            ` : ""}
-          </div>
-        ` : `
-          <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
-            ${others.map((g, idx) => {
-              const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
-              const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
-              const highlightFirst = idx === 0;
-              return `
-                <div style="flex:1; min-height:30px; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px; border-radius:8px; background:${highlightFirst ? "rgba(96,165,250,0.09)" : "rgba(255,255,255,0.035)"}; border:1px solid ${highlightFirst ? "rgba(96,165,250,0.28)" : "rgba(255,255,255,0.07)"};">
-                  <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-                    ${showCover ? renderMobileSteamThumb(g.coverDataUrl, highlightFirst ? 60 : 48, highlightFirst ? 35 : 28, highlightFirst ? "rgba(96,165,250,0.40)" : "rgba(255,255,255,0.12)") : ""}
-                    <div style="min-width:0; display:grid; gap:1px;">
-                      <span style="font-size:${highlightFirst ? "12px" : "11px"}; font-weight:700; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(g.title)}</span>
-                      <span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(diskLbl)}${highlightFirst ? " · Último jogado" : ""}</span>
-                    </div>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; font-size:10px;">
-                    <span style="color:#9aa4b2; font-variant-numeric:tabular-nums;">${escapeHtml(hrs)}</span>
-                    <span style="color:#60a5fa; font-weight:700;">Pronto</span>
-                  </div>
-                </div>
-              `;
-            }).join("") || `<span class="tm-stat-sub">Aguardando leitura da biblioteca local Steam.</span>`}
-          </div>
-        `}
-      </div>
-    `;
-  }
-
-  if (w.type === "steam") {
-    const rt = sig.steamRuntime;
-    const recent = rt?.recentGames || [];
-    const showOffline = w.options?.offline === "true";
-    const showCover = w.options?.showCover !== "false";
-    const g0 = recent[0];
-    const g1 = recent[1];
-    const friends: Array<{ name: string; init: string; bg: string; col: string; status: string; game?: string; cover?: string | null; sub: string; offline?: boolean }> = [
-      { name: "Kael", init: "KL", bg: "linear-gradient(135deg,#10b981,#047857)", col: "#3ecf8e", status: "Em partida", game: g0?.title || "Counter-Strike 2", cover: g0?.coverDataUrl, sub: "há 42 min" },
-      { name: "Nyx", init: "NX", bg: "linear-gradient(135deg,#38bdf8,#1d4ed8)", col: "#3ecf8e", status: "Co-op ativo", game: g1?.title || "Grand Theft Auto V", cover: g1?.coverDataUrl, sub: "há 18 min" },
-      { name: "Dante", init: "DT", bg: "linear-gradient(135deg,#8b5cf6,#6d28d9)", col: "#60a5fa", status: "Online", sub: "Lobby Steam" },
-      { name: "Maya", init: "MY", bg: "linear-gradient(135deg,#f59e0b,#b45309)", col: "#fbbf24", status: "Ausente", sub: "há 25 min" },
-      { name: "Rafa", init: "RF", bg: "linear-gradient(135deg,#475569,#334155)", col: "#64748b", status: "Offline", sub: "Visto há 3 h", offline: true },
-    ].filter((f) => showOffline || !f.offline);
-
-    return `
-      <div style="display:flex; flex-direction:column; gap:6px; height:100%; min-height:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="tm-stat-lbl" style="color:#60a5fa;">AMIGOS STEAM</span>
-          <span style="font-size:10px; color:#3ecf8e; font-weight:700;">● 2 jogando · Web API</span>
-        </div>
-        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:4px;">
-          ${friends.slice(0, 4).map((f) => `
-            <div style="flex:1; min-height:30px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; border-radius:8px; background:${f.game ? "rgba(62,207,142,0.08)" : "rgba(255,255,255,0.035)"}; border:1px solid ${f.game ? "rgba(62,207,142,0.28)" : "rgba(255,255,255,0.07)"};">
-              <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-                <div style="position:relative; width:28px; height:28px; flex:0 0 28px; border-radius:7px; background:${f.bg}; border:1.5px solid ${f.col}; display:grid; place-items:center; font-size:10px; font-weight:800; color:#f8fafc;">${escapeHtml(f.init)}</div>
-                <div style="min-width:0; display:grid; gap:1px;">
-                  <div style="display:flex; align-items:center; gap:5px;">
-                    <strong style="font-size:11px; color:#eef2f6;">${escapeHtml(f.name)}</strong>
-                    <span style="font-size:9px; color:${f.col}; font-weight:700;">${escapeHtml(f.status)}</span>
-                  </div>
-                  <span style="font-size:9.5px; color:${f.game ? "#bbf7d0" : "#8a94a3"}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${f.game ? `🎮 ${escapeHtml(f.game)}` : escapeHtml(f.sub)}</span>
-                </div>
-              </div>
-              ${showCover && f.game ? renderMobileSteamThumb(f.cover, 36, 22, "rgba(62,207,142,0.34)") : ""}
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "steam-activity") {
-    const rt = sig.steamRuntime;
-    const recent = rt?.recentGames || [];
-    const g0 = recent[0];
-    const g1 = recent[1];
-    const events = [
-      { actor: "Kael", action: "começou a jogar", target: g0?.title || "Counter-Strike 2", ago: "agora", col: "#3ecf8e", cover: g0?.coverDataUrl },
-      { actor: "Dante", action: "ficou online na", target: "Steam", ago: "há 6 min", col: "#60a5fa" },
-      { actor: "Nyx", action: "entrou em", target: g1?.title || "Grand Theft Auto V", ago: "há 18 min", col: "#3ecf8e", cover: g1?.coverDataUrl },
-      { actor: "Maya", action: "ficou", target: "Ausente", ago: "há 41 min", col: "#fbbf24" },
-    ];
-    return `
-      <div style="display:flex; flex-direction:column; gap:6px; height:100%; min-height:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="tm-stat-lbl" style="color:#60a5fa;">ATIVIDADE STEAM</span>
-          <span style="font-size:10px; color:#9aa4b2;">4 alertas · Web API</span>
-        </div>
-        <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:4px;">
-          ${events.map((ev, i) => `
-            <div style="flex:1; min-height:28px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; border-radius:8px; background:${i === 0 ? "rgba(62,207,142,0.07)" : "rgba(255,255,255,0.035)"}; border:1px solid ${i === 0 ? "rgba(62,207,142,0.24)" : "rgba(255,255,255,0.07)"}; border-left:3px solid ${ev.col};">
-              <div style="min-width:0; flex:1; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                <strong style="color:#ffffff;">${escapeHtml(ev.actor)}</strong>
-                <span style="color:#94a3b8;"> ${escapeHtml(ev.action)} </span>
-                <strong style="color:${ev.col};">${escapeHtml(ev.target)}</strong>
-              </div>
-              <span style="font-size:9.5px; color:${i === 0 ? "#3ecf8e" : "#8a94a3"}; flex-shrink:0;">${escapeHtml(ev.ago)}</span>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
   }
 
   if (w.type === "air") {
@@ -1468,6 +1314,7 @@ function sanitizeMobileApiPath(pathAndQuery: string): string {
     basePath === "/api/pair" ||
     basePath === "/api/push" ||
     basePath.startsWith("/api/push/") ||
+    basePath.startsWith("/api/image/") ||
     basePath === "/api/notify" ||
     basePath.startsWith("/api/goto/") ||
     basePath.startsWith("/api/shortcut/") ||
@@ -1477,6 +1324,7 @@ function sanitizeMobileApiPath(pathAndQuery: string): string {
     basePath === "/api/display/brightness" ||
     basePath === "/api/power/plan" ||
     basePath === "/api/deck" ||
+    basePath === "/api/pointer" ||
     basePath === "/api/panel/widget" ||
     basePath === "/api/companion/interact" ||
     basePath === "/api/rules/pause" ||
@@ -1733,7 +1581,7 @@ function bootstrapTokibiMobile(): void {
   stageSlot.addEventListener("touchstart", (ev) => {
     dragAxis = "";
     const target = ev.target as HTMLElement | null;
-    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-pw-ptt], .tk-aud-list, .tk-keys, .tm-scroll-list, .tm-lyrics-box, .tk-pw"));
+    swipeSuppressed = Boolean(target?.closest("input[type='range'], input[type='search'], .tk-wx-popover, .tm-bar, [data-pw-ptt], .tk-aud-list, .tk-keys, .tk-pad-card, .tm-scroll-list, .tm-lyrics-box, .tk-pw"));
     if (overviewOpen || pairingOpen || swipeSuppressed) return;
     touchStartX = ev.touches[0]?.clientX ?? 0;
     touchStartY = ev.touches[0]?.clientY ?? 0;
@@ -1809,17 +1657,69 @@ function bootstrapTokibiMobile(): void {
     void triggerDeckCommand(command);
   };
 
+  const listener = new PcListener({
+    bridge: () => window.TokibiAndroidBridge,
+    connection: () => ({ base: normalizeHostBaseUrl(prefs.hostUrl), token: prefs.bearerToken }),
+    fail: (code) => showToast(code === "listen_ended" ? "O PC encerrou o som." : musicErrorText(code) ?? "O som do PC não chegou. Tente de novo."),
+    say: (message) => showToast(message),
+    render: () => renderStage(),
+  });
+
+  const dictation = new Dictation({
+    bridge: () => window.TokibiAndroidBridge,
+    send: (widgetId, text) => void triggerDeckCommand({ kind: "pc", widgetId, action: "type_dictation", target: text }),
+    say: (message) => showToast(message),
+    render: () => renderStage(),
+  });
+  /** Opções do cartão de ditado `widgetId`, também quando ele é uma camada do Smart Stack. */
+  const dictationOptions = (widgetId: string): Record<string, string> | undefined => {
+    // A camada usa o ID do cartão seguido do próprio tipo.
+    const [cardId, layer] = widgetId.split("\u001f");
+    const saved = (state.pages ?? []).flatMap((page) => page.widgets ?? []).find((item) => item.id === cardId);
+    return saved && layer ? stackLayerWidget(saved, layer).options : saved?.options;
+  };
+
+  let pointerFailedAt = 0;
+  startTrackpad({
+    stage: stageSlot,
+    ignoreTouch: () => swallowNextClick || overviewOpen || pairingOpen,
+    vibrate: (milliseconds) => {
+      if (state.display?.vibrate === false) return;
+      const bridge = window.TokibiAndroidBridge;
+      if (bridge) {
+        if (bridge.vibrateFor) bridge.vibrateFor(milliseconds);
+        else bridge.vibrateShort();
+      } else if ("vibrate" in navigator) {
+        navigator.vibrate(milliseconds);
+      }
+    },
+    send: async (body) => {
+      const base = normalizeHostBaseUrl(prefs.hostUrl);
+      if (!base) return false;
+      const res = await performHostRequest(base, "/api/pointer", "POST", prefs.bearerToken, body);
+      // Um arraste sem conexão falharia dezenas de vezes por segundo; um aviso basta.
+      if (!res.ok && Date.now() - pointerFailedAt > 3_000) {
+        pointerFailedAt = Date.now();
+        showToast(res.status > 0 ? inputErrorText(res.bodyText ?? "") ?? `Falha no trackpad (${res.status})` : "Sem conexão com o Tokibi Desktop");
+      }
+      return res.ok;
+    },
+  });
+
   // Segurar uma tecla no Android abriria o menu de seleção do WebView.
   stageSlot.addEventListener("contextmenu", (ev) => {
-    if ((ev.target as HTMLElement | null)?.closest("[data-pw-key], [data-pw-ptt]")) ev.preventDefault();
+    if ((ev.target as HTMLElement | null)?.closest("[data-pw-key], [data-pw-ptt], .tk-pad-card")) ev.preventDefault();
   });
 
   stageSlot.addEventListener("pointerdown", (ev) => {
+    // O toque que só acorda a tela não pode acionar o toque longo nem abrir o microfone.
+    if (swallowNextClick) return;
     startShortcutHold(ev, (id) => void triggerShortcut(id));
     startPushToTalk(ev.target, (action, renewal) => void triggerAudioControl(action.command, action.toast, renewal));
   });
 
   stageSlot.addEventListener("input", (ev) => {
+    if (filterApps(ev.target)) return;
     const target = ev.target as HTMLElement | null;
     if (target instanceof HTMLInputElement && target.id === "tm-wx-city-input") {
       extras.weatherPicker.query = target.value;
@@ -1942,8 +1842,37 @@ function bootstrapTokibiMobile(): void {
       void triggerMediaControl(mediaBtn.dataset.tmMediactrl);
       return;
     }
+    const listenButton = target.closest<HTMLElement>("[data-pw-listen]");
+    if (listenButton?.dataset.pwListen) {
+      hapticPulse();
+      listener.toggle(listenButton.dataset.pwListen);
+      return;
+    }
+    const pcButton = target.closest<HTMLElement>("[data-pw-pc]");
+    if (pcButton) {
+      hapticPulse();
+      switchPc(Number(pcButton.dataset.pwPc));
+      return;
+    }
+    const forgetPc = target.closest<HTMLElement>("[data-pw-pc-forget]");
+    if (forgetPc) {
+      if (!confirmTap(forgetPc)) return;
+      savedPcs = savedPcs.filter((_, at) => at !== Number(forgetPc.dataset.pwPcForget));
+      saveSavedPcs(savedPcs);
+      publishPcs();
+      renderStage();
+      return;
+    }
+    const dictate = target.closest<HTMLElement>("[data-pw-dictate]");
+    if (dictate?.dataset.pwDictate) {
+      hapticPulse();
+      dictation.toggle(dictate.dataset.pwDictate, dictationOptions(dictate.dataset.pwDictate));
+      return;
+    }
     const mediaAction = readPanelDeckAction(target, "click");
     if (mediaAction) {
+      const asked = target.closest<HTMLElement>("[data-pw-confirm]");
+      if (asked && !confirmTap(asked)) return;
       runMediaAction(mediaAction);
       return;
     }
@@ -2164,6 +2093,50 @@ function bootstrapTokibiMobile(): void {
     }
   };
 
+  let savedPcs = window.TokibiAndroidBridge ? loadSavedPcs() : [];
+
+  /** Atualiza a lista mostrada no cartão Computadores. O código é a posição na lista. */
+  const publishPcs = (): void => {
+    extras.pcs = window.TokibiAndroidBridge
+      ? savedPcs.map((pc, at) => ({ id: String(at), name: pc.name || pc.hostUrl, address: pc.hostUrl.replace(/^https?:\/\//, ""), current: pc.hostUrl === normalizeHostBaseUrl(prefs.hostUrl) }))
+      : null;
+  };
+
+  /** Guarda o PC atual depois de ele responder, com o nome que ele informou. */
+  const rememberPc = (): void => {
+    const hostUrl = normalizeHostBaseUrl(prefs.hostUrl);
+    if (!window.TokibiAndroidBridge || !hostUrl) return;
+    const known = savedPcs.find((pc) => pc.hostUrl === hostUrl);
+    const next: SavedPc = { hostUrl, name: state.liveSignals?.devices?.pcName || known?.name || "", tlsFingerprint: prefs.tlsFingerprint, bearerToken: prefs.bearerToken };
+    if (known && JSON.stringify(known) !== JSON.stringify(next)) Object.assign(known, next);
+    else if (!known) savedPcs = [next, ...savedPcs].slice(0, MAX_SAVED_PCS);
+    else return publishPcs();
+    saveSavedPcs(savedPcs);
+    publishPcs();
+  };
+
+  /** Passa a comandar outro PC guardado. */
+  const switchPc = (at: number): void => {
+    const pc = savedPcs[at];
+    if (!pc || pc.hostUrl === normalizeHostBaseUrl(prefs.hostUrl)) return;
+    listener.stop();
+    prefs = { ...prefs, hostUrl: pc.hostUrl, tlsFingerprint: pc.tlsFingerprint, bearerToken: pc.bearerToken };
+    saveConnectionPrefs(prefs);
+    // Até o outro PC responder, os cartões do anterior continuam na tela, mas sem conexão.
+    connected = false;
+    needsAuth = false;
+    rateLimitedUntil = 0;
+    pendingTlsErr = "";
+    pendingTlsFp = "";
+    lastErr = "";
+    currentStateRevision = 0;
+    publishPcs();
+    renderStage();
+    showToast(`Conectando a ${pc.name || pc.hostUrl}`);
+    restartRealtimeSync();
+  };
+  publishPcs();
+
   /** Aplica snapshot autoritativo recebido via `/api/state` ou stream SSE `/api/stream` em tempo real. */
   const applyHostStatePayload = (next: HubMobileStateResponse, latencyMs: number) => {
     rttMs = Math.max(1, Math.round(latencyMs));
@@ -2174,6 +2147,7 @@ function bootstrapTokibiMobile(): void {
     pendingTlsFp = "";
     lastErr = "";
     state = next;
+    rememberPc();
 
     const rev = next.stateRevision ?? next.liveSignals?.stateRevision;
     if (typeof rev === "number" && rev >= 0) {
@@ -2264,6 +2238,8 @@ function bootstrapTokibiMobile(): void {
     const t0 = performance.now();
     const endpoint = typeof sinceRev === "number" ? `/api/state?sinceRev=${Math.max(0, Math.floor(sinceRev))}` : "/api/state";
     const res = await performHostRequest(base, endpoint, "GET", prefs.bearerToken);
+    // Uma troca de PC durante a espera torna esta resposta de outro computador.
+    if (base !== normalizeHostBaseUrl(prefs.hostUrl)) return false;
     if (res.status === 401) {
       connected = false;
       needsAuth = true;
@@ -2815,6 +2791,8 @@ function bootstrapTokibiMobile(): void {
   function renderStage(): void {
     extras.panelActivePageId = activePageId;
     extras.panelConnected = connected;
+    extras.voice = dictation.voice;
+    extras.listen = listener.state;
     const pages = (state.pages || []).filter((p) => p.shown !== false);
     const shownPages = pages.length ? pages : [{
       id: "home",
@@ -2932,6 +2910,8 @@ function bootstrapTokibiMobile(): void {
             }
           }
           if (!wEl) continue;
+          // Montar o cartão de novo durante a busca fecharia o teclado.
+          if (appSearchFocused(wEl)) continue;
           // Não remonta um cartão enquanto um deslizante dele, inclusive em camada da pilha, está sendo arrastado.
           if (Date.now() < volumeDraggingUntil && wEl.querySelector("input[type='range']")) continue;
           const nextInner = renderMobileWidgetInner(w, state, phoneBattery, tick, companionBurstUntil, extras, pg.id);
@@ -2949,11 +2929,13 @@ function bootstrapTokibiMobile(): void {
       }
       syncCompanionSpritesInPlace();
       syncOverviewSlot();
+      mountHtmlCards();
       return;
     }
 
     renderedStructureSig = structureSig;
     renderedOverviewSig = "";
+    parkHtmlCards(stageSlot);
     stageSlot.innerHTML = `
       <div class="tm-vfx-brush" id="tm-vfx-brush" aria-hidden="true"></div>
       <div class="tm-topbar" id="tm-topbar" ${connected ? "hidden" : ""}>
@@ -3006,6 +2988,12 @@ function bootstrapTokibiMobile(): void {
       <aside class="tm-overview${overviewOpen ? " is-open" : ""}" id="tm-overview" role="dialog" aria-label="Páginas e controles rápidos" aria-hidden="${overviewOpen ? "false" : "true"}"></aside>
     `;
     syncOverviewSlot();
+    mountHtmlCards();
+  }
+
+  /** Encaixa os quadros dos cartões HTML personalizados e entrega os dados atuais. */
+  function mountHtmlCards(): void {
+    syncHtmlCards(stageSlot, htmlCardData(state.systemSummary, state.liveSignals));
   }
 
   /** Monta/fecha o modal de configuração uma única vez evitando perder o foco/teclado durante a digitação. */
@@ -3093,6 +3081,19 @@ function bootstrapTokibiMobile(): void {
     renderStage();
     renderPairModal(false);
   }
+
+  connectHtmlCards({
+    run: (id) => void triggerShortcut(id),
+    goto: (id) => {
+      if (shownPagesRef.some((page) => page.id === id) && id !== activePageId) void gotoPage(id);
+    },
+  });
+  connectCardImages(async (id) => {
+    const base = normalizeHostBaseUrl(prefs.hostUrl);
+    const res = await performHostRequest(base, `/api/image/${encodeURIComponent(id)}`, "GET", prefs.bearerToken);
+    const body = res.ok ? JSON.parse(res.bodyText || "{}") as { dataUrl?: unknown } : {};
+    return typeof body.dataUrl === "string" ? body.dataUrl : null;
+  }, renderStage);
 
   // Estado do controlador de tela (`Aparência & Tela`).
   let lastActivityMs = Date.now();

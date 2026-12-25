@@ -586,6 +586,7 @@ pub fn agent_open_routines(window: WebviewWindow) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Janela principal indisponível.")?;
+    crate::main_rest::wake(&main);
     main.show()
         .and_then(|_| main.unminimize())
         .and_then(|_| main.set_focus())

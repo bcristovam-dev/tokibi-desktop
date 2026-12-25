@@ -33,14 +33,17 @@
             <button class="module-tab" type="button" id="tab-taskbar" aria-controls="view-taskbar" data-view="taskbar">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 15.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 20h10M8 8h2v3H8zm6 0h2v3h-2z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg></span><span>Área de Trabalho</span>
             </button>
+            <button class="module-tab" type="button" id="tab-widgets" aria-controls="view-widgets" data-view="widgets">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H9a1.5 1.5 0 0 1 1.5 1.5V9A1.5 1.5 0 0 1 9 10.5H5.5A1.5 1.5 0 0 1 4 9zm0 9.5A1.5 1.5 0 0 1 5.5 13.5H9A1.5 1.5 0 0 1 10.5 15v3.5A1.5 1.5 0 0 1 9 20H5.5A1.5 1.5 0 0 1 4 18.5zm9.5 0a1.5 1.5 0 0 1 1.5-1.5h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5H15a1.5 1.5 0 0 1-1.5-1.5zM16.75 4v6.5M13.5 7.25H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span>Widgets</span>
+            </button>
+            <button class="module-tab" type="button" id="tab-notch" aria-controls="view-notch" data-view="notch">
+              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 4.5v2.8a1.7 1.7 0 0 0 1.7 1.7h3.6a1.7 1.7 0 0 0 1.7-1.7V4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Notch</span>
+            </button>
             <button class="module-tab" type="button" id="tab-panel" aria-controls="view-panel" data-view="panel">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Painel</span>
             </button>
             <button class="module-tab" type="button" id="tab-routines" aria-controls="view-routines" data-view="routines">
               <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/icons/material-icons.svg#check"/></svg></span><span>Rotinas</span>
-            </button>
-            <button class="module-tab" type="button" id="tab-notch" aria-controls="view-notch" data-view="notch">
-              <span class="module-tab-icon"><svg class="material-icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 4.5v2.8a1.7 1.7 0 0 0 1.7 1.7h3.6a1.7 1.7 0 0 0 1.7-1.7V4.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span>Notch</span>
             </button>
           </div>
         </nav>
@@ -166,13 +169,13 @@
             <nav class="area-subnav" id="area-subnav" aria-label="Seções da Área de Trabalho">
               <button type="button" data-area-route="bar" aria-controls="area-pane-bar" aria-current="page">Barra de tarefas</button>
               <button type="button" data-area-route="area" aria-controls="area-pane-area">Widgets na área</button>
-              <button type="button" data-area-route="gallery" aria-controls="area-pane-gallery">Galeria</button>
+              <button type="button" data-open-widgets="area">Adicionar widgets</button>
             </nav>
 
             <div class="area-pane" id="area-pane-bar" data-area-pane="bar">
             <section class="surface module-config-panel taskbar-options" aria-labelledby="taskbar-style-heading">
               <header class="taskbar-style-heading">
-                <div><h3 id="taskbar-style-heading">Escolha o acabamento</h3><p>Compare os temas com o formato e a altura selecionados.</p></div>
+                <div><h3 id="taskbar-style-heading">Escolha o acabamento</h3><p>Compare os temas com o formato e a altura selecionados. Nos outros monitores, a barra preenche a faixa inteira, com as mesmas cores.</p></div>
                 <span class="selected-style" aria-live="polite">Em uso: <strong id="taskbar-selected-style">Glass</strong></span>
               </header>
               <div class="taskbar-style-grid" role="group" aria-label="Estilos da barra de tarefas">
@@ -220,13 +223,14 @@
 
             <section class="surface module-config-panel area-bar-widgets" aria-labelledby="area-bar-widgets-heading">
               <header class="taskbar-style-heading">
-                <div><h3 id="area-bar-widgets-heading">Widgets na barra</h3><p>Arraste para reordenar. O tamanho define a largura de cada widget na barra; o que não couber vira o bloco +N.</p></div>
+                <div><h3 id="area-bar-widgets-heading">Widgets na barra</h3><p>Arraste para reordenar. O tamanho define a largura de cada widget na barra; o que não couber vira o bloco +N. Cada monitor tem os próprios widgets.</p></div>
                 <div class="area-bar-actions">
                   <button class="area-btn" data-edit-desktop type="button" hidden>Editar na área de trabalho</button>
                   <button class="area-btn" id="area-bar-reset" type="button">Restaurar padrão</button>
-                  <button class="area-btn area-btn-primary" id="area-bar-add" type="button"><svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar widget</button>
+                  <button class="area-btn area-btn-primary" id="area-bar-add" data-open-widgets="bar" type="button"><svg class="area-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar widget</button>
                 </div>
               </header>
+              <div class="area-monitors" id="area-bar-monitors" role="group" aria-label="Monitor da barra" hidden></div>
               <div class="area-bar-strip" id="area-bar-strip" data-style="glass" aria-hidden="true"></div>
               <div class="area-bar-meter"><span>Espaço na barra</span><div class="area-bar-track" id="area-bar-track" aria-hidden="true"><i></i></div><span id="area-bar-meter" aria-live="polite"></span></div>
               <ol class="area-bar-list" id="area-bar-list" aria-label="Widgets da barra de tarefas"></ol>
@@ -274,7 +278,7 @@
               <div class="area-screen-layout">
                 <section class="surface module-config-panel area-editor" aria-labelledby="area-editor-heading">
                   <header class="taskbar-style-heading">
-                    <div><h3 id="area-editor-heading">Widgets na área de trabalho</h3><p>Posicione os cartões onde quiser: arraste pela grade, escolha o tamanho e a aparência. Os widgets aparecem acima dos ícones da área de trabalho e abaixo das janelas.</p></div>
+                    <div><h3 id="area-editor-heading">Widgets na área de trabalho</h3><p>Arraste os cartões direto na área de trabalho ou na grade abaixo. Aqui você também escolhe o tamanho e a aparência. Os widgets aparecem acima dos ícones da área de trabalho e abaixo das janelas.</p></div>
                     <span class="selected-style" id="area-editor-count" aria-live="polite"></span>
                   </header>
                   <div class="area-monitors" id="area-monitors" role="group" aria-label="Monitor"></div>
@@ -298,46 +302,23 @@
                 <aside class="surface module-config-panel area-onscreen" aria-labelledby="area-onscreen-heading">
                   <header class="taskbar-style-heading">
                     <div><h3 id="area-onscreen-heading">Nesta tela</h3><p id="area-screen-summary"></p></div>
-                    <button class="area-btn area-btn-sm" type="button" data-area-route="gallery"><svg class="area-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar</button>
+                    <button class="area-btn area-btn-sm" type="button" data-open-widgets="area"><svg class="area-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar</button>
                   </header>
                   <ul class="area-screen-list" id="area-screen-list" aria-label="Widgets deste monitor"></ul>
                   <div class="area-inspector" id="area-inspector"></div>
                 </aside>
               </div>
             </div>
+          </section>
 
-            <div class="area-pane" id="area-pane-gallery" data-area-pane="gallery" hidden>
-              <div class="area-gallery-layout">
-                <section class="surface module-config-panel area-gallery" aria-labelledby="area-gallery-heading">
-                  <header class="taskbar-style-heading">
-                    <div><h3 id="area-gallery-heading">Galeria de widgets</h3><p>Escolha um widget e adicione à área de trabalho, à barra de tarefas ou aos dois. Os marcados como "Em breve" ainda não têm dados reais.</p></div>
-                    <span class="selected-style" id="area-gallery-count" aria-live="polite"></span>
-                  </header>
-                  <div class="area-gallery-tools">
-                    <label class="area-gallery-search">
-                      <svg class="area-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-                      <input id="area-gallery-search" type="search" placeholder="Buscar widget" aria-label="Buscar widget" autocomplete="off" maxlength="40">
-                    </label>
-                    <div class="area-gallery-view" id="area-gallery-view" role="group" aria-label="Onde mostrar a prévia">
-                      <span class="area-gallery-view-label">Prévia na</span>
-                      <span class="area-bar-sizes">
-                        <button type="button" class="area-bar-size" data-view="area" aria-pressed="true">Área de trabalho</button>
-                        <button type="button" class="area-bar-size" data-view="bar" aria-pressed="false">Barra de tarefas</button>
-                      </span>
-                    </div>
-                    <div class="area-gallery-chips" id="area-gallery-chips" role="group" aria-label="Categorias"></div>
-                  </div>
-                  <ul class="area-gallery-grid" id="area-gallery-grid"></ul>
-                  <p class="area-gallery-empty" id="area-gallery-empty" hidden>Nenhum widget encontrado.</p>
-                </section>
-                <aside class="surface module-config-panel area-options" aria-labelledby="area-options-heading">
-                  <header class="taskbar-style-heading">
-                    <div><h3 id="area-options-heading">Opções</h3><p id="area-options-name"></p></div>
-                  </header>
-                  <div class="area-options-body" id="area-options-body"></div>
-                </aside>
+          <section class="module-view app-module-view" id="view-widgets" role="region" aria-labelledby="tab-widgets" hidden>
+            <header class="viewport-heading panel-heading" id="widgets-heading-bar">
+              <div class="panel-heading-title">
+                <h2 id="widgets-heading" tabindex="-1">Widgets</h2>
+                <p>Escolha um widget e onde ele vai aparecer.</p>
               </div>
-            </div>
+            </header>
+            <div id="widgets-map-host"></div>
           </section>
 
           <section class="module-view app-module-view" id="view-panel" role="region" aria-labelledby="tab-panel" hidden>
@@ -347,7 +328,6 @@
               </div>
               <nav class="panel-navigation" id="panel-navigation" aria-label="Áreas do Painel">
                 <button type="button" data-panel-route="pages" aria-controls="panel-hub" aria-current="page">Páginas</button>
-                <button type="button" data-panel-route="map" aria-controls="widgets-map-host">Catálogo</button>
                 <button type="button" data-panel-route="pet" aria-controls="panel-pet">Pet</button>
                 <div class="panel-nav-group">
                   <button type="button" data-panel-route="devices" aria-controls="panel-devices">Dispositivos</button>
@@ -370,7 +350,6 @@
               <div id="panel-editor-host">
                 <div id="gadgets-module-panel" class="gadgets-module-panel" aria-label="Editor de páginas e configurações"></div>
               </div>
-              <div id="widgets-map-host" hidden></div>
             </div>
             <section id="panel-pet" aria-label="Pet" hidden>
               <nav class="widgets-subnav" aria-label="Experiências do Pet">
@@ -528,7 +507,7 @@
                     <h4>Cartões da aba Widgets</h4>
                     <div class="notch-section-actions">
                       <button class="settings-action" type="button" id="notch-preview-widgets">Ver na prévia</button>
-                      <button class="notch-action" type="button" id="notch-widget-open-catalog" aria-haspopup="dialog">Abrir catálogo</button>
+                      <button class="notch-action" type="button" id="notch-widget-open-catalog">Adicionar widgets</button>
                     </div>
                   </div>
                   <p class="notch-tabs-hint" id="notch-widget-empty">Nenhum widget neste Notch.</p>
@@ -578,21 +557,6 @@
                 <div class="notch-form-foot"><output id="notch-status" aria-live="polite"></output><button class="notch-reset" type="reset">Restaurar padrões</button></div>
               </form>
 
-              <dialog class="notch-widget-catalog" id="notch-widget-catalog" aria-labelledby="notch-widget-catalog-title">
-                  <header class="notch-widget-catalog-head">
-                    <div>
-                      <h3 id="notch-widget-catalog-title">Widgets do Painel</h3>
-                      <p>Marque em quais Notches cada widget deve aparecer.</p>
-                    </div>
-                    <button class="settings-action" type="button" id="notch-widget-close-catalog" aria-label="Fechar catálogo">×</button>
-                  </header>
-                  <div class="notch-catalog-tools">
-                    <input type="search" id="notch-widget-search" aria-label="Buscar widgets do catálogo" placeholder="Buscar widgets…" autocomplete="off">
-                    <div class="notch-catalog-filters" id="notch-widget-filters" role="group" aria-label="Grupos de widgets"></div>
-                  </div>
-                  <div id="notch-widget-catalog-list" class="notch-widget-catalog-list"></div>
-                </dialog>
-
                 <dialog class="notch-widget-catalog notch-page-editor" id="notch-page-editor" aria-labelledby="notch-page-title">
                   <form id="notch-page-form">
                     <header class="notch-widget-catalog-head">
@@ -633,6 +597,7 @@
                           <label>Altura<input type="number" min="1" step="1" data-notch-page-field="h"></label>
                           <button class="settings-action" type="button" id="notch-page-remove-widget">Remover widget</button>
                         </fieldset>
+                        <div class="notch-page-options" id="notch-page-options" hidden></div>
                       </section>
                       <aside class="notch-page-catalog" aria-label="Adicionar widgets">
                         <strong>Adicionar widgets</strong>

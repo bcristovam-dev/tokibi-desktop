@@ -10,6 +10,7 @@ import type {
   GadgetsAiSessionItem,
   GadgetsGithubSummary,
 } from "./gadgets-hub.js";
+import { cardPulls, cardSessions } from "./panel-choices.js";
 
 /** Escapa caracteres especiais HTML garantindo saída segura para textos vindos de repositórios ou sessões.
  * @param text Texto bruto a ser higienizado para inserção no DOM (entrada).
@@ -404,7 +405,7 @@ export function renderAiQuotaRingCardHtml(params: {
       <span style="font-size:9.5px; font-weight:700; color:${col}; text-align:center;">${escAiHtml(label)}</span>
       ${buildAiQuotaRingSvg(0, "--", "rgba(255,255,255,0.22)", -1, 58)}
       <span style="font-size:9.5px; color:${match?.status === "needs_auth" ? "#f06c4e" : "#8a94a3"}; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;">
-        ${escAiHtml(!match ? "Provedor desligado" : match.status === "needs_auth" ? "Sem login ativo" : match.windows.length ? "Sem este limite" : "Aguardando cota")}
+        ${escAiHtml(!match ? "Ligue em IA & Hooks" : match.status === "needs_auth" ? "Sem login ativo" : match.windows.length ? "Sem este limite" : "Aguardando cota")}
       </span>
     `;
   }
@@ -420,16 +421,18 @@ export function renderAiQuotaRingCardHtml(params: {
 }
 
 /** Renderiza o cartão `SESSÕES` (`sessions`) listando sessões reais de Antigravity, Codex e Claude Code.
- * @param params Lista sanitizada de sessões, contagem de células de largura e hora atual (entrada).
+ * @param params Lista sanitizada de sessões, opções do cartão, contagem de células de largura e hora atual (entrada).
  * @returns Markup HTML completo para o card `sessions`.
  */
 export function renderAiSessionsWidgetHtml(params: {
   sessions: GadgetsAiSessionItem[] | undefined;
+  options?: Record<string, string>;
   commitsToday: number;
   widgetW: number;
   nowEpoch: number;
 }): string {
-  const { sessions = [], commitsToday, widgetW, nowEpoch } = params;
+  const { commitsToday, widgetW, nowEpoch } = params;
+  const sessions = cardSessions(params.options, params.sessions);
   const activeN = sessions.filter((s) => s.state === "working").length;
   const waitN = sessions.filter((s) => s.state === "waiting").length;
   const idleN = sessions.filter((s) => s.state === "idle").length;
@@ -468,16 +471,17 @@ export function renderAiSessionsWidgetHtml(params: {
       ${commitsToday > 0 ? `<span style="font-size:9.5px; color:#7c8798;">Git hoje: ${commitsToday}</span>` : ""}
     </div>
     <div class="aiq-sess-grid ${widgetW < 5 ? "is-single" : ""}">
-      ${cardsHtml || `<div style="grid-column:1 / -1; padding:14px 10px; text-align:center; font-size:10.5px; color:#6e7787;">Nenhuma sessão recente encontrada. Ative hooks opt-in em Geral › IA &amp; Hooks.</div>`}
+      ${cardsHtml || `<div style="grid-column:1 / -1; padding:14px 10px; text-align:center; font-size:10.5px; color:#6e7787;">${params.sessions?.length ? "Nenhuma sessão dentro do que este cartão mostra." : "Nenhuma sessão recente. Ligue seus programas em IA &amp; Hooks, no Painel do PC."}</div>`}
     </div>
   `;
 }
 
 /** Renderiza o cartão `GITHUB` (`github`) com `@handle`, sino, pedidos de revisão e PRs com badge de CI.
  * @param summary Resumo autenticado vindo de `liveSignals.githubSummary` (entrada).
+ * @param options Opções do cartão, com os repositórios e a parte escolhida (entrada).
  * @returns Markup HTML interno completo do widget `github`.
  */
-export function renderGithubSummaryWidgetHtml(summary: GadgetsGithubSummary | undefined): string {
+export function renderGithubSummaryWidgetHtml(summary: GadgetsGithubSummary | undefined, options?: Record<string, string>): string {
   const s: GadgetsGithubSummary = summary || {
     status: "unavailable",
     handle: "",
@@ -507,6 +511,9 @@ export function renderGithubSummaryWidgetHtml(summary: GadgetsGithubSummary | un
     `;
   }
 
+  const { review, mine } = cardPulls(options, s);
+  // Com uma parte só, ela ocupa o espaço da outra.
+  const room = review && mine ? { review: 3, mine: 4 } : { review: 8, mine: 8 };
   return `
     <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-shrink:0;">
       <div style="display:flex; align-items:baseline; gap:7px; min-width:0;">
@@ -516,22 +523,22 @@ export function renderGithubSummaryWidgetHtml(summary: GadgetsGithubSummary | un
       ${bellBadge}
     </div>
 
-    <div class="aiq-gh-sec">
-      <div class="aiq-gh-hdr"><span>PEDIDOS DE REVISÃO</span><strong>${s.reviewRequestedCount}</strong></div>
-      ${s.reviewRequests.length
-        ? s.reviewRequests.slice(0, 3).map((pr) => `
+    ${review ? `<div class="aiq-gh-sec">
+      <div class="aiq-gh-hdr"><span>PEDIDOS DE REVISÃO</span><strong>${review.total}</strong></div>
+      ${review.items.length
+        ? review.items.slice(0, room.review).map((pr) => `
           <div class="aiq-gh-row">
             <span class="aiq-gh-repo">${escAiHtml(pr.repo)}#${pr.number}</span>
             <span class="aiq-gh-pr-title">${escAiHtml(pr.title)}</span>
           </div>
         `).join("")
         : `<div style="font-size:10.5px; color:#cbd5e1; font-weight:500;">Sem revisões pendentes</div>`}
-    </div>
+    </div>` : ""}
 
-    <div class="aiq-gh-sec" style="margin-top:4px;">
-      <div class="aiq-gh-hdr"><span>MEUS PULL REQUESTS</span><strong>${s.openPrsCount}</strong></div>
-      ${s.myPrs.length
-        ? s.myPrs.slice(0, 4).map((pr) => {
+    ${mine ? `<div class="aiq-gh-sec" style="margin-top:4px;">
+      <div class="aiq-gh-hdr"><span>MEUS PULL REQUESTS</span><strong>${mine.total}</strong></div>
+      ${mine.items.length
+        ? mine.items.slice(0, room.mine).map((pr) => {
           const ciCls = pr.ciState === "passing" ? "is-passing" : (pr.ciState === "failing" ? "is-failing" : (pr.ciState === "pending" ? "is-pending" : ""));
           return `
             <div class="aiq-gh-row">
@@ -542,6 +549,6 @@ export function renderGithubSummaryWidgetHtml(summary: GadgetsGithubSummary | un
           `;
         }).join("")
         : `<div style="font-size:10.5px; color:#7c8798;">Nenhum pull request aberto</div>`}
-    </div>
+    </div>` : ""}
   `;
 }

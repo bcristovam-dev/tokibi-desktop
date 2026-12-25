@@ -1,0 +1,82 @@
+/* Painel de opções de um widget: a janela é transparente e só o painel aparece, ao lado do cartão. */
+html, body { height: 100%; margin: 0; background: transparent; }
+.wo-host { --offset: 0px; position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 0 12px 20px 6px; color: #eef2f6; font: 13px/1.4 Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color-scheme: dark; }
+/* O vão empurra o painel até a altura do cartão, e encolhe quando o conteúdo precisa do espaço. */
+.wo-host::before { content: ""; flex: 0 9999 var(--offset); }
+/* Aberto por uma barra no pé da tela: o painel encosta embaixo e cresce para cima. */
+.wo-host[data-end] { padding-bottom: 8px; padding-top: 12px; }
+.wo-host[data-end]::before { flex: 1 1 0; }
+/* Fundo cheio e sem sombra: ela seria cortada na borda da janela, e o cartão de trás apareceria através do painel. */
+.wo-panel { display: grid; flex: 0 1 auto; gap: 12px; min-height: 120px; box-sizing: border-box; overflow: auto; padding: 14px; border: 1px solid #ffffff26; border-radius: 16px; background: #12161c; scrollbar-width: thin; }
+.wo-panel > :empty, .wo-panel [hidden], .wo-panel[hidden] { display: none; }
+.wo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.wo-head strong { display: block; font-size: 15px; }
+.wo-head small { display: block; margin-top: 2px; color: #a9b4c0; font-size: 12px; }
+.wo-close { flex: none; width: 28px; height: 28px; margin: -4px -4px 0 0; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; }
+.wo-close:hover { background: #ffffff1a; }
+.wo-status { display: grid; justify-items: start; gap: 8px; padding: 10px 12px; border-left: 3px solid #5aa9ff; border-radius: 4px 10px 10px 4px; background: #ffffff0d; }
+.wo-status.is-ok { border-color: #3fbf7f; }
+.wo-status.is-missing { border-color: #f2a33c; background: #f2a33c1c; }
+.wo-status p { margin: 0; font-weight: 550; }
+.wo-status ol { display: grid; gap: 5px; margin: 0; padding-left: 18px; color: #cfd8e1; }
+.wo-fix { display: grid; gap: 8px; }
+.wo-line { display: flex; gap: 8px; }
+.wo-line .gh-input { flex: 1; min-width: 0; }
+.wo-choices { display: grid; gap: 5px; }
+.wo-choice { padding: 8px 10px; border: 1px solid #ffffff1f; border-radius: 9px; background: #ffffff0a; color: inherit; cursor: pointer; font: inherit; text-align: left; }
+.wo-choice:hover { background: #ffffff1f; }
+.wo-link { justify-self: start; padding: 2px 0; border: 0; background: none; color: #9cc7ff; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.wo-say { color: #a9b4c0; }
+.wo-label { color: #a9b4c0; font-size: 12px; }
+.wo-config { display: grid; gap: 9px; }
+.wo-config .area-config-field { display: grid; gap: 4px; color: #a9b4c0; font-size: 12px; }
+.wo-config small { color: #8f9ba8; }
+.wo-config :is(input, select, textarea) { width: 100%; min-width: 0; }
+.wo-size { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wo-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wo-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid #ffffff1a; }
+/* Campos e botões iguais aos do Painel, sem carregar a folha de estilos inteira dele. */
+.wo-panel :is(.gh-input, .wo-config input, .wo-config select, .wo-config textarea) { box-sizing: border-box; padding: 8px 10px; border: 1px solid #ffffff26; border-radius: 9px; background: #06080b; color: #eef2f6; font: inherit; }
+.wo-panel textarea { resize: vertical; }
+.wo-panel select option { background: #12161c; }
+.wo-panel :is(.gh-btn, .wo-chip, .gh-cat-chip) { padding: 8px 12px; border: 1px solid #ffffff26; border-radius: 9px; background: #ffffff12; color: #eef2f6; cursor: pointer; font: inherit; font-weight: 600; }
+.wo-panel :is(.gh-btn, .wo-chip, button.gh-cat-chip):hover { background: #ffffff24; }
+.wo-panel .gh-btn:disabled { cursor: default; opacity: .5; }
+.wo-panel .gh-btn.is-mint { border-color: #e2bd83; background: #e2bd8326; color: #f6dcae; }
+.wo-panel .gh-btn.is-red { color: #ff9b91; }
+.wo-panel .gh-btn.is-sm { padding: 6px 10px; }
+.wo-panel :is(.wo-chip, .gh-cat-chip) { padding: 6px 11px; border-radius: 999px; font-size: 12px; }
+.wo-panel :is(.wo-chip, .gh-cat-chip)[aria-pressed="true"] { border-color: #e2bd83; background: #e2bd8333; color: #f6dcae; }
+.wo-panel .gh-cat-chip[aria-pressed="false"] { color: #a9b4c0; }
+.wo-panel :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid #9cc7ff; outline-offset: 2px; }
+.wo-panel .gh-cal { display: grid; gap: 10px; }
+.wo-panel .gh-cal > :is(.gh-wopt-label, div:empty, small:empty) { display: none; }
+.wo-panel .gh-cal-enter { display: grid; gap: 8px; }
+.wo-panel .gh-cal-enter .gh-btn { padding: 10px 12px; }
+.wo-panel .gh-cal-guide { display: grid; gap: 8px; }
+.wo-panel :is(.gh-cal-guide, .wo-fix) ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: #dbe3eb; }
+.wo-panel .gh-cal-guide b { color: #fff; }
+.wo-panel .gh-cal-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.wo-panel .gh-cal-problem { padding: 8px 10px; border-radius: 9px; background: #f2a33c26; color: #ffd9a0; }
+.wo-panel .gh-cal-live { display: flex; align-items: center; gap: 8px; color: #a9b4c0; }
+.wo-panel .gh-cal-live::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #3fbf7f; animation: wo-live 1.2s ease-in-out infinite; }
+@keyframes wo-live { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .wo-panel .gh-cal-live::before { animation: none; } }
+.wo-wide { padding-block: 10px !important; }
+.wo-code { justify-self: start; padding: 6px 14px; border: 1px dashed #e2bd83; border-radius: 10px; color: #f6dcae; font: 700 22px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .08em; user-select: text; }
+.wo-path { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid #ffffff1f; border-radius: 9px; }
+.wo-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wo-path .wo-close { margin: 0; }
+.wo-config .area-config-site { display: flex; gap: 8px; }
+.wo-config .area-config-site .gh-btn { flex: none; }
+.wo-panel [data-gh-cal-accounts] { display: grid; gap: 8px; }
+.wo-panel .gh-cal-account { display: grid; gap: 8px; padding: 10px; border: 1px solid #ffffff1f; border-radius: 10px; }
+.wo-panel .gh-cal-head { display: flex; align-items: center; gap: 8px; }
+.wo-panel .gh-cal-head > span { display: grid; flex: 1; min-width: 0; }
+.wo-panel .gh-cal-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wo-panel :is(.gh-conn-sub, .gh-wopt-hint) { color: #a9b4c0; font-size: 12px; }
+.wo-panel .gh-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wo-panel .gh-controls-row { display: inline-flex; align-items: center; gap: 4px; }
+.wo-panel .gh-cal-other summary { color: #a9b4c0; cursor: pointer; font-size: 12px; }
+.wo-panel .gh-cal-other .gh-wopt-target-row { display: grid; gap: 7px; margin-top: 8px; }
+.wo-panel .gh-cal-other .gh-wopt-hint { display: block; margin-top: 6px; }

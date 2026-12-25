@@ -432,6 +432,21 @@ void icon(lv_draw_ctx_t *ctx, Icon kind, float x, float y, float s, const DockBo
         }
         break;
     }
+    case Icon::Battery: {
+        // O miolo acompanha a carga. No cabeçalho da página, sem leitura, a bateria aparece cheia.
+        const bool reading = data.kind[0] != 0;
+        const float level = reading ? LV_CLAMP(0, static_cast<int>(data.percent), 100) / 100.0f : 1.0f;
+        const float left = x + s * 0.06f, right = x + s * 0.84f, half = s * 0.24f;
+        const float gap = stroke + 1.0f;
+        box(ctx, left, cy - half, right, cy + half, static_cast<int>(s * 0.10f), tone);
+        box(ctx, left + stroke, cy - half + stroke, right - stroke, cy + half - stroke, static_cast<int>(s * 0.06f), kCardBg);
+        box(ctx, right + s * 0.03f, cy - s * 0.10f, right + s * 0.10f, cy + s * 0.10f, 2, tone);
+        if (level > 0) {
+            box(ctx, left + gap, cy - half + gap, left + gap + LV_MAX(2.0f, (right - left - gap * 2) * level), cy + half - gap, 1,
+                reading && data.percent <= 15 ? kRed : tone);
+        }
+        break;
+    }
     case Icon::Focus:
         arc(ctx, cx, cy, s * 0.42f, stroke + 1, 0, 360, kTrack);
         arc(ctx, cx, cy, s * 0.42f, stroke + 1, live ? static_cast<int>(now / 12) : 270, 100, tone);
@@ -820,8 +835,27 @@ bool picture(Tile &tile, int w, int h)
     const int edge = kDockCoverEdge;
     const float scale = LV_MAX(w, h) / static_cast<float>(edge);
     const float off_x = (edge * scale - w) / 2.0f, off_y = (edge * scale - h) / 2.0f;
-    // Amostragem pelo vizinho mais próximo: a capa já chega reduzida do PC.
+    // Ampliada, a imagem é suavizada entre os quatro pontos vizinhos. Reduzida, basta o mais próximo.
+    const bool smooth = scale > 1.2f;
     for (int y = 0; y < h; ++y) {
+        if (smooth) {
+            const float fy = LV_MAX(0.0f, (y + off_y + 0.5f) / scale - 0.5f);
+            const int top = LV_MIN(edge - 1, static_cast<int>(fy)), low = LV_MIN(edge - 1, top + 1);
+            for (int x = 0; x < w; ++x) {
+                const float fx = LV_MAX(0.0f, (x + off_x + 0.5f) / scale - 0.5f);
+                const int left = LV_MIN(edge - 1, static_cast<int>(fx)), right = LV_MIN(edge - 1, left + 1);
+                const uint16_t a = cover_pixels[top * edge + left], b = cover_pixels[top * edge + right];
+                const uint16_t c = cover_pixels[low * edge + left], d = cover_pixels[low * edge + right];
+                /// Mistura um canal de cor, com `shift` e `mask` no formato RGB565, e devolve 0 a 255.
+                auto channel = [&](int shift, int mask) {
+                    const float up = ((a >> shift) & mask) * (1.0f - (fx - left)) + ((b >> shift) & mask) * (fx - left);
+                    const float down = ((c >> shift) & mask) * (1.0f - (fx - left)) + ((d >> shift) & mask) * (fx - left);
+                    return static_cast<uint8_t>((up + (down - up) * (fy - top)) * 255.0f / mask + 0.5f);
+                };
+                tile.picture[y * w + x] = lv_color_make(channel(11, 31), channel(5, 63), channel(0, 31));
+            }
+            continue;
+        }
         const int sy = LV_MIN(edge - 1, static_cast<int>((y + off_y + 0.5f) / scale));
         for (int x = 0; x < w; ++x) {
             const int sx = LV_MIN(edge - 1, static_cast<int>((x + off_x + 0.5f) / scale));
@@ -841,20 +875,26 @@ bool picture(Tile &tile, int w, int h)
     return true;
 }
 
+/// Desenha a imagem já preparada no cartão, com cantos arredondados.
+void paint_picture(const Frame &f, const lv_area_t &area, int radius)
+{
+    lv_draw_mask_radius_param_t mask;
+    lv_draw_mask_radius_init(&mask, &area, radius, false);
+    const int16_t id = lv_draw_mask_add(&mask, nullptr);
+    lv_draw_img_dsc_t dsc;
+    lv_draw_img_dsc_init(&dsc);
+    lv_draw_img(f.ctx, &dsc, &area, &f.tile->image);
+    lv_draw_mask_free_param(&mask);
+    lv_draw_mask_remove_id(id);
+}
+
 /// Capa com cantos arredondados; sem imagem, um quadrado lilás com a nota.
 void cover(const Frame &f, int left, int top, int w, int h, int radius)
 {
     const lv_area_t area = {static_cast<lv_coord_t>(f.x + left), static_cast<lv_coord_t>(f.y + top),
                             static_cast<lv_coord_t>(f.x + left + w - 1), static_cast<lv_coord_t>(f.y + top + h - 1)};
     if (picture(*f.tile, w, h)) {
-        lv_draw_mask_radius_param_t mask;
-        lv_draw_mask_radius_init(&mask, &area, radius, false);
-        const int16_t id = lv_draw_mask_add(&mask, nullptr);
-        lv_draw_img_dsc_t dsc;
-        lv_draw_img_dsc_init(&dsc);
-        lv_draw_img(f.ctx, &dsc, &area, &f.tile->image);
-        lv_draw_mask_free_param(&mask);
-        lv_draw_mask_remove_id(id);
+        paint_picture(f, area, radius);
         return;
     }
     box(f.ctx, f.x + left, f.y + top, f.x + left + w, f.y + top + h, radius, 0x3A2E4A);
@@ -1296,7 +1336,9 @@ void calendar_card(const Frame &f, const DockBoardCard &c, uint32_t tone)
         f.context(c.label, f.w - 20);
         return;
     }
-    const int first = std::atoi(c.rows[0].label);
+    // Com a semana na segunda, a primeira coluna anda um dia.
+    const int shift = c.rows[0].flags & 1;
+    const int first = (std::atoi(c.rows[0].label) + 6 * shift) % 7;
     const int today = c.rows[0].value;
     const int days = std::atoi(c.rows[0].text);
     char day[8];
@@ -1323,7 +1365,7 @@ void calendar_card(const Frame &f, const DockBoardCard &c, uint32_t tone)
         const int rows = (first + days + 6) / 7;
         const int row_h = (f.h - 40) / rows;
         for (int i = 0; i < 7; ++i) {
-            text(f.ctx, f.x + left + i * column, f.y + 34, column, &tk_font_12, kContext, initials[i], Align::Center);
+            text(f.ctx, f.x + left + i * column, f.y + 34, column, &tk_font_12, kContext, initials[(i + shift) % 7], Align::Center);
         }
         for (int d = 1; d <= days; ++d) {
             const int slot = first + d - 1;
@@ -1401,6 +1443,25 @@ void info_card(const Frame &f, const DockBoardCard &c, Icon kind, uint32_t tone)
     }
 }
 
+/// Foto no cartão inteiro, com a legenda embaixo. Sem imagem, o cartão mostra o aviso enviado pelo PC.
+void photo_card(const Frame &f, const DockBoardCard &c, Icon kind, uint32_t tone)
+{
+    const int w = f.w - 2, h = f.h - 2;
+    // Na troca de foto, a anterior fica na tela até a nova chegar.
+    const bool ready = picture(*f.tile, w, h) ||
+                       (c.art && f.tile->picture && f.tile->picture_w == w && f.tile->picture_h == h);
+    if (!ready) {
+        info_card(f, c, kind, tone);
+        return;
+    }
+    const lv_area_t area = {static_cast<lv_coord_t>(f.x + 1), static_cast<lv_coord_t>(f.y + 1),
+                            static_cast<lv_coord_t>(f.x + w), static_cast<lv_coord_t>(f.y + h)};
+    paint_picture(f, area, 13);
+    if (!c.value[0]) return;
+    box(f.ctx, f.x + 1, f.y + f.h - 27, f.x + f.w - 1, f.y + f.h - 1, 13, 0x000000, LV_OPA_60);
+    text(f.ctx, f.x + 10, f.y + f.h - 9, f.w - 20, &tk_font_12, kTitle, c.value);
+}
+
 void draw_card(lv_event_t *event)
 {
     lv_obj_t *obj = lv_event_get_target(event);
@@ -1426,6 +1487,7 @@ void draw_card(lv_event_t *event)
     layout(c, f.w, f.h, controls);
     auto is = [&](const char *name) { return std::strcmp(c.kind, name) == 0; };
     if (is("media")) media_card(f, c, tone, controls);
+    else if (is("photo")) photo_card(f, c, kind, tone);
     else if (is("time")) time_card(f, c, tone);
     else if (is("weather")) weather_card(f, c, kind, tone);
     else if (is("chart")) chart_card(f, c, tone);
@@ -1699,7 +1761,7 @@ void invalidate(const Tile &tile, const lv_area_t &part)
     lv_obj_invalidate_area(tile.root, &area);
 }
 
-/// Copia a capa nova, se chegou outra, e repinta os cartões de mídia.
+/// Copia a capa nova, se chegou outra, e repinta os cartões de mídia e de foto.
 void refresh_cover()
 {
     if (!cover_pixels) {
@@ -1710,7 +1772,7 @@ void refresh_cover()
     if (!latest_dock_cover(cover_version, cover_id, cover_pixels)) return;
     for (int i = 0; i < board.count; ++i) {
         Tile &t = board.tiles[i];
-        if (std::strcmp(t.data.kind, "media") != 0) continue;
+        if (std::strcmp(t.data.kind, "media") != 0 && std::strcmp(t.data.kind, "photo") != 0) continue;
         t.picture_id = 0;
         lv_obj_invalidate(t.root);
     }

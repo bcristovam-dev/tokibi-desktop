@@ -1,39 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  chooseWeatherPlace, listenWeatherPlace, locateWeatherPlace, readWeatherPlace,
+  type WeatherPlace, type WeatherPlaceCandidate,
+} from "./services/weather";
 
-/** Cidade normalizada pelo Core, em graus decimais. */
-interface City {
-  name: string;
-  region: string;
-  country: string;
-  latitude: number;
-  longitude: number;
-}
-
-/** Operações do provedor que a página host pode encaminhar ao Core. */
-type WeatherQuery = { action: "search"; name: string } | { action: "locate" }
-  | { action: "forecast"; latitude: number; longitude: number };
+/** Consultas limitadas do comando; o iframe nunca recebe acesso ao IPC. */
+type WeatherQuery = { action: "search"; name: string } | { action: "forecast"; latitude: number; longitude: number };
 
 /** Resposta normalizada pelo comando. Somente a previsão é enviada de volta ao painel. */
-type WeatherReply = { kind: "cities"; data: City[] } | { kind: "location"; data: City }
-  | { kind: "forecast"; data: object };
+type WeatherReply = { kind: "cities"; data: WeatherPlaceCandidate[] } | { kind: "forecast"; data: object };
 
-const LOCATION_KEY = "tokibi-top-notch-weather-city";
 const REFRESH_INTERVAL = 15 * 60 * 1_000;
-
-/** Recupera somente uma cidade válida escolhida em um dos painéis do Notch. */
-function loadCity(): City | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(LOCATION_KEY) ?? "null") as Partial<City> | null;
-    if (value && typeof value.name === "string" && value.name.length > 0 && value.name.length <= 160
-        && typeof value.latitude === "number" && Math.abs(value.latitude) <= 90
-        && typeof value.longitude === "number" && Math.abs(value.longitude) <= 180) {
-      return { name: value.name, region: "", country: "", latitude: value.latitude, longitude: value.longitude };
-    }
-  } catch {
-    // A cidade pode ser escolhida novamente se o armazenamento local estiver indisponível.
-  }
-  return null;
-}
 
 /**
  * Faz a ponte de clima para o único iframe isolado da janela do Top Notch.
@@ -41,14 +18,16 @@ function loadCity(): City | null {
  * @param enabled Consulta o estado atual da janela antes de aceitar comandos.
  */
 export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => boolean): void {
-  let city = loadCity();
+  let city: WeatherPlace | null = null;
   let forecast: object | null = null;
   let updatedAt = 0;
   let lastAttemptAt = 0;
   let loading = false;
+  /** A cidade pode ter mudado enquanto este painel estava fechado. */
+  let stale = false;
   let choosing = false;
   let revision = 0;
-  let cities: City[] = [];
+  let cities: WeatherPlaceCandidate[] = [];
   let searchPending = false;
 
   /**
@@ -66,6 +45,18 @@ export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => bo
    */
   async function update(force = false): Promise<void> {
     const status = "tokibi-weather-state";
+    if ((!city || stale) && !choosing) {
+      if (!city) send(status, { phase: "loading" });
+      const found = await readWeatherPlace().catch(() => null);
+      stale = false;
+      if (found && found.key !== city?.key) {
+        city = found;
+        forecast = null;
+        lastAttemptAt = 0;
+        loading = false;
+        revision++;
+      }
+    }
     if (!city) {
       send(status, { phase: choosing ? "loading" : "choose" });
       return;
@@ -101,25 +92,57 @@ export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => bo
   }
 
   /**
-   * Guarda a cidade escolhida e invalida respostas da cidade anterior.
-   * @param selected Cidade retornada pelo Core ou escolhida entre seus resultados.
+   * Passa a mostrar outra cidade e invalida respostas da anterior.
+   * @param next Cidade em vigor no app, ou `null` enquanto ele a procura.
    */
-  function choose(selected: City): void {
-    city = selected;
-    cities = [];
+  function show(next: WeatherPlace | null): void {
+    city = next;
     forecast = null;
+    updatedAt = 0;
     lastAttemptAt = 0;
     loading = false;
     revision++;
-    try {
-      localStorage.setItem(LOCATION_KEY, JSON.stringify({
-        name: selected.name, latitude: selected.latitude, longitude: selected.longitude,
-      }));
-    } catch {
-      // Mesmo sem persistência a cidade fica ativa nesta sessão.
+    if (enabled()) void update();
+  }
+
+  /** Relê a cidade do app e só recomeça quando ela, a unidade ou o modelo mudou. */
+  async function sync(): Promise<void> {
+    if (!enabled()) {
+      stale = true;
+      return;
     }
-    send("tokibi-weather-cities", { phase: "selected" });
-    void update();
+    const next = await readWeatherPlace().catch(() => undefined);
+    if (next === undefined || (next?.key === city?.key && (forecast || loading))) return;
+    show(next);
+  }
+
+  /**
+   * Executa uma troca de cidade, que vale para o app inteiro, e fecha o seletor.
+   * @param change Escolha de uma cidade ou volta à localização pela internet.
+   * @param failure Estado do seletor se a troca falhar.
+   */
+  async function change(change: () => Promise<WeatherPlace | null>, failure: "error" | "location-error"): Promise<void> {
+    if (choosing || searchPending) return;
+    choosing = true;
+    send("tokibi-weather-cities", { phase: "loading" });
+    try {
+      const place = await change();
+      choosing = false;
+      cities = [];
+      send("tokibi-weather-cities", { phase: "selected" });
+      if (place) {
+        show(place);
+      } else {
+        // A cidade chega pelo aviso do app, assim que a localização terminar.
+        city = null;
+        forecast = null;
+        send("tokibi-weather-state", { phase: "loading" });
+      }
+    } catch {
+      send("tokibi-weather-cities", { phase: failure });
+    } finally {
+      choosing = false;
+    }
   }
 
   /**
@@ -143,23 +166,6 @@ export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => bo
     }
   }
 
-  /** Detecta cidade por IP apenas depois da ação explícita do usuário. */
-  async function locate(): Promise<void> {
-    if (choosing || searchPending) return;
-    choosing = true;
-    cities = [];
-    send("tokibi-weather-cities", { phase: "loading" });
-    try {
-      const reply = await invoke<WeatherReply>("top_notch_weather", { query: { action: "locate" } satisfies WeatherQuery });
-      if (reply.kind !== "location") throw new Error("weather_location_unavailable");
-      choose(reply.data);
-    } catch {
-      send("tokibi-weather-cities", { phase: "location-error" });
-    } finally {
-      choosing = false;
-    }
-  }
-
   /**
    * Autoriza somente as ações conhecidas, da origem opaca e do iframe correto.
    * @param event Mensagem do documento incorporado.
@@ -170,20 +176,12 @@ export function setupTopNotchWeather(frame: HTMLIFrameElement, enabled: () => bo
     const { action, name, index } = event.data;
     if (action === "open" || action === "refresh") void update(action === "refresh");
     if (action === "search" && typeof name === "string" && name.length >= 2 && name.length <= 64) void search(name);
-    if (action === "locate") void locate();
-    if (action === "select" && Number.isInteger(index) && cities[index]) choose(cities[index]);
+    if (action === "locate") void change(locateWeatherPlace, "location-error");
+    const picked = action === "select" && Number.isInteger(index) ? cities[index] : undefined;
+    if (picked) void change(() => chooseWeatherPlace(picked), "error");
   }
 
   window.addEventListener("message", receive);
-  // event identifica a chave compartilhada e invalida consultas em curso quando a outra janela troca de cidade.
-  window.addEventListener("storage", (event) => {
-    if (event.key !== LOCATION_KEY) return;
-    city = loadCity();
-    forecast = null;
-    updatedAt = 0;
-    lastAttemptAt = 0;
-    loading = false;
-    revision++;
-    if (enabled()) void update();
-  });
+  // A cidade é uma só: uma troca no Painel, no celular ou em outro Notch chega por este aviso.
+  void listenWeatherPlace(() => void sync()).catch(() => undefined);
 }

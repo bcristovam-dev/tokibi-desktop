@@ -173,6 +173,36 @@ pub fn validate_manual_location(
     })
 }
 
+/// Espera antes da próxima consulta automática, que cresce a cada falha seguida: de 15 segundos a 15 minutos.
+///
+/// # Parâmetros
+/// - `failures`: falhas seguidas desde a última previsão recebida (entrada).
+pub fn weather_retry_delay_ms(failures: u32) -> u64 {
+    const STEPS: [u64; 6] = [15_000, 30_000, 60_000, 120_000, 300_000, 900_000];
+    STEPS[(failures as usize).min(STEPS.len() - 1)]
+}
+
+/// Motivo curto, em PT-BR, para um cartão de clima sem dados. O Painel usa o mesmo texto em `weatherProblem`.
+///
+/// # Parâmetros
+/// - `error_code`: último código do motor, ou `None` se nenhuma consulta terminou (entrada).
+pub fn weather_problem_label(error_code: Option<&str>) -> &'static str {
+    match error_code {
+        None => "Buscando a previsão",
+        Some("weather_location_invalid" | "weather_location_unavailable") => "Escolha a cidade",
+        Some(_) => "Clima sem resposta",
+    }
+}
+
+/// Converte uma temperatura guardada em Celsius para a unidade escolhida.
+///
+/// # Parâmetros
+/// - `celsius`: valor recebido da previsão (entrada).
+/// - `unit`: `"celsius"` ou `"fahrenheit"` (entrada).
+pub fn temperature_in_unit(celsius: i16, unit: &str) -> i16 {
+    if unit == "fahrenheit" { (f64::from(celsius) * 9.0 / 5.0 + 32.0).round() as i16 } else { celsius }
+}
+
 /// Extrai `HH:MM` de um carimbo ISO-8601 local (`YYYY-MM-DDTHH:MM`).
 ///
 /// # Parâmetros
@@ -615,6 +645,19 @@ mod tests {
         assert_eq!(snap.hourly[5].time_label, "22h");
         assert_eq!(snap.daily[0].day_label, "Hoje");
         assert_eq!(snap.daily[1].day_label, "Qua");
+    }
+
+    #[test]
+    fn espera_cresce_a_cada_falha_e_o_motivo_vira_texto() {
+        assert_eq!(weather_retry_delay_ms(0), 15_000);
+        assert_eq!(weather_retry_delay_ms(3), 120_000);
+        assert_eq!(weather_retry_delay_ms(400), 900_000);
+        assert_eq!(weather_problem_label(None), "Buscando a previsão");
+        assert_eq!(weather_problem_label(Some("weather_location_unavailable")), "Escolha a cidade");
+        assert_eq!(weather_problem_label(Some("weather_http_send_failed")), "Clima sem resposta");
+        assert_eq!(temperature_in_unit(24, "fahrenheit"), 75);
+        assert_eq!(temperature_in_unit(-10, "fahrenheit"), 14);
+        assert_eq!(temperature_in_unit(24, "celsius"), 24);
     }
 
     #[test]

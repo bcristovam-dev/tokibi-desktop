@@ -58,40 +58,6 @@
 .area-bar-empty { padding: 14px; color: var(--muted); font-size: 12px; list-style: none; }
 .area-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.area-gallery-tools { display: grid; gap: 10px; }
-.area-gallery-search {
-  width: 100%;
-  max-width: 340px;
-  min-height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--frame);
-  color: var(--text);
-  font-size: 12px;
-}
-.area-gallery-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.area-chip-button {
-  min-height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 11px;
-}
-.area-chip-button:hover { color: var(--text); }
-.area-chip-button[aria-pressed="true"] { border-color: #8b6d41; background: #241d15; color: #f4dfbd; }
-.area-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-.area-card { display: grid; align-content: start; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--frame); }
-.area-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.area-card-head strong { font-size: 12px; }
-.area-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.area-chip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 10px; white-space: nowrap; }
-.area-card-facts { color: var(--muted); font-size: 10px; line-height: 1.4; opacity: .85; }
-.area-card-add { justify-self: start; margin-top: 2px; }
-.area-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @container module-content (max-width: 820px) {
   .area-bar-row { grid-template-columns: minmax(0, 1fr) auto; }
   .area-bar-row > .area-bar-row-title { grid-column: 1 / -1; }
@@ -179,4 +145,3 @@
 /* Galeria: o que acontece ao clicar no widget. */
 .area-card-click { display: grid; gap: 2px; color: var(--muted); font-size: 11px; line-height: 1.35; }
 /* Linha da lista da barra destacada quando o clique num widget sem configuração traz o usuário até ela. */
-.area-bar-row.is-highlight { outline: 2px solid #f2b84b; outline-offset: 2px; transition: outline-color .4s ease; }

@@ -207,7 +207,6 @@ focus-profile|grid|Perfis de foco|SESSÃO SEM DISTRAÇÕES|Criação~Ativo;Leitu
 meeting-controls|grid|Reunião|CONTROLES RÁPIDOS|Microfone~Ligado;Câmera~Desligada;Compartilhar;Sair
 discord-controls|grid|Canal de voz|DISCORD · BANCADA|Silenciar;Ensurdecer;Sair
 meeting-profile|list|Perfis de reunião|ESTÚDIO ATIVO|Estúdio~Ativo;Entrevista~Disponível;Apresentação~Disponível
-task-runner|list|Build e testes|PROJETO TOKIBI|Build UI~Sucesso;Testes unitários~42 / 42;Verificar tipos~Na fila
 dev-servers|list|Servidores locais|2 CONFIGURADOS|Frontend~Ativo;Documentação~Parado
 services|list|Serviços|SISTEMA · BANCADA|Sincronização~Ativo;Indexador~Ativo;Fila de render~Pausado
 workflow-runner|list|Workflows do GitHub|REPOSITÓRIO TOKIBI|Checks~Sucesso;Build Windows~Em execução;Prévia~Disponível

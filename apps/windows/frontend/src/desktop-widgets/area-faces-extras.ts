@@ -1,6 +1,6 @@
 import { claudeState, CI_LABEL, CONTRIB_MESSAGES, githubNotice, plain, usageLevel, weekdayShort, type AreaBody, type AreaContext } from "./bar-widgets";
 import type { HubPr } from "./bar-feeds";
-import { centerNote, h, icon, track } from "./area-face-kit";
+import { clampStyle, FIT_LINE, fitText, h, icon, iconNote, ring, track } from "./area-face-kit";
 import { xpToNext } from "../components/pets-progress";
 import { readDeckPetDisplayState, readPetsState } from "../components/pets-state";
 import { mountCompanion } from "./companion";
@@ -8,7 +8,7 @@ import { mountCompanion } from "./companion";
 /** Desenho dos widgets de Mascote, IA e GitHub, igual ao Catálogo aprovado. */
 
 /**
- * Companion Tokibi: o bichinho vivo com o nome e o estado embaixo (2×2); no cartão pequeno, só o bichinho.
+ * Companion Tokibi: o bichinho vivo ocupando o cartão, com o nome e o estado embaixo (2×2); no cartão pequeno, só o bichinho.
  * @param context Tamanho do cartão.
  */
 function petFace({ w, h: rows }: AreaContext): AreaBody {
@@ -22,16 +22,16 @@ function petFace({ w, h: rows }: AreaContext): AreaBody {
     // O cartão só é refeito quando a legenda muda; a animação corre sozinha dentro dele.
     key: `companion|${small}|${caption}`,
     label: "Companion Tokibi",
-    gradient: "linear-gradient(160deg,#4a6b8a,#2a3f55)",
-    padding: small ? "16px" : undefined,
     render(root) {
-      const stage = h("div", { s: small ? "width:84px;height:84px" : "width:128px;height:128px" });
-      root.append(h("div", { s: "display:grid;justify-items:center;align-content:center;gap:4px;height:100%" },
-        stage,
-        !small && h("span", { c: "f-sub", s: "font-size:12px;font-weight:600" }, "Companion Tokibi"),
-        !small && h("span", { c: "f-sub", s: "font-size:10.5px" }, caption),
-      ));
-      mountCompanion(stage);
+      const stage = h("div", "f-pet");
+      root.append(stage);
+      if (!small) {
+        root.append(h("div", "f-petname",
+          h("div", { s: "font-size:16px;font-weight:650" }, "Companion Tokibi"),
+          h("div", { c: "f-sub", s: "font-size:12.5px;margin-top:3px" }, caption),
+        ));
+      }
+      mountCompanion(stage, small ? { width: 114, height: 114, feet: 104 } : { width: 244, height: 244, feet: 180 });
     },
   };
 }
@@ -42,19 +42,19 @@ function quotaColor(percent: number): string {
   return level === "high" ? "#f26b5b" : level === "warn" ? "#f2b84b" : "#f0a37a";
 }
 
-/** Texto curto da renovação de uma janela ("reinicia em 2 h", "reinicia seg"). @param epoch Instante em segundos. @param now Agora. */
+/** Texto curto da renovação de uma janela ("reinicia em 2 h", "reinicia seg"), sem separar o número da unidade. @param epoch Instante em segundos. @param now Agora. */
 function restartText(epoch: number | null, now: Date): string {
   if (epoch === null) return "";
   const minutes = Math.floor((epoch * 1_000 - now.getTime()) / 60_000);
   if (minutes <= 0) return "renovando agora";
-  if (minutes < 60) return `reinicia em ${minutes} min`;
-  if (minutes < 1_440) return `reinicia em ${Math.round(minutes / 60)} h`;
+  if (minutes < 60) return `reinicia em ${minutes}\u00a0min`;
+  if (minutes < 1_440) return `reinicia em ${Math.round(minutes / 60)}\u00a0h`;
   return `reinicia ${plain(weekdayShort.format(new Date(epoch * 1_000)))}`;
 }
 
 /** Nome de uma janela de consumo. @param id Id da janela. @param label Nome vindo do Core. */
 function quotaName(id: string, label: string): string {
-  return id === "5h" ? "Limite de 5 h" : id === "weekly" ? "Limite semanal" : label;
+  return id === "5h" ? "5 horas" : id === "weekly" ? "Semanal" : label;
 }
 
 /** Tokens em milhões ou milhares ("1,2 M", "184 mil"). @param tokens Quantidade. */
@@ -65,7 +65,8 @@ function tokenText(tokens: number): string {
 }
 
 /**
- * Limites do Claude: uma coluna por janela (5 horas, semanal) com barra, porcentagem e renovação; o cartão largo traz o ícone e os tokens da sessão.
+ * Limites do Claude: um anel por janela (5 horas, semanal) com a renovação ao lado e os tokens da sessão (4×1);
+ * no cartão estreito (2×1), uma barra por janela.
  * @param context Tamanho e fontes de dados.
  */
 function claudeFace({ w, now, feeds }: AreaContext): AreaBody {
@@ -76,28 +77,32 @@ function claudeFace({ w, now, feeds }: AreaContext): AreaBody {
   return {
     key: "notice" in state ? state.notice : `${wide}|${tokens}|${windows.map((item) => `${item.id}${item.usedPercent}${restartText(item.resetsAt, now)}`).join(",")}`,
     label: "Limites do Claude",
-    gradient: "linear-gradient(160deg,#6a3a2e,#3a2420)",
     render(root) {
       if ("notice" in state) {
-        root.append(centerNote(state.notice));
+        root.append(iconNote("spark", state.notice, true));
         return;
       }
-      const column = (item: (typeof windows)[number]): HTMLElement => h("div", { s: "flex:1;min-width:0" },
-        h("div", { s: "font-size:12.5px;font-weight:600;white-space:nowrap" }, quotaName(item.id, item.label)),
-        track(item.usedPercent, quotaColor(item.usedPercent), wide ? "margin:9px 0 7px" : "margin:7px 0 5px"),
-        // No cartão largo a renovação fica ao lado da porcentagem; no estreito, embaixo, para não bater na coluna vizinha.
-        h("div", { s: wide ? "display:flex;align-items:baseline;gap:6px;white-space:nowrap" : "display:grid;gap:1px;white-space:nowrap" },
-          h("span", { s: "font-size:19px;font-weight:650" }, `${item.usedPercent}%`),
-          h("span", { c: "f-sub", s: "font-size:10.5px;overflow:hidden;text-overflow:ellipsis" }, restartText(item.resetsAt, now)),
-        ),
-      );
-      root.append(h("div", { s: `display:flex;gap:${wide ? 20 : 16}px;align-items:center;height:100%` },
-        wide && h("span", { s: "display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#d9805f;color:#fff;flex:none" }, icon("spark", 24)),
-        ...windows.map(column),
-        wide && tokens > 0 && h("div", { s: "min-width:84px" },
-          h("div", { c: "f-t", s: "font-size:9.5px;white-space:nowrap" }, "Tokens da sessão"),
-          h("div", { s: "font-size:22px;font-weight:650;margin-top:6px" }, tokenText(tokens)),
-        ),
+      if (!wide) {
+        /** Renovação ao lado do nome; sem espaço para a frase inteira, fica só o prazo ("em 33 min"). @param text Frase. */
+        const short = (text: string): string => fitText(text, [12], { width: 96, height: 16, weight: 500 }) ? text : text.replace(/^reinicia /, "");
+        root.append(h("div", { s: "display:grid;grid-template-columns:minmax(0,1fr);align-content:space-evenly;height:100%" }, ...windows.map((item) => h("div", undefined,
+          h("div", { c: "f-row", s: "align-items:baseline;gap:7px" },
+            h("span", { s: "font-size:14.5px;font-weight:650;white-space:nowrap" }, quotaName(item.id, item.label)),
+            h("span", { c: "f-sub f-cut", s: "flex:1;font-size:12px" }, short(restartText(item.resetsAt, now))),
+            h("b", { s: "font-size:16px" }, `${item.usedPercent}%`),
+          ),
+          track(item.usedPercent, quotaColor(item.usedPercent), "margin-top:6px;height:9px;border-radius:9px"),
+        ))));
+        return;
+      }
+      root.append(h("div", { s: "display:flex;gap:16px;align-items:center;justify-content:space-between;height:100%" },
+        ...windows.map((item) => h("div", { s: "display:flex;gap:12px;align-items:center;min-width:0" },
+          ring(item.usedPercent, quotaColor(item.usedPercent), 84, item.usedPercent >= 100 ? 18 : 21, `${item.usedPercent}%`, { thick: 9 }),
+          h("div", { s: `min-width:0;${windows.length > 1 ? "max-width:86px" : ""}` }, h("div", { s: "font-size:17px;font-weight:650;white-space:nowrap" }, quotaName(item.id, item.label)), h("div", { c: "f-sub", s: "font-size:12.5px;line-height:1.3;margin-top:4px" }, restartText(item.resetsAt, now))),
+        )),
+        tokens > 0
+          ? h("div", { s: "flex:none;padding-left:16px;border-left:1px solid var(--f-chip)" }, h("div", { s: "font-size:26px;font-weight:650;white-space:nowrap" }, tokenText(tokens)), h("div", { c: "f-sub", s: "width:62px;font-size:12.5px;line-height:1.3;margin-top:4px" }, "tokens na sessão"))
+          : h("span", { s: "display:grid;place-items:center;flex:none;width:60px;height:60px;border-radius:18px;background:#d9805f;color:#fff" }, icon("spark", 32)),
       ));
     },
   };
@@ -108,28 +113,36 @@ function prColor(ci: HubPr["ci"]): string {
   return ci === "passing" ? "#6fd39b" : ci === "pending" ? "#f2b84b" : ci === "failing" ? "#f26b5b" : "#7fb2ff";
 }
 
+/** Altura, em pixels, das linhas de PR embaixo do título. */
+const PR_HEIGHT = 184;
+
 /**
- * Cartão de lista do GitHub: título com contagem e até quatro linhas.
+ * Cartão de lista do GitHub: título com contagem e uma linha por PR, que dividem a altura do cartão. O título do PR usa a maior letra que couber.
  * @param options Título, contagem, lista, aviso e como desenhar cada linha.
  */
 function prCard(options: { title: string; count: string; countStyle?: string; prs: readonly HubPr[]; notice: string | undefined; empty: string; review: boolean; limit: number }): (root: HTMLElement) => void {
   return (root) => {
-    root.append(h("div", "f-row", h("span", "f-t", options.title), !options.notice && h("span", { c: "f-chip", s: options.countStyle }, options.count)));
-    if (options.notice) {
-      root.append(h("p", { c: "f-empty", s: "margin-top:10px" }, options.notice));
+    if (options.notice || options.prs.length === 0) {
+      root.append(iconNote(options.review ? "eye" : "pr", options.notice || options.empty, false));
       return;
     }
-    if (options.prs.length === 0) {
-      root.append(h("p", { c: "f-empty", s: "margin-top:10px" }, options.empty));
-      return;
-    }
-    root.append(h("div", { s: "margin-top:4px" }, ...options.prs.slice(0, options.limit).map((pr) => {
-      const mark = h("span", { s: `color:${prColor(pr.ci)};display:grid`, title: CI_LABEL[pr.ci] || "Sem checks" }, icon(options.review ? "eye" : "pr", 15));
-      const line = options.review
-        ? h("div", { s: "min-width:0" }, h("div", { s: "font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, pr.title), h("div", { c: "f-sub", s: "font-size:9.5px" }, `${pr.repo} #${pr.number}`))
-        : h("div", { s: "display:flex;gap:8px;min-width:0;align-items:center" }, h("span", { c: "f-sub", s: "min-width:30px" }, `#${pr.number}`), h("span", { s: "font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, pr.title));
-      return h("div", { c: "f-prline", title: `${pr.repo} #${pr.number}` }, mark, line);
-    })));
+    const prs = options.prs.slice(0, options.limit);
+    const line = Math.floor(PR_HEIGHT / prs.length);
+    // Desconta a linha do repositório e o respiro; o que sobra é do título.
+    const room = line - 28;
+    const size = [24, 21, 18, 16.5, 15, 14, 13].find((candidate) => prs.every((pr) => fitText(pr.title, [candidate], { width: 172, height: room, weight: 600 }) !== undefined)) ?? 14;
+    // O repositório vai por último: é o que pode ser cortado sem fazer falta.
+    const detail = (pr: HubPr): string => [`#${pr.number}`, CI_LABEL[pr.ci], pr.repo].filter(Boolean).join(" · ");
+    root.append(
+      h("div", { c: "f-row", s: "height:22px" }, h("span", "f-t", options.title), h("span", { c: "f-chip", s: `font-size:12px;${options.countStyle ?? ""}` }, options.count)),
+      h("div", { s: `display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:${line}px;margin-top:8px` }, ...prs.map((pr) => h("div", { c: "f-prline", title: `${detail(pr)}\n${pr.title}` },
+        h("span", { c: "f-prmark", s: `--c:${prColor(pr.ci)}` }, icon(options.review ? "eye" : "pr", 18)),
+        h("div", undefined,
+          h("div", { s: `font-weight:600;overflow-wrap:anywhere;${clampStyle(size, Math.floor(room / (size * FIT_LINE)))}` }, pr.title),
+          h("div", { c: "f-sub f-cut", s: "font-size:11.5px;margin-top:2px" }, detail(pr)),
+        ),
+      ))),
+    );
   };
 }
 
@@ -144,8 +157,7 @@ function prsFace({ feeds }: AreaContext): AreaBody {
   return {
     key: `${notice ?? ""}|${hub?.github.openPrs ?? ""}|${prs.slice(0, 4).map((pr) => `${pr.repo}${pr.number}${pr.title}${pr.ci}`).join(",")}`,
     label: "Pull requests",
-    gradient: "linear-gradient(160deg,#2c3340,#171b22)",
-    render: prCard({ title: "Pull requests", count: `${hub?.github.openPrs ?? 0} abertos`, prs, notice, empty: "Nenhum PR aberto.", review: false, limit: 4 }),
+    render: prCard({ title: "Pull requests", count: `${hub?.github.openPrs ?? 0} ${hub?.github.openPrs === 1 ? "aberto" : "abertos"}`, prs, notice, empty: "Nenhum PR aberto.", review: false, limit: 4 }),
   };
 }
 
@@ -160,65 +172,95 @@ function waitingFace({ feeds }: AreaContext): AreaBody {
   return {
     key: `${notice ?? ""}|${hub?.github.reviewRequested ?? ""}|${prs.slice(0, 3).map((pr) => `${pr.repo}${pr.number}${pr.title}${pr.ci}`).join(",")}`,
     label: "Esperando você",
-    gradient: "linear-gradient(160deg,#2c3340,#171b22)",
     render: prCard({ title: "Esperando você", count: String(hub?.github.reviewRequested ?? 0), countStyle: "background:#f2b84b;color:#2a1c00", prs, notice, empty: "Ninguém pediu revisão agora.", review: true, limit: 3 }),
   };
 }
 
-/** Cor de cada nível (0 a 4) do gráfico de contribuições. */
-const CONTRIB_LEVELS = ["var(--f-chip, #ffffff1c)", "#2f7d4a", "#3fa563", "#6fd39b", "#a9f0c4"];
+/** Cor de cada nível (0 a 4) do gráfico de contribuições; no estilo Claro a escala é a inversa, do claro ao escuro. */
+const CONTRIB_LEVELS = ["var(--f-chip)", "var(--f-c1)", "var(--f-c2)", "var(--f-c3)", "var(--f-c4)"];
+/** Vão entre os quadrados do gráfico, em pixels. */
+const CONTRIB_GAP = 3;
+const DAY_MS = 86_400_000;
 
-/** Mês e ano abreviados ("dez 2026"). @param date Dia. */
-function monthYear(date: Date): string {
-  return `${plain(date.toLocaleDateString("pt-BR", { month: "short" }))} ${date.getFullYear()}`;
+/** Mês abreviado ("dez"). @param date Dia. */
+function monthName(date: Date): string {
+  return plain(date.toLocaleDateString("pt-BR", { month: "short" }));
 }
 
 /**
- * Gráfico de contribuições do GitHub: uma coluna por semana, uma linha por dia, no tamanho do Catálogo; cabem as semanas mais novas que a largura do cartão deixa.
+ * Dias seguidos com contribuição até o último dia lido; o último ainda pode estar em zero sem quebrar a sequência.
+ * @param days Contagem por dia, do mais antigo ao mais novo.
+ */
+function streakOf(days: readonly number[]): number {
+  let index = days.length - 1;
+  if ((days[index] ?? 0) === 0) index -= 1;
+  let length = 0;
+  // Anda para trás enquanto houver contribuição.
+  while (index >= 0 && days[index]! > 0) {
+    length += 1;
+    index -= 1;
+  }
+  return length;
+}
+
+/**
+ * Gráfico de contribuições do GitHub: o resumo do ano em números e, embaixo, uma coluna por semana e uma linha por dia; cabem as semanas mais novas que a largura do cartão deixa.
  * @param context Largura, relógio e fontes de dados.
  */
 function contribFace({ w, now, feeds }: AreaContext): AreaBody {
   const state = feeds.contrib();
-  // Células de 9 px com 3 px entre elas, dentro do espaço útil do cartão (116 px por célula, 14 px de vão, 16 px de margem de cada lado).
   const room = w * 116 + (w - 1) * 14 - 32;
-  const columns = Math.max(8, Math.floor((room + 3) / 12));
-  const shown = state.weeks.slice(-columns);
-  const total = shown.reduce((sum, week) => sum + week.reduce((acc, count) => acc + count, 0), 0);
-  // Com o ano inteiro à vista a soma é "no ano"; com menos semanas, diz quantas.
-  const chip = shown.length >= 52 ? `${total} no ano` : `${total} em ${shown.length} semanas`;
+  // Quadrados de 10 px; o que sobra da divisão aumenta um pouco cada um, até a largura toda.
+  const shown = state.weeks.slice(-Math.floor((room + CONTRIB_GAP) / (10 + CONTRIB_GAP)));
+  const size = Math.min(12, (room - CONTRIB_GAP * (shown.length - 1)) / Math.max(1, shown.length));
+  const days = state.weeks.flat();
+  const total = days.reduce((sum, count) => sum + count, 0);
   return {
-    key: `${state.status}|${w}|${chip}|${shown.map((week) => week.join("")).join(",")}|${monthYear(now)}`,
+    key: `${state.status}|${w}|${total}|${shown.map((week) => week.join("")).join(",")}|${now.toDateString()}`,
     label: "Contribuições do GitHub",
-    gradient: "linear-gradient(160deg,#2c3340,#171b22)",
     render(root) {
       if (state.status !== "ok" || shown.length === 0) {
-        root.append(h("div", "f-row", h("span", "f-t", "Contribuições")), h("p", { c: "f-empty", s: "margin-top:10px" }, CONTRIB_MESSAGES[state.status] || CONTRIB_MESSAGES.unavailable));
+        root.append(iconNote("pr", CONTRIB_MESSAGES[state.status] || CONTRIB_MESSAGES.unavailable, false));
         return;
       }
-      const peak = Math.max(1, ...shown.map((week) => Math.max(0, ...week)));
+      const peak = Math.max(1, ...shown.flat());
       const cell = (color: string, title?: string): HTMLElement => {
-        const node = h("i", { s: `width:9px;height:9px;border-radius:2.5px;background:${color};display:block` });
+        const node = h("i", { s: `width:${size.toFixed(2)}px;height:${size.toFixed(2)}px;border-radius:3px;background:${color};display:block` });
         if (title) node.title = title;
         return node;
       };
-      const columnsNodes = shown.map((week) => h("div", { s: "display:grid;gap:3px" }, ...Array.from({ length: 7 }, (_, day) => {
+      const columns = shown.map((week) => h("div", { s: `display:grid;gap:${CONTRIB_GAP}px` }, ...Array.from({ length: 7 }, (_, day) => {
         const count = week[day];
-        const level = count === undefined || count <= 0 ? 0 : Math.min(4, Math.ceil((count / peak) * 4));
-        return cell(CONTRIB_LEVELS[level]!, count === undefined ? undefined : `${count} ${count === 1 ? "contribuição" : "contribuições"}`);
+        // Dias da semana atual que ainda não chegaram ficam em branco.
+        if (count === undefined) return cell("transparent");
+        return cell(CONTRIB_LEVELS[count <= 0 ? 0 : Math.min(4, Math.ceil((count / peak) * 4))]!, `${count} ${count === 1 ? "contribuição" : "contribuições"}`);
       })));
-      const first = new Date(now.getTime() - (shown.length - 1) * 7 * 86_400_000);
-      root.append(
-        h("div", "f-row", h("span", "f-t", "Contribuições"), h("span", "f-chip", chip)),
-        // O gráfico e a legenda ficam centralizados no espaço que sobra embaixo do título.
-        h("div", { s: "display:grid;align-content:center;height:calc(100% - 28px)" },
-          h("div", { s: "display:flex;gap:3px;justify-content:center" }, ...columnsNodes),
-          h("div", { c: "f-row f-sub", s: "font-size:10px;margin-top:10px" },
-            h("span", undefined, monthYear(first)),
-            h("span", { s: "display:flex;gap:3px;align-items:center" }, "menos", ...CONTRIB_LEVELS.map((color) => cell(color)), "mais"),
-            h("span", undefined, monthYear(now)),
-          ),
-        ),
+      // Nome do mês embaixo da primeira semana dele; os que ficariam grudados no fim ou no próximo saem.
+      const months = shown.map((_, index) => monthName(new Date(now.getTime() - (shown.length - 1 - index) * 7 * DAY_MS)));
+      const starts = months.map((_, index) => index).filter((index) => index === 0 || months[index] !== months[index - 1]);
+      const step = size + CONTRIB_GAP;
+      const labels = starts.filter((index, at) => ((starts[at + 1] ?? shown.length) - index) * step >= 26)
+        .map((index) => h("span", { s: `position:absolute;left:${(index * step).toFixed(1)}px` }, months[index]!));
+      /** Número em destaque com a legenda embaixo. @param value Número. @param text Legenda. */
+      const figure = (value: number, text: string): HTMLElement => h("div", undefined,
+        h("div", { c: "f-num", s: "font-size:28px" }, value.toLocaleString("pt-BR")),
+        h("div", { c: "f-sub", s: "font-size:12.5px;margin-top:5px;white-space:nowrap" }, text),
       );
+      const streak = streakOf(days);
+      const week = (state.weeks[state.weeks.length - 1] ?? []).reduce((sum, count) => sum + count, 0);
+      root.append(h("div", "f-fill",
+        h("div", "f-row", h("span", "f-t", "Contribuições"), h("span", { c: "f-sub", s: `display:flex;gap:${CONTRIB_GAP}px;align-items:center;font-size:11.5px` }, "menos", ...CONTRIB_LEVELS.map((color) => cell(color)), "mais")),
+        h("div", { c: "f-row", s: "align-items:flex-start" },
+          figure(total, state.weeks.length >= 52 ? "no último ano" : `em ${state.weeks.length} semanas`),
+          figure(week, "nesta semana"),
+          figure(streak, streak === 1 ? "dia seguido" : "dias seguidos"),
+          figure(Math.max(0, ...days), "no melhor dia"),
+        ),
+        h("div", { s: `position:relative;width:${(shown.length * step - CONTRIB_GAP).toFixed(1)}px;margin:0 auto` },
+          h("div", { s: `display:flex;gap:${CONTRIB_GAP}px` }, ...columns),
+          h("div", { c: "f-sub", s: "position:relative;height:14px;margin-top:6px;font-size:11.5px" }, ...labels),
+        ),
+      ));
     },
   };
 }

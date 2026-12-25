@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ago, clocks, clockText, converterOf, pickerHistory, readWater, startPick, WATER_GOAL, type AreaBody, type AreaContext } from "./bar-widgets";
-import { h, icon, roundButton } from "./area-face-kit";
+import { clampStyle, FIT_LINE, fitText, h, icon, iconNote, inkOn, roundButton, wideButton } from "./area-face-kit";
 import { convert, formatAmount, getCurrencyRates, unitLabel } from "./converter";
 import { currencyStatus, ensureCurrencyRates } from "./currency-rates";
 import { parseEmojiConfig, parseKeyboardLockConfig } from "./widget-config";
@@ -34,83 +34,103 @@ function rgbText(hex: string): string {
   return `RGB ${[1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)).join(" · ")}`;
 }
 
+/** Mostra um aviso curto por cima do cartão. @param origin Elemento dentro do cartão. @param text Aviso. */
+function notify(origin: HTMLElement, text: string): void {
+  origin.dispatchEvent(new CustomEvent("dw-notice", { bubbles: true, detail: text }));
+}
+
 /**
- * Conta-gotas: botão para pegar a cor da tela, as últimas cores, o código da mais recente e o histórico (2×2); no cartão baixo só o botão e quatro cores.
+ * Conta-gotas: a cor mais recente em destaque, com o código, as anteriores e o botão de pegar outra; clicar numa cor copia o código (2×2 e 2×1).
  * @param context Tamanho do cartão.
  */
 function pickerFace({ h: rows, uid }: AreaContext): AreaBody {
-  const colors = isSample(uid) ? SAMPLE_COLORS : pickerHistory();
+  const colors = isSample(uid) ? SAMPLE_COLORS.slice(0, 8) : pickerHistory();
   const waiting = Math.max(0, Math.ceil((clocks.picker.until - Date.now()) / 1_000));
   const notice = clocks.picker.noticeUntil > Date.now() ? clocks.picker.notice : "";
+  const low = rows < 2;
   return {
     key: `${rows}|${colors.join(",")}|${waiting}|${notice}`,
     label: "Conta-gotas",
-    gradient: "linear-gradient(160deg,#4a3f5e,#2b2438)",
     render(root) {
-      const pickButton = h("button", { c: "f-btn", s: "width:28px;height:28px;font-size:12px;font-weight:700", title: waiting > 0 ? "Aponte o cursor para a cor" : "Pegar cor da tela" }, waiting > 0 ? String(waiting) : icon("picker", 15));
-      pickButton.type = "button";
-      pickButton.disabled = waiting > 0;
-      pickButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        startPick();
-      });
-      const copy = (hex: string, note: HTMLElement): void => {
-        void invoke("widget_copy_color", { hex })
-          .then(() => flash(note, `Copiado ${hex}`))
-          .catch((error: unknown) => flash(note, failure(error, "Não foi possível copiar.")));
-      };
-      const swatch = (hex: string, size: string, radius: number, note: HTMLElement): HTMLElement => {
-        const button = h("button", { c: "f-swatch", s: `${size};border-radius:${radius}px;background:${hex}`, title: `${hex} · clique para copiar` });
+      /** Botão que começa a captura; durante a espera mostra os segundos. @param style Tamanho e forma. @param content Ícone ou texto. */
+      const pickButton = (className: string, style: string, ...content: Array<Node | string>): HTMLButtonElement => {
+        const button = h("button", { c: className, s: style, title: waiting > 0 ? "Aponte o cursor para a cor" : "Pegar cor da tela" }, ...(waiting > 0 ? [`${waiting}`] : content));
         button.type = "button";
+        button.disabled = waiting > 0;
         button.addEventListener("click", (event) => {
           event.stopPropagation();
-          copy(hex, note);
+          startPick();
         });
         return button;
       };
-      const head = h("div", "f-row", h("span", "f-t", "Conta-gotas"), pickButton);
-      if (colors.length === 0) {
-        root.append(head, h("p", { c: "f-empty", s: "margin-top:10px" }, notice || (waiting > 0 ? "Aponte o cursor para a cor…" : "Clique no conta-gotas e aponte o cursor para uma cor da tela.")));
+      const [latest, ...older] = colors;
+      if (!latest) {
+        const text = notice || (waiting > 0 ? "Aponte o cursor para a cor…" : low ? "Pegue uma cor da tela" : "Clique no botão e aponte o cursor para uma cor da tela.");
+        const note = h("p", { c: "f-empty", s: "font-size:14px;text-wrap:balance" }, text);
+        if (low) root.append(h("div", { s: "display:flex;gap:14px;align-items:center;height:100%" }, pickButton("f-btn main", "width:64px;height:64px;flex:none;font-size:24px;font-weight:700", icon("picker", 30)), note));
+        else root.append(h("div", { c: "f-center", s: "gap:18px;text-align:center" }, pickButton("f-btn main", "width:92px;height:92px;font-size:34px;font-weight:700", icon("picker", 42)), note));
         return;
       }
-      const note = h("div", { c: "f-sub", s: "font-size:10.5px;margin-top:3px;min-height:12px" }, notice || rgbText(colors[0]!));
-      const top = h("div", { s: "display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:10px" }, ...colors.slice(0, 4).map((hex) => swatch(hex, "width:100%;height:30px", 9, note)));
-      if (rows < 2) {
-        root.append(head, top);
+      /** Copia uma cor; o aviso aparece no lugar do detalhe da cor em destaque. @param hex Cor. */
+      const copy = (hex: string): void => {
+        void invoke("widget_copy_color", { hex })
+          .then(() => flash(note, low ? "Copiado" : `Copiado ${hex}`))
+          .catch((error: unknown) => notify(note, failure(error, "Não foi possível copiar.")));
+      };
+      /** Amostra clicável. @param hex Cor. @param style Tamanho e forma. @param content Texto por cima. */
+      const swatch = (hex: string, style: string, ...content: Node[]): HTMLElement => {
+        const button = h("button", { c: "f-swatch", s: `background:${hex};${style}`, title: `${hex} · clique para copiar` }, ...content);
+        button.type = "button";
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          copy(hex);
+        });
+        return button;
+      };
+      const note = h("div", { s: "font-size:12.5px;font-weight:600;margin-top:4px;opacity:.85" }, notice || (low ? "Copiar" : rgbText(latest)));
+      const hero = swatch(latest, `padding:0 ${low ? 8 : 14}px;border-radius:14px;text-align:left;color:${inkOn(latest)}`, h("div", { s: `font-size:${low ? 17 : 24}px;font-weight:700` }, latest), note);
+      if (low) {
+        // O botão e até cinco cores dividem o lado direito, em uma ou duas linhas.
+        const cells = 1 + Math.min(5, older.length);
+        root.append(h("div", { s: "display:grid;grid-template-columns:98px minmax(0,1fr);gap:8px;height:100%" }, hero,
+          h("div", { s: `display:grid;grid-template-columns:repeat(${cells <= 3 ? cells : Math.ceil(cells / 2)},1fr);grid-auto-rows:1fr;gap:6px` },
+            pickButton("f-btn", "width:100%;height:100%;border-radius:10px;font-size:15px;font-weight:700", icon("picker", cells <= 2 ? 28 : 19)),
+            ...older.slice(0, 5).map((hex) => swatch(hex, "border-radius:10px")),
+          ),
+        ));
         return;
       }
-      const older = colors.slice(4);
-      root.append(head, top, h("div", { s: "font-size:16px;font-weight:650;margin-top:12px;letter-spacing:.02em" }, colors[0]!), note);
-      if (older.length > 0) {
-        root.append(
-          h("div", { c: "f-t", s: "margin-top:14px" }, "Histórico"),
-          h("div", { s: "display:flex;gap:6px;margin-top:7px" }, ...older.map((hex) => swatch(hex, "width:22px;height:22px", 7, note))),
-        );
-      }
+      root.append(h("div", { s: "display:flex;flex-direction:column;gap:9px;height:100%" },
+        h("div", "f-row", h("span", "f-t", "Conta-gotas"), pickButton("f-btn", "width:34px;height:34px;font-size:15px;font-weight:700", icon("picker", 19))),
+        h("div", { s: "display:grid;flex:1;min-height:72px" }, hero),
+        older.length > 0 && h("div", { s: `display:grid;grid-template-columns:repeat(${Math.min(4, older.length)},1fr);grid-auto-rows:${older.length > 4 ? 33 : 40}px;gap:6px` }, ...older.map((hex) => swatch(hex, "border-radius:10px"))),
+      ));
     },
   };
 }
 
+/** Altura, em pixels, das linhas da Área de transferência, entre o título e os botões. */
+const CLIP_HEIGHT = 150;
+
 /**
- * Área de transferência: os últimos textos copiados, cada um um botão que copia de novo, e os botões de pausar e limpar (2×2).
+ * Área de transferência: os últimos textos copiados, que dividem a altura do cartão (cada um copia de novo), e os botões de pausar e limpar (2×2).
  * @param context Fontes de dados.
  */
 function clipboardFace({ feeds, now }: AreaContext): AreaBody {
   const state = feeds.clip();
-  const items = state.items.slice(0, 4);
+  const items = state.items.slice(0, 5);
   return {
     key: `${state.paused}|${items.map((item) => `${item.id}:${Math.floor(item.ageSecs / 60)}`).join(",")}`,
     label: state.paused ? "Área de transferência: registro pausado." : "Área de transferência: últimos itens copiados.",
-    gradient: "linear-gradient(160deg,#3b4358,#232838)",
     render(root) {
-      const status = h("span", { c: "f-sub", s: "font-size:10px;margin-left:auto;white-space:nowrap" });
+      const status = h("span", { c: "f-sub f-cut", s: "flex:1;font-size:12px;text-align:right" });
       const control = (action: "pause" | "resume" | "clear", done: string): void => {
         void invoke("widget_clipboard_control", { action })
           .then(() => flash(status, done))
-          .catch((error: unknown) => flash(status, failure(error, "Não foi possível.")));
+          .catch((error: unknown) => notify(status, failure(error, "Não foi possível.")));
       };
       const chipButton = (text: string, run: () => void): HTMLButtonElement => {
-        const button = h("button", "f-chip", text);
+        const button = h("button", { c: "f-chip", s: "padding:6px 12px;font-size:12px" }, text);
         button.type = "button";
         button.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -118,62 +138,73 @@ function clipboardFace({ feeds, now }: AreaContext): AreaBody {
         });
         return button;
       };
-      root.append(h("div", "f-t", "Área de transferência"));
-      if (items.length === 0) {
-        root.append(h("p", { c: "f-empty", s: "margin-top:10px" }, state.paused ? "Registro pausado." : "Copie algo e ele aparece aqui."));
-      } else {
-        root.append(h("div", { s: "display:grid;gap:5px;margin-top:8px" }, ...items.map((item) => {
-          const line = h("button", { c: "f-clip", title: `Copiado ${ago(now.getTime() - item.ageSecs * 1_000, now)} · clique para copiar de novo` }, item.preview || "(espaços)");
-          line.type = "button";
-          line.addEventListener("click", (event) => {
-            event.stopPropagation();
-            void invoke("widget_clipboard_paste", { id: item.id })
-              .then(() => flash(status, "Copiado. Cole com Ctrl + V."))
-              .catch((error: unknown) => flash(status, failure(error, "Não foi possível copiar.")));
-          });
-          return line;
-        })));
-      }
-      root.append(h("div", { c: "f-row", s: "justify-content:flex-start;margin-top:8px" },
-        chipButton(state.paused ? "Retomar" : "Pausar", () => control(state.paused ? "resume" : "pause", state.paused ? "Registro retomado." : "Registro pausado.")),
-        chipButton("Limpar", () => control("clear", "Histórico apagado.")),
-        status,
+      const room = (CLIP_HEIGHT - 5 * (items.length - 1)) / Math.max(1, items.length);
+      const font = room >= 90 ? 17 : room >= 45 ? 14.5 : room >= 33 ? 13.5 : 12.5;
+      root.append(h("div", "f-fill",
+        h("div", "f-t", "Área de transferência"),
+        h("div", { s: `display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:1fr;gap:5px;height:${CLIP_HEIGHT}px` }, ...(items.length === 0
+          ? [iconNote("clipboard", state.paused ? "Registro pausado." : "Copie algo e ele aparece aqui.", false)]
+          : items.map((item) => {
+            const text = item.preview || "(espaços)";
+            // Endereços e códigos não têm onde quebrar: diminui a letra só para eles caberem inteiros.
+            const size = fitText(text, [17, 14.5, 13.5, 12.5].filter((candidate) => candidate <= font), { width: 188, height: room - 6, weight: 550 }) ?? font;
+            const line = h("button", { c: "f-clip", title: `Copiado ${ago(now.getTime() - item.ageSecs * 1_000, now)} · clique para copiar de novo` }, h("span", { s: `overflow-wrap:anywhere;${clampStyle(size, Math.floor((room - 6) / (size * FIT_LINE)))}` }, text));
+            line.type = "button";
+            line.addEventListener("click", (event) => {
+              event.stopPropagation();
+              void invoke("widget_clipboard_paste", { id: item.id })
+                .then(() => flash(status, "Copiado"))
+                .catch((error: unknown) => notify(status, failure(error, "Não foi possível copiar.")));
+            });
+            return line;
+          }))),
+        h("div", { c: "f-row", s: "justify-content:flex-start" },
+          chipButton(state.paused ? "Retomar" : "Pausar", () => control(state.paused ? "resume" : "pause", state.paused ? "Retomado" : "Pausado")),
+          chipButton("Limpar", () => control("clear", "Apagado")),
+          status,
+        ),
       ));
     },
   };
 }
 
 /**
- * Emoji: seus emojis em uma grade de botões que copiam ao clicar (2×2 em três colunas; 2×1 em quatro).
+ * Emoji: seus emojis em uma grade que ocupa o cartão, com o tamanho conforme a quantidade; o clique copia (2×2 e 2×1).
  * @param context Tamanho e configuração.
  */
 function emojiFace({ config, uid, h: rows }: AreaContext): AreaBody {
   const items = parseEmojiConfig(config).items;
+  const low = rows < 2;
   return {
     key: `${uid}|${rows}|${items.join("")}`,
     label: "Emojis",
-    gradient: "linear-gradient(160deg,#5a4a2a,#352c1b)",
     render(root) {
       if (items.length === 0) {
-        root.append(h("div", "f-t", "Emoji"), h("p", { c: "f-empty", s: "margin-top:10px" }, "Escolha os emojis no editor (selecione o cartão)."));
+        root.append(iconNote("plus", "Clique para escolher os emojis.", low));
         return;
       }
-      const status = h("span", { c: "f-sub", s: "font-size:10px;text-transform:none;letter-spacing:0" });
-      const grid = h("div", { s: `display:grid;grid-template-columns:repeat(${rows >= 2 ? 3 : 4},1fr);gap:7px;margin-top:${rows >= 2 ? 9 : 0}px` },
-        ...items.map((emoji, index) => {
-          const button = h("button", { c: "f-emoji", s: `height:${rows >= 2 ? 38 : 36}px;font-size:${rows >= 2 ? 24 : 22}px`, title: "Copiar" }, emoji);
-          button.type = "button";
-          button.addEventListener("click", (event) => {
-            event.stopPropagation();
-            void invoke("widget_copy_emoji", { uid: uid ?? null, index })
-              .then(() => flash(status, "Copiado"))
-              .catch((error: unknown) => flash(status, failure(error, "Não foi possível copiar.")));
-          });
-          return button;
-        }));
-      if (rows >= 2) root.append(h("div", "f-row", h("span", "f-t", "Emoji"), status));
-      root.append(grid);
-      if (rows < 2) root.append(h("div", { s: "position:absolute;right:16px;bottom:6px" }, status));
+      const count = items.length;
+      const columns = low ? Math.min(4, count) : count <= 2 ? count : count <= 4 ? 2 : 3;
+      const lines = Math.ceil(count / columns);
+      // As linhas dividem os emojis por igual (7 viram 3, 2 e 2), sem buraco no fim.
+      const grid = Array.from({ length: lines }, () => h("div", { s: "display:flex;flex:1;gap:7px;min-height:0" }));
+      const cell = Math.min((214 - 7 * (columns - 1)) / columns, ((low ? 84 : 214) - 7 * (lines - 1)) / lines);
+      items.forEach((emoji, index) => {
+        const button = h("button", { c: "f-emoji", s: `flex:1;font-size:${Math.round(Math.min(cell * 0.64, 84))}px`, title: "Copiar" }, emoji);
+        button.type = "button";
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          void invoke("widget_copy_emoji", { uid: uid ?? null, index })
+            .then(() => {
+              // Um visto no lugar do emoji por um instante confirma a cópia.
+              button.replaceChildren(icon("check", Math.round(cell * 0.5)));
+              window.setTimeout(() => button.replaceChildren(emoji), 900);
+            })
+            .catch((error: unknown) => notify(button, failure(error, "Não foi possível copiar.")));
+        });
+        grid[Math.floor((index * lines) / count)]!.append(button);
+      });
+      root.append(h("div", { s: "display:flex;flex-direction:column;gap:7px;height:100%" }, ...grid));
     },
   };
 }
@@ -188,45 +219,52 @@ function shotTint(name: string): string {
 }
 
 /**
- * Capturas de tela: botão para recortar a tela e os quadros das últimas capturas, que abrem ao clicar (2×2 e 2×1).
+ * Capturas de tela: os quadros das últimas capturas, que abrem ao clicar, e o botão para recortar a tela (2×2 e 2×1).
  * @param context Tamanho, relógio e fontes de dados.
  */
 function shotsFace({ feeds, now, h: rows }: AreaContext): AreaBody {
-  const items = feeds.shots().slice(0, rows >= 2 ? 6 : 3);
+  const low = rows < 2;
+  const items = feeds.shots().slice(0, low ? 2 : 6);
   const today = feeds.shots().filter((item) => new Date(item.modifiedMs).toDateString() === now.toDateString()).length;
   return {
     key: `${rows}|${items.map((item) => `${item.name}|${ago(item.modifiedMs, now)}`).join("\n")}|${today}`,
     label: "Capturas de tela",
-    gradient: "linear-gradient(160deg,#35516b,#1f3045)",
     render(root) {
-      const status = h("div", { c: "f-sub", s: "font-size:10px;margin-top:8px" }, today > 0 ? `Win + Shift + S · ${today} de hoje` : "Win + Shift + S · nenhuma ainda hoje");
-      const capture = h("button", { c: "f-btn", s: "width:28px;height:28px", title: "Capturar tela" }, icon("shot", 15));
+      const capture = low ? h("button", { c: "f-btn main", s: "width:64px;height:64px;flex:none" }, icon("shot", 32)) : wideButton("shot", "Recortar tela");
       capture.type = "button";
+      capture.title = "Recortar a tela (Win + Shift + S)";
+      capture.setAttribute("aria-label", "Recortar a tela");
       capture.addEventListener("click", (event) => {
         event.stopPropagation();
-        void invoke("widget_start_capture").catch((error: unknown) => flash(status, failure(error, "Não foi possível abrir o recorte.")));
+        void invoke("widget_start_capture").catch((error: unknown) => notify(capture, failure(error, "Não foi possível abrir o recorte.")));
       });
-      root.append(h("div", "f-row", h("span", "f-t", "Capturas"), capture));
-      if (items.length === 0) {
-        root.append(h("p", { c: "f-empty", s: "margin-top:10px" }, "Nenhuma captura ainda."));
-        return;
-      }
-      root.append(h("div", { s: "display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px" }, ...items.map((item) => {
-        const tile = h("button", { c: "f-shot", s: `height:${rows >= 2 ? 50 : 36}px;background:${shotTint(item.name)}`, title: `${item.name} · ${ago(item.modifiedMs, now)}` }, h("span", undefined, ago(item.modifiedMs, now)));
+      const tiles = items.map((item) => {
+        const tile = h("button", { c: "f-shot", s: `background:${shotTint(item.name)}`, title: `${item.name} · ${ago(item.modifiedMs, now)}` }, !low && icon("shot", items.length > 3 ? 18 : 28), h("span", undefined, ago(item.modifiedMs, now)));
         tile.type = "button";
         tile.addEventListener("click", (event) => {
           event.stopPropagation();
-          void invoke("widget_open_shot", { name: item.name }).catch((error: unknown) => flash(status, failure(error, "Não foi possível abrir.")));
+          void invoke("widget_open_shot", { name: item.name }).catch((error: unknown) => notify(tile, failure(error, "Não foi possível abrir.")));
         });
         return tile;
-      })));
-      if (rows >= 2) root.append(status);
+      });
+      const grid = items.length === 0
+        ? (low ? h("p", { c: "f-empty", s: "flex:1;font-size:14px" }, "Nenhuma captura ainda.") : h("div", { s: "flex:1;min-height:0" }, iconNote("shot", "Nenhuma captura ainda.", false)))
+        : h("div", { s: `display:grid;flex:1;min-width:0;min-height:0;grid-template-columns:repeat(${Math.min(3, items.length)},1fr);grid-auto-rows:1fr;gap:7px${low ? ";height:100%" : ""}` }, ...tiles);
+      if (low) {
+        root.append(h("div", { s: "display:flex;gap:12px;align-items:center;height:100%" }, capture, grid));
+        return;
+      }
+      root.append(h("div", { s: "display:flex;flex-direction:column;gap:10px;height:100%" },
+        h("div", "f-row", h("span", "f-t", "Capturas"), h("span", { c: "f-sub", s: "font-size:12px;font-weight:600" }, today > 0 ? `${today} de hoje` : "nenhuma hoje")),
+        grid,
+        h("div", { s: "display:flex;flex:none" }, capture),
+      ));
     },
   };
 }
 
 /**
- * Beber água: o copo (ou a barra) que enche conforme os copos do dia e os litros embaixo (1×2 e 2×1).
+ * Beber água: os copos do dia em número grande, o copo (ou a barra) que enche com eles e os litros (1×2 e 2×1).
  * @param context Tamanho do cartão.
  */
 function waterFace({ w, uid }: AreaContext): AreaBody {
@@ -236,20 +274,22 @@ function waterFace({ w, uid }: AreaContext): AreaBody {
   return {
     key: `${w}|${count}`,
     label: `Beber água: ${count} de ${WATER_GOAL} copos. Clique soma um; botão direito tira um.`,
-    gradient: "linear-gradient(160deg,#1c6fa8,#124a78)",
     render(root) {
+      const goal = `de ${WATER_GOAL} copos`;
       if (w >= 2) {
-        root.append(h("div", { s: "display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;height:100%" },
-          h("span", { c: "f-sub", s: "display:grid" }, icon("drop", 20)),
-          h("div", { c: "f-tank h", s: `--p:${percent}%;height:34px` }, h("i")),
-          h("div", { s: "font-size:12px;font-weight:650;white-space:nowrap" }, liters),
+        root.append(h("div", "f-fill",
+          h("div", { c: "f-row", s: "align-items:baseline" },
+            h("div", { s: "display:flex;gap:7px;align-items:baseline" }, h("span", { c: "f-num", s: "font-size:36px" }, String(count)), h("span", { c: "f-sub", s: "font-size:14px;font-weight:600" }, goal)),
+            h("div", { s: "font-size:17px;font-weight:650;white-space:nowrap" }, liters),
+          ),
+          h("div", { c: "f-tank h", s: `--p:${percent}%;height:36px` }, count > 0 && h("i")),
         ));
         return;
       }
-      root.append(h("div", { s: "display:grid;grid-template-rows:auto 1fr auto;gap:8px;height:100%" },
-        h("span", { c: "f-sub", s: "display:grid;justify-items:center" }, icon("drop", 18)),
-        h("div", { c: "f-tank", s: `--p:${percent}%` }, h("i")),
-        h("div", { s: "text-align:center;font-size:12px;font-weight:650" }, liters),
+      root.append(h("div", { s: "display:grid;grid-template-rows:auto 1fr auto;gap:10px;height:100%;text-align:center" },
+        h("div", undefined, h("div", { c: "f-num", s: "font-size:44px" }, String(count)), h("div", { c: "f-sub", s: "font-size:12.5px;font-weight:600;margin-top:3px;white-space:nowrap" }, goal)),
+        h("div", { c: "f-tank", s: `--p:${percent}%` }, count > 0 && h("i")),
+        h("div", { s: "font-size:17px;font-weight:650;white-space:nowrap" }, liters),
       ));
     },
   };
@@ -271,19 +311,26 @@ function converterFace({ config }: AreaContext): AreaBody {
   return {
     key: `${cfg.category}|${from}|${to}|${left}|${result}`,
     label: `Conversor: ${left} ${unitLabel(cfg.category, from)} = ${result} ${unitLabel(cfg.category, to)}. Clique muda o valor; botão direito troca de lado.`,
-    gradient: "linear-gradient(160deg,#2f7d6b,#1b4a4a)",
     render(root) {
-      const swap = h("button", { c: "f-btn", s: "width:30px;height:30px", title: "Trocar os lados" }, icon("swap", 18));
+      const swap = h("button", { c: "f-btn", s: "width:36px;height:36px", title: "Trocar os lados" }, icon("swap", 22));
       swap.type = "button";
       swap.dataset.act = "swap";
-      root.append(
+      /** Um lado da conversão, com a maior letra em que o valor cabe. @param value Valor. @param unit Unidade. @param align Lado do texto. */
+      const side = (value: string, unit: string, align: "left" | "right"): HTMLElement => {
+        const size = fitText(value, [36, 32, 28, 24, 21, 18, 15], { width: 80, height: 60, weight: 600, lines: 1 }) ?? 13;
+        return h("div", { s: `min-width:0;text-align:${align}` },
+          h("div", { s: "display:grid;height:40px;align-content:end" }, h("div", { c: "f-num", s: `font-size:${size}px;white-space:nowrap` }, value)),
+          h("div", { c: "f-sub f-cut", s: "font-size:14px;font-weight:600;margin-top:5px" }, unit),
+        );
+      };
+      root.append(h("div", "f-fill",
         h("div", "f-t", "Conversor"),
-        h("div", { s: "display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin-top:12px" },
-          h("div", { s: "min-width:0" }, h("div", { c: "f-num", s: "font-size:26px;font-weight:600;white-space:nowrap" }, left), h("div", { c: "f-sub", s: "font-size:10.5px;margin-top:3px" }, unitLabel(cfg.category, from))),
+        h("div", { s: "display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center" },
+          side(left, unitLabel(cfg.category, from), "left"),
           swap,
-          h("div", { s: "text-align:right;min-width:0" }, h("div", { c: "f-num", s: `font-size:${result.length > 7 ? 18 : 26}px;font-weight:600;white-space:nowrap` }, result), h("div", { c: "f-sub", s: "font-size:10.5px;margin-top:3px" }, unitLabel(cfg.category, to))),
+          side(result, unitLabel(cfg.category, to), "right"),
         ),
-      );
+      ));
     },
   };
 }
@@ -300,13 +347,10 @@ function keyboardFace({ config }: AreaContext): AreaBody {
   return {
     key: `${locked}|${failed}|${text}`,
     label: locked ? "Teclado travado. Clique para destravar." : `Trava do teclado: clique para travar por ${seconds} segundos.`,
-    gradient: "linear-gradient(160deg,#3f4452,#262a35)",
     render(root) {
-      const button = roundButton("lock", true, undefined, locked ? "Destravar" : "Travar");
-      button.style.cssText = `width:48px;height:48px;${locked ? "background:#f2b84b" : ""}`;
-      button.firstElementChild?.setAttribute("width", "22");
-      button.firstElementChild?.setAttribute("height", "22");
-      root.append(h("div", { c: "f-center", s: "gap:9px" }, button, h("span", { s: `font-size:12px;font-weight:650;white-space:nowrap;${failed && !locked ? "color:#ffb86b" : ""}` }, text)));
+      const button = roundButton("lock", true, undefined, locked ? "Destravar" : "Travar", 58);
+      if (locked) button.style.background = "#f2b84b";
+      root.append(h("div", { c: "f-center", s: "gap:8px" }, button, h("span", { s: `font-size:13.5px;font-weight:650;white-space:nowrap;${failed && !locked ? "color:#ffb86b" : ""}` }, text)));
     },
   };
 }

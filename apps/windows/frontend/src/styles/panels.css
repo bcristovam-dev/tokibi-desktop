@@ -854,18 +854,18 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   .settings-action-row { flex-wrap: wrap; }
 }
 
-/* O Painel usa a altura útil da moldura e a rolagem do conteúdo principal. */
-.main-frame:has(.desktop-scene[data-active-view="panel"]) {
+/* O Painel e a aba Widgets usam a altura útil da moldura e a rolagem do conteúdo principal. */
+.main-frame:has(.desktop-scene:is([data-active-view="panel"], [data-active-view="widgets"])) {
   grid-template-rows: 52px 52px minmax(0, 1fr);
 }
-.desktop-scene[data-active-view="panel"] {
+.desktop-scene:is([data-active-view="panel"], [data-active-view="widgets"]) {
   display: none;
 }
-#view-panel {
+#view-panel, #view-widgets {
   min-height: 0;
 }
-#view-panel [hidden] { display: none; }
-#view-panel .panel-heading {
+#view-panel [hidden], #view-widgets [hidden] { display: none; }
+#view-panel .panel-heading, #view-widgets .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -952,7 +952,7 @@ input[type="range"]::-webkit-slider-thumb { width: 15px; height: 15px; margin-to
   background: transparent;
   color: var(--text);
 }
-#view-panel .panel-heading .settings-action {
+#view-panel .panel-heading .settings-action, #view-widgets .panel-heading .settings-action {
   min-height: 36px;
   padding: 0 14px;
   border-radius: 10px;

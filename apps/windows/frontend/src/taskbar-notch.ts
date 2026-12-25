@@ -7,6 +7,7 @@ import { DEFAULT_NOTCH_PREFERENCES, taskbarNotchPreferences, type TaskbarNotchPr
 import { notchPanelId, parseVisibleNotchTabs } from "./settings/notch-tabs";
 import { parseNotchWidgets } from "./settings/notch-widgets";
 import { parseNotchPages } from "./settings/notch-pages";
+import { parseNotchCardOptionsMap } from "./settings/notch-card-options";
 import { mountTopNotchFrame, TASKBAR_NOTCH_FRAME_WIDTH } from "./top-notch-content";
 import { createTaskbarCapsule, parseMediaSnapshot, parseMediaWave, type TopNotchMediaSnapshot } from "./notch-media";
 import { setupTopNotchWeather } from "./top-notch-weather";
@@ -148,7 +149,14 @@ export function mountTaskbarNotch(
     positionPanel();
     queueLayout();
     queueSettledLayout();
-  }, { onReady: sendMedia, taskbar: true, routinesShortcut: true });
+  }, { onReady: sendMedia, taskbar: true, routinesShortcut: true }, {
+    change: (change) => void invoke("notch_card_options", { ...change }).catch(() => {}),
+    editing: () => {
+      // Com as opções de um cartão abertas, tirar o ponteiro do painel não o fecha.
+      keepOpen();
+      pinned = panelOpen;
+    },
+  });
   setupTopNotchWeather(frame, () => panelOpen);
   setupTopNotchAgent(frame, {
     enabled: () => preferences.bottomEnabled,
@@ -180,6 +188,7 @@ export function mountTaskbarNotch(
       module: notchPanelId(initialModule),
       tabs: tabs.map(notchPanelId),
       widgets,
+      widgetOptions: parseNotchCardOptionsMap(preferences.widgetOptions),
       pages,
     };
     // O painel compartilhado aplica o módulo apenas quando a preferência muda.
@@ -388,6 +397,7 @@ export function mountTaskbarNotch(
       } else if (previous.initialModule !== preferences.initialModule ||
                  previous.visibleTabs?.join("|") !== preferences.visibleTabs?.join("|") ||
                  previous.widgets?.join("|") !== preferences.widgets?.join("|") ||
+                 JSON.stringify(previous.widgetOptions) !== JSON.stringify(preferences.widgetOptions) ||
                  JSON.stringify(previous.pages) !== JSON.stringify(preferences.pages)) {
         configure();
       }

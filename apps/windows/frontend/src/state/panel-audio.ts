@@ -1,3 +1,4 @@
+import { deckItems, deckListErrorText } from "./panel-deck-lists.js";
 import type { GadgetsAudioControlCommand, GadgetsAudioEndpoint, GadgetsAudioSession, GadgetsAudioTelemetry } from "./gadgets-hub.js";
 
 /** Leituras de áudio aceitas pelos cartões. O Companion pode receber um host anterior, sem parte dos campos. */
@@ -36,11 +37,6 @@ const TITLES: Readonly<Record<string, string>> = {
   "push-to-talk": "Apertar para falar", "audio-profiles": "Perfis de áudio", "audio-ducking": "Ducking de áudio",
   "audio-routing": "Foco de aplicativo",
 };
-
-/** Perfis fechados aplicados pelo host. */
-const PROFILES: ReadonlyArray<readonly [string, string]> = [
-  ["balanced", "Equilibrado"], ["call_focus", "Chamadas"], ["music_hi", "Música"], ["silent_night", "Noturno"],
-];
 
 /** Cores das barras de pico por estilo: nível normal e nível alto. */
 const BAR_COLORS: Readonly<Record<string, readonly [string, string]>> = {
@@ -154,6 +150,8 @@ export function startPushToTalk(target: EventTarget | null, send: (action: Panel
 
 /** Explica em PT-BR a falha devolvida pelo host. */
 export function audioErrorText(code: string): string {
+  const known = deckListErrorText(code);
+  if (known) return known;
   if (code.includes("audio_default_switch_failed")) return "O Windows não aceitou a troca. As configurações de som foram abertas no PC.";
   if (code.includes("unknown_audio_device_id")) return "Esse dispositivo não está mais conectado.";
   if (code.includes("unknown_audio_session_key")) return "Esse aplicativo não está mais reproduzindo som.";
@@ -231,6 +229,8 @@ function peakBars(widget: AudioWidget, history: readonly number[]): string {
  * @returns HTML do cartão, ou `null` quando o tipo não pertence a este módulo.
  */
 export function renderPanelAudio(widget: AudioWidget, audio: PanelAudioReadings, ready: boolean, ns: AudioNamespace, escape: Escape): string | null {
+  // Com um dispositivo escolhido, o cartão Volume vira o controle dele.
+  if (widget.type === "volume" && option(widget, "device")) widget = { ...widget, type: "device-volume" };
   if (!Object.hasOwn(TITLES, widget.type)) return null;
   const card = (note: string, color: string, body: string): string =>
     `<div class="tk-tele tk-aud">${head(widget, note, color, ns, escape)}${body}</div>`;
@@ -254,7 +254,7 @@ export function renderPanelAudio(widget: AudioWidget, audio: PanelAudioReadings,
         name: audio.defaultOutputName || "Saída padrão", value: audio.masterVolumePercent ?? 0, muted: audio.masterMuted,
         set: { kind: "master_volume", percent: 0 }, mute: { kind: "master_mute", muted: !audio.masterMuted },
       };
-      return card("", MINT, sliders([row], upright, ns, escape) + track(device?.peakPercent ?? audio.masterPeakPercent, "#40d67e"));
+      return card("", MINT, sliders([row], upright, ns, escape) + (picked && picked.peakPercent === undefined ? "" : track(picked ? picked.peakPercent : device?.peakPercent ?? audio.masterPeakPercent, "#40d67e")));
     }
     case "microphone": {
       const device = chosenEndpoint(widget.options, inputs);
@@ -307,7 +307,8 @@ export function renderPanelAudio(widget: AudioWidget, audio: PanelAudioReadings,
       const shown = picked ? [picked] : outputs;
       const fallback = [{ name: audio.defaultOutputName || "Saída padrão", leftPeakPercent: audio.leftPeakPercent, rightPeakPercent: audio.rightPeakPercent }];
       // Hosts anteriores não enviam o pico por dispositivo; nesse caso vale a saída padrão.
-      const rows = shown.some((item) => item.leftPeakPercent !== undefined) ? shown : fallback;
+      const rows = shown.some((item) => item.leftPeakPercent !== undefined) ? shown : picked ? [] : fallback;
+      if (!rows.length) return card("", "#40d67e", message(`${picked?.name ?? "O dispositivo"} não informa o nível.`));
       return card("Esquerdo · direito", "#40d67e", `<div class="tk-aud-list">${rows.map((item) => `<div>
         <div class="tk-tele-head"><span>${escape(item.name)}</span><strong>${percent(item.leftPeakPercent)} · ${percent(item.rightPeakPercent)}</strong></div>
         ${track(item.leftPeakPercent, "#40d67e")}${track(item.rightPeakPercent, "#40d67e")}</div>`).join("")}</div>`);
@@ -317,8 +318,12 @@ export function renderPanelAudio(widget: AudioWidget, audio: PanelAudioReadings,
     case "audio-balance": {
       const picked = chosenEndpoint(widget.options, outputs);
       if (picked === null) return card("", MINT, missing());
-      const left = percent(picked?.leftBalancePercent ?? audio.leftBalancePercent ?? 100);
-      const right = percent(picked?.rightBalancePercent ?? audio.rightBalancePercent ?? 100);
+      if (picked && (picked.leftBalancePercent === undefined || picked.rightBalancePercent === undefined)) {
+        return card("", MINT, message(`${picked.name} não informa o balanço.`));
+      }
+      // Sem dispositivo escolhido, vale a saída padrão.
+      const left = percent(picked ? picked.leftBalancePercent : audio.leftBalancePercent ?? 100);
+      const right = percent(picked ? picked.rightBalancePercent : audio.rightBalancePercent ?? 100);
       const command = (l: number, r: number): GadgetsAudioControlCommand =>
         ({ kind: "channel_balance", leftPercent: l, rightPercent: r, ...(picked ? { deviceId: picked.id } : {}) });
       const even = Math.max(left, right);
@@ -340,8 +345,8 @@ export function renderPanelAudio(widget: AudioWidget, audio: PanelAudioReadings,
         ${track(device ? device.peakPercent : audio.micPeakPercent, RED)}`);
     }
     case "audio-profiles":
-      return card("", BLUE, `<div class="${ns}-deck-grid">${PROFILES.map(([id, label]) =>
-        `<button type="button" class="${button}" aria-pressed="${audio.activeProfileId === id}" ${commandAttrs({ kind: "apply_audio_profile", profileId: id }, `Perfil ${label}`, escape)}>${label}</button>`).join("")}</div>`);
+      return card("", BLUE, `<div class="${ns}-deck-grid">${deckItems(widget.type, widget.options).map(({ name, id }) =>
+        `<button type="button" class="${button}" aria-pressed="${audio.activeProfileId === id}" ${commandAttrs({ kind: "apply_audio_profile", profileId: id }, `Perfil ${name}`, escape)}>${escape(name)}</button>`).join("")}</div>`);
     case "audio-ducking": {
       const enabled = Boolean(audio.duckingEnabled);
       const level = duckingLevel(widget.options, audio);

@@ -9,6 +9,8 @@ use subtle::ConstantTimeEq;
 use tokibi_core::gadgets_hub::mask_webhook_token;
 use zeroize::Zeroizing;
 
+use crate::plex_link::PlexLogin;
+
 #[cfg(windows)]
 use windows::core::{PCWSTR, PWSTR};
 #[cfg(windows)]
@@ -32,6 +34,18 @@ use windows::Win32::System::Ole::CF_UNICODETEXT;
 const GADGETS_WEBHOOK_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_webhook_token";
 /// Chave privada ECDSA P-256 (PKCS#8 em Base64) do certificado autoassinado TLS para LAN mantida no Cofre.
 const GADGETS_LAN_TLS_KEY_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_lan_tls_pkcs8";
+/// Porta e senha do servidor WebSocket do OBS deste PC.
+const GADGETS_OBS_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_obs_websocket";
+/// Aplicativo do Discord criado pela pessoa e a chave de renovação.
+const GADGETS_DISCORD_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_discord";
+/// Endereço e token de longa duração do Home Assistant.
+const GADGETS_HA_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_home_assistant";
+/// Aplicativo do Spotify criado pela pessoa e a chave de renovação.
+const GADGETS_SPOTIFY_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_spotify";
+/// Servidor Plex e a chave dele.
+const GADGETS_PLEX_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_plex";
+/// Chave da Web API da Steam e a conta acompanhada.
+const GADGETS_STEAM_VAULT_TARGET: &str = "TokibiDockAI/gadgets_hub_steam";
 /// Usuário simbólico registrado apenas para rotulagem interna no Gerenciador de Credenciais.
 const GADGETS_VAULT_USERNAME: &str = "tokibi-gadgets-hub";
 /// Limite seguro em bytes aceito por segredo no Gerenciador de Credenciais (`<= 2048 B`, abaixo de `CRED_MAX_CREDENTIAL_BLOB_SIZE`).
@@ -172,14 +186,14 @@ fn write_generic_secret(target_name: &str, secret: &str) -> Result<(), &'static 
     unsafe { CredWriteW(&cred, 0) }.map_err(|_| "win32_cred_write_failed")
 }
 
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 use windows::Win32::Security::Credentials::CredDeleteW;
 
-/// Remove uma credencial específica pelo nome de destino (utilizada na limpeza isolada dos testes do Cofre).
+/// Remove uma credencial específica pelo nome de destino.
 ///
 /// # Parâmetros
 /// - `target_name`: chave exata do item genérico no Credential Manager (entrada).
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 fn delete_generic_secret(target_name: &str) -> Result<(), &'static str> {
     let wide_target = to_wide_null(target_name);
     // SAFETY: `wide_target` é UTF-16 nulo-terminado válido pela duração da chamada.
@@ -323,6 +337,212 @@ pub(crate) fn save_lan_tls_pkcs8_b64(pkcs8_b64: &str) -> Result<(), &'static str
     #[cfg(not(windows))]
     {
         let _ = pkcs8_b64;
+        Err("vault_windows_only")
+    }
+}
+
+/// Lê a porta e a senha do OBS (`None` se a conexão não foi configurada).
+pub(crate) fn load_obs_connection() -> Result<Option<(u16, Zeroizing<String>)>, &'static str> {
+    #[cfg(windows)]
+    {
+        let Some(raw) = read_generic_secret(GADGETS_OBS_VAULT_TARGET)?.map(Zeroizing::new) else {
+            return Ok(None);
+        };
+        // A primeira linha guarda a porta, e o restante é a senha.
+        let (port, password) = raw.split_once('\n').ok_or("obs_connection_invalid")?;
+        let port = port.parse().map_err(|_| "obs_connection_invalid")?;
+        Ok(Some((port, Zeroizing::new(password.to_owned()))))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava a porta e a senha do OBS no Cofre. `None` apaga a conexão.
+///
+/// # Parâmetros
+/// - `connection`: porta local e senha, que pode ser vazia se o OBS não exigir uma (entrada).
+pub(crate) fn save_obs_connection(connection: Option<(u16, &str)>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match connection {
+            Some((port, password)) => {
+                write_generic_secret(GADGETS_OBS_VAULT_TARGET, &Zeroizing::new(format!("{port}\n{password}")))
+            }
+            None => delete_generic_secret(GADGETS_OBS_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = connection;
+        Err("vault_windows_only")
+    }
+}
+
+/// Aplicativo do Discord criado pela pessoa no portal de desenvolvedores.
+pub(crate) struct DiscordLogin {
+    pub client_id: String,
+    pub secret: Zeroizing<String>,
+    /// Chave de renovação, vazia até a primeira autorização.
+    pub refresh: Zeroizing<String>,
+}
+
+/// Lê a conexão do Discord (`None` se não foi configurada).
+pub(crate) fn load_discord_login() -> Result<Option<DiscordLogin>, &'static str> {
+    #[cfg(windows)]
+    {
+        let Some(raw) = read_generic_secret(GADGETS_DISCORD_VAULT_TARGET)?.map(Zeroizing::new) else {
+            return Ok(None);
+        };
+        let mut lines = raw.split('\n');
+        let mut part = || lines.next().unwrap_or("").to_owned();
+        Ok(Some(DiscordLogin { client_id: part(), secret: Zeroizing::new(part()), refresh: Zeroizing::new(part()) }))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava a conexão do Discord no Cofre. `None` apaga tudo, inclusive a autorização guardada.
+pub(crate) fn save_discord_login(login: Option<&DiscordLogin>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match login {
+            Some(login) => write_generic_secret(
+                GADGETS_DISCORD_VAULT_TARGET,
+                &Zeroizing::new(format!("{}\n{}\n{}", login.client_id, login.secret.as_str(), login.refresh.as_str())),
+            ),
+            None => delete_generic_secret(GADGETS_DISCORD_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = login;
+        Err("vault_windows_only")
+    }
+}
+
+/// Lê o endereço e o token do Home Assistant (`None` se não foi configurado).
+pub(crate) fn load_ha_login() -> Result<Option<(String, Zeroizing<String>)>, &'static str> {
+    #[cfg(windows)]
+    {
+        let raw = read_generic_secret(GADGETS_HA_VAULT_TARGET)?.map(Zeroizing::new);
+        Ok(raw.and_then(|raw| raw.split_once('\n').map(|(url, token)| (url.to_owned(), Zeroizing::new(token.to_owned())))))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava o endereço e o token do Home Assistant no Cofre. `None` esquece a conexão.
+pub(crate) fn save_ha_login(login: Option<(&str, &str)>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match login {
+            Some((url, token)) => write_generic_secret(GADGETS_HA_VAULT_TARGET, &Zeroizing::new(format!("{url}\n{token}"))),
+            None => delete_generic_secret(GADGETS_HA_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = login;
+        Err("vault_windows_only")
+    }
+}
+
+/// Lê o Client ID e a chave de renovação do Spotify (`None` se não foi conectado).
+pub(crate) fn load_spotify_login() -> Result<Option<(String, Zeroizing<String>)>, &'static str> {
+    #[cfg(windows)]
+    {
+        let raw = read_generic_secret(GADGETS_SPOTIFY_VAULT_TARGET)?.map(Zeroizing::new);
+        Ok(raw.and_then(|raw| raw.split_once('\n').map(|(client, refresh)| (client.to_owned(), Zeroizing::new(refresh.to_owned())))))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava o Client ID e a chave de renovação do Spotify. `None` esquece a conta.
+pub(crate) fn save_spotify_login(login: Option<(&str, &str)>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match login {
+            Some((client, refresh)) => write_generic_secret(GADGETS_SPOTIFY_VAULT_TARGET, &Zeroizing::new(format!("{client}\n{refresh}"))),
+            None => delete_generic_secret(GADGETS_SPOTIFY_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = login;
+        Err("vault_windows_only")
+    }
+}
+
+/// Lê o servidor Plex conectado (`None` se não há um).
+pub(crate) fn load_plex_login() -> Result<Option<PlexLogin>, &'static str> {
+    #[cfg(windows)]
+    {
+        let Some(raw) = read_generic_secret(GADGETS_PLEX_VAULT_TARGET)?.map(Zeroizing::new) else {
+            return Ok(None);
+        };
+        let mut lines = raw.split('\n');
+        let mut part = || lines.next().unwrap_or("").to_owned();
+        Ok(Some(PlexLogin { url: part(), machine: part(), name: part(), client: part(), token: Zeroizing::new(part()) }))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava o servidor Plex no Cofre. `None` esquece a conexão.
+pub(crate) fn save_plex_login(login: Option<&PlexLogin>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match login {
+            Some(login) => write_generic_secret(
+                GADGETS_PLEX_VAULT_TARGET,
+                &Zeroizing::new(format!("{}\n{}\n{}\n{}\n{}", login.url, login.machine, login.name.replace('\n', " "), login.client, login.token.as_str())),
+            ),
+            None => delete_generic_secret(GADGETS_PLEX_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = login;
+        Err("vault_windows_only")
+    }
+}
+
+/// Lê a chave da Steam e o SteamID da conta (`None` se não foi conectada).
+pub(crate) fn load_steam_login() -> Result<Option<(Zeroizing<String>, String)>, &'static str> {
+    #[cfg(windows)]
+    {
+        let raw = read_generic_secret(GADGETS_STEAM_VAULT_TARGET)?.map(Zeroizing::new);
+        Ok(raw.and_then(|raw| raw.split_once('\n').map(|(key, account)| (Zeroizing::new(key.to_owned()), account.to_owned()))))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("vault_windows_only")
+    }
+}
+
+/// Grava a chave da Steam e o SteamID. `None` esquece a conexão.
+pub(crate) fn save_steam_login(login: Option<(&str, &str)>) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        match login {
+            Some((key, account)) => write_generic_secret(GADGETS_STEAM_VAULT_TARGET, &Zeroizing::new(format!("{key}\n{account}"))),
+            None => delete_generic_secret(GADGETS_STEAM_VAULT_TARGET),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = login;
         Err("vault_windows_only")
     }
 }

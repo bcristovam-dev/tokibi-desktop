@@ -4,6 +4,7 @@ import { cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { createLiveFeeds } from "./desktop-widgets/bar-feeds";
 import { mountBarWidgets } from "./desktop-widgets/bar-widgets";
 import { migrateLegacyBarWidgets, parseTaskbarWidgets, type TaskbarWidgetEntry } from "./desktop-widgets/model";
+import { mountBarMenu, type BarMenuAction } from "./taskbar-menu";
 import { mountTaskbarNotch } from "./taskbar-notch";
 import { mountTaskbarPet } from "./taskbar-pet";
 import type { TaskbarNotchPreferences } from "./settings/notch-settings";
@@ -16,6 +17,8 @@ interface Settings {
   taskbarFormat: "enseada" | "obsidiana" | "prisma" | "mosaico";
   /** Tom dos blocos do Mosaico; ausente em versões antigas do Core. */
   taskbarTileTone?: "branco" | "claro" | "azulado" | "grafite";
+  /** Barra de ponta a ponta, nos monitores que não são o principal; ausente em versões antigas do Core. */
+  taskbarFill?: boolean;
   taskbarHeight: "comfortable" | "compact";
   /** Chaves antigas (Música/Foco/Relógio); só migram para a lista nova quando ela não existe. */
   widgets: { music: boolean; focus: boolean; clock: boolean };
@@ -44,6 +47,18 @@ interface Geometry {
  * pixels físicos (escalas como 125% ou 150%) não fechar o furo.
  */
 const PASS_HOLE = { before: 2, right: 2, below: 2 };
+
+/** Distância máxima, em pixels CSS, entre o relógio do Windows e o fim da barra de um monitor complementar. */
+const TRAY_EDGE = 64;
+/**
+ * Folga, em pixels CSS, entre o botão do relógio do Windows e a borda do bloco escuro do Mosaico contínuo.
+ * O botão já tem uns 6 px livres antes do texto; com mais 2, o texto fica com 8 px de cada lado.
+ */
+const TRAY_PADDING = 2;
+/** Margem do bloco escuro até o fim da barra; é a mesma de cima e de baixo. */
+const TRAY_MARGIN = 4;
+/** Distância máxima entre o relógio e o fim da barra para o bloco encostar na margem. */
+const TRAY_SNAP = 24;
 
 /** Retângulo em pixels CSS da janela. */
 type LayoutBox = { left: number; top: number; right: number; bottom: number };
@@ -261,8 +276,8 @@ export async function startTaskbar(): Promise<void> {
     feedbackTimeout = window.setTimeout(() => { feedback.hidden = true; }, 4000);
   }
 
-  /** Aciona uma operação nomeada do Core. `action` identifica um botão do Tokibi. */
-  function runShortcut(action: "widgets" | "close"): void {
+  /** Aciona uma operação nomeada do Core. `action` identifica um botão do Tokibi ou um item do menu. */
+  function runShortcut(action: "widgets" | "close" | BarMenuAction): void {
     void invoke("taskbar_action", { action }).catch((error: unknown) => {
       showFeedback(typeof error === "string" ? error : "Não foi possível abrir o atalho.");
     });
@@ -279,6 +294,19 @@ export async function startTaskbar(): Promise<void> {
     });
   }
 
+  /**
+   * Abre as opções de um widget ao lado dele.
+   * @param id Widget.
+   * @param anchor Lugar dele na janela.
+   */
+  function configureWidget(id: string, { left, top, right, bottom }: DOMRect): void {
+    void invoke("taskbar_options_request", { id, anchor: { left, top, right, bottom }, edge: host.dataset.edge ?? "bottom" }).catch((error: unknown) => {
+      showFeedback(typeof error === "string" ? error : "Não foi possível abrir as opções do widget.");
+    });
+  }
+  /** Carrega o painel de opções sem mostrá-lo, para o clique abri-lo na hora. */
+  const prepareOptions = (): void => void invoke("desktop_options_prepare").catch(() => undefined);
+
   // Os widgets da lista do usuário (relógio, clima, mídia, sistema…) são desenhados por `bar-widgets.ts`.
   const widgetsHost = tools.querySelector<HTMLElement>(".taskbar-preview-widgets")!;
   const barWidgets = mountBarWidgets(widgetsHost, {
@@ -287,12 +315,29 @@ export async function startTaskbar(): Promise<void> {
     flyoutHost: host,
     onLayout: () => queueLayout(),
     onReorder: commitReorder,
+    onConfigure: configureWidget,
+    onPrepare: prepareOptions,
+    onNotice: showFeedback,
     onDragState(active) {
       dragging = active;
       dragLayer.hidden = !active;
       render();
       queueLayout();
     },
+  });
+
+  // No espaço livre da barra, o botão direito abre o menu do Windows; em um widget, o menu começa pelos itens dele.
+  // Ícones e relógio continuam com o menu do Explorer.
+  const menu = mountBarMenu(host, runShortcut, () => queueLayout());
+  document.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const target = event.target as Element | null;
+    // Dentro de um painel aberto, só o menu do navegador é suprimido.
+    if (target?.closest(".taskbar-bar-flyout, .taskbar-live-menu")) return;
+    const entries = barWidgets.menuOf(target?.closest<HTMLElement>("[data-bar-widget]")?.dataset.barWidget ?? "");
+    if (entries.length > 0) prepareOptions();
+    barWidgets.closeFlyout();
+    menu.open(event.clientX, event.clientY, entries);
   });
 
   // Esses controles pertencem somente aos widgets; os atalhos do Windows permanecem no Explorer.
@@ -324,7 +369,7 @@ export async function startTaskbar(): Promise<void> {
   let settings: Settings | undefined;
   let attachedDock: HTMLElement | undefined;
   // A Succubus só anda na barra principal; as barras dos outros monitores ficam sem ela.
-  const petAllowed = getCurrentWindow().label === "tokibi-taskbar";
+  const primaryBar = getCurrentWindow().label === "tokibi-taskbar";
   const pet = mountTaskbarPet(host, queueLayout);
   const notch = mountTaskbarNotch(host, tools, splitHost, queueLayout);
 
@@ -336,21 +381,25 @@ export async function startTaskbar(): Promise<void> {
     host.dataset.edge = geometry.edge;
     host.dataset.style = settings.taskbarStyle;
     host.dataset.format = settings.taskbarFormat;
+    host.toggleAttribute("data-fill", settings.taskbarFill === true);
     host.dataset.tileTone = settings.taskbarTileTone ?? "azulado";
     host.dataset.height = settings.taskbarHeight;
     host.style.setProperty("--native-height", `${height}px`);
     // Ela só passeia no trecho dos ícones do Explorer (do primeiro ao último grupo, sem a bandeja do sistema).
     const iconSpan: [number, number] = intervals.length > 1 ? [intervals[0][0], intervals[intervals.length - 2][1]] : [0, width];
-    pet.sync(petAllowed && settings.taskbarPet !== false, width, geometry.edge === "bottom", iconSpan);
+    pet.sync(primaryBar && settings.taskbarPet !== false, width, geometry.edge === "bottom", iconSpan);
     const notchEnabled = settings.notch?.bottomEnabled !== false;
-    // Só a Obsidiana usa uma barra contínua que cobre toda a faixa; o Mosaico tem molduras flutuantes como a Enseada.
-    const continuous = settings.taskbarFormat === "obsidiana";
+    // A Obsidiana cobre toda a faixa, e nos outros monitores qualquer formato também; o Mosaico tem molduras flutuantes como a Enseada.
+    const continuous = settings.taskbarFormat === "obsidiana" || settings.taskbarFill === true;
     // Enseada e Mosaico unem ícones e widgets numa única moldura arredondada.
-    const floating = settings.taskbarFormat === "enseada" || settings.taskbarFormat === "mosaico";
+    const floating = !continuous && (settings.taskbarFormat === "enseada" || settings.taskbarFormat === "mosaico");
     const splitRequested = !vertical && (floating || continuous)
       && notchEnabled && (settings.notch?.bottomPosition ?? "side") !== "side";
-    const appGroups = intervals.slice(0, -1);
-    const trayGroup = intervals.at(-1);
+    // A barra principal sempre termina na bandeja. Nas dos outros monitores, o relógio do Windows pode estar desligado:
+    // só conta como bandeja um grupo separado dos ícones e encostado no fim da barra.
+    const lastGroup = intervals.at(-1);
+    const trayGroup = lastGroup && (primaryBar || (intervals.length > 1 && width - lastGroup[1] <= TRAY_EDGE)) ? lastGroup : undefined;
+    const appGroups = trayGroup ? intervals.slice(0, -1) : intervals;
     let splitRange: [number, number] | undefined;
     if (splitRequested && appGroups.length >= 2) {
       // Seleciona o primeiro vão interno aberto entre os dois blocos de ícones da barra.
@@ -369,7 +418,8 @@ export async function startTaskbar(): Promise<void> {
     const effectiveIntervals = floating && unifiedDock && trayGroup
       ? [unifiedDock, trayGroup]
       : intervals;
-    const mainGroup = effectiveIntervals.slice(0, -1).reduce<[number, number] | undefined>((largest, interval) =>
+    const iconGroups = trayGroup ? effectiveIntervals.slice(0, -1) : effectiveIntervals;
+    const mainGroup = iconGroups.reduce<[number, number] | undefined>((largest, interval) =>
       !largest || interval[1] - interval[0] > largest[1] - largest[0] ? interval : largest, undefined);
     let previousRight = 0;
     let gap = [0, 0];
@@ -387,10 +437,15 @@ export async function startTaskbar(): Promise<void> {
     }
     gap = followingGap ?? gap;
 
-    const lastGroupEnd = effectiveIntervals.at(-1)?.[1];
+    const trayEnd = trayGroup?.[1];
     // A barra contínua ocupa toda a faixa; Enseada une ícones e widget numa única moldura.
-    const groups = continuous ? [[0, width]] : effectiveIntervals;
     const { taskbarStyle, taskbarFormat } = settings;
+    // No Mosaico contínuo, a bandeja do Windows ganha a própria moldura escura por cima da faixa clara.
+    // O texto é do Windows e não se move: o bloco cresce em volta dele e, perto do fim da barra, encosta na margem.
+    const darkTray = continuous && taskbarFormat === "mosaico" && !vertical && trayGroup
+      ? [[trayGroup[0] - TRAY_PADDING, width - trayGroup[1] <= TRAY_SNAP ? width - TRAY_MARGIN : trayGroup[1] + TRAY_MARGIN]]
+      : [];
+    const groups = continuous ? [[0, width], ...darkTray] : effectiveIntervals;
     attachedDock = undefined;
     // Reutiliza cada moldura para preservar sua pintura quando o Explorer ajusta a posição dos ícones.
     for (const [index, [start, end]] of groups.entries()) {
@@ -400,19 +455,23 @@ export async function startTaskbar(): Promise<void> {
         block.className = "taskbar-native-chrome";
         frames.append(block);
       }
-      if (!vertical && taskbarStyle === "natal" && (continuous || start === mainGroup?.[0])) {
+      const isTrayBlock = continuous && index === 1;
+      if (!vertical && taskbarStyle === "natal" && (continuous ? index === 0 : start === mainGroup?.[0])) {
         block.dataset.garland = "dock";
-      } else if (!vertical && taskbarStyle === "natal" && end === lastGroupEnd) {
+      } else if (!vertical && !continuous && taskbarStyle === "natal" && end === trayEnd) {
         block.dataset.garland = "tray";
       } else {
         delete block.dataset.garland;
       }
       // No Mosaico a última moldura (bandeja do Windows) é escura.
-      block.toggleAttribute("data-tray", taskbarFormat === "mosaico" && !vertical && effectiveIntervals.length > 1 && end === lastGroupEnd);
-      const left = Math.max(0, start - 4);
+      block.toggleAttribute("data-tray", taskbarFormat === "mosaico" && !vertical && effectiveIntervals.length > 1
+        && (continuous ? isTrayBlock : end === trayEnd));
+      // As outras molduras passam 4 px dos ícones; o bloco do relógio já vem com a medida final.
+      const overhang = isTrayBlock ? 0 : 4;
+      const left = Math.max(0, start - overhang);
       block.style.left = vertical ? "" : `${left}px`;
       block.style.top = vertical ? `${left}px` : "";
-      block.style.setProperty("--chrome-width", `${Math.min(width, end + 4) - left}px`);
+      block.style.setProperty("--chrome-width", `${Math.min(width, end + overhang) - left}px`);
       if (!vertical && floating && followingGap && start === mainGroup?.[0]) {
         attachedDock = block;
       } else {
@@ -425,7 +484,9 @@ export async function startTaskbar(): Promise<void> {
     // Mosaico: lado do bloco e um bloco centrado em cada botão de aplicativo medido pelo Core.
     const tileSize = Math.max(16, Math.min(38, height - 12));
     host.style.setProperty("--tile-size", `${tileSize}px`);
-    const buttons = settings.taskbarFormat === "mosaico" ? iconButtons(geometry.buttons ?? [], tileSize) : [];
+    // Nos outros monitores, o relógio do Windows também chega na lista de botões e não recebe bloco.
+    const appButtons = (geometry.buttons ?? []).filter(([start]) => !trayGroup || start < trayGroup[0]);
+    const buttons = settings.taskbarFormat === "mosaico" ? iconButtons(appButtons, tileSize) : [];
     while (tiles.children.length > buttons.length) tiles.lastElementChild?.remove();
     for (const [index, [start, end]] of buttons.entries()) {
       let tile = tiles.children[index] as HTMLElement | undefined;
@@ -457,7 +518,7 @@ export async function startTaskbar(): Promise<void> {
     const entries = parseTaskbarWidgets(settings.taskbarWidgets) ?? migrateLegacyBarWidgets(settings.widgets);
     // Faixa da esquerda: o vão livre antes do primeiro ícone (depois do botão de Widgets do Windows, se houver).
     // Só existe quando os widgets já estão à direita dos ícones; senão eles mesmos ocupam o vão da esquerda.
-    const firstIcons = effectiveIntervals.length > 1 ? effectiveIntervals[0] : undefined;
+    const firstIcons = iconGroups[0];
     const leftRoom = !vertical && dockSide && firstIcons
       ? Math.max(0, firstIcons[0] - Math.max(0, geometry.leftLimit ?? 0) - 20)
       : 0;
@@ -480,7 +541,7 @@ export async function startTaskbar(): Promise<void> {
   /** Põe a faixa de luzes sobre a caixa dos widgets à esquerda dos ícones (só no Natal, e só onde ela tem moldura própria). */
   function syncLeftGarland(): void {
     const wanted = Boolean(settings) && !toolsLeft.hidden && settings?.taskbarStyle === "natal"
-      && settings.taskbarFormat !== "obsidiana";
+      && settings.taskbarFormat !== "obsidiana" && settings.taskbarFill !== true;
     const box = wanted ? toolsLeft.getBoundingClientRect() : undefined;
     if (!box || !(box.width > 0)) {
       leftGarland.hidden = true;
@@ -555,7 +616,9 @@ export async function startTaskbar(): Promise<void> {
         const width = tools.getBoundingClientRect().width;
         attachedDock.style.setProperty("--dock-extension", `${width}px`);
       }
-      const visible = [...frames.children];
+      // A faixa inteira responde ao mouse, como a barra do Windows; sem isso, o clique nos vãos entre as molduras
+      // cairia na área de trabalho. Os ícones ficam por cima e continuam com o Explorer.
+      const visible: Element[] = [preview, ...frames.children];
       if (!splitHost.hidden) visible.push(splitHost);
       if (!tools.hidden) visible.push(tools);
       if (!toolsLeft.hidden) visible.push(toolsLeft);
@@ -563,6 +626,7 @@ export async function startTaskbar(): Promise<void> {
       if (!notch.frame.hidden) visible.push(notch.frame);
       // O painel suspenso de um widget (mídia, clima, sistema) também recebe cliques.
       if (barWidgets.flyout && !barWidgets.flyout.hidden) visible.push(barWidgets.flyout);
+      if (!menu.node.hidden) visible.push(menu.node);
       const rects: LayoutBox[] = [];
       // Furo mínimo na ponta do ponteiro: o clique sob o cursor atravessa o enfeite sem que dê para perceber a falha.
       const hole: LayoutBox = passPoint

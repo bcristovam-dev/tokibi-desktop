@@ -50,6 +50,31 @@ export interface WeatherWidgetRenderInput {
   daily: WeatherDailyPoint[];
 }
 
+/** Explica um cartão de clima sem dados, no mesmo texto curto que o Core envia à placa (`weather_problem_label`).
+ * @param code Último erro do motor de clima, ou vazio enquanto ele ainda busca (entrada).
+ * @returns Título curto e o que fazer.
+ */
+export function weatherProblem(code: string | null | undefined): { label: string; help: string } {
+  if (!code) return { label: "Buscando a previsão", help: "Os dados aparecem em instantes." };
+  return code === "weather_location_unavailable" || code === "weather_location_invalid"
+    ? { label: "Escolha a cidade", help: "Não foi possível achar a sua cidade pela internet. Toque em 📍 para escolher." }
+    : { label: "Clima sem resposta", help: "O serviço de clima não respondeu. O Tokibi tenta de novo sozinho." };
+}
+
+/** Resume em uma linha a cidade, de onde ela veio e a leitura atual, para as telas de configuração.
+ * @param sig Sinais ao vivo do Painel (entrada).
+ * @param unit Unidade em vigor, `celsius` ou `fahrenheit` (entrada).
+ */
+export function weatherStatusText(
+  sig: { weatherCity?: string; weatherRegion?: string; weatherMode?: string; weatherTempC?: number | null; weatherErrorCode?: string | null },
+  unit: string,
+): string {
+  const place = [sig.weatherCity, sig.weatherRegion].filter(Boolean).join(" · ") || "Sem cidade";
+  const origin = !sig.weatherCity ? "" : sig.weatherMode === "manual" ? "escolhida por você" : "localizada pela internet";
+  const now = sig.weatherTempC == null ? weatherProblem(sig.weatherErrorCode).label : formatWeatherTempValue(sig.weatherTempC, unit, true);
+  return [place, origin, now].filter(Boolean).join(" · ");
+}
+
 /** Estado efêmero do seletor de cidade embutido no widget de clima no Preview Desktop e Mobile. */
 export interface WeatherPickerUiState {
   open: boolean;
@@ -245,33 +270,6 @@ export function renderCalendarMonthWidgetInnerHtml(
   `;
 }
 
-/** Renderiza o conteúdo interno do card **Agenda** no padrão visual `Em breve` do Top Notch e `notch-widget`.
- * @param compact Quando `true`, reduz enchimentos mantendo leitura legível em blocos baixos `h <= 2` (entrada).
- * @returns Marcação HTML completa do widget `agenda`.
- */
-export function renderAgendaSoonWidgetInnerHtml(compact = false): string {
-  return `
-    <div class="tk-agenda-root${compact ? " is-compact" : ""}">
-      <div class="tk-agenda-head">
-        <span class="tk-wx-lbl">AGENDA</span>
-        <span class="tk-soon-pill">EM BREVE</span>
-      </div>
-      <div class="tk-agenda-body">
-        <span class="tk-agenda-ico" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="17" rx="3"/>
-            <path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4"/>
-          </svg>
-        </span>
-        <div class="tk-agenda-copy">
-          <strong>Nenhum calendário conectado</strong>
-          <span>Teams, Outlook e Google Agenda em breve.</span>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 /** Renderiza painel meteorológico completo (Top Notch / `notch-widget`) ou versão compacta conforme tamanho do widget.
  * @param data Snapshot atual e previsões horárias/diárias do clima (entrada).
  * @param opts Dimensões `w×h` na grade `12×6`, prefixo de data-attributes e estado do picker de cidade (entrada).
@@ -287,8 +285,9 @@ export function renderWeatherForecastWidgetInnerHtml(
   const isMediumCard = !isCompactTile && (opts.widgetW <= 4 || opts.widgetH <= 4);
   const isFullNotch = opts.widgetW >= 5 && opts.widgetH >= 5;
 
-  const cityLabel = [data.city || "São Paulo", data.region || ""].filter(Boolean).join(" · ");
+  const cityLabel = [data.city, data.region].filter(Boolean).join(" · ") || "Cidade não definida";
   const hasTemp = data.tempC !== null && Number.isFinite(data.tempC);
+  const problem = weatherProblem(data.errorCode);
   const curTemp = hasTemp ? formatWeatherTempValue(data.tempC!, unit, !isFullNotch) : "--°";
   const hiTxt = data.highTempC !== null ? formatWeatherTempValue(data.highTempC, unit) : "--°";
   const loTxt = data.lowTempC !== null ? formatWeatherTempValue(data.lowTempC, unit) : "--°";
@@ -364,7 +363,7 @@ export function renderWeatherForecastWidgetInnerHtml(
               <strong class="tk-wx-temp">${escapeSafeHtml(curTemp)}</strong>
               ${opts.showFeelsLike !== false && appTxt ? `<span class="tk-wx-feels">Sensação ${escapeSafeHtml(appTxt)}</span>` : ""}
             </div>
-            <span class="tk-wx-cond">${escapeSafeHtml(data.label)}${opts.showHighLow !== false ? ` · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}` : ""}</span>
+            <span class="tk-wx-cond"${hasTemp ? "" : ` title="${escapeSafeHtml(problem.help)}"`}>${escapeSafeHtml(hasTemp ? data.label : problem.label)}${hasTemp && opts.showHighLow !== false ? ` · Máx ${escapeSafeHtml(hiTxt)} / Mín ${escapeSafeHtml(loTxt)}` : ""}</span>
           </div>
         </div>
         ${pickerHtml}
@@ -441,14 +440,15 @@ export function renderWeatherForecastWidgetInnerHtml(
           </div>
         </div>
         <div class="tk-wx-hero-meta">
-          <strong class="tk-wx-cond-title">${escapeSafeHtml(data.label)}</strong>
-          ${opts.showHighLow !== false ? `<span class="tk-wx-meta-line">Máx ${escapeSafeHtml(hiTxt)} · Mín ${escapeSafeHtml(loTxt)} · 💨 ${data.windKmh} km/h</span>` : `<span class="tk-wx-meta-line">💨 ${data.windKmh} km/h</span>`}
-          ${opts.showFeelsLike !== false ? `<span class="tk-wx-meta-line">💧 Chuva ${data.rainProbPercent}% · Umid. ${data.humidityPercent}%</span>` : ""}
+          <strong class="tk-wx-cond-title">${escapeSafeHtml(hasTemp ? data.label : problem.label)}</strong>
+          ${!hasTemp ? "" : opts.showHighLow !== false ? `<span class="tk-wx-meta-line">Máx ${escapeSafeHtml(hiTxt)} · Mín ${escapeSafeHtml(loTxt)} · 💨 ${data.windKmh} km/h</span>` : `<span class="tk-wx-meta-line">💨 ${data.windKmh} km/h</span>`}
+          ${hasTemp && opts.showFeelsLike !== false ? `<span class="tk-wx-meta-line">💧 Chuva ${data.rainProbPercent}% · Umid. ${data.humidityPercent}%</span>` : ""}
           ${isFullNotch && sunMeta ? `<span class="tk-wx-meta-line is-sun">${sunMeta}</span>` : ""}
         </div>
       </div>
 
-      ${!hasTemp && data.errorCode ? `<div class="tk-wx-err-banner">Sem conexão climática (${escapeSafeHtml(data.errorCode)}). Toque em ↻ para tentar novamente.</div>` : ""}
+      ${!hasTemp ? `<div class="tk-wx-err-banner">${escapeSafeHtml(problem.help)}</div>`
+        : data.errorCode ? '<div class="tk-wx-err-banner">Sem resposta nova do serviço de clima. Esta é a última leitura.</div>' : ""}
       ${opts.forecastMode === "daily" ? dailyHtml : hourlyHtml}
       ${opts.forecastMode === "daily"
         ? (isFullNotch ? hourlyHtml : "")
@@ -503,14 +503,14 @@ export function renderSunCycleWidgetInnerHtml(
     <div class="tk-sun-root">
       <div class="tk-wx-head">
         <span class="tk-wx-lbl" style="color:#ecc672;">SOL E LUA</span>
-        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
+        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Sem cidade")}</span>
       </div>
       <div class="tk-sun-row">
         <div class="tk-sun-stat"><span>🌅 NASCER</span><strong>${escapeSafeHtml(sunrise)}</strong></div>
         ${renderWeather3dIconHtml(data.condition || "clear_day", "weather-icon--hero-sm")}
         <div class="tk-sun-stat is-right"><span>🌇 PÔR</span><strong>${escapeSafeHtml(sunset)}</strong></div>
       </div>
-      ${sunrise === "--:--" && sunset === "--:--" ? '<span class="tk-wx-meta-line">Horários solares indisponíveis</span>' : ""}
+      ${sunrise === "--:--" && sunset === "--:--" ? `<span class="tk-wx-meta-line">${escapeSafeHtml(data.tempC === null ? `${weatherProblem(data.errorCode).label}.` : "Horários solares indisponíveis")}</span>` : ""}
       ${details.length ? `<span class="tk-wx-meta-line" style="text-align:center;">${escapeSafeHtml(details.join(" · "))}</span>` : ""}
     </div>
   `;
@@ -534,14 +534,14 @@ export function renderAirConditionsWidgetInnerHtml(
     <div class="tk-sun-root">
       <div class="tk-wx-head">
         <span class="tk-wx-lbl" style="color:#38bdf8;">CONDIÇÕES DO AR</span>
-        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Local")}</span>
+        <span style="font-size:10px; color:#8a94a3;">${escapeSafeHtml(data.city || "Sem cidade")}</span>
       </div>
       <div style="display:grid; grid-template-columns:repeat(${showHumidity ? 3 : 2}, minmax(0, 1fr)); gap:6px; align-items:center;">
         ${showHumidity ? `<div class="tk-sun-stat"><span>UMIDADE</span><strong>${hasWeather ? `${data.humidityPercent}%` : "—"}</strong></div>` : ""}
         <div class="tk-sun-stat"><span>VENTO</span><strong>${hasWeather ? `${data.windKmh}<small style="font-size:10px;"> km/h</small>` : "—"}</strong></div>
         <div class="tk-sun-stat"><span>SENSAÇÃO</span><strong>${escapeSafeHtml(feels)}</strong></div>
       </div>
-      <span class="tk-wx-meta-line">${hasWeather ? rain : "Clima indisponível"}</span>
+      <span class="tk-wx-meta-line">${hasWeather ? rain : escapeSafeHtml(`${weatherProblem(data.errorCode).label}.`)}</span>
     </div>
   `;
 }

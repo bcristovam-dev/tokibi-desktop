@@ -597,10 +597,17 @@ void receive_task(void *unused)
     int64_t last_data = 0, last_log = 0;
     // Lê blocos curtos até o reset. Timeouts liberam o quadro incompleto.
     for (;;) {
-        const int size = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(25));
+        TickType_t wait = pdMS_TO_TICKS(25);
+        if (receiver.header_used) {
+            // Com um quadro em montagem, a espera termina no prazo dele. Sem prazo restante, só lê o que já estava na fila.
+            const int64_t left = kTimeoutUs - (esp_timer_get_time() - last_data);
+            const TickType_t ticks = left > 0 ? pdMS_TO_TICKS(left / 1000) : 0;
+            if (ticks < wait) wait = left > 0 && !ticks ? 1 : ticks;
+        }
+        const int size = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), wait);
         const auto now = esp_timer_get_time();
         // Só um intervalo sem dados vence o quadro. Se a tarefa ficou parada, os bytes que esperavam continuam valendo.
-        if (size <= 0 && receiver.header_used && now - last_data > kTimeoutUs) {
+        if (size <= 0 && receiver.header_used && now - last_data >= kTimeoutUs) {
             ++receiver.timeouts;
             reset_frame(receiver);
         }

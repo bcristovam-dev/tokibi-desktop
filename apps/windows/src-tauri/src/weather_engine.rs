@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tokibi_contracts::gadgets_hub::GadgetsWeatherConfigV1;
 use tokibi_contracts::weather::{
@@ -23,7 +23,7 @@ use tokibi_core::weather::{
     assemble_weather_snapshot, build_empty_weather_snapshot, forecast_model_to_str,
     is_populated_geocoding_feature, open_meteo_model_query_param, parse_forecast_model,
     parse_temperature_unit, sanitize_city_query, sanitize_weather_text, temperature_unit_to_str,
-    validate_coordinates, validate_manual_location, RawDailySample, RawHourlySample,
+    validate_coordinates, validate_manual_location, weather_retry_delay_ms, RawDailySample, RawHourlySample,
 };
 
 /// Nome estável do arquivo cacheado de previsão do tempo sob `AppLocalData`.
@@ -34,8 +34,23 @@ const MAX_WEATHER_STORAGE_BYTES: usize = 65_536;
 const MAX_WEATHER_HTTP_BYTES: usize = 262_144;
 /// Intervalo de validade do cache local antes de revalidar em segundo plano (`20 minutos`).
 const WEATHER_CACHE_TTL_MS: u64 = 20 * 60 * 1_000;
-/// Intervalo mínimo entre atualizações automáticas consecutivas para evitar rajadas de rede (`15 segundos`).
-const MIN_REFRESH_COOLDOWN_MS: u64 = 15_000;
+/// De quanto em quanto tempo o app confere se a previsão venceu ou se já pode tentar de novo.
+const WEATHER_TICK: Duration = Duration::from_secs(15);
+/// Idade em que uma previsão guardada passa a ser mostrada com o aviso de falha (`1 hora`).
+const WEATHER_STALE_MS: u64 = 60 * 60 * 1_000;
+/// Aviso sem dados de que a cidade, a unidade ou a previsão mudou. Cada janela relê o que precisa pelo próprio comando.
+const WEATHER_PLACE_EVENT: &str = "tokibi-weather-place";
+
+/// Cidade em vigor e a forma de mostrar a previsão dela.
+pub(crate) struct WeatherPlace {
+    /// `true` quando a pessoa escolheu a cidade. `false` quando ela veio do IP.
+    pub(crate) manual: bool,
+    pub(crate) name: String,
+    pub(crate) latitude: f64,
+    pub(crate) longitude: f64,
+    pub(crate) unit: WeatherTemperatureUnit,
+    pub(crate) model: WeatherForecastModel,
+}
 
 /// Estado compartilhado do motor de Previsão do Tempo gerenciado pelo runtime Tauri.
 #[derive(Clone)]
@@ -55,6 +70,8 @@ struct WeatherManagerInner {
     pending_force_refresh: bool,
     refresh_generation: u64,
     last_attempt_epoch_ms: u64,
+    /// Falhas seguidas, que espaçam as próximas tentativas automáticas.
+    failures: u32,
     diagnostics: OperationalLogger,
 }
 
@@ -127,6 +144,7 @@ impl WeatherRuntimeManager {
                 pending_force_refresh: false,
                 refresh_generation: 0,
                 last_attempt_epoch_ms: 0,
+                failures: 0,
                 diagnostics: diagnostics.clone(),
             })),
         };
@@ -154,7 +172,66 @@ impl WeatherRuntimeManager {
         });
 
         manager.schedule_refresh_if_needed(app.handle().clone(), false);
-        Ok(())
+        manager.spawn_ticker(app.handle().clone())
+    }
+
+    /// Mantém a previsão em dia enquanto algum cartão salvo a mostra. Sem cartão, nenhuma consulta parte daqui.
+    ///
+    /// # Parâmetros
+    /// - `app`: acesso às páginas salvas do Painel e aos eventos (entrada).
+    fn spawn_ticker(&self, app: AppHandle<Wry>) -> Result<(), String> {
+        let manager = self.clone();
+        thread::Builder::new()
+            .name("tokibi-weather-tick".to_owned())
+            .spawn(move || loop {
+                thread::sleep(WEATHER_TICK);
+                let used = app
+                    .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+                    .is_some_and(|hub| hub.weather_in_use());
+                if used {
+                    manager.schedule_refresh_if_needed(app.clone(), false);
+                }
+            })
+            .map(|_| ())
+            .map_err(|_| "weather_ticker_failed".to_owned())
+    }
+
+    /// Cidade em vigor no app inteiro, com a unidade e o modelo. Sem cidade, pede a localização e devolve `None`.
+    ///
+    /// # Parâmetros
+    /// - `app`: usado para procurar a cidade em segundo plano quando ela ainda não é conhecida (entrada).
+    pub(crate) fn active_place(&self, app: &AppHandle<Wry>) -> Option<WeatherPlace> {
+        let place = {
+            let guard = self.inner.lock().ok()?;
+            let location = match guard.preferred_mode {
+                WeatherLocationMode::Manual => guard.manual_location.as_ref(),
+                WeatherLocationMode::Auto => guard.snapshot.location.as_ref(),
+            };
+            location.map(|location| WeatherPlace {
+                manual: guard.preferred_mode == WeatherLocationMode::Manual,
+                name: location.name.clone(),
+                latitude: location.latitude,
+                longitude: location.longitude,
+                unit: guard.temperature_unit,
+                model: guard.forecast_model,
+            })
+        };
+        if place.is_none() {
+            self.schedule_refresh_if_needed(app.clone(), false);
+        }
+        place
+    }
+
+    /// Troca a cidade do app inteiro, mantendo a unidade e o modelo.
+    ///
+    /// # Parâmetros
+    /// - `app`: usado para avisar as janelas e buscar a previsão nova (entrada).
+    /// - `city`: cidade escolhida, ou `None` para localizar pela internet (entrada).
+    pub(crate) fn choose_place(&self, app: &AppHandle<Wry>, city: Option<WeatherCityCandidate>) -> Result<(), &'static str> {
+        let (temperature_unit, forecast_model) = self.current_unit_and_model();
+        let mode = if city.is_some() { WeatherLocationMode::Manual } else { WeatherLocationMode::Auto };
+        let update = WeatherPreferencesUpdateV1 { mode, city, temperature_unit, forecast_model, refresh_now: true };
+        self.apply_preferences_update(app, &update, true).map(|_| ())
     }
 
     /// Retorna o instantâneo em memória mais recente do módulo Clima sem disparar nova consulta de rede.
@@ -326,6 +403,7 @@ impl WeatherRuntimeManager {
 
             if location_or_model_changed || update.refresh_now {
                 guard.last_attempt_epoch_ms = 0;
+                guard.failures = 0;
                 if location_or_model_changed {
                     let mut next = build_empty_weather_snapshot(
                         WeatherLoadStatus::Loading,
@@ -372,7 +450,7 @@ impl WeatherRuntimeManager {
     ///
     /// # Parâmetros
     /// - `app`: handle Tauri clonado para emitir `tokibi-weather-state` após concluir a consulta.
-    /// - `force`: quando `true`, ignora o TTL de 20 minutos (e em modo `auto` força nova resolução de IP).
+    /// - `force`: quando `true`, ignora o prazo de 20 minutos e a espera entre tentativas (e em modo `auto` localiza de novo).
     fn schedule_refresh_if_needed(&self, app: AppHandle<Wry>, force: bool) {
         let now_ms = (current_unix_epoch_seconds().max(0) as u64).saturating_mul(1_000);
         let request_plan = {
@@ -390,7 +468,7 @@ impl WeatherRuntimeManager {
             if !force && is_fresh {
                 return;
             }
-            if !force && now_ms.saturating_sub(guard.last_attempt_epoch_ms) < MIN_REFRESH_COOLDOWN_MS {
+            if !force && now_ms.saturating_sub(guard.last_attempt_epoch_ms) < weather_retry_delay_ms(guard.failures) {
                 return;
             }
             guard.refresh_in_flight = true;
@@ -398,22 +476,16 @@ impl WeatherRuntimeManager {
             guard.last_attempt_epoch_ms = now_ms;
             let known_location = match guard.preferred_mode {
                 WeatherLocationMode::Manual => guard.manual_location.clone(),
-                WeatherLocationMode::Auto => {
-                    // Em refresh forçado, refaz a detecção por IP para não prender cidade antiga em cache.
-                    if force {
-                        None
-                    } else {
-                        guard
-                            .snapshot
-                            .location
-                            .clone()
-                            .filter(|loc| loc.mode == WeatherLocationMode::Auto)
-                    }
-                }
+                WeatherLocationMode::Auto => guard
+                    .snapshot
+                    .location
+                    .clone()
+                    .filter(|loc| loc.mode == WeatherLocationMode::Auto),
             };
             (
                 guard.preferred_mode,
                 known_location,
+                force,
                 guard.temperature_unit,
                 guard.forecast_model,
                 guard.refresh_generation,
@@ -425,6 +497,7 @@ impl WeatherRuntimeManager {
         let (
             preferred_mode,
             known_location,
+            locate_again,
             temperature_unit,
             forecast_model,
             request_generation,
@@ -438,6 +511,7 @@ impl WeatherRuntimeManager {
                 let fetch_result = fetch_weather_for_preference(
                     preferred_mode,
                     known_location,
+                    locate_again,
                     temperature_unit,
                     forecast_model,
                 );
@@ -459,6 +533,7 @@ impl WeatherRuntimeManager {
                                 next_snapshot.temperature_unit = guard.temperature_unit;
                                 next_snapshot.forecast_model = guard.forecast_model;
                                 guard.snapshot = next_snapshot.clone();
+                                guard.failures = 0;
                                 let persist_data = WeatherPersistedDataV1 {
                                     schema_version: WEATHER_SCHEMA_VERSION,
                                     preferred_mode: guard.preferred_mode,
@@ -497,12 +572,12 @@ impl WeatherRuntimeManager {
                                     platform_code: None,
                                     duration_ms: Some(elapsed_ms),
                                 });
+                                guard.failures = guard.failures.saturating_add(1);
                                 if guard.snapshot.status == WeatherLoadStatus::Ready {
-                                    let mut kept = guard.snapshot.clone();
-                                    kept.error_code = Some(error_code.to_owned());
-                                    kept.temperature_unit = guard.temperature_unit;
-                                    kept.forecast_model = guard.forecast_model;
-                                    kept
+                                    // Uma falha isolada não muda a tela. Com a leitura velha, o cartão passa a avisar.
+                                    let age = now_ms.saturating_sub(guard.snapshot.updated_at_epoch_ms);
+                                    guard.snapshot.error_code = (age >= WEATHER_STALE_MS).then(|| error_code.to_owned());
+                                    guard.snapshot.clone()
                                 } else {
                                     let fallback_loc = match guard.preferred_mode {
                                         WeatherLocationMode::Manual => guard.manual_location.clone(),
@@ -667,7 +742,7 @@ fn sync_weather_to_gadgets_hub(app: &AppHandle<Wry>, snapshot: &WeatherSnapshot)
     }
 }
 
-/// Emite o retrato fechado de previsão do tempo apenas para `main` e `dock`.
+/// Emite o retrato fechado de previsão do tempo apenas para `main` e `dock`. As demais janelas recebem só o aviso.
 ///
 /// # Parâmetros
 /// - `app`: handle Tauri usado para localizar e emitir às janelas autorizadas.
@@ -678,6 +753,7 @@ fn emit_weather_to_allowed_windows(app: &AppHandle<Wry>, snapshot: &WeatherSnaps
             let _ = target.emit(WEATHER_STATE_EVENT, snapshot);
         }
     }
+    let _ = app.emit(WEATHER_PLACE_EVENT, ());
 }
 
 /// Monta o caminho `/v1/forecast?...` do Open-Meteo opcionalmente restringindo o modelo numérico (`&models=`) e permitindo fallback sem probabilidade de chuva.
@@ -721,6 +797,7 @@ fn build_open_meteo_forecast_path(
 /// # Parâmetros
 /// - `mode`: preferência ativa (`Auto` ou `Manual`).
 /// - `known_location`: localização já conhecida para evitar nova consulta IP quando manual ou cacheada.
+/// - `locate_again`: em modo automático, procura a cidade de novo pelo IP. Se a busca falhar, vale a última conhecida.
 /// - `temperature_unit`: unidade de exibição associada à preferência atual.
 /// - `forecast_model`: modelo numérico selecionado no Open-Meteo (`auto`, `gfs_seamless`, `ecmwf_ifs025`, `icon_seamless`, `ukmo_seamless`).
 ///
@@ -729,12 +806,14 @@ fn build_open_meteo_forecast_path(
 fn fetch_weather_for_preference(
     mode: WeatherLocationMode,
     known_location: Option<WeatherLocation>,
+    locate_again: bool,
     temperature_unit: WeatherTemperatureUnit,
     forecast_model: WeatherForecastModel,
 ) -> Result<WeatherSnapshot, &'static str> {
     let location = match (mode, known_location) {
         (WeatherLocationMode::Manual, Some(loc)) => loc,
         (WeatherLocationMode::Manual, None) => return Err("weather_location_invalid"),
+        (WeatherLocationMode::Auto, Some(loc)) if locate_again => fetch_auto_ip_location().unwrap_or(loc),
         (WeatherLocationMode::Auto, Some(loc)) => loc,
         (WeatherLocationMode::Auto, None) => fetch_auto_ip_location()?,
     };
@@ -747,7 +826,10 @@ fn fetch_weather_for_preference(
         {
             // Caso o modelo explícito do Open-Meteo rejeite variáveis probabilísticas, repete sem precipitation_probability.
             let fallback_path = build_open_meteo_forecast_path(&location, forecast_model, false);
-            https_get_bounded("api.open-meteo.com", &fallback_path)?
+            https_get_bounded("api.open-meteo.com", &fallback_path).or_else(|_| {
+                // Nem todo modelo cobre todas as cidades. O automático escolhe um que cubra.
+                https_get_bounded("api.open-meteo.com", &build_open_meteo_forecast_path(&location, WeatherForecastModel::Auto, true))
+            })?
         }
         Err(err_code) => return Err(err_code),
     };
@@ -764,7 +846,7 @@ fn fetch_weather_for_preference(
 ///
 /// # Retorno
 /// `WeatherLocation` em modo `Auto` validada ou código de erro caso a rede ou formato falhe.
-fn fetch_auto_ip_location() -> Result<WeatherLocation, &'static str> {
+pub(crate) fn fetch_auto_ip_location() -> Result<WeatherLocation, &'static str> {
     if let Ok(loc) = fetch_geojs_ip_location() {
         return Ok(loc);
     }
@@ -1138,6 +1220,75 @@ fn percent_encode_utf8(input: &str) -> String {
 /// Corpo UTF-8/JSON limitado a `256 KiB` ou código de falha estável caso haja erro TLS, timeout ou status HTTP != 2xx.
 #[cfg(windows)]
 pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<u8>, &'static str> {
+    if !matches!(
+        host,
+        "api.open-meteo.com" | "geocoding-api.open-meteo.com" | "get.geojs.io" | "ipwho.is" | "api.frankfurter.dev"
+    ) {
+        return Err("weather_http_host_forbidden");
+    }
+    https_get_public(host, path_and_query, MAX_WEATHER_HTTP_BYTES)
+}
+
+/// Faz a consulta GET a um servidor já validado pelo chamador, com TLS, tempo limite e tamanho máximo.
+///
+/// # Parâmetros
+/// - `host`: domínio público, sem porta (entrada).
+/// - `path_and_query`: caminho iniciado por `/` (entrada).
+/// - `max_bytes`: maior corpo aceito (entrada).
+pub(crate) fn https_get_public(host: &str, path_and_query: &str, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    https_public(host, path_and_query, None, max_bytes)
+}
+
+/// Envia um formulário a um servidor escolhido pelo chamador, com as mesmas proteções da consulta.
+///
+/// # Parâmetros
+/// - `body`: campos já codificados como `application/x-www-form-urlencoded` (entrada).
+pub(crate) fn https_post_form(host: &str, path: &str, body: &str, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    https_public(host, path, Some(body.as_bytes()), max_bytes)
+}
+
+/// Faz a consulta (`form` ausente) ou o envio de um formulário na porta padrão. Só uma resposta de sucesso é aceita.
+fn https_public(host: &str, path_and_query: &str, form: Option<&[u8]>, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    let headers = if form.is_some() { "Content-Type: application/x-www-form-urlencoded" } else { "" };
+    match https_call(host, 443, path_and_query, headers, form, max_bytes, true)? {
+        (200..=299, body) => Ok(body),
+        _ => Err("weather_http_status_rejected"),
+    }
+}
+
+/// Faz um `GET`, ou um `POST` quando há corpo. Os demais campos seguem [`https_request`].
+pub(crate) fn https_call(
+    host: &str,
+    port: u16,
+    path_and_query: &str,
+    headers: &str,
+    body: Option<&[u8]>,
+    max_bytes: usize,
+    redirects: bool,
+) -> Result<(u32, Vec<u8>), &'static str> {
+    let method = if body.is_some() { "POST" } else { "GET" };
+    https_request(method, host, port, path_and_query, headers, body, max_bytes, redirects)
+}
+
+/// Faz uma chamada HTTPS e devolve o código da resposta com o corpo.
+///
+/// # Parâmetros
+/// - `headers`: cabeçalhos separados por `\r\n`, já conferidos pelo chamador (entrada).
+/// - `method`: verbo fixo escolhido pelo chamador, como `PUT` (entrada).
+/// - `body`: conteúdo enviado, que pode ser vazio (entrada).
+/// - `redirects`: segue redirecionamentos. Precisa ser `false` quando `headers` leva uma credencial (entrada).
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn https_request(
+    method: &str,
+    host: &str,
+    port: u16,
+    path_and_query: &str,
+    headers: &str,
+    body: Option<&[u8]>,
+    max_bytes: usize,
+    redirects: bool,
+) -> Result<(u32, Vec<u8>), &'static str> {
     use windows::core::PCWSTR;
     use windows::Win32::Networking::WinHttp::{
         WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
@@ -1146,11 +1297,7 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
         WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
     };
 
-    if !matches!(
-        host,
-        "api.open-meteo.com" | "geocoding-api.open-meteo.com" | "get.geojs.io" | "ipwho.is" | "api.frankfurter.dev"
-    ) || !path_and_query.starts_with('/')
-    {
+    if !path_and_query.starts_with('/') {
         return Err("weather_http_host_forbidden");
     }
 
@@ -1168,7 +1315,7 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
     let to_wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
     let ua_wide = to_wide("TokibiDesktop/0.1");
     let host_wide = to_wide(host);
-    let get_wide = to_wide("GET");
+    let get_wide = to_wide(method);
     let path_wide = to_wide(path_and_query);
 
     let session = unsafe {
@@ -1191,7 +1338,7 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
         }
     }
 
-    let connect = unsafe { WinHttpConnect(session, PCWSTR(host_wide.as_ptr()), 443, 0) };
+    let connect = unsafe { WinHttpConnect(session, PCWSTR(host_wide.as_ptr()), port, 0) };
     if connect.is_null() {
         return Err("weather_http_connect_failed");
     }
@@ -1214,7 +1361,27 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
     let _request_guard = OwnedWinHttp(request);
 
     unsafe {
-        WinHttpSendRequest(request, None, None, 0, 0, 0).map_err(|_| "weather_http_send_failed")?;
+        if !redirects {
+            use windows_sys::Win32::Networking::WinHttp::{WINHTTP_DISABLE_REDIRECTS, WINHTTP_OPTION_DISABLE_FEATURE, WinHttpSetOption};
+            let feature: u32 = WINHTTP_DISABLE_REDIRECTS;
+            if WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, (&feature as *const u32).cast(), 4) == 0 {
+                return Err("weather_http_request_failed");
+            }
+        }
+        if body.is_some() || !headers.is_empty() {
+            let header = to_wide(headers);
+            let form = body.unwrap_or_default();
+            let size = u32::try_from(form.len()).map_err(|_| "weather_http_send_failed")?;
+            // `u32::MAX` pede ao Windows que meça o cabeçalho pelo zero final.
+            let sent = windows_sys::Win32::Networking::WinHttp::WinHttpSendRequest(
+                request, header.as_ptr(), u32::MAX, form.as_ptr().cast(), size, size, 0,
+            );
+            if sent == 0 {
+                return Err("weather_http_send_failed");
+            }
+        } else {
+            WinHttpSendRequest(request, None, None, 0, 0, 0).map_err(|_| "weather_http_send_failed")?;
+        }
         WinHttpReceiveResponse(request, std::ptr::null_mut())
             .map_err(|_| "weather_http_receive_failed")?;
     }
@@ -1232,12 +1399,8 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
         )
         .map_err(|_| "weather_http_status_failed")?;
     }
-    if !(200..300).contains(&status_code) {
-        return Err("weather_http_status_rejected");
-    }
-
     let mut buffer = Vec::new();
-    // Consome blocos disponíveis respeitando rigorosamente o limite máximo de 256 KiB.
+    // Consome blocos disponíveis até o limite pedido pelo chamador.
     loop {
         let mut available: u32 = 0;
         unsafe {
@@ -1248,7 +1411,7 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
             break;
         }
         let chunk_len = (available as usize).min(16_384);
-        if buffer.len().saturating_add(chunk_len) > MAX_WEATHER_HTTP_BYTES {
+        if buffer.len().saturating_add(chunk_len) > max_bytes {
             return Err("weather_http_payload_too_large");
         }
         let mut chunk = vec![0_u8; chunk_len];
@@ -1263,7 +1426,22 @@ pub(crate) fn https_get_bounded(host: &str, path_and_query: &str) -> Result<Vec<
         buffer.extend_from_slice(&chunk[..downloaded as usize]);
     }
 
-    Ok(buffer)
+    Ok((status_code, buffer))
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn https_request(
+    _method: &str,
+    _host: &str,
+    _port: u16,
+    _path_and_query: &str,
+    _headers: &str,
+    _body: Option<&[u8]>,
+    _max_bytes: usize,
+    _redirects: bool,
+) -> Result<(u32, Vec<u8>), &'static str> {
+    Err("weather_platform_unavailable")
 }
 
 #[cfg(not(windows))]

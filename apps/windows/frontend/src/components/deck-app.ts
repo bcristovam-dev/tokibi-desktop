@@ -10,6 +10,7 @@
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { diabreteSvg, fnv } from "./deck-art";
+import { createSteadyTimer } from "../services/steady-timer";
 import { createPetDeck } from "./deck-pet";
 
 /** Agente como o backend entrega. */
@@ -69,6 +70,8 @@ const PetDeck = createPetDeck();
 /* Ponte com a placa: manda o estado do pet e busca o que ela pediu (toques, fim do Brincar e o hello). Roda mesmo com a aba fechada. */
 if (isTauri()) {
   let bridgeBusy = false;
+  /** A placa já falou com o app nesta sessão; sem placa, a janela escondida não precisa manter o ritmo. */
+  let boardSeen = false;
   const bridgeTick = async () => {
     if (bridgeBusy) return;
     bridgeBusy = true;
@@ -79,6 +82,7 @@ if (isTauri()) {
         const events = await invoke("deck_pet_exchange", { state: PetDeck.bridgeState() });
         changed = false;
         for (const e of events as any[]) if (PetDeck.fromBoard(e)) changed = true;
+        if ((events as any[]).length > 0 && !boardSeen) { boardSeen = true; syncBridgeTimer(); }
       }
     } catch {
       /* sem backend ou sem permissão: o pet segue sem a placa */
@@ -86,7 +90,10 @@ if (isTauri()) {
       bridgeBusy = false;
     }
   };
-  window.setInterval(() => void bridgeTick(), 700);
+  const hiddenBridge = createSteadyTimer(() => void bridgeTick(), 1500);
+  const syncBridgeTimer = (): void => hiddenBridge(document.hidden && boardSeen);
+  document.addEventListener("visibilitychange", syncBridgeTimer);
+  window.setInterval(() => { if (!document.hidden || !boardSeen) void bridgeTick(); }, 700);
 }
 
 /* ===================== Ícones ===================== */

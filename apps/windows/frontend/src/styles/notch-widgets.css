@@ -21,6 +21,7 @@ html[data-taskbar-panel] .notch-catalog-widgets > :only-child { grid-column: 1 /
 .notch-widget-card {
   --widget-color: #f5cb8a;
   --widget-surface: #101012;
+  position: relative;
   container: notch-widget / inline-size;
   display: flex;
   flex-direction: column;
@@ -359,3 +360,54 @@ html[data-top-overlay]:not([data-taskbar-panel]) .dynamic-notch[data-state="open
 .module-nav .notch-custom-tab .nav-label { display: block; max-width: 88px; overflow: hidden; opacity: 1; white-space: nowrap; text-overflow: ellipsis; }
 .module-nav .notch-custom-tab { padding-inline: 7px; }
 .module-nav .notch-custom-tab .notch-custom-tab-icon { fill: currentColor; stroke: none; flex: none; }
+
+/* Engrenagem do cartão: aparece com o ponteiro ou o foco e fica sempre à vista em telas de toque. */
+.notch-widget-gear {
+  position: absolute;
+  z-index: 1;
+  inset: 6px 6px auto auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  background: #222228;
+  color: #f7f6f3;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity .12s ease;
+}
+.notch-widget-gear svg { width: 15px; height: 15px; fill: currentColor; }
+.notch-widget-card:hover .notch-widget-gear, .notch-widget-gear:focus-visible { opacity: 1; }
+.notch-widget-gear:hover { background: #34343c; }
+.notch-widget-gear:focus-visible { outline: 2px solid var(--widget-color); outline-offset: 1px; }
+@media (hover: none) { .notch-widget-gear { opacity: 1; } }
+
+/* Ajuste de um cartão: ele fica à esquerda, mudando na hora, e as opções à direita. */
+html .notch-catalog-widgets[data-editing][data-editing]:not([hidden]) {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-rows: none;
+  align-items: start;
+  gap: 14px;
+}
+.notch-catalog-widgets[data-editing] > :not([data-editing-card], .notch-widget-sheet) { display: none; }
+.notch-catalog-widgets[data-editing] > [data-editing-card] { grid-area: auto !important; min-height: 136px; animation: none; }
+.notch-catalog-widgets[data-editing] .notch-widget-gear { display: none; }
+.notch-widget-sheet { display: grid; gap: 12px; min-width: 0; padding: 2px 4px 4px; }
+.notch-widget-sheet-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.notch-widget-sheet-head strong { color: #f7f6f3; font-size: 14px; }
+.notch-widget-sheet-actions { display: flex; align-items: center; gap: 12px; }
+.notch-widget-sheet .notch-widget-action { --widget-color: #f2d59b; min-height: 28px; margin: 0; padding: 4px 14px; }
+@media (max-width: 480px) {
+  html .notch-catalog-widgets[data-editing][data-editing]:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Mostrador sem hora nem data: usa a altura do cartão. */
+.notch-widget-card[data-dial-only] .notch-widget-body { grid-template-columns: minmax(0, 1fr); }
+.notch-widget-card[data-dial-only] .notch-widget-copy { display: none; }
+.notch-widget-card[data-dial-only] .notch-widget-dial { justify-self: center; width: min(100%, 112px); }
+.notch-catalog-widgets [data-widget-rows="2"][data-dial-only] .notch-widget-dial { width: min(100%, 72px); }
+.notch-widget-forecast[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.notch-widget-forecast[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }

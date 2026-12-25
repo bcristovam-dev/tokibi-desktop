@@ -59,6 +59,13 @@ export function notchWidgetLabel(id: NotchWidgetId): string {
   return "metric" in source ? `${name} · ${source.metric}` : name;
 }
 
+/** Tipo do Painel que fornece o cartão do Notch.
+ * @param id Cartão compatível com o formato dos Notches.
+ */
+export function notchWidgetSourceType(id: NotchWidgetId): string {
+  return NOTCH_WIDGET_SOURCES[id].type;
+}
+
 /** Expõe os metadados do Painel usados na busca e nos grupos do seletor.
  * @param id Cartão compatível com o formato dos Notches.
  */

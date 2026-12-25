@@ -259,7 +259,7 @@ pub const WIDGET_DEPENDENCY_SPECS: &[GadgetsWidgetDependencySpec] = &[
         name: "GitHub CLI (gh)",
         winget_id: "GitHub.cli",
         download_url: "https://cli.github.com/",
-        post_install_note: "Após instalar, execute 'gh auth login' uma vez no terminal para conectar sua conta GitHub.",
+        post_install_note: "Depois de instalar, ligue a sua conta em Conexões.",
     },
     GadgetsWidgetDependencySpec {
         id: "claude_code",
@@ -624,6 +624,9 @@ pub const GADGETS_MAX_WIDGET_OPTIONS: usize = 24;
 /// Limite máximo de caracteres por valor de opção de widget (`lines`, `textarea`, `zones`, `widgets`).
 pub const GADGETS_MAX_OPTION_VALUE_CHARS: usize = 2_048;
 
+/// Limite do código do cartão HTML personalizado, que não cabe no limite das outras opções.
+pub const GADGETS_MAX_HTML_CHARS: usize = 8_000;
+
 /// Sanitiza o mapa `key -> value` de opções individuais de um widget, restringindo chaves,
 /// tamanho máximo por valor e caracteres de controle perigosos.
 ///
@@ -652,7 +655,7 @@ fn sanitize_widget_options(
         }
         clean.insert(
             key.to_owned(),
-            sanitize_plain_text(v, GADGETS_MAX_OPTION_VALUE_CHARS),
+            sanitize_plain_text(v, if key == "html" { GADGETS_MAX_HTML_CHARS } else { GADGETS_MAX_OPTION_VALUE_CHARS }),
         );
     }
     clean
@@ -1543,6 +1546,22 @@ pub fn external_shortcut_url(shortcut: &GadgetsShortcutV1) -> Result<String, &'s
     Ok(url)
 }
 
+/// Código de um programa do menu Iniciar, guardado em um atalho `Program` como `app:código`.
+///
+/// O código só serve para a pasta virtual `shell:AppsFolder`, que contém o que o Windows mostra no menu Iniciar.
+///
+/// # Retorno
+/// `None` para outro tipo de alvo ou um código com caracteres de caminho relativo, endereço ou shell.
+#[must_use]
+pub fn start_app_code(target: &str) -> Option<&str> {
+    let code = target.trim().strip_prefix("app:")?;
+    let valid = !code.is_empty()
+        && code.len() <= 250
+        && !code.contains("..")
+        && !code.chars().any(|c| c.is_control() || matches!(c, '"' | '/' | '*' | '?' | '<' | '>' | '|' | ':'));
+    valid.then_some(code)
+}
+
 /// Valida o executável de um atalho `Program` contra a permit-list fechada do Core Rust (zero shell).
 ///
 /// # Parâmetros
@@ -1751,47 +1770,6 @@ fn parse_lrc_seconds_millis(sec_str: &str) -> Option<u32> {
         }
     };
     Some(secs.saturating_mul(1_000).saturating_add(millis))
-}
-
-/// Indica se algum cartão de letras salvo autoriza a busca no LRCLIB.
-///
-/// Olha as páginas do celular, as da placa e as camadas do Smart Stack.
-///
-/// # Parâmetros
-/// - `config`: configuração salva do Painel (entrada).
-#[must_use]
-pub fn lyrics_lookup_enabled(config: &GadgetsPersistedConfigV1) -> bool {
-    card_option_enabled(config, &["lyrics"], "lookup")
-}
-
-/// Indica se algum cartão da Steam salvo permite abrir jogos.
-#[must_use]
-pub fn steam_launch_enabled(config: &GadgetsPersistedConfigV1) -> bool {
-    card_option_enabled(config, &["steam-playing", "steam-library"], "allowLaunch")
-}
-
-/// Procura uma opção ligada nos cartões salvos e nas camadas do Smart Stack.
-///
-/// # Parâmetros
-/// - `config`: configuração salva do Painel (entrada).
-/// - `types`: tipos de cartão que têm a opção (entrada).
-/// - `key`: chave da opção liga/desliga (entrada).
-fn card_option_enabled(config: &GadgetsPersistedConfigV1, types: &[&str], key: &str) -> bool {
-    let phone = config.pages.iter().flat_map(|page| page.widgets.iter().chain(&page.board_widgets));
-    let board = config.board_pages.iter().flat_map(|page| &page.board_widgets);
-    let wanted = format!("\"{key}\":\"true\"");
-    phone.chain(board).any(|w| {
-        if types.contains(&w.widget_type.as_str()) {
-            return w.options.get(key).is_some_and(|v| v == "true");
-        }
-        // As opções da camada são gravadas em JSON, sempre com valores de texto.
-        w.widget_type == "stack"
-            && types.iter().any(|kind| {
-                w.options.get(&format!("layer-{kind}")).is_some_and(|raw| {
-                    raw.split_whitespace().collect::<String>().contains(&wanted)
-                }) && w.options.get("widgets").is_some_and(|raw| raw.contains(&format!("\"{kind}\"")))
-            })
-    })
 }
 
 /// Encontra a sessão do mixer que pertence a um player, para baixar somente o volume dele.
@@ -2244,6 +2222,7 @@ pub fn evaluate_rule_matches(
         }
         "media-playing" => signals.music_playing,
         "focus-active" => signals.focus_phase == "focusing",
+        "obs-live" => signals.obs.stream_sec.is_some() || (signals.obs.record_sec.is_some() && !signals.obs.record_paused),
         "cpu-above" => {
             let threshold = rule.arg.trim().parse::<u8>().unwrap_or(85).min(100);
             system.collector_backend != "initializing" && system.cpu_percent >= threshold
@@ -2709,6 +2688,23 @@ impl GadgetsHubEngine {
     ) -> &GadgetsWeatherConfigV1 {
         self.config.general.weather = sanitize_gadgets_weather_config(next_weather);
         &self.config.general.weather
+    }
+
+    /// Liga a leitura do Claude ou do GitHub, a pedido do widget que a mostra.
+    ///
+    /// # Parâmetros
+    /// - `provider`: `claude` ou `github` (entrada).
+    ///
+    /// # Retorno
+    /// `true` se estava desligada.
+    pub fn enable_ai_provider(&mut self, provider: &str) -> bool {
+        let ai = &mut self.config.general.ai;
+        let switch = match provider {
+            "claude" => &mut ai.claude_enabled,
+            "github" => &mut ai.github_enabled,
+            _ => return false,
+        };
+        !std::mem::replace(switch, true)
     }
 
     /// Troca a página ativa (`POST /api/goto/<id>`) apenas para uma página já configurada no Hub.
@@ -3443,23 +3439,6 @@ mod tests {
         assert_eq!(lrc[2].time_ms, Some(62_250));
         assert_eq!(sanitize_plain_lyrics("\nLinha 1\n\nLinha 2\n", 8).len(), 2);
 
-        // A busca externa só vale com autorização salva em um cartão ou camada de letras.
-        let mut config = default_gadgets_config();
-        let mut card = config.pages[0].widgets[0].clone();
-        card.widget_type = "lyrics".to_owned();
-        card.options.clear();
-        config.pages[0].widgets = vec![card];
-        assert!(!lyrics_lookup_enabled(&config));
-        config.pages[0].widgets[0].options.insert("lookup".to_owned(), "true".to_owned());
-        assert!(lyrics_lookup_enabled(&config));
-        let stack = &mut config.pages[0].widgets[0];
-        stack.widget_type = "stack".to_owned();
-        stack.options.clear();
-        stack.options.insert("widgets".to_owned(), "[{\"type\":\"lyrics\",\"enabled\":true}]".to_owned());
-        assert!(!lyrics_lookup_enabled(&config));
-        config.pages[0].widgets[0].options.insert("layer-lyrics".to_owned(), "{\"lookup\": \"true\"}".to_owned());
-        assert!(lyrics_lookup_enabled(&config));
-
         assert_eq!(validate_safe_shortcut_url("https://github.com").unwrap(), "https://github.com");
         assert_eq!(validate_safe_shortcut_url("tokibi://focus/start/25").unwrap(), "tokibi://focus/start/25");
         assert_eq!(validate_safe_shortcut_url("file:///C:/secret"), Err("invalid_shortcut_url"));
@@ -3468,6 +3447,11 @@ mod tests {
         assert_eq!(validate_allowlisted_program_target("wt.exe").unwrap(), "wt.exe");
         assert_eq!(validate_allowlisted_program_target("C:\\VSCode\\Code.exe").unwrap(), "code.exe");
         assert_eq!(validate_allowlisted_program_target("cmd.exe"), Err("disallowed_shortcut_program"));
+        assert_eq!(start_app_code("app:SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), Some("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        assert_eq!(start_app_code(r"app:{6D809377-6AF0-444B-8957-A3773F02200E}\\obs-studio\\bin\\64bit\\obs64.exe").map(|code| code.ends_with("obs64.exe")), Some(true));
+        for refused in ["wt.exe", "app:", r"app:..\\x", "app:https://x.com", "app:a\"b", "app:a|b"] {
+            assert_eq!(start_app_code(refused), None, "{refused}");
+        }
         assert_eq!(validate_allowlisted_program_target("powershell.exe"), Err("disallowed_shortcut_program"));
         assert_eq!(
             validate_safe_shortcut_args_and_cwd("f:\\.Projetos\\tokibi-dock-ai", "").unwrap(),

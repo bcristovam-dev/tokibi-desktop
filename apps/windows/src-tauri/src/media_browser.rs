@@ -673,6 +673,7 @@ fn apply_pair_request(body: &[u8], inner: &Mutex<BridgeState>, app: Option<&AppH
     if let Some(app) = app {
         if notify_request {
             if let Some(main) = app.get_webview_window("main") {
+                crate::main_rest::wake(&main);
                 let _ = main.show();
                 let _ = main.unminimize();
                 let _ = main.set_focus();

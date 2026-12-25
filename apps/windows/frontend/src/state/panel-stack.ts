@@ -10,6 +10,15 @@ export const PANEL_STACK_TYPES = new Set([
   "shortcuts", "button", "app-dock", "hotkeys", "macro-pad", "project-launcher", "window-layouts", "desktops",
   "display-profiles", "brightness", "power-plans", "presentation", "app-console", "soundboard",
   "quotas", "codexbar", "quotaring", "battery", "batteries", "chargecare", "rules", "steam-playing", "task-runner", "dev-servers",
+  "wordclock", "push", "inbox", "onair", "meeting-status", "meeting-timer", "steam-library",
+  "exchange", "crypto", "hackernews", "feeds", "image", "photos",
+  "system-keys", "power-controls", "snippets", "script-pad", "command", "processes",
+  "trackpad", "dictate", "services",
+  "agenda", "nextup", "discord", "discord-controls", "meeting-controls", "meeting-profile",
+  "docker", "workflow-runner", "apps",
+  "ha", "camera", "midi-pad", "osc-pad", "external-mixer", "pcswitch",
+  "radio", "media-queue", "media-favorites", "plex-queue", "plex-playlists", "pc-listen", "steam", "steam-activity",
+  "obs", "obs-mixer", "obs-scenes", "obs-sources", "obs-recording", "obs-replay", "obs-transition", "obs-camera",
 ]);
 
 const DEFAULT_LAYERS = ["clock", "weather", "media"];

@@ -1,16 +1,21 @@
 package com.tokibi.companion
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.net.http.SslError
 import android.os.BatteryManager
@@ -19,6 +24,9 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -51,6 +59,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
@@ -75,6 +84,9 @@ class MainActivity : Activity() {
         private const val EXTRA_HOST = "tokibi_host"
         private const val EXTRA_PAGE = "tokibi_page"
         private const val MAX_API_RESPONSE_BYTES = 1_048_576
+        private const val POINTER_PATH = "/api/pointer"
+        private const val LISTEN_PATH = "/api/listen"
+        private const val REQUEST_MICROPHONE = 41
     }
 
     private lateinit var webView: WebView
@@ -87,6 +99,18 @@ class MainActivity : Activity() {
     private var activityResumed = false
     private var lastSentLux = -1f
     private var lastSentNear: Boolean? = null
+
+    /** Fala em andamento, usada só na thread principal. */
+    private var speech: SpeechRecognizer? = null
+    /** Idioma e modo sem internet à espera da permissão do microfone. */
+    private var pendingDictation: Pair<String, Boolean>? = null
+
+    /** Som do PC em reprodução, usado só na thread principal. */
+    private var pcSound: PcSound? = null
+
+    /** Canal TLS reaproveitado pelo trackpad enquanto o certificado confirmado não muda. */
+    @Volatile
+    private var pointerChannel: PinnedChannel? = null
 
     /** Repassa luz ambiente e proximidade para a interface, somente quando mudam de forma relevante. */
     private val sensorListener = object : SensorEventListener {
@@ -177,6 +201,11 @@ class MainActivity : Activity() {
     override fun onPause() {
         activityResumed = false
         refreshSensors()
+        // O microfone nunca fica aberto fora da tela.
+        if (speech != null) {
+            endDictation()
+            sendDictation("error", code = "cancelled")
+        }
         super.onPause()
     }
 
@@ -242,8 +271,119 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Começa a ouvir depois que a pessoa responde ao pedido de microfone. */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_MICROPHONE) return
+        val (language, offline) = pendingDictation ?: return
+        pendingDictation = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            listen(language, offline)
+        } else {
+            sendDictation("error", code = "denied")
+        }
+    }
+
+    /** Pede o microfone, se preciso, e ouve uma fala. Só o texto reconhecido chega à interface. */
+    private fun beginDictation(language: String, offline: Boolean) {
+        if (speech != null || pendingDictation != null) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            listen(language, offline)
+        } else {
+            pendingDictation = language to offline
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
+        }
+    }
+
+    /**
+     * Abre o reconhecimento de voz do aparelho.
+     *
+     * @param language Código como `pt-BR`; vazio usa o idioma do aparelho.
+     * @param offline Exige o reconhecimento no próprio aparelho e nunca troca para o que usa a internet.
+     */
+    private fun listen(language: String, offline: Boolean) {
+        val onDevice = offline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+        if (offline && !onDevice) return sendDictation("error", code = "offline_unavailable")
+        if (!offline && !SpeechRecognizer.isRecognitionAvailable(this)) return sendDictation("error", code = "unavailable")
+        try {
+            val recognizer = if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            }
+            speech = recognizer
+            recognizer.setRecognitionListener(speechListener)
+            recognizer.startListening(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    if (language.isNotEmpty()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+                },
+            )
+        } catch (_: Exception) {
+            endDictation()
+            sendDictation("error", code = "unavailable")
+        }
+    }
+
+    /** Fecha o reconhecimento e libera o microfone. */
+    private fun endDictation() {
+        speech?.destroy()
+        speech = null
+    }
+
+    /** Repassa a situação do ditado para a interface. */
+    private fun sendDictation(state: String, text: String = "", code: String = "") {
+        val event = JSONObject().put("state", state).put("text", text).put("code", code)
+        sendToWeb("window.__tokibiOnDictation && window.__tokibiOnDictation($event);")
+    }
+
+    /** Eventos do serviço de voz do aparelho. */
+    private val speechListener = object : RecognitionListener {
+        private fun bestText(results: Bundle?): String =
+            results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+
+        override fun onReadyForSpeech(params: Bundle?) = sendDictation("listening")
+
+        override fun onPartialResults(partialResults: Bundle?) = sendDictation("partial", bestText(partialResults))
+
+        override fun onResults(results: Bundle?) {
+            endDictation()
+            sendDictation("final", bestText(results), "no_match")
+        }
+
+        override fun onError(error: Int) {
+            endDictation()
+            val code = when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no_match"
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network"
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "denied"
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "busy"
+                // ERROR_LANGUAGE_NOT_SUPPORTED e ERROR_LANGUAGE_UNAVAILABLE, presentes a partir do Android 12.
+                12, 13 -> "language"
+                else -> "failed"
+            }
+            sendDictation("error", code = code)
+        }
+
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    }
+
+    /** Fora da tela, o Android pode encerrar o aplicativo a qualquer momento, então o som para antes. */
+    override fun onStop() {
+        endPcSound()?.let { sendListen("stopped") }
+        super.onStop()
+    }
+
     /** Libera recursos do WebView e pool de threads de rede limpos no encerramento da tela. */
     override fun onDestroy() {
+        endDictation()
+        endPcSound()
         networkExecutor.shutdownNow()
         webView.stopLoading()
         webView.destroy()
@@ -382,6 +522,7 @@ class MainActivity : Activity() {
             path == "/api/stream" ||
             path == "/api/values" ||
             path == "/api/pair" ||
+            path.startsWith("/api/image/") ||
             path == "/api/push" ||
             path.startsWith("/api/push/") ||
             path == "/api/notify" ||
@@ -393,6 +534,7 @@ class MainActivity : Activity() {
             path == "/api/display/brightness" ||
             path == "/api/power/plan" ||
             path == "/api/deck" ||
+            path == POINTER_PATH ||
             path == "/api/panel/widget" ||
             path == "/api/companion/interact" ||
             path == "/api/rules/pause" ||
@@ -446,7 +588,10 @@ class MainActivity : Activity() {
         val observedFingerprint = arrayOf("")
         val pinMismatchKind = arrayOf("")
 
+        // O trackpad envia dezenas de pedidos por segundo e reaproveita a conexão; os demais abrem uma nova.
+        val reuse = path == POINTER_PATH
         var conn: HttpURLConnection? = null
+        var keepOpen = false
         return try {
             val connection = URL(cleanUrl).openConnection() as HttpURLConnection
             conn = connection
@@ -462,7 +607,11 @@ class MainActivity : Activity() {
                 connection.setRequestProperty("Authorization", "Bearer $bearerToken")
             }
 
-            if (connection is HttpsURLConnection && isHttps) {
+            if (connection is HttpsURLConnection && isHttps && reuse) {
+                val channel = pinnedChannel(targetHost, expectedPin)
+                connection.sslSocketFactory = channel.factory
+                connection.hostnameVerifier = channel.verifier
+            } else if (connection is HttpsURLConnection && isHttps) {
                 val expectedBytes = hexToBytes(expectedPin)
                 val trustManagers = arrayOf<TrustManager>(object : X509TrustManager {
                     override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
@@ -513,6 +662,7 @@ class MainActivity : Activity() {
                 if (raw.size > MAX_API_RESPONSE_BYTES) raw.copyOf(MAX_API_RESPONSE_BYTES) else raw
             } ?: ByteArray(0)
             val bodyText = String(bodyBytes, StandardCharsets.UTF_8)
+            keepOpen = reuse && status in 200..299
             JSONObject().apply {
                 put("ok", status in 200..299)
                 put("status", status)
@@ -542,8 +692,159 @@ class MainActivity : Activity() {
                 }
             }
         } finally {
-            conn?.disconnect()
+            if (!keepOpen) conn?.disconnect()
         }
+    }
+
+    /** Para o som do PC. Devolve o que estava tocando, se havia algo. */
+    private fun endPcSound(): PcSound? = pcSound?.also {
+        pcSound = null
+        it.end()
+    }
+
+    /** Avisa a interface sobre a escuta do PC. */
+    private fun sendListen(state: String, code: String = "") {
+        val event = JSONObject().put("state", state).put("code", code)
+        sendToWeb("window.__tokibiOnListen && window.__tokibiOnListen($event);")
+    }
+
+    /**
+     * Recebe o som do PC e toca neste aparelho até [end], ou até a conexão cair.
+     *
+     * @property widget cartão que autoriza a escuta no PC.
+     */
+    private inner class PcSound(private val widget: String) : Thread("tokibi-pc-sound") {
+        @Volatile
+        private var running = true
+
+        @Volatile
+        private var connection: HttpURLConnection? = null
+
+        fun end() {
+            running = false
+            // Fechar a conexão pode tocar na rede, o que a thread principal não permite.
+            connection?.let { open -> Thread { open.disconnect() }.start() }
+        }
+
+        override fun run() {
+            val code = try {
+                play()
+            } catch (_: Exception) {
+                "listen_failed"
+            } finally {
+                connection?.disconnect()
+            }
+            if (!running) return
+            runOnUiThread {
+                // Outra escuta pode ter começado enquanto esta caía.
+                if (pcSound === this) {
+                    pcSound = null
+                    sendListen("error", code)
+                }
+            }
+        }
+
+        /** Toca o som recebido. Devolve o motivo do fim. */
+        private fun play(): String {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val base = readConfiguredHostUrl().trimEnd('/')
+            val address = sanitizeBaseOrLaunchUrl("$base$LISTEN_PATH?widget=${Uri.encode(widget)}") ?: return "listen_failed"
+            val host = Uri.parse(address).host.orEmpty()
+            val opened = URL(address).openConnection() as HttpURLConnection
+            connection = opened
+            opened.connectTimeout = 2_500
+            // O PC envia um trecho por segundo mesmo sem som.
+            opened.readTimeout = 5_000
+            opened.useCaches = false
+            opened.instanceFollowRedirects = false
+            if (opened is HttpsURLConnection) {
+                val channel = pinnedChannel(host, normalizeFingerprint(prefs.getString(KEY_TLS_FP, "").orEmpty()))
+                opened.sslSocketFactory = channel.factory
+                opened.hostnameVerifier = channel.verifier
+                val token = prefs.getString(KEY_BEARER_TOKEN, "").orEmpty().trim()
+                if (token.isNotEmpty()) opened.setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (opened.responseCode != 200) {
+                val body = opened.errorStream?.use { String(it.readBytes(), StandardCharsets.UTF_8) }.orEmpty()
+                return runCatching { JSONObject(body).optString("error") }.getOrDefault("").ifEmpty { "listen_failed" }
+            }
+            val kind = opened.contentType.orEmpty()
+            val rate = Regex("rate=(\\d+)").find(kind)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(8_000, 48_000) ?: 48_000
+            val stereo = !kind.contains("channels=1")
+            val frame = if (stereo) 4 else 2
+            val track = openTrack(rate, stereo, frame)
+            try {
+                track.play()
+                runOnUiThread { if (pcSound === this) sendListen("playing") }
+                val buffer = ByteArray(rate / 50 * frame)
+                // Mais de 400 ms à espera significa atraso: um trecho é descartado para o som acompanhar o PC.
+                val late = rate * frame * 2 / 5
+                opened.inputStream.use { input ->
+                    while (running) {
+                        // Só trechos inteiros mantêm os canais no lugar.
+                        var filled = 0
+                        while (filled < buffer.size) {
+                            val size = input.read(buffer, filled, buffer.size - filled)
+                            if (size < 0) return "listen_ended"
+                            filled += size
+                        }
+                        if (input.available() < late) track.write(buffer, 0, filled)
+                    }
+                }
+                return ""
+            } finally {
+                track.release()
+            }
+        }
+
+        private fun openTrack(rate: Int, stereo: Boolean, frame: Int): AudioTrack {
+            val mask = if (stereo) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+            val smallest = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
+            return AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+                )
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                // 150 ms cobrem as variações do Wi-Fi.
+                .setBufferSizeInBytes(maxOf(smallest, rate * frame * 3 / 20))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }
+    }
+
+    /** Fábrica TLS presa ao certificado confirmado. O Android só reaproveita conexões feitas pela mesma fábrica. */
+    private class PinnedChannel(
+        val host: String,
+        val pin: String,
+        val factory: SSLSocketFactory,
+        val verifier: HostnameVerifier,
+    )
+
+    /**
+     * Devolve o canal do trackpad e cria outro quando o PC ou o certificado confirmado muda.
+     *
+     * O aperto de mão falha se o certificado apresentado não tiver exatamente o SHA-256 `pin`.
+     */
+    private fun pinnedChannel(host: String, pin: String): PinnedChannel {
+        pointerChannel?.let { if (it.host == host && it.pin == pin) return it }
+        val expected = hexToBytes(pin)
+        val trust = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {
+                throw CertificateException("tls_client_unsupported")
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {
+                val leaf = chain?.firstOrNull() ?: throw CertificateException("tls_empty_chain")
+                val actual = MessageDigest.getInstance("SHA-256").digest(leaf.encoded)
+                if (expected == null || !MessageDigest.isEqual(actual, expected)) {
+                    throw CertificateException("tls_pin_mismatch")
+                }
+            }
+        }
+        val context = SSLContext.getInstance("TLS")
+        context.init(null, arrayOf<TrustManager>(trust), SecureRandom())
+        val verifier = HostnameVerifier { name, _ -> name.equals(host, ignoreCase = true) }
+        return PinnedChannel(host, pin, context.socketFactory, verifier).also { pointerChannel = it }
     }
 
     /** Client seguro do WebView: serve bundle offline `assets/mobile/` sob `https://tokibi.local/`. */
@@ -713,6 +1014,46 @@ class MainActivity : Activity() {
                     vib?.vibrate(14)
                 }
             }
+        }
+
+        @JavascriptInterface
+        @Suppress("DEPRECATION")
+        fun vibrateFor(milliseconds: Int) {
+            val time = milliseconds.coerceIn(1, 60).toLong()
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            // O app exige o Android 8, que já tem este efeito.
+            vibrator?.vibrate(VibrationEffect.createOneShot(time, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+
+        @JavascriptInterface
+        fun startDictation(language: String, offline: Boolean) {
+            val safeLanguage = language.filter { it.isLetterOrDigit() || it == '-' }.take(20)
+            runOnUiThread { beginDictation(safeLanguage, offline) }
+        }
+
+        @JavascriptInterface
+        fun startListen(widgetId: String) {
+            val widget = widgetId.take(120)
+            runOnUiThread {
+                endPcSound()
+                pcSound = PcSound(widget).also { it.start() }
+            }
+        }
+
+        /** Para o som do PC. */
+        @JavascriptInterface
+        fun stopListen() {
+            runOnUiThread { endPcSound() }
+        }
+
+        /** Encerra a fala e pede o resultado. */
+        @JavascriptInterface
+        fun stopDictation() {
+            runOnUiThread { speech?.stopListening() }
         }
 
         @JavascriptInterface

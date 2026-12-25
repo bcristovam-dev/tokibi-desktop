@@ -13,6 +13,9 @@ import {
   type GadgetsDeckCommand,
   type GadgetsHubSnapshot,
   type GadgetsMediaPlaybackState,
+  type CalendarAccounts,
+  type CalendarProvider,
+  type GadgetsAgendaCalendar, GadgetsConnection, GadgetsPcService, GadgetsPcState,
   type GadgetsPersistedConfig,
   type GadgetsTelemetryTickEvent,
 } from "../state/gadgets-hub.js";
@@ -47,6 +50,175 @@ export function listenGadgetsMediaPlaybackState(
 export async function getGadgetsHubState(): Promise<GadgetsHubSnapshot> {
   const raw = await invoke<unknown>("get_gadgets_hub_state");
   return validateGadgetsHubSnapshot(raw);
+}
+
+/** Abre a janela do Windows para autorizar um script.
+ * @returns O código do script, vazio se a janela foi cancelada, e a lista atualizada.
+ */
+export function addGadgetsPcScript(): Promise<[string, GadgetsPcState]> {
+  return invoke<[string, GadgetsPcState]>("add_gadgets_pc_script");
+}
+
+/** Guarda um trecho de texto cifrado no PC e devolve o código e a lista atualizada. */
+export function addGadgetsPcSnippet(label: string, text: string): Promise<[string, GadgetsPcState]> {
+  return invoke<[string, GadgetsPcState]>("add_gadgets_pc_snippet", { label, text });
+}
+
+/** Liga um calendário pelo endereço iCalendar e devolve a lista atualizada. O endereço fica cifrado no PC. */
+export function addGadgetsCalendar(name: string, url: string): Promise<GadgetsAgendaCalendar[]> {
+  return invoke<GadgetsAgendaCalendar[]>("add_gadgets_calendar", { name, url });
+}
+
+/** Desliga um calendário. Com o código vazio, só devolve a lista atual. */
+export function removeGadgetsCalendar(id: string): Promise<GadgetsAgendaCalendar[]> {
+  return invoke<GadgetsAgendaCalendar[]>("remove_gadgets_calendar", { id });
+}
+
+/** Contas de calendário ligadas e o andamento de um pedido de entrada. */
+export function getCalendarAccounts(): Promise<CalendarAccounts> {
+  return invoke<CalendarAccounts>("get_gadgets_calendar_accounts");
+}
+
+/** Abre no navegador a entrada na conta. O valor vazio desiste do pedido em andamento. */
+export function connectCalendarAccount(provider: CalendarProvider | ""): Promise<void> {
+  return invoke<void>("connect_gadgets_calendar_account", { provider });
+}
+
+/** Liga ou desliga um calendário de uma conta. */
+export function setAccountCalendar(calendar: string, on: boolean): Promise<CalendarAccounts> {
+  return invoke<CalendarAccounts>("set_gadgets_calendar_account", { account: "", calendar, on });
+}
+
+/** Sai de uma conta de calendário. */
+export function forgetCalendarAccount(account: string): Promise<CalendarAccounts> {
+  return invoke<CalendarAccounts>("set_gadgets_calendar_account", { account, calendar: "", on: false });
+}
+
+/** Guarda no Cofre do Windows o aplicativo do Discord da pessoa. O código vazio esquece a conexão. */
+export function setGadgetsDiscordConnection(clientId: string, secret: string): Promise<void> {
+  return invoke<void>("set_gadgets_discord_connection", { clientId, secret });
+}
+
+/** Guarda no Cofre do Windows o endereço e o token do Home Assistant. O endereço vazio esquece a conexão. */
+export function setGadgetsHaConnection(url: string, token: string): Promise<void> {
+  return invoke<void>("set_gadgets_ha_connection", { url, token });
+}
+
+/** Lista as entidades do Home Assistant como `[código, nome]`. */
+export function listGadgetsHaEntities(): Promise<Array<[string, string]>> {
+  return invoke<Array<[string, string]>>("list_gadgets_ha_entities");
+}
+
+/** Abre a autorização do Spotify no navegador. O Client ID vazio esquece a conta. */
+export function connectGadgetsSpotify(clientId: string): Promise<void> {
+  return invoke<void>("connect_gadgets_spotify", { clientId });
+}
+
+/** Abre a entrada no Plex no navegador, ou esquece o servidor. */
+export function connectGadgetsPlex(forget: boolean): Promise<void> {
+  return invoke<void>("connect_gadgets_plex", { forget });
+}
+
+/** Confere e guarda a chave da Steam no Cofre, e devolve o nome da conta. A chave vazia esquece a conexão.
+ * @param profile SteamID, endereço ou nome do perfil. Vazio usa a conta aberta neste PC (entrada).
+ */
+export function setGadgetsSteamConnection(key: string, profile: string): Promise<string> {
+  return invoke<string>("set_gadgets_steam_connection", { key, profile });
+}
+
+/** Cadastra uma câmera e devolve a lista como `[código, nome]`. O endereço fica cifrado no PC. */
+export function addGadgetsCamera(name: string, url: string): Promise<Array<[string, string]>> {
+  return invoke<Array<[string, string]>>("add_gadgets_camera", { name, url });
+}
+
+/** Remove uma câmera. Com o código vazio, só devolve a lista atual. */
+export function removeGadgetsCamera(id: string): Promise<Array<[string, string]>> {
+  return invoke<Array<[string, string]>>("remove_gadgets_camera", { id });
+}
+
+/** Lista as contas e os cadastros guardados neste PC, sem segredos. */
+export function getGadgetsConnections(): Promise<GadgetsConnection[]> {
+  return invoke<GadgetsConnection[]>("get_gadgets_connections");
+}
+
+/** Consulta uma conta agora e devolve a situação informada pelo serviço.
+ * @param id Código devolvido por `getGadgetsConnections` (entrada).
+ */
+export function testGadgetsConnection(id: string): Promise<GadgetsConnection> {
+  return invoke<GadgetsConnection>("test_gadgets_connection", { id });
+}
+
+/** Lista as saídas MIDI deste PC. */
+export function listGadgetsMidiOutputs(): Promise<string[]> {
+  return invoke<string[]>("list_gadgets_midi_outputs");
+}
+
+/** Lista os workflows de um repositório pelo GitHub CLI.
+ * @returns Arquivo e nome de cada workflow.
+ */
+export function listGadgetsWorkflows(repo: string): Promise<Array<[string, string]>> {
+  return invoke<Array<[string, string]>>("list_gadgets_workflows", { repo });
+}
+
+/** Lista os serviços do Windows deste PC, em ordem alfabética. */
+export function listGadgetsPcServices(): Promise<GadgetsPcService[]> {
+  return invoke<GadgetsPcService[]>("list_gadgets_pc_services");
+}
+
+/** Tira um script ou trecho da lista do PC. O arquivo do script não é apagado. */
+export function removeGadgetsPcItem(id: string): Promise<GadgetsPcState> {
+  return invoke<GadgetsPcState>("remove_gadgets_pc_item", { id });
+}
+
+/** Guarda no Cofre do Windows a porta e a senha do OBS deste PC. A porta `0` esquece a conexão. */
+export function setGadgetsObsConnection(port: number, password: string): Promise<void> {
+  return invoke<void>("set_gadgets_obs_connection", { port, password });
+}
+
+/** Busca a imagem `id` de um cartão Imagem ou Porta-retrato, em data URL. */
+export function getGadgetsCardImage(id: string): Promise<string | null> {
+  return invoke<string | null>("get_gadgets_card_image", { id });
+}
+
+/** Abre a escolha de pasta do Windows e autoriza o Porta-retrato a ler a escolhida.
+ * @returns `Nome | código`, ou `null` se a janela foi cancelada.
+ */
+export function pickGadgetsPhotoFolder(): Promise<string | null> {
+  return invoke<string | null>("pick_gadgets_photo_folder");
+}
+
+/** Abre a janela de arquivos do Windows para escolher os sons da Mesa de efeitos sonoros.
+ * @returns `Nome | file:código` de cada som, ou uma lista vazia se a janela foi cancelada.
+ */
+export function pickGadgetsSounds(): Promise<string[]> {
+  return invoke<string[]>("pick_gadgets_sounds");
+}
+
+/** Rádio ou feed encontrado pela busca do PC. */
+export interface FoundSource {
+  name: string;
+  url: string;
+  /** Formato do som, como `MP3 · 128 kbps`. Vazio nos sites. */
+  detail: string;
+  /** País da estação em duas letras, ou vazio. */
+  country: string;
+}
+
+/** Procura rádios pelo nome no catálogo público Radio Browser. Com o texto vazio, traz as mais ouvidas no Brasil. */
+export function searchGadgetsRadio(term: string): Promise<FoundSource[]> {
+  return invoke<FoundSource[]>("search_gadgets_radio", { term });
+}
+
+/** Procura os feeds de um site, pelo nome dele ou pelo endereço de uma página. */
+export function findGadgetsFeeds(site: string): Promise<FoundSource[]> {
+  return invoke<FoundSource[]>("find_gadgets_feeds", { site });
+}
+
+/** Toca um som no PC enquanto a lista é editada. Falha quando o arquivo sumiu ou o Windows não o abre.
+ * @returns `false` quando o som já tocava e parou.
+ */
+export function testGadgetsSound(id: string): Promise<boolean> {
+  return invoke<boolean>("test_gadgets_sound", { id });
 }
 
 /** Aplica `action` ao `widgetId` da página salva `pageId`, ou à `layer` habilitada na pilha. */
@@ -313,6 +485,13 @@ export async function installGadgetsAndroidApk(): Promise<GadgetsHubSnapshot> {
  */
 export async function issueGadgetsQrPairingTicket(): Promise<GadgetsQrPairingTicket> {
   return await invoke<GadgetsQrPairingTicket>("issue_gadgets_qr_pairing_ticket");
+}
+
+/** Entrega ao Core a diferença, em minutos, dos fusos usados nos relógios da placa.
+ * @param zones Nome IANA e minutos em relação à hora UTC.
+ */
+export async function setGadgetsBoardZones(zones: Record<string, number>): Promise<void> {
+  await invoke("set_gadgets_board_zones", { zones });
 }
 
 /** Renderiza e envia quadro `480×320 RGB565` (ou JSON `TKB1`) ao `ESP32-S3` via Serial COM ou Wi-Fi TCP.

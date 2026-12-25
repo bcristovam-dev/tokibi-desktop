@@ -10,8 +10,14 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tokibi_contracts::gadgets_hub::{
-    GadgetsPageV1, GadgetsShortcutV1, GadgetsWidgetPlacementV1, PanelTaskViewV1, PanelWidgetViewV1,
+    GadgetsPageV1, GadgetsPersistedConfigV1, GadgetsShortcutV1, GadgetsWidgetPlacementV1, PanelTaskViewV1, PanelWidgetViewV1,
 };
+use tokibi_core::call_cards::call_action_allowed;
+use tokibi_core::device_cards::device_action_allowed;
+use tokibi_core::music_cards::music_action_allowed;
+use tokibi_core::obs_cards::obs_action_allowed;
+use tokibi_core::pc_cards::pc_action_allowed;
+use tokibi_core::tool_cards::tool_action_allowed;
 use tokibi_core::gadgets_hub::external_shortcut_url;
 
 const MAX_FILE: u64 = 2 * 1024 * 1024;
@@ -22,6 +28,8 @@ const MAX_LAPS: usize = 50;
 const MAX_COUNTER: u32 = 999_999_999;
 const MAX_COUNTER_STEP: u32 = 100;
 const MINUTE_MS: i64 = 60_000;
+/// Começo da chave das listas da placa. Nenhum ID salvo aceita esse caractere, então elas não se misturam com as do celular.
+const BOARD_KEY: char = '\u{1e}';
 const DEFAULT_PRESETS: [i64; 6] = [1, 3, 5, 10, 15, 25];
 
 pub(crate) type PanelViews = BTreeMap<String, BTreeMap<String, PanelWidgetViewV1>>;
@@ -320,9 +328,9 @@ impl PanelStore {
                         .map(|layer| Cow::Owned(stack_widget(widget, &layer.kind))),
                 )
             }) {
-                let key = widget_key(&page.id, &widget.id);
+                let key = state_key(&page.id, &widget);
                 let view = match widget.widget_type.as_str() {
-                    "timer" | "stopwatch" => {
+                    "timer" | "stopwatch" | "meeting-timer" => {
                         let clock = current_clock(data.clocks.get(&key), &widget);
                         PanelWidgetViewV1 {
                             duration_ms: clock.duration_ms,
@@ -355,26 +363,72 @@ impl PanelStore {
         result
     }
 
-    /// Conta itens concluídos e totais nos cartões somente de leitura da `page` da placa em `today`.
+    /// Tarefas de cada Lista de tarefas da `page` da placa em `today`.
     pub(crate) fn board_checklists(
         &self,
         page: &GadgetsPageV1,
         today: &str,
-    ) -> BTreeMap<String, (usize, usize)> {
+    ) -> BTreeMap<String, Vec<PanelTaskViewV1>> {
+        self.board_tasks(&page.id, &page.board_widgets, today)
+    }
+
+    /// Tarefas das listas em `widgets`, da página `page` da placa, em `today`.
+    fn board_tasks(&self, page: &str, widgets: &[GadgetsWidgetPlacementV1], today: &str) -> BTreeMap<String, Vec<PanelTaskViewV1>> {
         let Ok(data) = &self.data else {
             return BTreeMap::new();
         };
-        page.board_widgets
+        widgets
             .iter()
             .filter(|w| w.widget_type == "checklist")
-            .map(|widget| {
-                let rows = task_rows(data, widget, &widget_key(&page.id, &widget.id), today);
-                (
-                    widget.id.clone(),
-                    (rows.iter().filter(|row| row.done).count(), rows.len()),
-                )
-            })
+            .map(|widget| (widget.id.clone(), task_rows(data, widget, &board_key(page, &widget.id), today)))
             .collect()
+    }
+
+    /// Estado dos cartões do celular e da placa para o editor da janela principal, a partir de `config` em `today`.
+    pub(crate) fn editor_views(&self, config: &GadgetsPersistedConfigV1, today: &str) -> PanelViews {
+        let mut views = self.views(config.pages.iter(), today);
+        for page in &config.board_pages {
+            for (id, tasks) in self.board_tasks(&page.id, &page.board_widgets, today) {
+                let view = PanelWidgetViewV1 { tasks: Some(tasks), ..Default::default() };
+                views.entry(page.id.clone()).or_default().entry(id).or_insert(view);
+            }
+        }
+        views
+    }
+
+    /// Marca uma tarefa pelo toque na placa. Devolve Rotinas quando a lista vem de lá.
+    ///
+    /// # Parâmetros
+    /// - `config`: páginas salvas; o cartão precisa continuar nelas.
+    /// - `page` e `widget`: página da placa e cartão tocado.
+    /// - `id` e `done`: tarefa e situação nova.
+    /// - `today`: data local.
+    pub(crate) fn board_task(
+        &mut self,
+        config: &GadgetsPersistedConfigV1,
+        page: &str,
+        widget: &str,
+        id: &str,
+        done: bool,
+        today: &str,
+    ) -> Result<Option<RoutineView>, &'static str> {
+        let card = config
+            .board_pages
+            .iter()
+            .find(|item| item.id == page)
+            .and_then(|item| item.board_widgets.iter().find(|card| card.id == widget && card.widget_type == "checklist"))
+            .ok_or("panel_widget_unavailable")?;
+        let mut next = self.data.as_ref().map_err(|e| *e)?.clone();
+        let routines = set_task(&mut next, card, &board_key(page, widget), id, done, today)?;
+        // Descarta as listas de cartões que já saíram da placa.
+        let present: std::collections::BTreeSet<String> = config
+            .board_pages
+            .iter()
+            .flat_map(|page| page.board_widgets.iter().filter(|card| card.widget_type == "checklist").map(|card| board_key(&page.id, &card.id)))
+            .collect();
+        next.checklists.retain(|key, _| !key.starts_with(BOARD_KEY) || present.contains(key));
+        self.commit(next)?;
+        Ok(routines)
     }
 
     /// Resolve `request` contra as páginas salvas. `remote` limita a páginas publicadas.
@@ -417,10 +471,10 @@ impl PanelStore {
     ) -> Result<Option<RoutineView>, &'static str> {
         let (page, widget) = Self::resolve_widget(pages, &request, remote)?;
         let widget = widget.as_ref();
-        let key = widget_key(&page.id, &widget.id);
+        let key = state_key(&page.id, widget);
         let mut next = self.data.as_ref().map_err(|e| *e)?.clone();
         let routines = match widget.widget_type.as_str() {
-            "timer" | "stopwatch" => {
+            "timer" | "stopwatch" | "meeting-timer" => {
                 let mut clock = current_clock(next.clocks.get(&key), widget);
                 clock.apply(widget, request.action, now)?;
                 next.clocks.insert(key, clock);
@@ -430,36 +484,7 @@ impl PanelStore {
                 let PanelWidgetAction::SetTask { id, done } = request.action else {
                     return Err("panel_widget_action_invalid");
                 };
-                let rows = task_rows(&next, widget, &key, today);
-                let row = rows
-                    .iter()
-                    .find(|row| row.id == id)
-                    .ok_or("panel_task_unavailable")?;
-                if is_routines(widget) {
-                    if row.done != done {
-                        let task = find_task(
-                            next.routines.as_mut().ok_or("panel_task_unavailable")?,
-                            &id,
-                        )?;
-                        task.done = done;
-                        next.routine_revision = next.routine_revision.saturating_add(1);
-                    }
-                    Some(routine_view(&next))
-                } else {
-                    let list = next.checklists.entry(key).or_default();
-                    if is_daily(widget) && list.day != today {
-                        list.checked.clear();
-                    }
-                    list.day = today.to_owned();
-                    list.checked
-                        .retain(|checked| rows.iter().any(|row| row.id == *checked));
-                    if done {
-                        list.checked.insert(id);
-                    } else {
-                        list.checked.remove(&id);
-                    }
-                    None
-                }
+                set_task(&mut next, widget, &key, &id, done, today)?
             }
             "counter" => {
                 next.counters
@@ -496,8 +521,23 @@ impl PanelStore {
                     })
             })
         };
-        next.clocks.retain(|key, _| present(key, "clock"));
-        next.checklists.retain(|key, _| present(key, "checklist"));
+        // O timer de reunião vale enquanto algum cartão usar o mesmo ID, em qualquer página.
+        let meetings: std::collections::BTreeSet<String> = pages
+            .iter()
+            .flat_map(|page| &page.widgets)
+            .flat_map(|widget| {
+                std::iter::once(Cow::Borrowed(widget)).chain(
+                    stack_layers(widget)
+                        .into_iter()
+                        .map(|layer| Cow::Owned(stack_widget(widget, &layer.kind))),
+                )
+            })
+            .filter(|widget| widget.widget_type == "meeting-timer")
+            .map(|widget| state_key("", &widget))
+            .collect();
+        next.clocks
+            .retain(|key, _| meetings.contains(key) || present(key, "clock"));
+        next.checklists.retain(|key, _| key.starts_with(BOARD_KEY) || present(key, "checklist"));
         next.counters.retain(|key, _| present(key, "counter"));
         self.commit(next)?;
         Ok(routines)
@@ -570,6 +610,21 @@ fn widget_key(page: &str, widget: &str) -> String {
     format!("{page}:{widget}")
 }
 
+/// Chave do estado de `widget` na página `page`. Timers de reunião com o mesmo ID compartilham a contagem.
+fn state_key(page: &str, widget: &GadgetsWidgetPlacementV1) -> String {
+    if widget.widget_type != "meeting-timer" {
+        return widget_key(page, &widget.id);
+    }
+    let id: String = widget
+        .options
+        .get("timerId")
+        .map_or("", |id| id.trim())
+        .chars()
+        .take(40)
+        .collect();
+    format!("@meeting:{}", if id.is_empty() { "default" } else { &id })
+}
+
 /// Camada que pode alterar estado no host. Tipos somente de leitura são selecionados no cliente.
 #[derive(Deserialize)]
 struct StackLayer {
@@ -584,8 +639,8 @@ fn enabled_by_default() -> bool {
     true
 }
 
-/// Lê somente as camadas do `widget` que aceitam comandos validados pelo host.
-fn stack_layers(widget: &GadgetsWidgetPlacementV1) -> Vec<StackLayer> {
+/// Lê as camadas salvas do `widget`, sem repetir o tipo.
+fn all_stack_layers(widget: &GadgetsWidgetPlacementV1) -> Vec<StackLayer> {
     if widget.widget_type != "stack" {
         return Vec::new();
     }
@@ -613,18 +668,183 @@ fn stack_layers(widget: &GadgetsWidgetPlacementV1) -> Vec<StackLayer> {
                     })
             }
         })
+        .filter(|layer| seen.insert(layer.kind.clone()))
+        .collect()
+}
+
+/// Lê somente as camadas do `widget` que aceitam comandos validados pelo host.
+fn stack_layers(widget: &GadgetsWidgetPlacementV1) -> Vec<StackLayer> {
+    all_stack_layers(widget)
+        .into_iter()
         .filter(|layer| {
             matches!(
                 layer.kind.as_str(),
                 "timer"
                     | "stopwatch"
+                    | "meeting-timer"
                     | "counter"
                     | "checklist"
                     | "pomodoro"
                     | "focus-profile"
                     | "playlists"
-            ) && seen.insert(layer.kind.clone())
+            )
         })
+        .collect()
+}
+
+/// Devolve o próprio cartão ou, em um Smart Stack, as camadas ligadas com suas opções.
+fn effective_cards(widget: &GadgetsWidgetPlacementV1) -> Vec<Cow<'_, GadgetsWidgetPlacementV1>> {
+    if widget.widget_type != "stack" {
+        return vec![Cow::Borrowed(widget)];
+    }
+    all_stack_layers(widget)
+        .into_iter()
+        .filter(|layer| layer.enabled)
+        .map(|layer| Cow::Owned(stack_widget(widget, &layer.kind)))
+        .collect()
+}
+
+/// Todos os cartões em vigor nas páginas do celular e da placa, com as camadas ligadas de cada Smart Stack.
+pub(crate) fn saved_cards(config: &GadgetsPersistedConfigV1) -> impl Iterator<Item = Cow<'_, GadgetsWidgetPlacementV1>> {
+    let phone = config
+        .pages
+        .iter()
+        .flat_map(|page| page.widgets.iter().chain(&page.board_widgets));
+    let board = config.board_pages.iter().flat_map(|page| &page.board_widgets);
+    phone.chain(board).flat_map(effective_cards)
+}
+
+/// Indica se algum cartão salvo mostra o clima, para a previsão se manter em dia só enquanto alguém a vê.
+pub(crate) fn uses_weather(config: &GadgetsPersistedConfigV1) -> bool {
+    saved_cards(config).any(|card| match card.widget_type.as_str() {
+        "weather" | "forecast" | "sun" | "air" => true,
+        "clock" => card.options.get("weather").is_none_or(|v| v != "false"),
+        "html" => card.options.get("html").is_some_and(|code| code.contains("weather")),
+        _ => false,
+    })
+}
+
+/// Indica se algum cartão de letras salvo, ou camada ligada, autoriza a busca no LRCLIB.
+pub(crate) fn lyrics_lookup_enabled(config: &GadgetsPersistedConfigV1) -> bool {
+    saved_cards(config).any(|card| {
+        card.widget_type == "lyrics" && card.options.get("lookup").is_some_and(|v| v == "true")
+    })
+}
+
+/// Cartão `widget_id` de uma página publicada, se ele tiver a opção `key` ligada.
+fn permitted_card<'a>(
+    pages: &'a [GadgetsPageV1],
+    widget_id: &str,
+    key: &str,
+) -> Option<Cow<'a, GadgetsWidgetPlacementV1>> {
+    pages
+        .iter()
+        .filter(|page| page.shown)
+        .flat_map(|page| &page.widgets)
+        .flat_map(effective_cards)
+        .find(|card| card.id == widget_id && card.options.get(key).is_some_and(|v| v == "true"))
+}
+
+/// Indica se o cartão `widget_id`, em uma página publicada, permite abrir jogos da Steam.
+pub(crate) fn steam_launch_allowed(pages: &[GadgetsPageV1], widget_id: &str) -> bool {
+    permitted_card(pages, widget_id, "allowLaunch")
+        .is_some_and(|card| matches!(card.widget_type.as_str(), "steam-playing" | "steam-library"))
+}
+
+/// Cartão de notícias `widget_id` que permite abrir artigos no PC.
+pub(crate) fn article_card<'a>(pages: &'a [GadgetsPageV1], widget_id: &str) -> Option<Cow<'a, GadgetsWidgetPlacementV1>> {
+    permitted_card(pages, widget_id, "open")
+        .filter(|card| matches!(card.widget_type.as_str(), "hackernews" | "feeds"))
+}
+
+/// Confere se algum cartão salvo `widget_id`, do celular ou da placa, pode executar `action` sobre `target`.
+///
+/// # Retorno
+/// Código que explica a recusa.
+pub(crate) fn pc_command_allowed(
+    config: &GadgetsPersistedConfigV1,
+    widget_id: &str,
+    action: &str,
+    target: &str,
+) -> Result<(), &'static str> {
+    let mut reason = "pc_control_not_allowed";
+    for card in saved_cards(config).filter(|card| card.id == widget_id) {
+        match pc_action_allowed(&card, &config.general, action, target) {
+            Ok(()) => return Ok(()),
+            Err(code) => reason = code,
+        }
+    }
+    Err(reason)
+}
+
+/// Cartão salvo `widget_id` que pode executar `action` de agenda, Discord ou reunião.
+pub(crate) fn call_card<'a>(config: &'a GadgetsPersistedConfigV1, widget_id: &str, action: &str) -> Result<Cow<'a, GadgetsWidgetPlacementV1>, &'static str> {
+    let mut reason = "call_card_missing";
+    for card in saved_cards(config).filter(|card| card.id == widget_id) {
+        match call_action_allowed(&card, action) {
+            Ok(()) => return Ok(card),
+            Err(code) => reason = code,
+        }
+    }
+    Err(reason)
+}
+
+/// Cartão salvo `widget_id` que pode executar `action` sobre `target` no Docker, no GitHub ou nos aplicativos.
+pub(crate) fn tool_card<'a>(config: &'a GadgetsPersistedConfigV1, widget_id: &str, action: &str, target: &str) -> Result<Cow<'a, GadgetsWidgetPlacementV1>, &'static str> {
+    let mut reason = "tool_card_missing";
+    for card in saved_cards(config).filter(|card| card.id == widget_id) {
+        match tool_action_allowed(&card, action, target) {
+            Ok(()) => return Ok(card),
+            Err(code) => reason = code,
+        }
+    }
+    Err(reason)
+}
+
+/// Cartão salvo `widget_id` que pode executar `action` sobre `target` em um aparelho da rede local.
+pub(crate) fn device_card<'a>(config: &'a GadgetsPersistedConfigV1, widget_id: &str, action: &str, target: &str) -> Result<Cow<'a, GadgetsWidgetPlacementV1>, &'static str> {
+    let mut reason = "device_card_missing";
+    for card in saved_cards(config).filter(|card| card.id == widget_id) {
+        match device_action_allowed(&card, action, target) {
+            Ok(()) => return Ok(card),
+            Err(code) => reason = code,
+        }
+    }
+    Err(reason)
+}
+
+/// Cartão salvo `widget_id` que pode executar `action` sobre `target` na rádio, no Spotify, no Plex ou no som do PC.
+pub(crate) fn music_card<'a>(config: &'a GadgetsPersistedConfigV1, widget_id: &str, action: &str, target: &str) -> Result<Cow<'a, GadgetsWidgetPlacementV1>, &'static str> {
+    let mut reason = "music_card_missing";
+    for card in saved_cards(config).filter(|card| card.id == widget_id) {
+        match music_action_allowed(&card, action, target) {
+            Ok(()) => return Ok(card),
+            Err(code) => reason = code,
+        }
+    }
+    Err(reason)
+}
+
+/// Indica se o cartão de ditado `widget_id` pede Enter depois do texto.
+pub(crate) fn dictation_enter(config: &GadgetsPersistedConfigV1, widget_id: &str) -> bool {
+    saved_cards(config).any(|card| {
+        card.id == widget_id && card.widget_type == "dictate" && card.options.get("enter").is_some_and(|value| value == "true")
+    })
+}
+
+/// Indica se o cartão `widget_id`, do celular ou da placa, permite `action` no OBS.
+pub(crate) fn obs_control_allowed(config: &GadgetsPersistedConfigV1, widget_id: &str, action: &str) -> bool {
+    saved_cards(config).any(|card| card.id == widget_id && obs_action_allowed(&card, action))
+}
+
+/// Lê uma lista gravada pelo editor em JSON ou, em páginas antigas, uma linha por item.
+pub(crate) fn option_lines(widget: &GadgetsWidgetPlacementV1, key: &str) -> Vec<String> {
+    let raw = widget.options.get(key).map_or("", String::as_str);
+    serde_json::from_str::<Vec<String>>(raw)
+        .unwrap_or_else(|_| raw.lines().map(str::to_owned).collect())
+        .into_iter()
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
         .collect()
 }
 
@@ -735,6 +955,48 @@ fn is_routines(widget: &GadgetsWidgetPlacementV1) -> bool {
 /// Lê a opção de reinício a cada dia do `widget` salvo.
 fn is_daily(widget: &GadgetsWidgetPlacementV1) -> bool {
     widget.options.get("daily").is_none_or(|s| s != "false")
+}
+
+/// Chave da lista do cartão `widget` na página `page` da placa.
+fn board_key(page: &str, widget: &str) -> String {
+    format!("{BOARD_KEY}{}", widget_key(page, widget))
+}
+
+/// Marca ou desmarca uma tarefa em `data`. Devolve Rotinas quando a lista vem de lá.
+///
+/// # Parâmetros
+/// - `widget` e `key`: cartão salvo e a chave da lista própria dele.
+/// - `id` e `done`: tarefa e situação nova.
+/// - `today`: data local; uma lista diária de outro dia começa desmarcada.
+fn set_task(
+    data: &mut PanelData,
+    widget: &GadgetsWidgetPlacementV1,
+    key: &str,
+    id: &str,
+    done: bool,
+    today: &str,
+) -> Result<Option<RoutineView>, &'static str> {
+    let rows = task_rows(data, widget, key, today);
+    let row = rows.iter().find(|row| row.id == id).ok_or("panel_task_unavailable")?;
+    if is_routines(widget) {
+        if row.done != done {
+            find_task(data.routines.as_mut().ok_or("panel_task_unavailable")?, id)?.done = done;
+            data.routine_revision = data.routine_revision.saturating_add(1);
+        }
+        return Ok(Some(routine_view(data)));
+    }
+    let list = data.checklists.entry(key.to_owned()).or_default();
+    if is_daily(widget) && list.day != today {
+        list.checked.clear();
+    }
+    list.day = today.to_owned();
+    list.checked.retain(|checked| rows.iter().any(|row| row.id == *checked));
+    if done {
+        list.checked.insert(id.to_owned());
+    } else {
+        list.checked.remove(id);
+    }
+    Ok(None)
 }
 
 /// Filtra os itens visíveis do `widget` salvo usando `key`, a data `today` e o estado `data`.
@@ -869,6 +1131,70 @@ mod tests {
         }
     }
 
+    /// Camada desligada, texto parecido com `true` e outro cartão não autorizam nada.
+    #[test]
+    fn board_lists_are_ticked_apart_from_the_phone() {
+        let (path, mut store) = store("board");
+        let mut config = tokibi_core::gadgets_hub::default_gadgets_config();
+        let phone = page(&[("lista", "checklist")]);
+        config.pages = vec![phone.clone()];
+        let mut own = phone.widgets[0].clone();
+        own.options.insert("items".into(), "Pão\nPão\nLeite".into());
+        config.pages[0].widgets[0].options = own.options.clone();
+        let mut routine = own.clone();
+        routine.id = "rotinas".into();
+        routine.options.insert("source".into(), "routines".into());
+        config.board_pages = vec![tokibi_contracts::gadgets_hub::GadgetsBoardPageV1 {
+            id: "test-page".into(), name: "Placa".into(), icon: String::new(), board_widgets: vec![own, routine],
+        }];
+        assert!(store.board_task(&config, "test-page", "lista", "2:Pão", true, TODAY).unwrap().is_none());
+        assert_eq!(store.board_task(&config, "test-page", "lista", "1:Queijo", true, TODAY).err(), Some("panel_task_unavailable"));
+        assert_eq!(store.board_task(&config, "outra", "lista", "2:Pão", true, TODAY).err(), Some("panel_widget_unavailable"));
+        // Mesmo com IDs iguais aos do celular, cada lista tem as próprias marcas.
+        let board = tokibi_core::esp32_board::esp32_board_page(&config, "test-page");
+        let marks = |store: &PanelStore, day: &str| store.board_checklists(&board, day)["lista"].iter().map(|task| task.done).collect::<Vec<_>>();
+        assert_eq!(marks(&store, TODAY), [false, true, false]);
+        assert_eq!(marks(&store, "2026-12-22"), [false, false, false]);
+        assert!(store.views(config.pages.iter(), TODAY)["test-page"]["lista"].tasks.as_ref().unwrap().iter().all(|task| !task.done));
+        // Marcar no celular não apaga as marcas da placa.
+        let mark = PanelWidgetAction::SetTask { id: "1:Pão".into(), done: true };
+        store.widget_action(&config.pages, request("lista", mark), 0, TODAY, true).unwrap();
+        assert_eq!(marks(&store, TODAY), [false, true, false]);
+        // Rotinas são as mesmas em todo lugar.
+        store.routines(RoutineAction::Add { task: RoutineTask { id: "r1".into(), title: "Regar".into(), day: TODAY.into(), done: false } }).unwrap();
+        let view = store.board_task(&config, "test-page", "rotinas", "r1", true, TODAY).unwrap();
+        assert!(view.is_some());
+        let views = store.editor_views(&config, TODAY);
+        assert!(views["test-page"]["rotinas"].tasks.as_ref().unwrap()[0].done);
+        // Tirar o cartão da placa descarta as marcas dele na próxima mudança.
+        config.board_pages[0].board_widgets.remove(0);
+        store.board_task(&config, "test-page", "rotinas", "r1", false, TODAY).unwrap();
+        assert!(store.data.as_ref().unwrap().checklists.keys().all(|key| !key.starts_with(BOARD_KEY)));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn card_permissions_follow_the_enabled_layer() {
+        let mut config = tokibi_core::gadgets_hub::default_gadgets_config();
+        config.board_pages.clear();
+        config.pages = vec![page(&[("pilha", "stack"), ("steam", "steam-playing")])];
+        let set = |config: &mut GadgetsPersistedConfigV1, key: &str, value: &str| {
+            config.pages[0].widgets[0].options.insert(key.into(), value.into());
+        };
+        set(&mut config, "widgets", r#"[{"type":"lyrics","enabled":true},{"type":"steam-playing","enabled":true}]"#);
+        set(&mut config, "layer-lyrics", r#"{"lookup": "tr ue"}"#);
+        set(&mut config, "layer-steam-playing", r#"{"allowLaunch": "true"}"#);
+        assert!(!lyrics_lookup_enabled(&config));
+        set(&mut config, "layer-lyrics", r#"{"lookup": "true"}"#);
+        assert!(lyrics_lookup_enabled(&config));
+        assert!(steam_launch_allowed(&config.pages, "pilha\u{1f}steam-playing"));
+        assert!(!steam_launch_allowed(&config.pages, "steam"));
+        assert!(!steam_launch_allowed(&config.pages, ""));
+        set(&mut config, "widgets", r#"[{"type":"lyrics","enabled":false},{"type":"steam-playing","enabled":false}]"#);
+        assert!(!lyrics_lookup_enabled(&config));
+        assert!(!steam_launch_allowed(&config.pages, "pilha\u{1f}steam-playing"));
+    }
+
     /// Confere o payload dos clientes e bloqueia atalhos apagados, não selecionados ou trocados por rotas internas.
     #[test]
     fn playlist_resolves_only_selected_external_shortcut_ids() {
@@ -996,6 +1322,22 @@ mod tests {
         assert_eq!(views["test-page"]["timer"].anchor_ms, None);
         assert_eq!(views["test-page"]["stopwatch"].anchor_ms, Some(1000));
         assert_eq!(views["test-page"]["stopwatch"].laps, vec![5000]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn meeting_timers_with_same_id_share_the_count() {
+        let (path, mut store) = store("meeting");
+        let mut page = page(&[("a", "meeting-timer"), ("b", "meeting-timer"), ("c", "meeting-timer")]);
+        page.widgets[2].options.insert("timerId".into(), "outra".into());
+        let pages = std::slice::from_ref(&page);
+        store
+            .widget_action(pages, request("a", PanelWidgetAction::Start), 1000, TODAY, true)
+            .unwrap();
+        let views = store.views(pages.iter(), TODAY);
+        assert_eq!(views["test-page"]["a"].anchor_ms, Some(1000));
+        assert_eq!(views["test-page"]["b"].anchor_ms, Some(1000));
+        assert_eq!(views["test-page"]["c"].anchor_ms, None);
         fs::remove_file(path).unwrap();
     }
 

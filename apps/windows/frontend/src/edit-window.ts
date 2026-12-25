@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { mountEditMode, type EditBridge, type EditChange, type EditState } from "./desktop-widgets/edit-mode";
+import { mountEditMode, type EditBridge, type EditChange, type EditedCard, type EditState } from "./desktop-widgets/edit-mode";
 import "./styles.css";
 import "./styles/edit-window.css";
 
@@ -20,8 +20,13 @@ export async function startEditWindow(): Promise<void> {
       // Se o pedido ao Core falhar, a janela se fecha sozinha: a edição nunca pode ficar presa sobre o monitor.
       void invoke("desktop_edit_close").catch(() => getCurrentWindow().close()).catch(console.error);
     },
+    configure: (pick, anchor) => invoke("desktop_edit_options", { card: pick, anchor }),
+    prepare: () => void invoke("desktop_options_prepare").catch(() => undefined),
     onState(handler) {
       void listen<EditState>("desktop-edit-state", ({ payload }) => handler(payload));
+    },
+    onCard(handler) {
+      void listen<EditedCard>("desktop-edit-card", ({ payload }) => handler(payload));
     },
   };
   try {

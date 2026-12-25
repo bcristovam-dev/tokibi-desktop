@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
 
 use crate::esp32_rgb565::{ESP32_WIRE_MAGIC, crc32_ieee};
 
@@ -158,7 +159,7 @@ impl BoardActionReader {
 /// Fila entre a thread que lê a porta serial e a que executa as ações no app.
 #[derive(Default)]
 pub struct BoardActionQueue {
-    items: Mutex<VecDeque<BoardAction>>,
+    items: Mutex<VecDeque<(Instant, BoardAction)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -170,7 +171,7 @@ impl BoardActionQueue {
     pub fn push(&self, action: BoardAction) {
         let mut queue = lock(&self.items);
         // Arrastar a mesma barra manda vários valores: só o último interessa.
-        let same_drag = match (&action, queue.back()) {
+        let same_drag = match (&action, queue.back().map(|(_, last)| last)) {
             (BoardAction::Volume(_), Some(BoardAction::Volume(_))) => true,
             (
                 BoardAction::Level { page, col, row, index, .. },
@@ -184,13 +185,22 @@ impl BoardActionQueue {
         if queue.len() >= MAX_QUEUE {
             queue.pop_front();
         }
-        queue.push_back(action);
+        queue.push_back((Instant::now(), action));
     }
 
-    /// Entrega e esvazia a fila.
-    pub fn take(&self) -> Vec<BoardAction> {
+    /// Entrega e esvazia a fila, com a hora em que cada toque chegou.
+    pub fn take(&self) -> Vec<(Instant, BoardAction)> {
         lock(&self.items).drain(..).collect()
     }
+}
+
+/// Valor recebido por `POST /api/push/<chave>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushedValue {
+    pub key: String,
+    pub value: String,
+    pub unit: String,
+    pub sub: String,
 }
 
 /// Dados que os cartões de leitura da placa pegam do estado do app (notificações, valor enviado por webhook, regras).
@@ -198,14 +208,18 @@ impl BoardActionQueue {
 pub struct BoardFeed {
     /// Últimas notificações: título, texto e nível.
     pub notifications: Vec<(String, String, String)>,
-    /// Primeiro valor recebido por webhook: chave, valor com unidade e subtítulo.
-    pub push: Option<(String, String, String)>,
+    /// Valores recebidos por webhook, do mais recente ao mais antigo.
+    pub pushed: Vec<PushedValue>,
     /// Regras que estão valendo agora.
     pub rules_live: u32,
     /// As regras estão pausadas pelo usuário.
     pub rules_paused: bool,
     /// Bateria enviada pelo celular: carga e se está carregando.
     pub phone_battery: Option<(u8, bool)>,
+    /// Hora atual em segundos UNIX, usada pela agenda e pelos relógios de outras cidades.
+    pub now_epoch: i64,
+    /// Diferença de cada fuso escolhido na placa para a hora UTC, em minutos.
+    pub zones: std::collections::BTreeMap<String, i32>,
 }
 
 fn feed_cell() -> &'static Mutex<BoardFeed> {
@@ -233,6 +247,10 @@ pub fn board_actions() -> &'static BoardActionQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn taken(queue: &BoardActionQueue) -> Vec<BoardAction> {
+        queue.take().into_iter().map(|(_, action)| action).collect()
+    }
 
     fn packet(json: &str) -> Vec<u8> {
         let mut out = Vec::new();
@@ -270,7 +288,7 @@ mod tests {
             queue.push(action);
         }
         assert_eq!(
-            queue.take(),
+            taken(&queue),
             vec![
                 BoardAction::Level { page: 0, col: 1, row: 0, index: 2, percent: 55 },
                 BoardAction::Level { page: 0, col: 1, row: 0, index: 1, percent: 70 },
@@ -319,7 +337,7 @@ mod tests {
         queue.push(BoardAction::Volume(10));
         queue.push(BoardAction::Volume(20));
         queue.push(BoardAction::Mute);
-        assert_eq!(queue.take(), vec![BoardAction::Volume(20), BoardAction::Mute]);
+        assert_eq!(taken(&queue), vec![BoardAction::Volume(20), BoardAction::Mute]);
     }
 
 }

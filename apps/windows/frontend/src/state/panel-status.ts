@@ -1,6 +1,7 @@
 import type {
   GadgetsDeckCommand, GadgetsDeckTaskStatus, GadgetsDeviceBattery, GadgetsSteamGameItem, GadgetsSteamRuntime, GadgetsSystemTelemetry,
 } from "./gadgets-hub.js";
+import { optionList } from "./panel-widgets.js";
 
 /** Bateria do celular lida no próprio aparelho ou enviada por ele ao PC. */
 export interface PanelPhoneBattery {
@@ -50,9 +51,9 @@ const RED = "#e84a58";
 
 /** Título e cor usados quando a opção `title` está vazia. As chaves são os tipos montados por este módulo. */
 const HEADS: Readonly<Record<string, readonly [string, string]>> = {
-  battery: ["Bateria do telefone", GREEN], batteries: ["Baterias", GREEN], chargecare: ["Cuidado com a bateria", GREEN],
+  battery: ["Bateria do celular", GREEN], batteries: ["Baterias", GREEN], chargecare: ["Cuidado com a bateria", GREEN],
   rules: ["Regras", MINT], "task-runner": ["Build e testes", BLUE], "dev-servers": ["Acesso ao Tokibi", GREEN],
-  "steam-playing": ["Steam", "#60a5fa"],
+  "steam-playing": ["Steam", "#60a5fa"], "steam-library": ["Biblioteca da Steam", "#60a5fa"],
 };
 
 /** Títulos padrão antigos do catálogo, gravados em inglês. */
@@ -85,6 +86,25 @@ export function pushedPhoneBattery(values: ReadonlyArray<{ key: string; valueDis
   return { percent: percent(amount), charging: /carregando/i.test(item.sub), ...(heat ? { temperatureC: Number(heat[1]) } : {}) };
 }
 
+/** Nome da bateria deste computador nas listas de aparelhos. */
+export const THIS_PC = "Este PC";
+
+/** Bateria escolhida em `device`: a do celular, sem escolha, a deste PC ou a de um aparelho pelo nome. Igual a `card_battery` no Core.
+ * `charging` fica ausente quando o aparelho não informa.
+ */
+export function cardBattery(options: Record<string, string> | undefined, phone: PanelPhoneBattery | null, system: PanelStatusState["system"]): {
+  name: string;
+  reading: { percent: number; charging?: boolean; temperatureC?: number } | null;
+} {
+  const wanted = option(options, "device");
+  if (!wanted) return { name: "Celular", reading: phone };
+  if (wanted === THIS_PC) {
+    return { name: wanted, reading: system.batteryPresent && system.batteryPercent != null ? { percent: percent(system.batteryPercent), charging: Boolean(system.batteryCharging) } : null };
+  }
+  const found = system.deviceBatteries?.find((item) => item.name.toLowerCase() === wanted.toLowerCase());
+  return { name: found?.name ?? wanted, reading: found ? { percent: percent(found.percent) } : null };
+}
+
 /** Bateria acompanhada por Cuidado com a bateria: a do celular ou, sem leitura, a do PC. */
 export function careBattery(phone: PanelPhoneBattery | null, system: PanelStatusState["system"]): (PanelPhoneBattery & { source: string }) | null {
   if (phone) return { ...phone, source: "Celular" };
@@ -114,16 +134,53 @@ export function batteryRows(
 ): GadgetsDeviceBattery[] {
   return [
     ...(system.deviceBatteries ?? []),
-    ...(system.batteryPresent && system.batteryPercent != null ? [{ name: "Este PC", percent: percent(system.batteryPercent) }] : []),
+    ...(system.batteryPresent && system.batteryPercent != null ? [{ name: THIS_PC, percent: percent(system.batteryPercent) }] : []),
     ...(phone && flag(options, "phone", true) ? [{ name: "Celular", percent: phone.percent }] : []),
   ];
 }
 
+/** Botão que espera o segundo toque e o instante em que o pedido expira. */
+let pendingTap = { key: "", until: 0 };
+
+/** Indica se o botão `key` está esperando o segundo toque. */
+export const tapPending = (key: string): boolean => pendingTap.key === key && pendingTap.until > Date.now();
+
+/** Confere o segundo toque de um botão com `data-pw-confirm`.
+ * @param button Botão tocado (entrada e saída).
+ * @returns `true` quando a ação pode seguir. No primeiro toque, pede a confirmação por 4 s.
+ */
+export function confirmTap(button: HTMLElement): boolean {
+  const key = button.dataset.pwConfirm;
+  if (!key) return true;
+  const ready = tapPending(key);
+  // O nome original fica guardado, porque o botão pode ser tocado de novo já como "Confirmar".
+  const label = button.dataset.pwLabel ??= button.title || button.textContent || "";
+  pendingTap = ready ? { key: "", until: 0 } : { key, until: Date.now() + 4000 };
+  button.textContent = ready ? label : "Confirmar";
+  if (!ready) setTimeout(() => { if (button.isConnected && pendingTap.until <= Date.now()) button.textContent = label; }, 4100);
+  return ready;
+}
+
+/** Ordena a biblioteca com os favoritos na frente. Cada favorito vale pelo nome ou pelo AppID.
+ * @param options Opções do cartão (entrada).
+ * @param games Jogos enviados pelo host, do mais recente ao mais antigo (entrada).
+ */
+export function libraryGames(options: Record<string, string> | undefined, games: readonly GadgetsSteamGameItem[]): GadgetsSteamGameItem[] {
+  const wanted = optionList(options?.favorites).map((line) => line.trim().toLowerCase()).filter(Boolean);
+  const rank = (game: GadgetsSteamGameItem): number => {
+    const index = wanted.findIndex((name) => name === String(game.appId) || name === game.title.toLowerCase());
+    return index < 0 ? wanted.length : index;
+  };
+  const rows = flag(options, "onlyFavorites", false) ? games.filter((game) => rank(game) < wanted.length) : [...games];
+  const raw = Number(option(options, "limit") || 8);
+  return rows.sort((a, b) => rank(a) - rank(b)).slice(0, Number.isFinite(raw) ? Math.min(12, Math.max(1, Math.round(raw))) : 8);
+}
+
 /** Mostra `minutes` em horas com uma casa decimal. */
-const hours = (minutes: number): string => `${(minutes / 60).toFixed(1).replace(".", ",")} h`;
+export const hours = (minutes: number): string => `${(minutes / 60).toFixed(1).replace(".", ",")} h`;
 
 /** Mostra a duração em segundos como `1h 05m` ou `12 min`. */
-function sessionText(seconds: number): string {
+export function sessionText(seconds: number): string {
   const minutes = Math.floor(Math.max(0, seconds) / 60);
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes} min`;
 }
@@ -142,7 +199,8 @@ export function renderPanelStatus(widget: StatusWidget, state: PanelStatusState,
   const { system, phone } = state;
   const [defaultTitle, color] = HEADS[widget.type];
   const saved = option(options, "title");
-  const title = saved && !LEGACY_TITLES.has(saved) ? saved : defaultTitle;
+  // Com outro aparelho escolhido, o nome dele vai ao lado do título.
+  const title = saved && !LEGACY_TITLES.has(saved) ? saved : widget.type === "battery" && option(options, "device") ? "Bateria" : defaultTitle;
   const chip = ns === "tm" ? "tm-chip" : "gh-cat-chip";
   const button = ns === "tm" ? "tm-deck-btn" : "gh-lp-deck-btn";
   const message = (text: string): string => `<span class="${ns}-stat-sub">${escape(text)}</span>`;
@@ -156,10 +214,17 @@ export function renderPanelStatus(widget: StatusWidget, state: PanelStatusState,
 
   switch (widget.type) {
     case "battery": {
-      if (!phone) return card("", `${big("--")}${message("O celular ainda não enviou a bateria.")}`);
-      const heat = phone.temperatureC ? ` · ${phone.temperatureC} °C` : "";
-      const tone = phone.percent <= 15 && !phone.charging ? RED : GREEN;
-      return card("", `${big(`${phone.percent}%`)}${message(`${phone.charging ? "Carregando" : "Em bateria"}${heat}`)}${bar(phone.percent, tone)}`);
+      const { name, reading } = cardBattery(options, phone, system);
+      const own = name === "Celular";
+      const note = own || saved ? "" : name;
+      if (!reading) {
+        return card(note, `${big("--")}${message(own ? "O celular ainda não enviou a bateria." : !ready ? "Aguardando leitura do Windows"
+          : name === THIS_PC ? "Este PC não tem bateria." : `${name} não está conectado.`)}`);
+      }
+      const heat = reading.temperatureC ? ` · ${reading.temperatureC} °C` : "";
+      const tone = reading.percent <= 15 && !reading.charging ? RED : GREEN;
+      const state = reading.charging === undefined ? "Carga agora" : reading.charging ? "Carregando" : "Em bateria";
+      return card(note, `${big(`${reading.percent}%`)}${message(`${state}${heat}`)}${bar(reading.percent, tone)}`);
     }
     case "chargecare": {
       const battery = careBattery(phone, system);
@@ -192,7 +257,7 @@ export function renderPanelStatus(widget: StatusWidget, state: PanelStatusState,
         const on = !paused && active.has(rule.id);
         return `<div class="tk-status-row"><i style="background:${on ? MINT : rule.enabled ? "#8a94a3" : "transparent"};"></i>
           <span>${escape(rule.name)}</span><small>${on ? "Valendo" : rule.enabled ? "Aguardando" : "Desligada"}</small></div>`;
-      }).join("")}</div>` : message("Nenhuma regra cadastrada no Painel.")}
+      }).join("")}</div>` : message("Nenhuma regra criada. Crie em Regras, no Painel do PC.")}
         ${rows.length ? `<button type="button" class="${button}" aria-pressed="${paused}" data-pw-rules-pause="${paused ? "resume" : "pause"}">${paused ? "Retomar regras" : "Pausar por 1 hora"}</button>` : ""}`, paused ? AMBER : MINT);
     }
     case "task-runner":
@@ -215,14 +280,30 @@ export function renderPanelStatus(widget: StatusWidget, state: PanelStatusState,
     }
     default: {
       const steam = state.steam;
+      const library = widget.type === "steam-library";
       const recent = steam?.recentGames ?? [];
       const covers = flag(options, "showCover", true);
       const playtime = flag(options, "showPlaytime", true);
       const image = (url: string | null | undefined): string => (covers && url?.startsWith("data:image/")
         ? `<img src="${escape(url)}" alt="" decoding="async" />` : "");
       const launch = (game: { appId: number }): string => (!flag(options, "allowLaunch", false) ? ""
-        : `<button type="button" class="${chip}" ${ns === "tm" ? deck({ kind: "steam_launch", appId: game.appId }) : `data-gh-lp-steam-launch="${game.appId}"`}>Jogar</button>`);
+        : `<button type="button" class="${chip}" ${library && flag(options, "confirm", true) ? `data-pw-confirm="${escape(`${widget.id}:${game.appId}`)}"` : ""} ${ns === "tm" ? deck({ kind: "steam_launch", appId: game.appId, widgetId: widget.id }) : `data-gh-lp-steam-launch="${game.appId}"`}>${pendingTap.until > Date.now() && pendingTap.key === `${widget.id}:${game.appId}` ? "Confirmar" : "Jogar"}</button>`);
+      const item = (entry: GadgetsSteamGameItem): string => `<div class="tk-steam">${image(entry.coverDataUrl)}<div><strong>${escape(entry.title)}</strong>
+        ${playtime && entry.playtimeMinutes > 0 ? message(`${hours(entry.playtimeMinutes)} no total`) : ""}</div>${launch(entry)}</div>`;
       const game = steam?.activeGame;
+      if (library) {
+        if (!steam?.steamInstalled) return card("", message("Steam não encontrada neste PC."));
+        const rows = libraryGames(options, recent);
+        const size = recent.reduce((total, entry) => total + entry.sizeOnDiskMb, 0) / 1024;
+        const about = (entry: GadgetsSteamGameItem): string => [
+          ...(entry.appId === game?.appId ? [`Jogando há ${sessionText(game.sessionSec)}`] : []),
+          ...(entry.playtimeMinutes > 0 ? [hours(entry.playtimeMinutes)] : []),
+          ...(entry.sizeOnDiskMb > 0 ? [`${(entry.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB`] : []),
+        ].join(" · ");
+        return card(`${steam.installedCount} jogos${rows.length === recent.length && size >= 1 ? ` · ${size.toFixed(0)} GB` : ""}`, rows.length ? `<div class="tk-aud-list tk-library">${rows.map((entry) =>
+          `<div class="tk-steam${entry.appId === game?.appId ? " is-live" : ""}">${image(entry.coverDataUrl)}<div><strong>${escape(entry.title)}</strong>${message(about(entry))}</div>${entry.appId === game?.appId ? "" : launch(entry)}</div>`).join("")}</div>`
+          : message(flag(options, "onlyFavorites", false) ? "Nenhum favorito entre os jogos recentes." : "Nenhum jogo instalado."), game ? MINT : color);
+      }
       if (game) {
         const stats: Array<readonly [string, number]> = [["GPU", percent(system.gpuPercent)], ["CPU", percent(system.cpuPercent)]];
         const vram = system.gpuVramTotalMb ?? 0;
@@ -232,8 +313,6 @@ export function renderPanelStatus(widget: StatusWidget, state: PanelStatusState,
           ${flag(options, "showHardwareStats", true) && ready ? `<div class="tk-steam-stats">${stats.map(([name, value]) => `<div><div class="tk-tele-head"><span>${name}</span><strong>${value}%</strong></div>${bar(value, MINT)}</div>`).join("")}</div>` : ""}`, MINT);
       }
       const idle = option(options, "idleBehavior") || "recent";
-      const item = (entry: GadgetsSteamGameItem): string => `<div class="tk-steam">${image(entry.coverDataUrl)}<div><strong>${escape(entry.title)}</strong>
-        ${playtime && entry.playtimeMinutes > 0 ? message(`${hours(entry.playtimeMinutes)} no total`) : ""}</div>${launch(entry)}</div>`;
       if (idle === "waiting" || !recent.length) {
         return card("", message(!steam?.steamInstalled ? "Steam não encontrada neste PC." : idle === "waiting" ? "Aguardando a próxima partida." : "Nenhum jogo aberto."));
       }

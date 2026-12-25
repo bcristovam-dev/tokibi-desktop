@@ -119,11 +119,20 @@ fn marked_private() -> bool {
     })
 }
 
+/// Número que o Windows muda a cada cópia, sem ler o conteúdo.
+pub(crate) fn sequence() -> u32 {
+    // SAFETY: só lê o contador de mudanças da área de transferência.
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 /// Lê o texto atual da área de transferência, se for texto curto e não marcado como privado.
+///
+/// # Parâmetros
+/// - `limit`: maior texto aceito, em unidades UTF-16.
 ///
 /// # Retorno
 /// O texto, ou `None` se estiver vazio, for grande demais, estiver marcado ou a área estiver ocupada.
-fn read_text() -> Option<String> {
+pub(crate) fn read_text(limit: usize) -> Option<String> {
     let mut opened = false;
     // Outra janela pode estar usando a área de transferência; tenta poucas vezes e deixa para o próximo pedido.
     for _ in 0..3 {
@@ -165,7 +174,7 @@ fn read_text() -> Option<String> {
         if unit == 0 {
             break;
         }
-        if units.len() >= MAX_UNITS {
+        if units.len() >= limit {
             too_long = true;
             break;
         }
@@ -188,12 +197,11 @@ fn read_text() -> Option<String> {
 /// Esquece itens com mais de 30 minutos. O primeiro pedido só marca o ponto de partida: não lê o que já estava copiado.
 pub(crate) fn snapshot() -> ClipSnapshot {
     let mut history = HISTORY.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // SAFETY: só lê o contador de mudanças da área de transferência.
-    let sequence = unsafe { GetClipboardSequenceNumber() };
+    let sequence = sequence();
     let changed = history.last_seq.is_some_and(|last| last != sequence);
     history.last_seq = Some(sequence);
     if changed && !history.paused {
-        if let Some(text) = read_text() {
+        if let Some(text) = read_text(MAX_UNITS) {
             push_item(&mut history, text);
         }
     }

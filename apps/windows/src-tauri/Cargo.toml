@@ -1,6 +1,6 @@
 [package]
 name = "tokibi-desktop"
-version = "0.7.0"
+version = "0.8.0"
 description = "Tokibi Desktop para wallpapers vivos do Windows"
 authors = ["Tokibi"]
 edition = "2021"
@@ -27,6 +27,9 @@ tokibi-core = { path = "../../../crates/tokibi-core" }
 zeroize = "1.9.1"
 
 [target.'cfg(windows)'.dependencies]
+# Mesmas versões que o Tauri já usa: servem só para falar com o WebView2 das janelas (`main_rest.rs`).
+webview2-com = "0.39.1"
+webview2-core = { package = "windows-core", version = "0.62.2" }
 windows = { version = "0.101", features = [
   "Data_Xml_Dom",
   "Foundation",
@@ -34,6 +37,8 @@ windows = { version = "0.101", features = [
   "Graphics_Imaging",
   "Media",
   "Media_Control",
+  "Media_Core",
+  "Media_Playback",
   "Storage_Streams",
   "UI_Notifications",
   "Win32_Devices_Communication",
@@ -74,4 +79,4 @@ windows = { version = "0.101", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_Networking_WinHttp",
 ] }
-windows-sys = { version = "0.101", features = ["Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Services", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

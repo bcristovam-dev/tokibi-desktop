@@ -1,0 +1,7 @@
+/* Estilos das janelas de widgets da área de trabalho: só o que os cartões usam, para cada janela ocupar menos memória. */
+@import url("./frame.css");
+@import url("./bar-widgets.css");
+@import url("./area-cards.css");
+@import url("./area-faces.css");
+@import url("./weather-icons.css");
+@import url("./area-window.css");

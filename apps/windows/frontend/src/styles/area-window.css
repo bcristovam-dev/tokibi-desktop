@@ -1,3 +1,42 @@
 /* Janela dos widgets da área de trabalho: totalmente transparente; só os cartões aparecem. */
 html, body, #app { background: transparent; }
 .area-live { position: fixed; inset: 0; overflow: hidden; }
+/* Os cartões podem ser arrastados ali mesmo; os que têm clique mantêm a mãozinha. */
+.area-live .dw-card { cursor: grab; touch-action: none; }
+/* A janela é transparente: não há nada dela atrás do cartão para desfocar, e o desfoque custaria vídeo a cada quadro. */
+.area-live .dw-card, .area-live .dw-card[data-face] { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.area-live .dw-card[role="button"] { cursor: pointer; }
+.area-live .dw-card[data-dragging] { z-index: 3; cursor: grabbing; opacity: .92; }
+.area-live:has(.dw-card[data-dragging]) { cursor: grabbing; }
+.area-live .area-ghost { position: absolute; z-index: 2; box-sizing: border-box; border: 2px dashed #ffffffcc; border-radius: 20px; background: #e2bd8329; pointer-events: none; }
+.area-live .area-ghost[hidden] { display: none; }
+/* Cartão que chega de outro monitor: fica por cima dos daqui e não recebe o mouse, que ainda é da janela de origem. */
+.area-guest { z-index: 5; pointer-events: none; }
+.area-guest-card { position: absolute; inset: 0; }
+.area-guest[data-full] .dw-card { opacity: .55; }
+/* Arquivos sendo trazidos do Explorer: destaca os cartões que os recebem. */
+.area-live[data-dropping] .dw-card:is([data-widget="shelf"], [data-widget="favs"]) { outline: 2px dashed #d79a3c; outline-offset: -6px; }
+/* A janela é recortada no retângulo de cada cartão. Uma sombra para fora só apareceria nas pontas, entre o canto
+   redondo e o recorte, como uma mancha. Aqui fica apenas o brilho interno; a sombra volta durante o arraste. */
+.area-live .dw-card { box-shadow: none; }
+.area-live .dw-card[data-face] { --f-shadow: inset 0 1px rgba(255, 255, 255, .2); box-shadow: var(--f-shadow); }
+.area-live[data-card-style="escuro"] .dw-card[data-face] { --f-shadow: inset 0 0 transparent; }
+.area-live[data-card-style="claro"] .dw-card[data-face] { --f-shadow: inset 0 1px #fff; }
+.area-live[data-card-style="colorido"] .dw-card[data-face] { --f-shadow: inset 0 1px rgba(255, 255, 255, .28); }
+/* O relógio não tem fundo: a sombra do texto precisa caber inteira no cartão. */
+.area-live .dw-card[data-face][data-look="bare"] { padding: 0 10px; box-shadow: none; text-shadow: 0 1px 6px rgba(0, 36, 46, .6); }
+.area-live .dw-card[data-face][data-dragging]:not([data-look="bare"]) { box-shadow: 0 14px 34px rgba(2, 18, 26, .4), var(--f-shadow); }
+/* Botões ao lado do cartão sob o mouse. A coluna encosta no cartão, para o mouse não passar por um vão que não é da janela. */
+.area-tools { position: absolute; z-index: 4; display: grid; gap: 6px; box-sizing: border-box; width: 44px; padding: 2px 2px 2px 6px; animation: area-tools-in .08s ease-out; }
+.area-tools[data-side="left"] { padding: 2px 6px 2px 2px; }
+.area-tools[hidden] { display: none; }
+.area-tools button { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #ffffff3d; border-radius: 11px; background: #12161cf0; color: #f4f1e9; cursor: pointer; }
+.area-tools button:hover { border-color: #e2bd83; background: #262c35; }
+.area-tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.area-tools [data-alert]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border: 2px solid #12161c; border-radius: 50%; background: #f2a33c; }
+.area-tools [data-busy] { border-color: #e2bd83; cursor: progress; }
+.area-tools [data-busy] svg { animation: area-tools-busy .7s linear infinite; }
+.dw-card[data-opening] { cursor: progress; }
+@keyframes area-tools-busy { 50% { opacity: .3; } }
+@keyframes area-tools-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .area-tools, .area-tools [data-busy] svg { animation: none; } }

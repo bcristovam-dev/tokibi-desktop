@@ -30,7 +30,7 @@ export const BAR_SIZE_WIDTH: Record<BarSize, number> = { 1: 48, 2: 120, 3: 172, 
  */
 export const BAR_READY_IDS: ReadonlySet<string> = new Set([
   "media", "date", "wnow", "sys", "net", "clock", "analog", "pomo", "timer", "stopw", "prog", "water",
-  "claude", "prs", "waiting", "disks", "bat", "world", "count", "note", "shortcut", "favs", "recent", "conv", "emoji", "shots", "shelf", "kbd", "picker", "clip", "nexttask", "counter",
+  "claude", "prs", "waiting", "disks", "bat", "world", "count", "note", "shortcut", "favs", "recent", "conv", "emoji", "shots", "shelf", "kbd", "picker", "clip", "nexttask", "counter", "next", "dateev",
 ]);
 
 /** Preferências antigas (Painel › Widgets da barra) que migram para a lista nova. */
@@ -112,6 +112,28 @@ export function parseTaskbarWidgets(value: unknown): TaskbarWidgetEntry[] | unde
     entries.push(entry);
   }
   return entries;
+}
+
+/** Começo do identificador de um widget da barra no painel de opções (`bar:clock`); o Core usa o mesmo texto. */
+export const BAR_UID = "bar:";
+
+/** Limite de monitores complementares com lista própria; o Core aplica o mesmo número. */
+export const MAX_BAR_MONITORS = 8;
+
+/**
+ * Valida as listas das barras dos outros monitores, guardadas pelo nome do monitor no Windows.
+ * @param value Conteúdo salvo, ainda não confiável.
+ * @returns Uma lista por monitor; as vazias saem, porque um monitor sem entrada já fica sem widgets.
+ */
+export function parseMonitorWidgets(value: unknown): Record<string, TaskbarWidgetEntry[]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const lists: Array<[string, TaskbarWidgetEntry[]]> = [];
+  for (const [monitor, raw] of Object.entries(value)) {
+    if (lists.length >= MAX_BAR_MONITORS) break;
+    const entries = monitor.length > 0 && monitor.length <= 96 ? parseTaskbarWidgets(raw) : undefined;
+    if (entries && entries.length > 0) lists.push([monitor, entries]);
+  }
+  return Object.fromEntries(lists);
 }
 
 /** Largura, em px, que a prévia da barra (aba Área de Trabalho) dá aos widgets antes de o excedente virar o bloco +N; também é o "cheio" do medidor. */

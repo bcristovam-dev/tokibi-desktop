@@ -1,4 +1,510 @@
+## 2026-12-24
+
+### Textos da release 0.8.0 e README
+
+- **Textos**: mensagem de commit, PR e notas da release em `target/release-prep/v0.8.0/`. O commit, o PR, a tag e a publicação ficam com o Bryan.
+- **README**: a seção Widgets substitui Galeria e Catálogo, que saíram do app. Entraram Conexões, as opções no próprio widget e os widgets por monitor. Seis capturas das telas antigas deixaram de ser citadas, e os arquivos continuam em `media/readme`.
+- **Tag `v0.7.0`**: aponta para `77d4fbc`, que ainda tem a versão `0.6.0`. O código da `0.7.0` está em `a1920b4`. A tag não foi alterada.
+- **Pendentes**: instalador, SBOM e hashes da `0.8.0`, e as seções `0.7.0` e `0.8.0` do CHANGELOG depois da publicação.
+
+### Opções nos últimos cartões da placa
+
+- **Motivo**: Calendário, Jogando agora, Bateria, Hacker News e Companion só mudavam de tamanho na placa.
+- **Regras comuns**: `card_battery` e `card_games`, em `card_choices.rs`, com os pares `cardBattery` e `libraryGames` no Painel.
+- **Só da placa**: `BOARD_ONLY` guarda opções que o cartão do celular não tem (a linha de baixo do Companion). `BOARD_CHANGES` troca o nome, o começo ou a dica de uma opção do catálogo na placa. O gerador do guia explica as duas à parte.
+- **Calendário na segunda**: o PC envia o bit 0 de `flags` na única linha do cartão. Um firmware mais antigo ignora o bit e continua no domingo, por isso a opção começa desligada na placa.
+- **Ícone de bateria**: o nome já existia no firmware, mas sem desenho. Agora o miolo acompanha a carga e fica vermelho até 15%.
+- **Firmware**: mudou em `calendar_card` e `icon`, de `deck_board.cpp`. Conferido só com `g++ -fsyntax-only` e o LVGL do projeto. Falta gravar na placa.
+- **Pacote do celular** refeito. O aplicativo Android precisa ser gerado de novo.
+- **Conferido no contêiner**: 204 testes do `tokibi-core`, a prévia da placa e os editores no navegador.
+
+### Listas e botões nos campos que pediam um formato próprio
+
+- **Motivo**: dez campos exigiam que a pessoa escrevesse de um jeito certo, como `Nome | endereço` ou `25 focus, 5 break`.
+- **Um editor para todos**: o tipo de opção `rows` usa `ROW_LISTS`, em `state/panel-rows.ts`, que diz os campos, a leitura e a gravação de cada lista. A tela é `gadgets-rows-editor.ts`. O texto salvo não mudou de formato, então o host, a placa e o celular leem o mesmo de antes.
+- **Tipos menores**: `calendar-names` mostra os calendários ligados, e `device-names`, um apelido por aparelho de som. Um nome com vírgula (calendário ou programa) é salvo em JSON, e os leitores em Rust e TypeScript aceitam os dois jeitos.
+- **Buscas**: `source_search.rs` tem dois comandos, `search_gadgets_radio` (catálogo Radio Browser) e `find_gadgets_feeds` (marcas `<link rel="alternate">` da página e, sem elas, cinco caminhos comuns). Só rodam com um clique, na janela principal.
+- **Sites prontos**: Agência Brasil, InfoMoney, Olhar Digital, Tecnoblog e Trivela. Os endereços foram abertos em 24/12/2026.
+- **Atalhos**: `shortcut-fields.ts` mostra um campo por caso. Um programa do menu Iniciar é salvo como `app:código` e aberto por `open_start_app`, sem argumentos. A lista fechada de 18 programas continua valendo para os atalhos antigos, que aceitam argumentos.
+- **Na placa**, o editor se monta de novo a cada clique. As listas seguram isso até a pessoa sair da caixa, para o foco e a busca não se perderem.
+- **Pacote do celular** refeito. O aplicativo Android precisa ser gerado de novo.
+- **Conferido no contêiner**: 200 testes do `tokibi-core`, 2 da busca com as respostas de exemplo, os editores e a tela Atalhos no navegador. Falta, no Windows: procurar uma rádio e um site de verdade, tocar a rádio achada e abrir um programa escolhido na lista.
+
+### Guia dos widgets, no app e em docs/
+
+- **Motivo**: as telas de configuração estavam prontas, mas uma pessoa leiga não tinha onde aprender a usar cada widget.
+- **Uma fonte**: `state/widget-manual.ts` tem os passos por widget (`WIDGET_MANUAL`, `DESKTOP_MANUAL`) e por conta (`MANUAL_ACCOUNTS`). O app lê direto, e `tools/gerar-guia-widgets.mjs` monta `docs/guia/` com esses passos mais as opções do catálogo. Um widget novo sem entrada para o gerador com erro.
+- **Como manter**: mudou uma opção ou um texto, rode `node tools/gerar-guia-widgets.mjs`. Com `--conferir`, ele só diz se a pasta está em dia.
+- **Onde aparece**: `widget-manual-view.ts`, na aba Widgets, na aba Bloco do celular e da placa e em `options-panel.ts`. O trecho aberto continua aberto quando a tela é redesenhada.
+- **Conexões**: o botão que liga o GitHub e o Claude saiu de `options-panel.ts` para `service-box.ts` e aparece também no Painel. Os avisos do host deixaram de citar comandos de terminal.
+- **Listas no lugar de códigos**: `zones` (Relógios mundiais) e escolhas prontas em Taxas de câmbio e Preços de cripto. O valor salvo não mudou de formato, e um código digitado antes continua na lista.
+- **Levantamento**: `docs/levantamento-configuracoes.md` ganhou os totais por lugar e os dez campos que ainda pedem um formato próprio.
+- **Pacote do celular** refeito, por causa dos textos do GitHub e dos nomes das cidades.
+- **Conferido no contêiner**: cada nome em negrito existe na tela do próprio widget, os links do guia abrem e os editores funcionam no navegador. Falta ligar o GitHub e o Claude pelo Painel no Windows.
+
+### Build e testes fora do catálogo
+
+- **Motivo**: as tarefas eram fixas e só rodavam com o app aberto pela pasta do código. Em uma instalação comum, o cartão não fazia nada, e o Pad de scripts já cobre o uso.
+- **Como**: o item ganhou `retired` no catálogo, e as listas de adicionar (aba Widgets, editor de páginas, placa e pilhas) usam `GADGETS_ADDABLE_WIDGETS`. O tipo continua no contrato, no renderizador e no host, para as páginas salvas não quebrarem.
+- **Modelo Painel de desenvolvimento**: o Pad de scripts ocupa o mesmo espaço.
+- Com isso, o levantamento das Ondas 1 a 3 não tem mais lacuna aberta.
+
+### Escolha do que cada cartão mostra
+
+- **Motivo**: seis cartões tinham conteúdo fixo: Memória & discos, Detalhes da GPU, Volume, Sessões de IA, GitHub e Notificações.
+- **Uma regra em cada linguagem**: `card_choices.rs` e `panel-choices.ts`. O Painel e o celular usam o segundo; a placa usa o primeiro, e a prévia dela, o segundo.
+- **Escolhas ao vivo**: os tipos de opção `live-multi` e `live-select` montam a lista com o que o PC tem no momento. O que está salvo e sumiu continua na lista, com um aviso, para poder ser desmarcado. O `control-target` virou uma lista e perdeu o campo de digitar.
+- **Volume com dispositivo**: o cartão passa a usar o controle do Volume do dispositivo. Na placa, vira um cartão de barras, que já leva o toque para o aparelho certo. O firmware não mudou.
+- **Placas de vídeo**: `collect_gpus` lista todas e soma os contadores do Windows pelo LUID de cada uma. Os campos `gpu_*` continuam com a principal, que é a de maior memória dedicada.
+- **VRAM em uso**: `QueryVideoMemoryInfo` informa só o processo que pergunta. A leitura passou para `GPU Adapter Memory`, que soma todos os programas.
+- **Folga nas listas**: a consulta ao GitHub traz até 20 itens de cada parte, e a de sessões, até 16. Com 4 e 8, um filtro podia ficar vazio com itens de fora da lista. Pelo mesmo motivo, a placa recebe todos os avisos guardados.
+- **Pacote do celular** refeito. O aplicativo Android precisa ser gerado de novo.
+- **Conferido no contêiner**: 199 testes do `tokibi-core`, os cartões e os editores no navegador, e a prévia da placa. Falta ver no Windows com mais de uma placa de vídeo e trocar o volume de outro dispositivo.
+
+### Listas próprias em Perfis de áudio, Cenas de brilho e Mesa de efeitos sonoros
+
+- **Motivo**: os três tinham itens fixos no código, repetidos em quatro lugares (Painel, placa em TypeScript, placa em Rust e host).
+- **Uma regra em cada linguagem**: `deck_lists.rs` e `panel-deck-lists.ts` leem a mesma linha, `Nome | ajuste`. O ajuste é o próprio código enviado no toque, então os comandos não mudaram de formato. `70|on|80|mute|Fone (USB)|` é um perfil, `25` é uma cena e `file:código` é um arquivo.
+- **Sem lista salva**, valem os prontos. Uma lista igual à pronta também não é salva, para acompanhar mudanças futuras.
+- **Códigos antigos** (`balanced`, `night` e os demais) continuam aceitos, porque o aplicativo do celular pode ser mais velho que o PC.
+- **Perfil com dispositivo**: os dispositivos são achados antes de qualquer mudança, para um fone desligado não deixar o perfil pela metade. A troca usa o mesmo caminho do cartão Saídas de áudio (`switch_default_endpoint`), que agora não repete a troca para o dispositivo já em uso.
+- **Sons**: `sound_files.rs` guarda os caminhos em `sound-files-v1.json`, pelo mesmo cadastro das pastas de fotos (`register_path`). O som abre em outra thread, porque o comando do Painel roda na da janela. Só o teste do editor espera o Windows abrir o arquivo, para avisar quando ele não serve. O reprodutor não aparece nos controles de mídia, para um efeito não tomar o lugar da música.
+- **Editor**: `gadgets-deck-list-editor.ts`, usado pelo editor de páginas, pela placa, pelas pilhas e pela aba Widgets. A pessoa nunca vê o texto salvo.
+- **Contagem regressiva**: a data padrão fixa saiu do catálogo e do pacote do celular.
+- **Pacote do celular** refeito. O aplicativo Android precisa ser gerado de novo para mostrar as listas próprias.
+- **Conferido no contêiner**: 191 testes do `tokibi-core`, os do cadastro de sons e o editor no navegador. Falta ouvir os arquivos e trocar de dispositivo no Windows.
+
+### Opções por cartão no Notch
+
+- **Motivo**: era o último lugar do PC em que os widgets não tinham ajustes próprios.
+- **Onde abre**: dentro do iframe, no lugar dos outros cartões. O painel `tokibi-options` não serve aqui: clicar fora do Notch da barra o fecha, e a janela do Notch de cima deixa o clique passar fora do recorte. Pelo mesmo motivo, as escolhas são botões, e não o seletor do Windows.
+- **Um formulário só**: `notch-card-form.js` monta os controles no iframe e na tela de ajustes. O catálogo de opções, com os padrões, fica em `notch-card-options.ts`. O iframe recebe os campos e as cidades uma vez (`tokibi-notch-card-setup`). Sem essa mensagem, como na página avulsa, não há engrenagem.
+- **O que é guardado**: só o que difere do padrão. Na aba Widgets, cada cartão aparece uma vez, e as opções ficam em `topWidgetOptions` e `bottomWidgetOptions`. Nas abas próprias, cada cartão leva as suas (`options`).
+- **Caminho**: o cartão muda na hora no iframe, a janela pede `notch_card_options`, o Core confere a forma e entrega à janela principal, que valida pelo catálogo, grava e reenvia. A resposta de uma mudança anterior não desfaz a mais nova por 1,5 segundo.
+- **Core**: `notch_cards.rs` só conhece três formatos de valor, com limite de tamanho. O significado fica com a tela, para uma opção nova não exigir mudança em Rust.
+- **Barra**: durante o ajuste, tirar o ponteiro do painel não o fecha (`tokibi-notch-card-editing`).
+- **Conferido no contêiner**: as regras do Core, o Notch de cima, o da barra, a tela de ajustes, a prévia e o editor de abas no navegador. Falta ver no Windows.
+
+### Opções dos cartões da placa ESP32
+
+- **Motivo**: a placa já usava opções que o editor dela não mostrava, e a Lista de tarefas não tinha como ser marcada nela.
+- **Sem firmware novo**: tudo usa as famílias de cartão que a placa já desenha. A cor da Nota vai no campo de destaque, que ela já lê em qualquer cartão.
+- **Tarefas**: `board_checklists` leva as tarefas, não só a contagem. `task_keys` monta as teclas, `BoardCmd::Task` diz o que o toque faz e `PanelStore::board_task` grava. As marcas ficam no mesmo arquivo das do celular, com o prefixo `BOARD_KEY` na chave, para uma limpeza de um lado não apagar as do outro.
+- **Prévia**: `editor_views` acrescenta as listas da placa ao retrato da janela principal. A prévia usa os itens das opções, para acompanhar o que ainda não foi salvo. Antes, ela mostrava o ritual diário no lugar da lista.
+- **Fusos**: o Core não tem a tabela de fusos. A janela principal calcula a diferença de cada um com o `Intl` e envia por `set_gadgets_board_zones` só quando algo muda, o que inclui o horário de verão.
+- **Contagem sem data**: vai até o próximo Ano-Novo, em vez de pedir para definir a data.
+- **Título**: aplicado no fim de `board_card`, para qualquer cartão com a opção `title`.
+- **Conferido no contêiner**: 185 testes do `tokibi-core`, entre eles os novos de contagem, nota, tarefas, fusos, título e previsão por dia, o armazenamento das listas, a prévia em TypeScript com os mesmos casos e os campos do editor. Falta ver na placa.
+
+### Opções dos widgets dentro da edição da área
+
+- **Motivo**: era o último caminho que fechava o que a pessoa fazia e a levava à janela principal.
+- **Abertura**: `desktop_edit_options` só responde à janela de edição. Ela manda o widget como o mostra, porque a janela principal pode ainda estar guardando a última mudança. O Core confere tudo com as regras das listas (`EditPick::checked`) e usa o monitor que a janela principal mandou editar.
+- **Duas cópias das listas**: a edição tem a dela e envia a lista inteira a cada mudança, o que desfaria um ajuste feito no painel. Por isso, `desktop_options_update` avisa também a edição (`desktop-edit-card`), com `card` nulo quando o widget saiu. Ela troca só aquele widget, mesmo no meio de um arraste, e não reenvia nada.
+- **Prateleira e Pastas no painel**: `options_card` passou a ler o cartão que o próprio painel mostra. Antes, dependia da barra ou da área estarem ligadas.
+- **Abrir outra tela** pelo painel, como Rotinas, fecha a edição. Tudo já está guardado.
+- **Saiu**: a mudança `options` da edição, `openBarConfig` e `selectCard`.
+- **Conferido no contêiner**: 21 testes em Rust, a edição com ajuste, remoção, arraste em andamento e recusa, a janela principal e as regressões da área, da barra e da aba Widgets. Falta ver no Windows.
+
+### Opções no próprio widget da barra de tarefas
+
+- **Motivo**: na barra, o clique em um widget sem dados ainda abria a janela principal, em outra tela.
+- **Mesma janela**: a barra usa o painel `tokibi-options`. O widget da barra não tem cartão, então o identificador dele é `bar:` mais o tipo (`bar:clock`), e o monitor vazio é a barra principal. Nenhum cartão pode ter `:` no identificador.
+- **Abertura**: `taskbar_options_request` recebe o tipo do widget, o retângulo dele na janela da barra e a borda da tela. O monitor e a configuração vêm do Core. Com a barra embaixo, o painel encosta no pé da janela e cresce para cima (`end` em `OptionsSpot`).
+- **Quem guarda**: a janela principal, com `changeBarWidget` e `refreshBarOptions` em `main.ts`.
+- **Menu do botão direito**: `menuOf` devolve os itens do widget, e `taskbar-menu.ts` os mostra antes dos do Windows. O Conversor tem ajustes e usava o botão direito para trocar os lados, então não havia como chegar ao Configurar. Por isso, na barra, essa ação virou um item do menu nos cinco widgets que a têm.
+- **Sombra**: o painel de opções, o menu e o painel suspenso da barra ficaram sem sombra e com fundo cheio. A janela cortava a sombra em linha reta, e o cartão de trás aparecia através do painel.
+- **Clique perdido**: o painel suspenso é refeito a cada leitura nova. Com o botão do mouse apertado, ele agora espera.
+- **Saiu**: `widget_open_settings`, o evento `widget-open-settings` e `widgetSetupScreen`. Nenhum widget leva mais à janela principal para ser configurado.
+- **Conferido no contêiner**: posição nas quatro bordas (teste em Rust), 35 widgets da barra no painel, mudança e remoção na barra principal e na do monitor 2, menu, widgets ocultos, clique longo e as regressões da barra, da área e da aba Widgets. Falta ver no Windows, com mais de um monitor e escalas diferentes.
+
+### Configurar sem sair do widget
+
+- **Motivo**: o painel de opções dizia o que faltava, mas mandava a pessoa abrir um terminal, criar um atalho no Painel ou, sem o registro no Google, ler um arquivo do projeto.
+- **Um módulo só**: `widget_setup.rs` tem os ajustes `calendar-google`, `calendar-outlook`, `github`, `claude`, `recent` e `capture`. A tela só escolhe um deles e acompanha a situação (`services/widget-setup.ts`). Cada pedido tem um número, então um ajuste cancelado não mexe no novo.
+- **Agenda sem registro**: o endereço secreto do Google e o link ICS do Outlook funcionam para qualquer conta. O Core abre a página, espera a área de transferência mudar, reconhece o endereço (`copied_calendar_link`), lê o calendário e usa o nome que ele informa. Com o registro, os botões passam a abrir a entrada na conta.
+- **GitHub**: `gh auth login --web` sem terminal escreve o código e espera. O Core copia o código, abre a página e aguarda o programa terminar. Ele guarda a chave; o Tokibi não a vê.
+- **Claude**: os números vêm do `.claude.json`, que o Claude Code só atualiza na tela de uso. O botão abre `claude /usage` em uma pasta própria e espera a data mudar. Falta confirmar que o Claude Code aceita `/usage` como primeira mensagem; se não aceitar, o painel já diz para digitar.
+- **Atalho e Coleção de apps**: a configuração guarda `open` (código do programa no menu Iniciar ou endereço `https`). No clique, a janela envia só o `id`, e o Core lê o destino do que ele mesmo guardou. O limite da configuração de um widget passou de 1.000 para 2.000 caracteres.
+- **Corrigido no caminho**: `browser_login.rs` lia o pedido do navegador de uma vez só e ignorava a resposta quando ela vinha em pedaços. O teste travava em cerca de 1 a cada 10 execuções; depois, nenhuma em 30.
+- **Conferido no contêiner**: os fluxos da agenda e do GitHub em Rust com programas simulados, os 42 widgets no painel, a caixa da agenda em Conexões e as regressões. Falta ver no Windows com contas reais.
+
+### Opções no próprio widget da Área de Trabalho
+
+- **Motivo**: a pessoa não descobria onde configurar um widget, nem por que ele estava vazio.
+- **Botões ao lado do cartão**: `area-tools.ts` os mostra depois de uma pausa curta do mouse e põe do lado que tiver espaço. O recorte clicável da janela inclui os botões só enquanto aparecem.
+- **Painel**: `options-window.ts` é uma janela nova, `tokibi-options`, uma por vez. A janela de widgets não recebe foco, então os campos de texto não funcionariam nela. O painel fecha com Esc, no ×, ao clicar fora ou ao trocar de janela, menos durante a entrada em uma conta pelo navegador.
+- **Por que demorava ou não abria** (visto no Windows): o pedido passava pela janela principal, que repousa quando está minimizada; a janela do painel nascia a cada clique; e o pedido de fechar da abertura anterior podia fechar a nova. Além disso, o aviso de falha ficava escondido por uma regra de `area-cards.css`.
+- **Agora**: o Core abre o painel com o layout que já guarda (`desktop_options_request`). A janela é carregada escondida quando os botões aparecem (`desktop_options_prepare`), só é mostrada depois de desenhar o cartão (`desktop_options_ready`) e, ao fechar, fica escondida por 2 minutos antes de devolver a memória. Cada abertura tem um número, e um aviso atrasado é ignorado. A janela principal é acordada para guardar as mudanças.
+- **Botões**: 90 ms depois de entrar no cartão, com o mouse parado ou não. Antes eram 280 ms, e cada movimento recomeçava a contagem.
+- **Edição da área**: a página carrega escondida enquanto o Windows minimiza os programas.
+- **Quem guarda**: a janela principal, como na edição da área. O painel envia a mudança, ela valida, aplica e devolve o cartão. Tamanho sem espaço é recusado com o motivo.
+- **O que falta**: `widget-guide.ts` cobre os 42 widgets, com a situação, os passos e o ajuste que cabe no painel. Os campos são os de `widget-config.ts`, e a agenda usa a caixa de Conexões.
+- **Resumo do Claude e do GitHub**: ganhou `note`, para o painel separar "falta instalar" de "falta entrar".
+- **Conferido no contêiner**: os 42 widgets no painel, busca de cidade, entrada na agenda, tarefa, tamanho, remoção com confirmação, painel perto da borda e da base, e as regressões da área, da barra e da aba Widgets. Falta ver a janela no Windows, com mais de um monitor e escalas diferentes.
+
+### Entrar com o Google e a Microsoft
+
+- **Motivo**: copiar um endereço secreto é difícil para quem só quer ver a agenda. O Windows não serve de fonte, porque o app Calendário perdeu o suporte no fim de 2024.
+- **Fluxo**: `browser_login.rs` saiu do `spotify_link.rs` e atende os três serviços. O código da resposta passou a ser decodificado e recodificado, porque o Google e a Microsoft usam sinais que o Spotify não usa.
+- **Contas**: `calendar_accounts.rs` guarda a chave de renovação e os calendários em `calendar-accounts-v1.json`. O Cofre não serviu: o limite dele aqui é de 2.048 bytes e a chave da Microsoft pode passar disso.
+- **Leitura**: `account_calendars.rs` transforma as respostas em `AgendaEntry`, o mesmo tipo do `.ics`. Eventos recusados, cancelados e "local de trabalho" ficam de fora.
+- **Nomes**: os cartões filtram pelo nome do calendário, então nomes repetidos ganham o serviço ou um número.
+- **Registro do app**: vem de `.env.contas` no build (`build.rs`). Sem o código, o botão abre a página do serviço e mostra o que copiar. O passo a passo está em `docs/entrar-com-google-e-microsoft.md`.
+- **Tela**: `components/calendar-accounts.ts`, a mesma caixa em Conexões e nas opções dos cartões. O evento `widget-agenda-changed` faz os widgets do computador lerem na hora.
+- **Conferido no contêiner**: o fluxo inteiro em Rust com servidores simulados (recusa, permissão desmarcada, chave vencida, chave recusada no meio, duas contas, sair) e a tela com 18 situações. Falta entrar com contas reais, o que depende dos registros.
+
+### Agenda na barra e na Área de Trabalho
+
+- **Antes**: `next`, `dateev` e `dateag` estavam no catálogo, mas não podiam ser adicionados, e o painel da Data dizia que a agenda não estava conectada.
+- **Leitura**: a mesma do Painel (`agenda_feeds.rs`). O comando `top_notch_widget_agenda` devolve o que já foi lido e deixa a atualização em segundo plano; o widget pede a cada 30 s, ou a cada 3 s enquanto um calendário não respondeu pela primeira vez. O Core continua relendo cada calendário a cada 15 min. Sem cartão salvo e sem pedido há 3 min, os eventos saem da memória.
+- **Regras iguais**: `desktop-widgets/agenda.ts` usa `nextEvent`, `eventCountdown` e `dayLabel` de `panel-calls.ts`, então o computador e o celular escolhem o mesmo compromisso e escrevem o mesmo tempo.
+- **Fonte só da barra**: `barFeeds` liga a agenda para o painel da Data sem ligá-la no cartão da área, que não mostra compromissos.
+- **Reunião**: `widget_open_event` recebe o código do evento, nunca o endereço.
+- **Destino novo**: `calendars` em `SettingsScreen` e em `widgetSetupScreen`, com a linha Calendários aberta e destacada.
+- Corrigido no caminho: um título longo alargava a lista de compromissos para fora do painel da barra.
+- **Conferido no contêiner**: quatro estilos, evento em andamento, de dia inteiro, de vários dias, que passa da meia-noite, só amanhã, sem eventos, sem calendário, lendo e com erro; intervalos dos pedidos, botão Entrar e ida até Conexões. As cargas do Core foram simuladas. Falta ver com um calendário real no Windows.
+
+### Do cartão para o ajuste
+
+- **Uma função só**: `cardSetup` (`card-setup.ts`) diz a situação do cartão e a tela onde ela se resolve. Atende 27 tipos, com as leituras ao vivo e o rascunho do Painel. Cartões cuja conta já aparece nas próprias opções não ganham a faixa; o clima ganha apenas nos destinos do computador, que não têm essas opções.
+- **Atualização**: a faixa guarda o tipo e as opções que consulta (`data-gh-setup`), então `syncCardSetups` a refaz quando uma conta responde ou uma opção muda, sem mexer no resto da tela.
+- **Navegação**: `openShortcuts` virou `openSettings(destino)`. Permissões e clima rolam até o trecho e o destacam. O Voltar lembra se o pedido veio da aba Widgets.
+- **Barra e Área de Trabalho**: `widgetIsBlocked` separa o que o clique resolve (cidade, conta, provedor desligado, nenhuma tarefa) do que não resolve (rede e espera). O comando `widget_open_settings` não mudou; a janela principal escolhe a tela pelo id (`widgetSetupScreen`).
+- **Placa**: sem cotas, o cartão vai como informação, porque o firmware escreve só "Sem cotas" na lista vazia. Não precisa regravar.
+- **Conferido no contêiner**: os 22 cartões que mostram a faixa no celular, ida e volta por cada tela, a permissão em rascunho e o clique nos widgets com e sem dados. O pacote do celular foi refeito; o da versão anterior saiu idêntico ao gravado, byte a byte. O Rust compilou no Windows. Falta ver os textos na placa.
+
+### Proporção dos widgets da área, grupo IA e GitHub
+
+- **Limites do Claude**: anéis de 84 px no 4×1 e barras no 2×1. Sem espaço, "reinicia em 33 min" vira "em 33 min". O ícone do Claude só aparece quando não há tokens da sessão.
+- **Pull requests e Esperando você**: a mesma função (`prCard`), com o título na maior letra que cabe. A ordem do detalhe é número, CI e repositório, porque o repositório pode ser cortado.
+- **Contribuições**: os números usam todas as semanas lidas (até 54); o gráfico mostra as 36 mais novas, com quadrados de 10 px. Os dias seguidos aceitam o último dia ainda em zero. Dias futuros da semana atual ficam em branco.
+- **Estilo Claro**: a escala de verdes agora vai do claro ao escuro (`--f-c1` a `--f-c4`).
+- Saíram do CSS as regras da Prateleira antiga.
+- **Conferido no contêiner**: quatro estilos, 0, 1, 2 e 4 PRs, uma e duas janelas do Claude, ano vazio, poucas semanas e os avisos de conta. Os 42 widgets estão revisados. As capturas do README em `media/readme/area-de-trabalho/` ainda mostram os cartões antigos.
+
+### Proporção dos widgets da área, grupo Computador, parte 2
+
+- **Listas**: Pastas favoritas e Prateleira usam a mesma função (`pathList`). As linhas dividem a altura e a vaga livre vira o tracejado de adicionar (`addZone`), que substitui o "+" do título. O "×" fica por cima do fim da linha, para o nome usar a largura toda.
+- **Arquivos**: `fileBadge` mostra a extensão na cor do tipo. Sem extensão, mostra uma pasta.
+- **Prateleira baixa (2×1)**: até dois arquivos com nome legível e "e mais N"; antes, um arquivo e "+N".
+- **Coleção de apps**: o selo vai de 48 a 134 px conforme a quantidade. Com dois ou três apps no 2×2, o nome fica ao lado.
+- **Conta-gotas**: a cor mais recente é um bloco grande com o código por cima, com a tinta de `inkOn`.
+- **Emoji**: as linhas dividem os emojis por igual (7 viram 3, 2 e 2). Um visto confirma a cópia no próprio botão.
+- **Área de transferência**: mostra os cinco textos que o Core guarda; o cartão parava em quatro.
+- **Conversor**: `fitText` por lado. "100.000" saía do cartão.
+- **Avisos**: falhas ao copiar, abrir ou recortar usam o aviso do cartão (`dw-notice`), que cabe inteiro.
+- **Conferido no contêiner**: quatro estilos, listas vazias e com 1, 3 e 5 itens, e os cliques de cada cartão com o Core simulado. Seguem Web e IA.
+
+### Proporção dos widgets da área, grupo Computador, parte 1
+
+- **Atividade**: com CPU, RAM e GPU, o nome fica embaixo de cada anel; sem GPU, ou no cartão de uma célula, o anel usa a altura toda e leva o nome dentro.
+- **Rede**: o gráfico é um SVG esticado (`preserveAspectRatio="none"`, traço com `non-scaling-stroke`) preso à base do cartão. O topo mínimo é 64 KiB/s, senão o tráfego de fundo do Windows parecia um pico.
+- **Armazenamento**: as faixas dividem a altura e o espaço livre aparece quando cabe. Um disco só vira um anel no 2×2. A grade usa `minmax(0,1fr)`; antes, um nome longo alargava a coluna para fora do cartão.
+- **Bateria**: número grande com a pilha desenhada no 2×1 e anel no 2×2.
+- **Tocando agora**: saiu o rótulo. O título usa `fitText` ao lado da capa. Sem duração, como em rádio, a linha do tempo some e a capa e os botões crescem. Sem capa, aparece uma nota musical.
+- `f-ring` centraliza número e legenda juntos (`align-content: center`).
+- **Conferido no contêiner**: quatro estilos, com e sem GPU, com e sem bateria, de 0 a 5 discos, 100%, sem mídia, título longo e sem duração. Falta a parte 2: apps, pastas, arquivos e ferramentas.
+
+### Proporção dos widgets da área, grupo Clima
+
+- **Clima agora**: no 2×2 a letra da temperatura cai de 72 para 56 px com três algarismos ou sinal de menos, para o desenho continuar grande. O nome da cidade fica em uma linha, com reticências.
+- **Condições**: a descrição do catálogo prometia chance de chuva e o cartão não mostrava. Agora são quatro blocos (sensação, chuva, vento e umidade), a régua do índice UV com as faixas da OMS e o arco do sol. A posição do sol usa a hora da cidade que vem na previsão, não a do PC. À noite ou sem os horários, só o arco vazio.
+- **Previsão**: os dias viraram blocos de canto arredondado; as pílulas ovais desperdiçavam os lados.
+- **Sem previsão**: o motivo (escolher a cidade, sem conexão, buscando) aparece ao lado de um desenho, no meio do cartão.
+- **Conferido no contêiner**: quatro estilos, Celsius, Fahrenheit com três algarismos, temperaturas negativas, cidade longa, dados ausentes e os três avisos. Seguem Computador, Web e IA.
+
+### Proporção dos widgets da área, grupo Pessoal
+
+- **Tamanho da letra**: `fitText` (`area-face-kit.ts`) mede o texto numa régua fora da tela e devolve a maior letra em que ele cabe sem partir palavras. Não depende do layout, então vale para cartão escondido. Se nem a menor couber, `clampStyle` corta com reticências.
+- **Post-it**: saiu o rótulo. A letra vai de 40 a 12,5 px; nota curta de uma linha fica centralizada e listas tentam manter cada item em uma linha.
+- **Lista de tarefas**: as linhas dividem a altura do cartão. Com poucas tarefas, o anel do progresso ocupa o que sobraria; com muitas, vira uma barra fina. "Atrasada" vai para baixo do título quando há altura.
+- **Companion**: o pet tem cerca de 50 px num palco de 128, por isso ficava minúsculo. `mountCompanion` aceita a área do cartão e recorta o palco com ampliação inteira (3× no 2×2, 2× no 1×1), para os pixels ficarem iguais. Deitado, o palco se desloca para o corpo ficar no meio. O chicote pode passar da borda do cartão.
+- **Conferido no contêiner**: quatro estilos, de 0 a 12 tarefas, notas vazias e no limite de 200 letras, de 0 a 20 copos, ovo e pet em pé, deitado e com chicote, com a arte real. Seguem Clima e Céu, Computador, Web e IA.
+
+### Menu do botão direito na barra
+
+- No espaço livre a janela é do Tokibi, então o clique não chegava ao Explorer. Os vãos entre as molduras não eram de ninguém e caíam na área de trabalho. O recorte agora inclui a faixa inteira (`preview`); os ícones e o relógio continuam por cima, com o Explorer e os menus dele.
+- `taskbar-menu.ts` monta os dois itens do Windows 11 (22H2 em diante). Reaproveita o vigia do Notch (`taskbar_notch_bounds`) para fechar com um clique em outra janela. Widgets que já usam o botão direito, como a Água, continuam com o deles.
+- Duas ações novas na lista fechada: `taskmanager`, pelo caminho completo em `System32`, e `taskbarsettings`.
+- Não repassei o clique ao Explorer de propósito: o fundo XAML dele fica oculto durante a sessão, e abrir o menu original exigiria desfazer o recorte e simular o mouse.
+- Conferido no contêiner, nos quatro formatos, nos dois tipos de barra e nas quatro bordas. Falta confirmar no Windows.
+
+### Ícone da barra cortado ao meio
+
+- **Sintoma**: o último ícone aparecia pela metade, com o bloco do Mosaico inteiro atrás. O corte era no recorte aplicado às janelas do Explorer.
+- **Causa provável**: a barra centralizada anda meio botão quando entra um ícone. `OriginalRegion::capture` só reconhecia a sobra de uma sessão morta se a barra e a ilha XAML estivessem com o mesmo recorte. Com a sessão morta no meio da restauração, uma ficava livre e a outra não. A sobra virava o recorte "original", cortava todo ícone que entrasse depois e ainda voltava para o Explorer ao fechar.
+- **Correção**: qualquer recorte parcial em uma das duas janelas conta como sobra (`region_misses`). Se um recorte guardado esconder um controle visível no meio da sessão, ele é descartado. Sem mudança nos ícones, o auxiliar confere o recorte real uma vez por segundo e refaz se algo o trocou.
+- **Conferido**: simulação das funções reais com janelas falsas, em seis estados iniciais. Os três com sobra parcial falhavam antes. Falta confirmar no Windows.
+
+### Barra e widgets em mais de um monitor
+
+- **Formato**: as barras complementares vão sempre de ponta a ponta. O Core manda `taskbarFill` e, no Mosaico, mantém o formato, porque ele tem cores e blocos próprios. Enseada e Prisma só mudam o contorno e viram Obsidiana. `surface_settings` cuida disso e tira a divisão dos ícones, que só existe na barra principal. O relógio do Windows ganha um bloco escuro sobre a faixa clara, senão o texto branco não aparece. O texto não se move, então o bloco é que se ajusta a ele: mesma altura e cantos dos widgets, 4 px de margem em cima, embaixo e no fim da barra. A prévia da lista segue a mesma regra (`barLookOf`).
+- **Fim da barra complementar**: sem o relógio do Windows, a barra tem um só grupo. `taskbar-window.ts` só trata o último grupo como bandeja se ele estiver separado dos ícones e encostado no fim. O relógio também saiu dos blocos do Mosaico.
+- **Lista por monitor**: `taskbarMonitorWidgets` guarda uma lista por nome de monitor (`\\.\DISPLAY2`, o mesmo da área). `taskbarWidgets` continua sendo a da barra principal, seja qual for o monitor dela. Monitor sem entrada fica sem widgets.
+- **De onde vem o monitor**: o Core associa cada janela complementar ao monitor pela posição medida (`SurfaceMonitors`), nunca pelo que a página informa. Ordem, ajustes, caminhos e o botão **+** levam esse monitor até a janela principal.
+- **Arraste entre monitores**: a janela de origem continua com o mouse capturado e só avisa o cartão e o ponto segurado. O Core lê o ponteiro, acha o monitor, calcula a célula livre mais próxima e manda o desenho para a janela de lá (`area-carry.ts`). Se o destino ainda não tem widgets, a janela dele abre na hora e fecha se o cartão não ficar.
+- **Uma janela recebia os avisos da outra**: o `listen` do Tauri sem `target` ouve qualquer destino, mesmo quando o Core usa `emit_to` para uma janela só. Com widgets em dois monitores, a tela 1 mostrava os da tela 2 e o cartão arrastado aparecia nas duas. `area-window.ts` agora informa o próprio rótulo em todos os avisos, como a barra já fazia. Toda janela que existe em mais de uma cópia precisa disso.
+- **Marca do arraste**: com o CSS enxuto das janelas de widgets, a marca tracejada tinha perdido a posição e ficava no canto. As regras dela agora estão em `area-window.css`.
+- **Monitores ligados depois**: as telas da Área de Trabalho leem os monitores de novo ao abrir.
+- **Conferido no contêiner**: barra contínua com e sem relógio; listas separadas; e o arraste com duas janelas abertas ao mesmo tempo, com a entrega de avisos igual à do Tauri: ida, volta, passeio, tela que fica vazia e tela que ainda não tinha widgets. Os testes do Rust rodaram com versões simuladas do Tauri e do Windows. Falta confirmar com dois monitores de verdade.
+
 ## 2026-12-23
+
+### Consumo de memória, primeira parte
+
+- **Janela principal na bandeja**: o Tauri desfez a correção que avisava o WebView2 ao esconder a janela (piscava branco), então `document.hidden` ficava `false` e a página seguia animando. O novo `main_rest.rs` marca o WebView2 como invisível e usa `MemoryUsageTargetLevel` baixo ao esconder ou minimizar. Todo ponto que mostra a janela chama `main_rest::wake` antes de `show`.
+- **Dependências**: `webview2-com 0.39.1` e `windows-core 0.62.2` viraram dependências diretas, nas versões que o Tauri já trazia. Atualize as duas junto com o Tauri.
+- **Pet**: `deck-pet.ts` pedia nove folhas de até 13,4 MB e 36 camadas de efeito ao importar (208 MB depois de abertas). `lazy-images.ts` abre cada uma no primeiro desenho e fecha após 45 s parada. Usa `ImageBitmap` porque soltar um `<img>` não basta: o Chromium guarda a imagem aberta no cache dele até faltar memória.
+- **Placa**: com a janela escondida, o navegador atrasa `setInterval` para até 1 min. Depois que a placa fala pela primeira vez, `steady-timer.ts` mantém a troca do pet a cada 1,5 s por um worker.
+- **Janelas de widgets**: usam `surface.html` e `area-surface.css` (65 KB no lugar de 407 KB). O `backdrop-filter` saiu porque não há nada da própria janela atrás dos cartões.
+- **Papel de parede**: a Enseada escurece com uma camada preta no lugar de `filter: brightness()`, com diferença máxima de 1 nível por cor. O filtro fica só acima de 76% de intensidade. O host pede memória baixa após 10 s coberto.
+- **Medido no contêiner (Chrome, compilação minificada)**: página principal após abrir a tela do pet e sair, de 149 a 181 MB para 81 a 104 MB; cada janela de widgets, de 50 para 40 MB. O efeito na bandeja depende do WebView2 e ainda não foi medido no Windows.
+- **Como medir no Windows**: `tools/medir-memoria.ps1` soma a memória privada por parte, inclusive os processos de vídeo e serviços que o filtro do Gerenciador de Tarefas esconde.
+- **Próximos candidatos**: janelas de widgets do tamanho dos cartões em vez do monitor inteiro, e um só processo de vídeo para o app e o papel de parede.
+
+### Widgets de Tempo ocupando o cartão
+
+- Primeira parte da revisão de proporção dos cartões da área de trabalho: relógio, analógico, mundiais, data, mês, próximo evento, data com agenda, progresso, contagem, pomodoro, timer e cronômetro, em todos os tamanhos.
+- `f-fill` distribui o conteúdo pela altura toda; `ring` aceita espessura e uma marca abaixo do texto; `roundButton` aceita tamanho; `wideButton` é o botão largo do cronômetro.
+- A prévia da aba Widgets usa `CARD_PREVIEW_BOX` (tamanho real) e o estilo do monitor escolhido (`cardStyle` no editor).
+- Conferido nos quatro estilos: nada passa da margem do cartão, e só nomes longos são cortados com reticências. Faltam os grupos Pessoal, Clima, Computador, Web e IA.
+
+### Tocando agora com as cores da capa
+
+- `area-cover.ts` reduz a capa a 10×10 pontos, puxa cada um para a cor mais marcante, limita o claro (texto branco com contraste acima de 4,5 para 1) e estica o resultado desfocado no cartão. Guarda até quatro capas e faz a conta uma vez por capa.
+- Vale só no estilo Colorido, nos tamanhos 2×2 e 4×1. Sem capa, ou com capa que não abre, fica a cor da paleta.
+
+### Cor própria dos cartões no estilo Colorido
+
+- **Causa**: `mountAreaCards.update` reescrevia `style.cssText` com a posição e apagava `--cg`, `--f-pad` e as cores do Post-it. Como o conteúdo não tinha mudado, `paint` não as punha de volta. Só escapavam os cartões que se redesenham sempre, como Tocando agora. Agora só a posição e o tamanho são alterados.
+- **Paleta**: as cores saíram dos arquivos `area-faces-*.ts` e ficam em `area-palette.ts`, com uma cor por widget e uma por condição do tempo.
+- Os prints de `media/readme/area-de-trabalho/widgets-na-area-estilos.png` foram tirados com a falha (Água, Clima e GitHub em cinza) e precisam ser refeitos antes da próxima release.
+
+### Nuvem única nos grupos da Enseada do Sonho
+
+- O `reactive-terrain.js` recortava o grupo pela costa: nuvem no mar e uma mancha de terra (`drawLagoonGround`) no continente. Agora desenha só a nuvem, em qualquer lugar.
+- Eram três desenhos de nuvem misturados conforme a proporção do grupo, e no meio do caminho os dois ficavam apagados. Ficou um só, esticado para cobrir os ícones. Vila da Virada e Natal em São Paulo não mudaram.
+- O `lagoon-shore.js` ficou sem uso, mas continua no `.csproj` do host. Pode sair em uma limpeza futura.
+
+### Prévia do celular na aba Widgets
+
+- Saiu a escolha entre **Só o widget** e **Tela inteira**. O destino Celular tem uma prévia só, em um celular deitado de 780×360, reduzida inteira. Antes, a grade encolhia o espaço do widget, e os mais baixos, como Clima, mostravam apenas o nome.
+
+### Sombra nas pontas dos cartões
+
+- O recorte da janela é o retângulo do cartão, e a sombra externa aparecia só entre o canto redondo e esse retângulo. Na área de trabalho, os cartões ficam com o brilho interno; a sombra volta durante o arraste, quando a janela não está recortada. O Relógio, sem fundo, ganhou margem e uma sombra de texto menor.
+- Medido em um navegador com fundo transparente: os 39 widgets disponíveis, em todos os tamanhos e nos quatro estilos, tinham sombra nas pontas; depois do ajuste, nenhum.
+
+### Camada dos widgets e Prateleira
+
+- Os widgets subiam por cima dos aplicativos. Um clique no cartão dá foco ao WebView, e o Windows leva a janela inteira para a frente. A conferência de 3 segundos só olhava se os ícones estavam abaixo. Agora um filtro de `WM_WINDOWPOSCHANGING` recusa qualquer mudança de camada que não venha de `stack_above_desktop`, e a conferência também procura aplicativos entre a janela e os ícones.
+- `widget_paths.rs` cuida da escolha de arquivos e pastas no próprio widget, na área e na barra. O widget pede a janela do Windows ou informa a posição do item a tirar, sem nunca mandar um caminho. A janela principal valida de novo em `editPaths` e guarda.
+- As janelas de widgets passaram a aceitar arquivos soltos pelo tratamento nativo do Tauri. O cartão é achado no Core pela posição do ponteiro, com as mesmas medidas de `area-model.ts`.
+- Conferido fora do Windows: a janela da área e a principal em um navegador, com respostas simuladas do Core.
+
+### Ajustes da aba Widgets e da área de trabalho
+
+- O botão **+** dos grupos não apareceu no primeiro teste porque o host em C# só é compilado no início do `npm run tauri:dev`. Com o comando já aberto, a interface e o Core se atualizam, mas o host continua antigo.
+- A faixa branca era a barra de título nativa. A janela dos widgets cobre o monitor inteiro e tem um recorte por cartão. Com recorte, o Windows volta a pintar a moldura clássica, visível nos cartões que ficam nos primeiros 31 pixels da tela. `remove_native_frame` troca o estilo para `WS_POPUP`, como a barra já fazia, e confere a cada 3 segundos.
+- `area-drag.ts` cuida do arraste. Enquanto ele dura, o recorte vira o monitor inteiro, para o cartão não sumir ao sair do lugar. O Core confere o cartão e o espaço em `desktop_area_move`, e a janela principal salva.
+- A aba Widgets tinha dois menus de destino, o filtro e as abas da prévia. Ficou um só, no estilo das abas, que troca a lista e a prévia juntas. A busca sem resultado indica em quais outros lugares o widget existe. Descartar e Salvar somem nos destinos que gravam na hora.
+- Corrigido: **Adicionar widget**, na seção da barra, tinha ficado sem ação com a saída da Galeria.
+- Conferido fora do Windows: a janela da área e a principal em um navegador, com mouse simulado. Falta compilar o Core e o host e testar no Explorer.
+
+### Aba Widgets e nome do grupo na área de trabalho
+
+- Havia três catálogos: o do Painel (133 cartões), a Galeria da Área de Trabalho (42) e o do Notch (13). `components/widget-destinations.ts` junta os três em 144 entradas. O campo `origin` do catálogo do computador faz a ligação com o cartão do Painel, e 11 widgets sem equivalente ganharam entrada própria.
+- A aba reaproveita o Mapa de widgets, com filtro por destino. As opções da barra e da área são o mesmo painel da antiga Galeria, montado dentro dela pela ponte `WidgetPlacementBridge`. O filtro por onda de desenvolvimento saiu da tela.
+- Barra, área e Notch gravam na hora. Celular e placa continuam no rascunho do Painel, por isso Descartar e Salvar aparecem no título da aba.
+- `GroupTitleOverlay.cs` mostra o botão e o campo de nome em janelas próprias do host, porque a cena fica atrás dos ícones e não recebe o mouse. Quem guarda o nome é a janela principal, no mesmo lugar de Ambientes.
+- A chave do grupo vem do conjunto exato de ícones, então incluir um ícone mudava a chave e o título sumia. O renderizador passou a levar o nome para o grupo que ficou com pelo menos metade dos ícones. Se a mudança acontecer com o Tokibi fechado, o campo sugere o nome mais próximo.
+- Conferido fora do Windows: a cena do wallpaper e a janela principal inteira em um navegador, com dados simulados. Falta compilar o host em C# e o Core e testar o botão no Explorer.
+
+### Aba Conexões no Painel
+
+- Segundo item do levantamento de configurações. A aba monta as mesmas caixas de conta das opções dos cartões, a partir do catálogo, então não há um segundo formulário para manter. Cada caixa avisa com o evento `gh-connection-changed` quando o PC guarda ou esquece uma conta.
+- `connections.rs` reúne a lista do que está guardado (`get_gadgets_connections`) e o teste de cada conta (`test_gadgets_connection`). Os dois comandos só respondem à janela principal e não devolvem senha, chave ou endereço.
+- O teste não depende de cartão salvo. No Discord, ele também pede a autorização e a guarda. As câmeras são testadas ao mesmo tempo, e o resultado diz quais não responderam.
+- A situação informada por um cartão em uso tem prioridade sobre o último teste. A lista é relida a cada 4 segundos só com a aba na tela, porque a autorização do Spotify e a do Plex terminam no navegador.
+- As permissões do PC mudaram de Geral › Dispositivos para Conexões, e os avisos dos cartões passaram a citar o lugar novo. As chaves de configuração são as mesmas.
+- Conferido fora do Windows: 180 testes do Core; testes de OBS, Discord, Spotify, Plex e Steam com servidores simulados; a aba em um navegador, com conexão, teste, esquecimento, digitação preservada, permissões e tela estreita. Falta compilar e testar no Windows com contas reais.
+
+### Clima único no app
+
+- Primeiro item do levantamento de configurações. O motor `weather_engine.rs` passou a ser a única fonte da cidade, da unidade e do modelo. O Notch, a barra e a Área de Trabalho leem e trocam a cidade por ele, com as ações `current`, `choose` e `locate` de `top_notch_weather`. A versão continua `0.8.0`, ainda sem publicação.
+- A chave `tokibi-top-notch-weather-city`, do armazenamento local, é lida uma última vez: se o app estava no automático, a cidade antiga do Notch vira a do app. Uma cidade já escolhida no Painel tem preferência.
+- O aviso `tokibi-weather-place` vai a todas as janelas sem dados. Cada uma relê a cidade pelo próprio comando e só busca a previsão se algo mudou.
+- Um relógio de 15 segundos confere se a previsão venceu (20 minutos) enquanto houver cartão salvo que a mostre. Depois de falhas seguidas, a espera cresce de 15 segundos a 15 minutos.
+- Se a localização pela internet falhar, vale a última cidade conhecida. Se o modelo não cobrir a cidade, vale o automático.
+- Corrigido: com alterações pendentes no Painel, trocar a cidade e depois salvar devolvia a cidade antiga. O rascunho agora acompanha o clima em vigor.
+- O tipo de opção `weather-link` monta a caixa de cidade nos cinco cartões, no editor do celular e no da placa (que não tem Condições do ar).
+- Conferido fora do Windows: 180 testes do Core; o motor com um servidor simulado (sem internet ao abrir, nova tentativa, atualização, falha isolada, leitura velha, troca de cidade e modelo sem cobertura); barra, Notch, caixa de opções, salvamento, textos e placa em um navegador. Falta compilar e testar no Windows.
+
+### Levantamento de configurações das Ondas 1 a 3
+
+- `docs/levantamento-configuracoes.md` lista os 133 cartões, onde cada um se configura, o que a placa e o PC oferecem e as lacunas. Só documentação; a versão não muda.
+- O clima do Painel e o do Notch guardam cidades separadas. O do Painel não tenta de novo depois de uma falha na abertura nem se atualiza sozinho, e o cartão pequeno não mostra o motivo.
+- Próximo passo sugerido: unificar o clima (feito no lote acima) e criar a aba Conexões no Painel.
+
+### Oitavo lote da Onda 3 do Painel, parte 4
+
+- Amigos da Steam e Atividade de amigos deixaram de mostrar exemplos fixos. Eram os últimos: nenhum dos 133 tipos do catálogo usa mais o cartão genérico, e `renderExtendedCatalogWidgetHtml` foi removida. A versão continua `0.8.0`, ainda sem publicação.
+- `steam_friends.rs`, no Core, interpreta o perfil, ordena os amigos e tira os eventos da diferença entre duas leituras. No host, o arquivo de mesmo nome consulta a Web API: situação a cada 30 segundos, lista de amigos a cada hora.
+- A conta vem de `ActiveUser`, no Registro da Steam. O SteamID dos amigos não sai do host; as telas recebem um código próprio.
+- Os retratos são baixados pelo PC e entregues pela rota de imagens.
+- `cargo check` passou no Windows com os lotes 6 a 8.3, com um aviso em `pc_audio.rs` sobre `fetch_update`. A contagem de ouvintes foi reescrita sem essa função.
+- Conferido fora do Windows: 179 testes do Core; a Steam com um servidor simulado, incluindo chave recusada, perfil inexistente, lista privada e troca de conta; 34 verificações de tela. Falta compilar esta parte e testar com uma conta real.
+
+### Oitavo lote da Onda 3 do Painel, parte 3
+
+- Rádio, Fila e Favoritos do Spotify, Fila e Playlists do Plex e Ouvir o áudio do PC deixaram de mostrar exemplos fixos. A versão continua `0.8.0`, ainda sem publicação.
+- `music_cards.rs`, no Core, reúne as regras comuns ao Windows e à placa. O comando novo é `Music`.
+- `radio_player.rs` usa o `MediaPlayer` do Windows. Foi preciso ligar `Media_Core` e `Media_Playback` na crate `windows`; o `Cargo.lock` não muda.
+- `spotify_link.rs` autoriza com PKCE, sem Client Secret, e recebe a resposta em uma porta local aberta só durante o pedido. A chave de renovação pode mudar a cada uso, então uma trava impede duas renovações juntas.
+- A API do Spotify mudou em 2026: salvar uma faixa passou de `/me/tracks` para `/me/library`, e o modo de desenvolvimento virou o nível Personal, que é para uso pessoal.
+- `plex_link.rs` entra na conta por um código no navegador, escolhe o primeiro servidor que responde e fala com os players através dele. O player recebe uma chave temporária. Os comandos dos players não estão na documentação oficial consultada; seguem o que outros clientes usam e precisam de um teste real.
+- `pc_audio.rs` captura a saída padrão em PCM de 16 bits, e `GET /api/listen` a envia enquanto o cartão autorizar. No Android, `PcSound` toca com `AudioTrack`; no navegador, `listen.ts` agenda os trechos.
+- `https_request`, em `weather_engine.rs`, passou a aceitar o verbo da chamada.
+- Corrigido: a lista de rotas do celular pareado por QR não tinha `/api/image`, `/api/touch` nem `/api/hold`. As imagens não apareciam, e o toque e a trava de página eram recusados.
+- Conferido fora do Windows: 176 testes do Core; Spotify e Plex com servidores simulados, incluindo autorização, troca de chave, fila e playlist; 80 verificações de tela e a escuta no navegador e com a ponte do Android simulada. Falta compilar o Rust e o Kotlin e testar com contas, players, estações e celulares reais.
+
+### Oitavo lote da Onda 3 do Painel, parte 2
+
+- Home Assistant, Câmera, Pad MIDI, Pad OSC, Mixer externo, HTML personalizado e Computadores deixaram de mostrar exemplos fixos. A versão continua `0.8.0`, ainda sem publicação.
+- `device_cards.rs`, no Core, reúne as regras comuns ao Windows e à placa: endereços aceitos, serviços do Home Assistant, leitura das linhas MIDI e OSC e o que cada cartão pode comandar. O comando novo é `Device`, com o cartão, a ação, o item e o nível.
+- `lan_http.rs` faz as chamadas a aparelhos da casa. Sem cifra, o endereço resolvido precisa ser da rede local. Redirecionamentos não são seguidos. `https_call`, em `weather_engine.rs`, passou a aceitar porta e cabeçalhos.
+- O Home Assistant é lido a cada 5 segundos, uma chamada por entidade até oito, ou a lista inteira acima disso. Um certificado próprio, que o Windows não reconhece, não é aceito em https.
+- A câmera reaproveita a rota de imagens. Foto e MJPEG são lidos direto; RTSP e câmeras com senha por desafio usam o ffmpeg, se estiver no `PATH`.
+- MIDI usa a `winmm` do Windows. A saída fica aberta entre os toques e é liberada quando não há mais cartão. O Tokibi não escuta MIDI nem OSC, então o mixer não acompanha mudanças feitas no outro programa.
+- O código do HTML personalizado roda em `card-frame.html`, um quadro sem a origem da página e com uma política que bloqueia a rede. O limite dessa opção subiu para 8.000 caracteres. As telas são redesenhadas sem recarregar o quadro quando o navegador tem `moveBefore`.
+- Computadores vale só no aplicativo Android. No navegador, a política de segurança só permite falar com o PC que abriu a página.
+- Conferido fora do Windows: 172 testes do Core; Home Assistant, câmera e OSC com servidores simulados; os sete cartões no Painel, no Companion e no aplicativo com uma ponte simulada. Falta compilar no Windows e testar com aparelhos reais, saída MIDI e placa.
+
+### Oitavo lote da Onda 3 do Painel, parte 1
+
+- O lote de contas e aparelhos tinha 20 cartões e foi dividido em quatro partes. A primeira traz os que usam programas deste PC: Docker, Workflows do GitHub e Todos os aplicativos.
+- Criado `tool_process.rs`, que executa um programa conhecido sem shell, sem janela, com prazo e limite de resposta. O gráfico de contribuições do GitHub passou a usá-lo no lugar da cópia própria.
+- `tool_cards.rs` lê o Docker (ou o Podman) a cada 15 segundos, os workflows a cada 90 segundos (20 com algum em execução) e o menu Iniciar a cada 10 minutos, só com um cartão salvo que use o dado.
+- Os argumentos não levam texto livre. Repositório, arquivo e ramo têm formato conferido e não podem começar com hífen, para não virarem opções do programa. O container e o aplicativo precisam estar na última lista lida pelo host.
+- Os aplicativos vêm do `Get-StartApps`, com um comando fixo, porque ele inclui os da Microsoft Store. As telas recebem o nome e um código, e não o endereço do aplicativo.
+- O aviso às telas depois de um comando em segundo plano virou `card_notifier`, comum aos cartões de comandos.
+- A busca de aplicativos filtra o que já está desenhado, e o cartão não é montado de novo enquanto ela está em uso, para o teclado do celular não fechar.
+- Criado `state/panel-tools.ts`. Os exemplos inventados dos três cartões foram removidos.
+- Passaram os 167 testes do Core com o substituto local do `serde`, os 3 testes do host e um ciclo com Docker e GitHub CLI simulados, 34 verificações de tela, as interações do editor e do celular e os testes dos lotes anteriores.
+- Pendentes: `cargo check` no Windows e o uso com o Docker, o GitHub e o menu Iniciar reais.
+
+### Sétimo lote da Onda 3 do Painel
+
+- Criado `calendar_feeds.rs` no Core com um leitor iCalendar próprio: repetições, exceções, ocorrências alteradas, dia inteiro e fusos com horário de verão. Uma regra de repetição que ele não entende mostra só a primeira data, para nenhum evento aparecer no dia errado.
+- `agenda_feeds.rs` lê os calendários a cada 15 minutos, só com um cartão salvo que use a agenda. O endereço secreto fica em `calendars-v1.json`, cifrado com a DPAPI, e não volta para as telas. O calendário é público só para quem tem o endereço, então ele é tratado como senha.
+- Os eventos levam às telas apenas a informação de que existe um link. O host abre o endereço, e somente dos serviços de reunião conhecidos. `open_meeting_url` existe porque os convites do Teams passam do limite de 260 caracteres dos atalhos.
+- Criado `discord_link.rs`, um cliente da API local do Discord. O Discord restringe essa API aos aplicativos aprovados e aos testadores de cada aplicativo, por isso a pessoa cria o próprio no portal. O segredo e a renovação ficam no Cofre do Windows.
+- O pipe do Discord é consultado com `PeekNamedPipe` antes de cada leitura, porque uma leitura parada travaria a escrita. Uma recusa não se repete sozinha, para a janela de autorização não voltar sem ninguém pedir.
+- Controles de reunião e do Discord enviam os atalhos padrão à janela aberta e devolvem o foco à anterior. Compartilhar e Sair deixam o foco na reunião, porque ela abre uma escolha.
+- Perfis de reunião guardam o microfone e o volume de antes. Trocar de perfil no meio não perde esse estado. O perfil em uso fica só na memória.
+- `https_get_public` ganhou um irmão para enviar formulários, usado apenas com `discord.com`.
+- `GadgetsDeckCommandV1::Call` reúne as ações, e `state/panel-calls.ts` monta os seis cartões. Os exemplos inventados deles e o cartão "Em breve" da Agenda foram removidos.
+- `windows-sys` ganhou os recursos de pipe, horário e WinHTTP, sem dependência nova.
+- Passaram os 164 testes do Core com o substituto local do `serde`, um ciclo completo com um Discord simulado, o cadastro de calendários e os perfis fora do Windows, 64 verificações de tela, as interações do editor e do celular e os testes dos lotes anteriores.
+- Pendentes: `cargo check` no Windows, um calendário real do Google e do Outlook, o Discord real e os atalhos no Teams, no Zoom e no Meet.
+
+### Sexto lote da Onda 3 do Painel
+
+- Criado `remote_input.rs` com o mouse do Trackpad. O arraste tem prazo: sem pedidos do celular por 1,5 segundo, o botão é solto sozinho. O botão principal segue a inversão configurada no Windows.
+- `POST /api/pointer` é a única rota que mantém a conexão aberta, por até 5 segundos sem uso. Cada pedido repete todas as conferências, inclusive a do cartão salvo. O sucesso não entra no histórico nem atualiza as telas. As conexões do servidor passaram a usar `TCP_NODELAY`.
+- No Android, o trackpad usa uma fábrica TLS própria, presa ao SHA-256 confirmado, porque o sistema só reaproveita conexões feitas pela mesma fábrica. As outras rotas continuam como antes.
+- O Companion junta os movimentos enquanto o pedido anterior está em viagem, em `trackpad.ts`. Os gestos são mover, clicar, clique direito e rolagem com dois dedos, segurar para arrastar e a barra lateral.
+- O Ditado usa o `SpeechRecognizer` do Android, em `dictation.ts` e `MainActivity.kt`. O microfone fecha quando o app sai da tela. O modo sem internet nunca troca para o serviço que usa a rede. No navegador, o texto vem do teclado do aparelho; no Painel e na placa, o botão abre o ditado do Windows.
+- O texto ditado chega ao host em uma linha, sem teclas de controle e com até 1.000 caracteres. Só a opção do cartão acrescenta o Enter.
+- Criado `service_control.rs`. O Tokibi não pede administrador: quando o Windows recusa, o cartão explica. O editor lista os serviços por `list_gadgets_pc_services`, e as telas recebem só os escolhidos.
+- Trackpad e Ditado usam a permissão geral `allowTrackpadOptIn`, agora com o texto "mouse e ditado", e o controle do cartão. Os exemplos inventados dos três cartões foram removidos em favor de `state/panel-input.ts`.
+- O app Android passou a `0.1.8` (código 15). `windows-sys` ganhou o recurso `Win32_System_Services`, sem dependência nova.
+- Passaram os 152 testes do Core com o substituto local do `serde`, o mouse e os serviços contra uma API do Windows simulada, 34 verificações de tela, os gestos com toque simulado no Chrome e os testes dos lotes anteriores.
+- Pendentes: `cargo check` e `cargo test` no Windows, a compilação do APK e o uso real do trackpad por USB e Wi-Fi, do ditado e dos serviços.
+
+### Compilação dos cinco lotes da Onda 3
+
+- `cargo check --offline --locked` passou no Windows, sem avisos, com as correções da revisão da `0.7.0` e os cinco lotes da Onda 3.
+- O único erro foi o limite de campos de `json!` no resumo do sistema enviado ao Companion, que chegou a 42. O áudio passou para um bloco próprio, sem mudar os dados enviados.
+- A compilação deixa de ser pendência dos lotes abaixo. Continuam pendentes os testes do host no Windows, o APK, o firmware e o uso com aparelhos, OBS, internet, fotos e scripts reais.
+
+### Quinto lote da Onda 3 do Painel
+
+- Criado `pc_commands.rs` com scripts, trechos e energia, e `process_control.rs` com o fechamento de programas. As regras de autorização estão em `tokibi-core/src/pc_cards.rs`.
+- Nenhum texto vindo da WebView ou da rede vira comando. O script é escolhido na janela do Windows, e o host guarda o caminho e o SHA-256. A conferência e a execução usam o arquivo aberto sem permissão de gravação, para ele não ser trocado no meio.
+- Scripts rodam sem janela, sem entrada e sem perfil do PowerShell. O limite é de 15 minutos no Pad e de 30 segundos no cartão Comando. As telas recebem os últimos 1.500 caracteres da saída, e só dos scripts usados por um cartão liberado.
+- Os trechos usam a DPAPI, em `pc-commands-v1.json`. O texto não volta para a interface depois de salvo.
+- `GadgetsDeckCommandV1::Pc` reúne as ações. Energia e processos usam as permissões gerais que já existiam. Scripts e trechos exigem o controle ligado e o item marcado no cartão.
+- A janela de arquivos do lote de imagens passou para `native_dialog.rs`, usado também pelos scripts.
+- Criado `state/panel-pc.ts`. Os exemplos inventados dos cinco cartões foram removidos, e Processos ganhou o botão de fechar.
+- Serviços, Trackpad e Ditado passaram para o próximo lote: Serviços depende de administrador, e os outros dois precisam de um canal de entrada contínua e de código novo no Android.
+- Passaram os 150 testes do Core com o substituto local do `serde`, um ciclo completo do host fora do Windows com scripts `sh`, 41 verificações de tela, 10 de interação e as dos lotes anteriores.
+- Pendentes: `cargo check` no Windows e, no PC, a execução de `.ps1` e `.bat`, a cifra dos trechos, a digitação, o fechamento de programas e as ações de energia.
+
+### Quarto lote da Onda 3 do Painel
+
+- Criado `obs_link.rs` com um cliente `obs-websocket` 5 próprio, sem biblioteca nova. A conexão vai sempre para `127.0.0.1` e só existe enquanto um cartão salvo ou a regra `obs-live` a usa.
+- A porta e a senha ficam no Cofre do Windows, gravadas por `set_gadgets_obs_connection`. A senha responde a um desafio e não trafega. Depois de uma recusa, a nova tentativa espera um minuto.
+- O estado é lido em dois lotes e atualizado pelos eventos do OBS, no máximo a cada 250 ms. As telas recebem nomes limpos, e o host converte cada um no nome original antes de enviar um comando.
+- `GadgetsDeckCommandV1::Obs` exige um cartão salvo, com o controle ligado, e só aceita as ações desse tipo de cartão. As regras comuns estão em `tokibi-core/src/obs_cards.rs`.
+- Criado `state/panel-obs.ts`, usado pelo Painel, pelo Companion, pelo Smart Stack e pelo espelho da placa. Os exemplos inventados dos oito cartões foram removidos.
+- O segundo toque deixou de ser exclusivo da Steam e passou a valer para qualquer comando com `data-pw-confirm`. Na placa, que não pede confirmação, a transmissão ficou de fora.
+- O controle do cartão OBS Studio vinha ligado por padrão no catálogo e passou a vir desligado, como nos outros sete.
+- Passaram os 146 testes do Core com o substituto local do `serde`, 3 testes do host e um ciclo completo com um servidor que simula o OBS, 121 verificações de tela, 5 de interação e as dos lotes anteriores.
+- Pendentes: `cargo check` no Windows, a gravação da senha no Cofre, o teste com o OBS real, o APK e a conferência na placa.
+
+### Terceiro lote da Onda 3 do Painel
+
+- Criado `card_images.rs` no host, com as regras comuns em `tokibi-core/src/card_images.rs`. O estado do Hub leva só origem, identificador e situação de cada imagem. Os bytes saem por `GET /api/image/<id>`, com a mesma autenticação das outras rotas, e pelo comando `get_gadgets_card_image`.
+- A pasta do Porta-retrato é escolhida na janela do Windows por `pick_gadgets_photo_folder`. O caminho fica em `photo-folders-v1.json`, e o cartão guarda só `Nome | código`. Um código desconhecido nunca vira leitura de disco.
+- Toda imagem é decodificada pelo Windows e gravada de novo como JPEG, com até 1.280 px e 560 KiB. Isso aplica a rotação da câmera, descarta os metadados e respeita o limite de 1 MiB do app Android.
+- A foto da vez sai do relógio, então o Painel, o celular e a placa mostram a mesma. A imagem anterior fica na memória para uma tela que ainda não recebeu a troca.
+- Criado `state/panel-images.ts`, com um cache por tela. O cartão usa um endereço `blob:`, para o HTML não carregar a imagem inteira a cada atualização. A CSP do Companion passou a aceitar `blob:` somente em imagens.
+- Na placa, a imagem usa o pacote de capa que já existia. O firmware ganhou o cartão `photo`. Com o firmware anterior, o cartão mostra só o título e a legenda.
+- Passaram os 144 testes do Core com o substituto local do `serde`, 3 testes do host e um ciclo completo fora do Windows com imagens simuladas, 16 verificações de tela, as dos lotes anteriores e a verificação de sintaxe e tipos de `deck_board.cpp` com o LVGL do repositório.
+- Pendentes: `cargo check` no Windows, a janela de pastas, a conversão de fotos reais, o APK, a compilação do firmware no ESP-IDF e o teste na placa.
+
+### Segundo lote da Onda 3 do Painel
+
+- Criado `web_cards.rs` com as consultas de Câmbio (Frankfurter/BCE), Cripto (CoinGecko), Hacker News (Algolia) e Feeds. `web_needs` reúne o que os cartões salvos pedem, e sem cartão nada sai do PC. Cada resultado tem validade própria. Uma falha mantém os dados anteriores e tenta de novo em cinco minutos.
+- `web_feeds.rs`, no Core, lê RSS, RDF e Atom sem biblioteca nova e recusa endereços IP, portas, nomes locais e `http`.
+- `https_get_public` separa o cliente HTTPS do clima da lista fixa de domínios e recebe o tamanho máximo por chamada. O clima mantém a lista e o limite de 256 KiB.
+- O contrato ganhou `web` nos sinais e `OpenArticle`. O artigo só é aberto se o cartão tocado permitir e o endereço estiver entre os recebidos por ele.
+- Criado `state/panel-web.ts`, usado pelo Painel, pelo Companion, pelo Smart Stack e pelo espelho da placa. Os exemplos inventados desses quatro cartões foram removidos.
+- Feeds perdeu os filtros de categoria e de nome, que dependiam de um cadastro que não existe. Os endereços agora ficam no próprio cartão.
+- Imagem e Porta-retrato passaram para o próximo lote, porque precisam de um envio de imagens separado do estado do Hub.
+- As correções da revisão da `0.7.0` e os dois lotes da Onda 3 estão juntos na pasta do projeto, sem commit, por orientação do Bryan.
+- Passaram os TypeScripts do Desktop e do Mobile, os 140 testes do Core com o substituto local do `serde`, 45 verificações de renderização, as dos lotes anteriores e a abertura de artigo no Companion simulado. `web_cards.rs` foi compilado e executado fora do Windows com respostas simuladas e um leitor de JSON substituto. As APIs reais não foram consultadas.
+- Pendentes: `cargo check` no Windows e a conferência com a internet real.
+
+### Primeiro lote da Onda 3 do Painel
+
+- O levantamento dos 55 cartões da Onda 3 mostrou que a maioria exibe dados inventados no Painel e não existe no Companion. O lote cobre os oito que o app já conseguia alimentar: Calendário, Relógio por extenso, Valor enviado, Notificações, No ar, Status da reunião, Timer de reunião e Biblioteca da Steam.
+- Criado `state/panel-data.ts` com os seis primeiros cartões de leitura. Biblioteca da Steam entrou em `panel-status.ts` e Timer de reunião em `panel-widgets.ts`. As cópias do Painel e do Companion foram removidas.
+- Valor enviado usava sempre o primeiro item da lista, que costuma ser `phone_battery`, enviado pelo celular a cada 15 s. A opção de chave não era lida.
+- `camera_usage.rs` lê `CapabilityAccessManager` no registro do usuário e informa apenas se há câmera em uso. O contrato ganhou `camera_in_use`, com valor padrão.
+- O Timer de reunião reaproveita o cronômetro gravado pelo host. A chave é o ID do timer, e a contagem é mantida enquanto algum cartão usar esse ID.
+- Na placa, `BoardFeed` leva todos os valores enviados, e Status da reunião entrou na lista de cartões. Timer de reunião não foi oferecido na placa. O firmware não mudou.
+- Avançada a versão do Desktop para `0.8.0` em desenvolvimento. A `0.7.0` foi commitada pelo Bryan em `a1920b4` e está em revisão no PR.
+- Passaram os TypeScripts do Desktop e do Mobile, os 134 testes do Core com o substituto local do `serde`, 58 verificações de renderização no Chrome, os testes dos lotes anteriores e o Companion com host simulado: câmera, tempo extra, início do timer e abertura de jogo com dois toques. `camera_usage.rs` passou na checagem de tipos fora do Windows, sem ligar com a DLL.
+- Em `panel_widgets.rs`, `system_telemetry.rs`, `gadgets_hub_engine.rs` e `lib.rs` foi conferida apenas a sintaxe, com `rustfmt`.
+- Pendentes: `cargo check` e o teste novo de `panel_widgets.rs` no Windows, novo APK e teste com câmera e chamada reais.
+
+### Revisão do CodeRabbit na 0.7.0
+
+- Conferidos no código os 17 comentários e as cinco observações de arquitetura do PR. Os 17 comentários procediam e foram corrigidos. Das observações, quatro foram corrigidas e a do ID dos players ficou sem mudança.
+- `IsSystemSoundsSession` responde `S_FALSE` para aplicativos comuns, e `is_ok()` aceitava esse código. Todas as sessões recebiam a chave `sys`. A comparação agora é com `S_OK`.
+- O botão de pausa do cartão Regras não tinha ação na página do Painel, porque o ouvinte só era ligado na aba Regras.
+- O encerramento da fala e o silêncio de emergência guardam o estado original até o Windows aceitar a devolução. Um microfone que falha é tentado de novo a cada 10 s.
+- O Timer para dormir não usa mais o volume geral quando há player escolhido, avisa se ele foi fechado e ordena as gravações de volume com o cancelamento. O silêncio geral como recuo foi removido.
+- A mídia sem sessão própria (`tokibi_desktop_media`) deixou de virar controle automático quando escolhida em um cartão.
+- O PC guarda os últimos quadros enviados à placa e a hora de cada toque. O toque é resolvido pelo quadro que estava na tela, sem mudança no protocolo.
+- As autorizações de letras e da Steam passaram a ler o JSON das camadas no host e ignoram camadas desligadas. Abrir jogos exige a permissão do próprio cartão tocado.
+- No firmware, a espera da leitura termina no prazo do quadro. O teste de bancada ganhou o envio interrompido por 810 ms.
+- Não alterado: o ID dos players continua vindo do nome do aplicativo. Se uma sessão fechar e outra do mesmo aplicativo ocupar o ID, o comando vai para ela. O Windows não informa um identificador próprio de sessão.
+- Passaram os TypeScripts do Desktop e do Mobile, os 134 testes do Core com o substituto local do `serde`, as verificações de renderização dos cinco lotes, 12 verificações novas, a simulação do Companion com a tela escurecida e o teste de bancada do receptor. Nos arquivos Rust do app foi conferida apenas a sintaxe.
+- Pendentes: `cargo check` e testes no Windows, novo APK, instalador e SBOM, e a gravação do firmware.
 
 ### Quinto lote da Onda 2 do Painel
 

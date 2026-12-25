@@ -4,6 +4,8 @@ import {
 import {
   clampNotchWidget, findNotchWidgetSlot, MAX_NOTCH_PAGE_WIDGETS, notchPageTitle, type NotchPage, type NotchPageWidget,
 } from "./notch-pages";
+import { notchCardCity } from "./notch-card-city";
+import { NOTCH_CARD_FIELDS, notchZoneChoices, parseNotchCardOptions, resolveNotchCardOptions } from "./notch-card-options";
 import { createNotchPageIcon, isNotchPageIcon, NOTCH_PAGE_ICONS } from "./notch-page-icons";
 import { isNotchWidget, NOTCH_WIDGET_IDS, notchWidgetCatalogEntry, notchWidgetLabel } from "./notch-widgets";
 
@@ -47,6 +49,7 @@ export function createNotchPageEditor(dialog: HTMLDialogElement) {
   const grid = dialog.querySelector<HTMLElement>("#notch-page-grid")!;
   const fields = dialog.querySelector<HTMLFieldSetElement>("#notch-page-fields")!;
   const selection = dialog.querySelector<HTMLElement>("#notch-page-selected")!;
+  const cardOptions = dialog.querySelector<HTMLElement>("#notch-page-options")!;
   const search = dialog.querySelector<HTMLInputElement>("#notch-page-search")!;
   const catalog = dialog.querySelector<HTMLElement>("#notch-page-catalog-list")!;
   const status = dialog.querySelector<HTMLOutputElement>("#notch-page-status")!;
@@ -79,6 +82,8 @@ export function createNotchPageEditor(dialog: HTMLDialogElement) {
   function syncSelection(): void {
     const current = draft?.widgets.find(({ id }) => id === selected);
     fields.hidden = !current;
+    cardOptions.hidden = !current;
+    if (!current) delete cardOptions.dataset.card;
     for (const button of grid.querySelectorAll<HTMLButtonElement>("[data-notch-page-widget]")) {
       button.setAttribute("aria-pressed", String(button.dataset.notchPageWidget === selected));
     }
@@ -88,6 +93,18 @@ export function createNotchPageEditor(dialog: HTMLDialogElement) {
     geometryFields.row.value = String(current.row + 1);
     geometryFields.w.value = String(current.w);
     geometryFields.h.value = String(current.h);
+    if (cardOptions.dataset.card === current.id) return;
+    // As opções valem no rascunho e só são gravadas junto com a aba.
+    cardOptions.dataset.card = current.id;
+    const { id, widget } = current;
+    cardOptions.replaceChildren(globalThis.tokibiNotchCards.form({
+      fields: NOTCH_CARD_FIELDS[widget], zones: notchZoneChoices(), options: resolveNotchCardOptions(widget, current.options),
+      onChange: (options) => {
+        const placed = draft?.widgets.find((item) => item.id === id);
+        if (placed) placed.options = parseNotchCardOptions(widget, options);
+      },
+      weather: notchCardCity(),
+    }));
   }
 
   /** Exibe a composição do rascunho e restaura o foco quando a interação partiu da grade.
@@ -395,6 +412,7 @@ export function createNotchPageEditor(dialog: HTMLDialogElement) {
     edit = next;
     draft = structuredClone(next.page);
     selected = undefined;
+    delete cardOptions.dataset.card;
     title.textContent = next.remove ? "Editar aba" : "Nova aba";
     destination.textContent = next.destination;
     name.value = draft.title;

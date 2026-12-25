@@ -36,8 +36,8 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, RECT},
     Graphics::Gdi::{
         CombineRgn, CreateRectRgn, DeleteObject, EqualRgn, GetMonitorInfoW, GetRgnBox, GetWindowRgn,
-        MonitorFromWindow, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, NULLREGION, RGN_AND,
-        RGN_COPY, RGN_OR,
+        MonitorFromWindow, OffsetRgn, SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, NULLREGION, RGN_AND,
+        RGN_COPY, RGN_DIFF, RGN_OR,
     },
     System::Threading::{CreateMutexW, CREATE_NO_WINDOW},
     UI::{
@@ -372,6 +372,10 @@ const GEOMETRY_SAMPLE_INTERVAL: Duration = Duration::from_millis(125);
 const AUTO_HIDE_SAMPLE_INTERVAL: Duration = Duration::from_millis(40);
 /// Tempo mínimo para aceitar uma medição que possa conter a animação da setinha.
 const OVERFLOW_LAYOUT_SETTLE: Duration = Duration::from_millis(400);
+/// Intervalo entre as conferências do recorte real quando os controles não mudaram.
+const REGION_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+/// Diferença, em pixels físicos, aceita entre o recorte de fábrica e a janela.
+const REGION_TOLERANCE: i32 = 3;
 
 /// Consulta se o Explorer está configurado para recolher automaticamente suas barras.
 fn explorer_auto_hide_enabled() -> bool {
@@ -516,6 +520,25 @@ mod layout_tests {
         resized.width = 1920;
         assert!(confirm_control_layout(Some(&applied), &mut pending, &resized, now));
         assert!(pending.is_none());
+    }
+
+    #[test]
+    /// Um recorte que esconde meio botão é sobra; beiradas finas e o recorte cheio são aceitos.
+    fn leftover_regions_are_recognized() {
+        unsafe {
+            let row = CreateRectRgn(100, 0, 408, 48);
+            let grown = CreateRectRgn(78, 0, 430, 48);
+            let full = CreateRectRgn(0, 0, 1920, 48);
+            let trimmed = CreateRectRgn(80, 0, 428, 48);
+            assert!(region_misses(row, grown));
+            assert!(region_misses(row, full));
+            assert!(!region_misses(grown, row));
+            assert!(!region_misses(full, grown));
+            assert!(!region_misses(trimmed, grown));
+            for region in [row, grown, full, trimmed] {
+                DeleteObject(region);
+            }
+        }
     }
 
     #[test]
@@ -719,6 +742,8 @@ struct OriginalRegion {
     split: (i32, i32),
     /// Última geometria aplicada; evita atualizar regiões sem mudança.
     applied: Option<NativeGeometry>,
+    /// Última vez em que o recorte real das janelas foi conferido.
+    checked: Instant,
 }
 
 /// Copia uma região Win32 sem transferir a propriedade do identificador original.
@@ -750,6 +775,33 @@ fn region_fits_window(region: HRGN, bounds: RECT) -> bool {
         && rect.left >= -2 && rect.top >= -2
         && rect.right <= width + 2 && rect.bottom <= height + 2
         && rect.right > 0 && rect.bottom > 0 && rect.left < width && rect.top < height
+}
+
+/// Diz se `region` deixa de fora um pedaço de `area` maior que `REGION_TOLERANCE` nos dois sentidos.
+///
+/// Serve para reconhecer sobras de uma sessão interrompida: o recorte de fábrica do Explorer cobre a janela inteira.
+/// Uma falha de leitura conta como região correta, para não mexer no que não se conhece.
+///
+/// # Parâmetros
+/// - `region`: recorte guardado, em coordenadas locais da janela.
+/// - `area`: parte da janela que precisa aparecer.
+fn region_misses(region: HRGN, area: HRGN) -> bool {
+    let missing = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if missing.is_null() {
+        return false;
+    }
+    let found = unsafe { CombineRgn(missing, area, region, RGN_DIFF) } > NULLREGION;
+    // Um pedaço só se sobrepõe à própria cópia deslocada se for mais largo e mais alto que o deslocamento.
+    // Medir a caixa em volta juntaria duas beiradas finas, uma em cada ponta, como se fossem uma falta grande.
+    let misses = found
+        && duplicate_region(missing).is_some_and(|shifted| unsafe {
+            let thick = OffsetRgn(shifted, REGION_TOLERANCE, REGION_TOLERANCE) != 0
+                && CombineRgn(missing, missing, shifted, RGN_AND) > NULLREGION;
+            DeleteObject(shifted);
+            thick
+        });
+    unsafe { DeleteObject(missing) };
+    misses
 }
 
 /// Restaura a região de `saved` somente se a janela ainda pertencer ao Explorer original.
@@ -820,16 +872,14 @@ impl OriginalRegion {
                 region,
             });
         }
-        // Se `Shell_TrayWnd` e a ilha XAML já chegarem com o mesmo recorte parcial de uma sessão
-        // interrompida à força antes da restauração, usa a faixa cheia do Explorer como origem.
+        // Se `Shell_TrayWnd` ou a ilha XAML já chegar com um recorte parcial, ele sobrou de uma sessão
+        // interrompida à força. Basta uma das duas: a sessão pode ter morrido no meio da restauração.
+        // Guardar essa sobra como original cortaria todo ícone que entrasse depois.
         let width = bar.bounds.right - bar.bounds.left;
         let height = bar.bounds.bottom - bar.bounds.top;
         let full_shell = unsafe { CreateRectRgn(0, 0, width, height) };
         let stale_session = !full_shell.is_null()
-            && !windows[0].region.is_null()
-            && !windows[1].region.is_null()
-            && unsafe { EqualRgn(windows[0].region, windows[1].region) } != 0
-            && unsafe { EqualRgn(windows[0].region, full_shell) } == 0;
+            && windows[..2].iter().any(|saved| !saved.region.is_null() && region_misses(saved.region, full_shell));
         if stale_session {
             // Recupera o contorno padrão de cada janela para que o encerramento não congele o corte.
             for saved in &mut windows {
@@ -859,6 +909,7 @@ impl OriginalRegion {
             regions_changed: false,
             split: (0, 0),
             applied: None,
+            checked: Instant::now(),
         })
     }
 
@@ -869,7 +920,12 @@ impl OriginalRegion {
     /// - `split`: configuração `(split_mode, gap_dip)` desejada pela barra do Tokibi.
     /// - `primary`: indica se a barra é dona da sessão compartilhada que trata o fundo XAML.
     fn retain_controls(&mut self, next: &NativeGeometry, split: (i32, i32), primary: bool) -> bool {
-        if self.applied.as_ref() == Some(next) && (!primary || self.tap_session.is_some()) && self.split == split {
+        // Sem mudança nos controles, confere o recorte real uma vez por segundo: ele pode ter sido trocado por fora.
+        if self.applied.as_ref() == Some(next)
+            && (!primary || self.tap_session.is_some())
+            && self.split == split
+            && self.checked.elapsed() < REGION_CHECK_INTERVAL
+        {
             return true;
         }
         if primary && self.tap_session.is_none() {
@@ -896,7 +952,7 @@ impl OriginalRegion {
         let heights = [next.height, next.height, next.tray_height];
         let mut regions = Vec::<HRGN>::with_capacity(self.windows.len());
         // Prepara os três recortes antes de passá-los ao Explorer, evitando aplicação parcial.
-        for (index, (saved, intervals)) in self.windows.iter().zip(retained).enumerate() {
+        for (index, (saved, intervals)) in self.windows.iter_mut().zip(retained).enumerate() {
             let region = unsafe { CreateRectRgn(0, 0, 0, 0) };
             if region.is_null() {
                 // Descarta os recortes preparados antes da falha de alocação.
@@ -924,6 +980,11 @@ impl OriginalRegion {
                         valid = false;
                         break;
                     }
+                }
+                // O recorte original nunca esconde um controle visível. Se esconde, é sobra de outra sessão.
+                if valid && !saved.region.is_null() && region_misses(saved.region, region) {
+                    DeleteObject(saved.region);
+                    saved.region = null_mut();
                 }
                 if valid && !saved.region.is_null() {
                     valid = CombineRgn(region, region, saved.region, RGN_AND) > NULLREGION;
@@ -983,6 +1044,7 @@ impl OriginalRegion {
             self.accent_changed = true;
         }
         self.applied = Some(next.clone());
+        self.checked = Instant::now();
         true
     }
 }

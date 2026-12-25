@@ -89,6 +89,11 @@ const ICONS = {
   drop: '<path d="M12 3.8c3.6 4 5.8 6.9 5.8 9.6a5.8 5.8 0 0 1-11.6 0C6.2 10.7 8.4 7.8 12 3.8z"/>',
   swap: '<path d="M5 8.5h13l-3-3M19 15.5H6l3 3"/>',
   lock: '<rect x="5.5" y="10.5" width="13" height="9" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  clipboard: '<rect x="5" y="5" width="14" height="15.5" rx="2.4"/><rect x="8.8" y="3" width="6.4" height="4" rx="1.4" fill="currentColor" fill-opacity=".25"/><path d="M8.5 11.5h7M8.5 15h4.6"/>',
+  clock: '<circle cx="12" cy="12" r="8.2"/><path d="M12 7.5V12l3 2"/>',
+  bolt: '<path d="M13.2 3 6 13.4h5L9.8 21 18 10.2h-5.4z" fill="currentColor" stroke="none"/>',
+  music: '<path d="M9 17.5V6.2l10-2.2v11.2"/><circle cx="6.6" cy="17.5" r="2.4" fill="currentColor"/><circle cx="16.6" cy="15.2" r="2.4" fill="currentColor"/>',
+  disk: '<rect x="3.5" y="13" width="17" height="6.5" rx="2"/><path d="M4 14 6.6 6.4A1.8 1.8 0 0 1 8.3 5.2h7.4a1.8 1.8 0 0 1 1.7 1.2L20 14M16.6 16.3h.5"/>',
   battery: '<rect x="3" y="8" width="16" height="9" rx="2.2"/><path d="M21 11v3"/><rect x="5" y="10" width="9" height="5" rx="1" fill="currentColor" stroke="none"/>',
 } as const;
 
@@ -140,9 +145,11 @@ export function badge(color: string, text: string, size: number, radius: number)
  * @param size Lado, em pixels.
  * @param fontSize Tamanho do texto, em pixels.
  * @param text Texto no centro.
+ * @param extra Espessura do anel, em pixels, e o que vai logo abaixo do texto.
  */
-export function ring(percent: number, color: string, size: number, fontSize: number, text: string): HTMLElement {
-  return h("span", { c: "f-ring", s: `--p:${Math.max(0, Math.min(100, Math.round(percent)))};--c:${color};--s:${size}px;font-size:${fontSize}px` }, text);
+export function ring(percent: number, color: string, size: number, fontSize: number, text: string, extra: { thick?: number; note?: Child } = {}): HTMLElement {
+  const thick = extra.thick ? `;--t:${extra.thick}px` : "";
+  return h("span", { c: "f-ring", s: `--p:${Math.max(0, Math.min(100, Math.round(percent)))};--c:${color};--s:${size}px${thick};font-size:${fontSize}px` }, text, extra.note);
 }
 
 /**
@@ -161,17 +168,118 @@ export function track(percent: number, color: string, style = ""): HTMLElement {
  * @param main `true` para o botão grande e claro.
  * @param action Valor de `data-act`, quando o botão tem ação própria; sem ele o clique é o do cartão.
  * @param title Dica e nome acessível.
+ * @param size Lado, em pixels, quando o cartão tem espaço para um botão maior.
  */
-export function roundButton(name: IconName, main: boolean, action?: string, title?: string): HTMLButtonElement {
-  const button = h("button", { c: main ? "f-btn main" : "f-btn", title });
+export function roundButton(name: IconName, main: boolean, action?: string, title?: string, size?: number): HTMLButtonElement {
+  const button = h("button", { c: main ? "f-btn main" : "f-btn", title, ...(size ? { s: `width:${size}px;height:${size}px` } : {}) });
   button.type = "button";
   if (title) button.setAttribute("aria-label", title);
   if (action) button.dataset.act = action;
-  button.append(icon(name, main ? 18 : 14));
+  button.append(icon(name, size ? Math.round(size * .43) : main ? 18 : 14));
   return button;
+}
+
+/**
+ * Botão principal largo, com ícone e nome, que ocupa o espaço livre da linha. O clique é o do próprio cartão.
+ * @param name Ícone.
+ * @param text Nome da ação ("Iniciar").
+ */
+export function wideButton(name: IconName, text: string): HTMLButtonElement {
+  const button = h("button", "f-wide", icon(name, 18), text);
+  button.type = "button";
+  return button;
+}
+
+/**
+ * Cartão sem o que mostrar, com um ícone que diz de qual widget se trata.
+ * @param name Ícone.
+ * @param text Texto para o usuário.
+ * @param low `true` no cartão de uma célula de altura, com o ícone ao lado do texto.
+ */
+export function iconNote(name: IconName, text: string, low: boolean): HTMLElement {
+  const note = h("p", { c: "f-empty", s: `font-size:14px;text-wrap:balance${low ? "" : ";text-align:center"}` }, text);
+  const sign = h("span", { c: "f-sub", s: "display:grid;flex:none" }, icon(name, low ? 38 : 60));
+  return low ? h("div", { s: "display:flex;gap:14px;align-items:center;justify-content:center;height:100%" }, sign, note) : h("div", { c: "f-center", s: "gap:14px" }, sign, note);
 }
 
 /** Cartão sem o que mostrar: mensagem curta, centralizada. @param text Texto para o usuário. */
 export function centerNote(text: string): HTMLElement {
   return h("div", "f-center", h("p", "f-empty", text));
+}
+
+/** Fonte dos cartões, a mesma do CSS `.dw-card[data-face]`. */
+const FACE_FONT = 'Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
+/** Altura da linha usada por `fitText`, em relação à letra. */
+export const FIT_LINE = 1.25;
+/** Régua de texto fora da tela; criada no primeiro uso. */
+let ruler: CanvasRenderingContext2D | null | undefined;
+
+/** Espaço e peso considerados por `fitText`. */
+export interface FitRoom {
+  /** Largura livre, em pixels. */
+  width: number;
+  /** Altura livre, em pixels. */
+  height: number;
+  /** Peso da letra. */
+  weight: number;
+  /** Máximo de linhas; sem ele vale só a altura. */
+  lines?: number;
+}
+
+/**
+ * Escolhe a maior letra com que o texto cabe inteiro no espaço, sem partir palavras.
+ * A conta não depende da tela, então vale também para um cartão que ainda está escondido.
+ * @param text Texto, com as quebras de linha.
+ * @param sizes Tamanhos possíveis em pixels, do maior para o menor.
+ * @param room Espaço livre.
+ * @returns O tamanho, ou `undefined` quando o texto não cabe nem no menor.
+ */
+export function fitText(text: string, sizes: readonly number[], room: FitRoom): number | undefined {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return undefined;
+  // Folga de 2% para diferenças de arredondamento entre a régua e o texto na tela.
+  const width = room.width * 0.98;
+  const paragraphs = text.split("\n").map((line) => line.split(/\s+/).filter(Boolean));
+  for (const size of sizes) {
+    const allowed = Math.min(room.lines ?? Infinity, Math.floor(room.height / (size * FIT_LINE)));
+    ruler.font = `${room.weight} ${size}px ${FACE_FONT}`;
+    const space = ruler.measureText(" ").width;
+    let lines = 0;
+    let fits = true;
+    // Monta as linhas como o navegador: a palavra que não cabe desce para a próxima.
+    for (const words of paragraphs) {
+      let used = 0;
+      lines += 1;
+      for (const word of words) {
+        const wide = ruler.measureText(word).width;
+        if (wide > width) fits = false;
+        if (used > 0 && used + space + wide > width) {
+          lines += 1;
+          used = wide;
+        } else used += (used > 0 ? space : 0) + wide;
+      }
+      if (!fits || lines > allowed) break;
+    }
+    if (fits && lines <= allowed) return size;
+  }
+  return undefined;
+}
+
+/**
+ * Estilo de um texto que para em um número de linhas, com reticências no fim.
+ * @param size Letra, em pixels.
+ * @param lines Máximo de linhas.
+ */
+export function clampStyle(size: number, lines: number): string {
+  return `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${Math.max(1, lines)};overflow:hidden;font-size:${size}px;line-height:${FIT_LINE}`;
+}
+
+/**
+ * Cartão com um visto grande e uma frase curta: não há nada pendente.
+ * @param text Frase.
+ * @param size Lado do visto, em pixels.
+ * @param done `false` deixa só o contorno, para quando ainda não existe nada.
+ */
+export function allDone(text: string, size: number, done = true): HTMLElement {
+  return h("div", { c: "f-center", s: `gap:${size > 60 ? 14 : 8}px` }, h("i", { c: done ? "f-mark done" : "f-mark", s: `width:${size}px;height:${size}px` }, icon("check", Math.round(size * 0.62))), h("div", { s: "font-size:15px;font-weight:650;line-height:1.3;text-align:center;text-wrap:balance" }, text));
 }

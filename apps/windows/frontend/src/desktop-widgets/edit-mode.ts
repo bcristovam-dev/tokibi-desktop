@@ -22,8 +22,8 @@ import {
   type AreaLayout,
   type AreaWidgetEntry,
 } from "./area-model";
-import { BAR_READY_IDS, BAR_SIZE_WIDTH, MAX_TASKBAR_WIDGETS, parseTaskbarWidgets, type TaskbarWidgetEntry } from "./model";
-import { defaultConfig, isConfigurable } from "./widget-config";
+import { BAR_READY_IDS, BAR_SIZE_WIDTH, BAR_UID, MAX_TASKBAR_WIDGETS, parseTaskbarWidgets, type TaskbarWidgetEntry } from "./model";
+import { defaultConfig } from "./widget-config";
 
 /** O que a janela principal entrega ao abrir o modo de edição. */
 export interface EditState {
@@ -33,15 +33,33 @@ export interface EditState {
   layout: unknown;
   /** Lista de widgets da barra de tarefas (validada aqui). */
   bar: unknown;
+  /** Monitor da barra no Windows; vazio é a principal. */
+  barMonitor: string;
   /** Visual da barra, para a faixa de edição ficar igual à barra real. */
-  barLook: { style: string; format: string; height: string; tone: string };
+  barLook: { style: string; format: string; height: string; tone: string; fill?: boolean };
 }
 
 /** Mudança que a edição devolve à janela principal, que valida e grava. */
 export type EditChange =
   | { kind: "area"; monitor: string; layout: AreaLayout }
-  | { kind: "bar"; widgets: TaskbarWidgetEntry[] }
-  | { kind: "options"; target: "area" | "bar"; id: string; uid?: string };
+  | { kind: "bar"; widgets: TaskbarWidgetEntry[] };
+
+/** Widget que o painel de opções vai mostrar. Sem `uid`, é um widget da barra, com a largura em `w`. */
+export interface EditPick {
+  uid?: string;
+  id: string;
+  w: number;
+  h: number;
+  config?: string;
+}
+
+/** Widget ajustado no painel de opções, como a janela principal o guardou; `card` nulo diz que ele foi removido. */
+export interface EditedCard {
+  monitor: string;
+  /** Cartão da área ou, na barra, `bar:` e o tipo do widget. */
+  uid: string;
+  card: { w: number; h: number; col?: number; row?: number; config?: string | null } | null;
+}
 
 /** Ligação da edição com o resto do aplicativo (no app, o Core; nos testes, um dublê). */
 export interface EditBridge {
@@ -51,6 +69,16 @@ export interface EditBridge {
   commit(change: EditChange): void;
   /** Pede para fechar a edição. */
   close(): void;
+  /**
+   * Abre o painel de opções ao lado de um widget e termina quando ele aparece.
+   * @param pick Widget.
+   * @param anchor Lugar dele na tela.
+   */
+  configure(pick: EditPick, anchor: { left: number; top: number; right: number; bottom: number }): Promise<void>;
+  /** Carrega o painel de opções sem mostrá-lo, para o clique abri-lo na hora. */
+  prepare(): void;
+  /** Recebe cada widget ajustado no painel de opções. */
+  onCard(handler: (edited: EditedCard) => void): void;
   /** Recebe um estado novo enquanto a edição está aberta (por exemplo, ao editar outro monitor). */
   onState(handler: (state: EditState) => void): void;
 }
@@ -159,6 +187,7 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
   let monitor = { id: "", width: 1920, height: 1080, label: "" };
   let layout: AreaLayout = { style: "vidro", widgets: [] };
   let bar: TaskbarWidgetEntry[] = [];
+  let barMonitor = "";
   let grid: AreaGrid = { cols: 1, rows: 1 };
   let selected: Selection | undefined;
   let gesture: Gesture | undefined;
@@ -190,7 +219,7 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
   const pillTitle = make("strong", undefined, "Editando widgets");
   const pillNote = make("span", "edit-note");
   pillNote.setAttribute("role", "status");
-  const galleryToggle = make("button", "edit-pill-btn", "Galeria");
+  const galleryToggle = make("button", "edit-pill-btn", "Widgets");
   galleryToggle.type = "button";
   const doneButton = make("button", "edit-pill-btn edit-pill-done", "Concluir");
   doneButton.type = "button";
@@ -201,9 +230,9 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
   barWrap.append(barFrame);
 
   const drawer = make("aside", "edit-drawer");
-  drawer.setAttribute("aria-label", "Galeria de widgets");
+  drawer.setAttribute("aria-label", "Widgets para adicionar");
   const drawerHead = make("div", "edit-drawer-head");
-  const drawerClose = iconButton(ICONS.close, "Fechar a Galeria", () => setDrawer(false));
+  const drawerClose = iconButton(ICONS.close, "Fechar a lista de widgets", () => setDrawer(false));
   drawerHead.append(make("h3", undefined, "Adicionar widget"), drawerClose);
   const searchBox = make("label", "edit-search");
   const searchInput = make("input");
@@ -268,6 +297,7 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
     monitor = { id: String(state.monitor?.id ?? ""), width, height, label: String(state.monitor?.label ?? "") };
     layout = parseAreaLayout(state.layout);
     bar = parseTaskbarWidgets(state.bar) ?? [];
+    barMonitor = typeof state.barMonitor === "string" ? state.barMonitor : "";
     grid = gridFor(width, height);
     selected = undefined;
     surface.style.width = `${width}px`;
@@ -275,8 +305,62 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
     dots.style.cssText = `left:${AREA_MARGIN - AREA_GAP / 2 - 2}px;top:${AREA_MARGIN - AREA_GAP / 2 - 2}px;width:${grid.cols * STEP + 4}px;height:${grid.rows * STEP + 4}px;background-size:${STEP}px ${STEP}px;background-position:${2 - STEP / 2}px ${2 - STEP / 2}px`;
     for (const name of ["style", "format", "height"] as const) barFrame.dataset[name] = state.barLook?.[name] ?? "";
     barFrame.dataset.tileTone = state.barLook?.tone ?? "";
+    barFrame.toggleAttribute("data-fill", state.barLook?.fill === true);
     pillTitle.textContent = monitor.label ? `Editando widgets · ${monitor.label}` : "Editando widgets";
     render();
+  }
+
+  /**
+   * Traz para as listas daqui o widget ajustado no painel de opções. A janela principal já o guardou, então nada é reenviado.
+   * @param edited Widget como ficou.
+   */
+  function applyCard({ monitor: from, uid, card }: EditedCard): void {
+    if (uid.startsWith(BAR_UID)) {
+      const id = uid.slice(BAR_UID.length);
+      if (from !== barMonitor || !bar.some((item) => item.id === id)) return;
+      bar = parseTaskbarWidgets(bar.flatMap<unknown>((item) => (item.id !== id ? [item] : card ? [{ ...item, size: card.w, config: card.config ?? undefined }] : []))) ?? bar;
+    } else {
+      if (from !== monitor.id || !layout.widgets.some((item) => item.uid === uid)) return;
+      layout = parseAreaLayout({
+        ...layout,
+        widgets: layout.widgets.flatMap((item) => {
+          if (item.uid !== uid) return [item];
+          return card ? [{ ...item, w: card.w, h: card.h, col: card.col ?? item.col, row: card.row ?? item.row, config: card.config ?? undefined }] : [];
+        }),
+      });
+    }
+    render();
+    window.requestAnimationFrame(buildToolbar);
+  }
+
+  /** Lugar do que está escolhido, em pixels da tela. */
+  function selectedRect(): { left: number; top: number; width: number; height: number } | undefined {
+    const area = selectedArea();
+    if (area) return { ...cellOrigin(area.col, area.row), ...cardPixels(area.w, area.h) };
+    const entry = selectedBar();
+    const rect = entry && barHandle?.rect(entry.id);
+    return rect && { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  }
+
+  /** Abre o painel de opções do widget escolhido, ao lado dele. */
+  function configureSelected(): void {
+    const area = selectedArea();
+    const entry = selectedBar();
+    const rect = selectedRect();
+    const pick: EditPick | undefined = area ? { uid: area.uid, id: area.id, w: area.w, h: area.h, config: area.config } : entry && { id: entry.id, w: entry.size, h: 1, config: entry.config };
+    if (!pick || !rect) return;
+    // Um widget da barra pode estar com uma parte fora da faixa visível.
+    const left = Math.max(0, Math.min(rect.left, window.innerWidth - 1));
+    const right = Math.max(left + 1, Math.min(rect.left + rect.width, window.innerWidth));
+    bridge.configure(pick, { left, top: rect.top, right, bottom: rect.top + rect.height })
+      .catch((error: unknown) => note(typeof error === "string" ? error : "Não foi possível abrir as opções"));
+  }
+
+  /** Cria o botão que abre as opções do widget escolhido. */
+  function configureButton(): HTMLButtonElement {
+    const control = iconButton(ICONS.options, "Configurar", configureSelected);
+    control.addEventListener("pointerenter", () => bridge.prepare());
+    return control;
   }
 
   /** Envia a lista de widgets da área deste monitor à janela principal. */
@@ -374,7 +458,6 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
       toolbar.hidden = true;
       return;
     }
-    let anchor: { left: number; top: number; width: number; height: number } | undefined;
     if (area) {
       const sizes = areaSizesOf(area.id);
       if (sizes.length > 1) {
@@ -386,14 +469,11 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
       }
       const styleLabel = AREA_STYLES.find((item) => item.id === layout.style)?.label ?? "Vidro";
       toolbar.append(iconButton(ICONS.style, `Estilo dos cartões deste monitor: ${styleLabel} (clique para trocar)`, cycleStyle));
-      if (isConfigurable(area.id)) toolbar.append(iconButton(ICONS.options, "Opções do widget", () => bridge.commit({ kind: "options", target: "area", id: area.id, uid: area.uid })));
+      toolbar.append(configureButton());
       toolbar.append(make("i", "edit-sp"));
       const remove = iconButton(ICONS.trash, "Remover da área", () => removeSelected());
       remove.classList.add("edit-ib-danger");
       toolbar.append(remove);
-      const { left, top } = cellOrigin(area.col, area.row);
-      const { width, height } = cardPixels(area.w, area.h);
-      anchor = { left, top, width, height };
     } else if (entry) {
       const definition = widgetById(entry.id);
       const sizes = definition?.barSizes ?? [];
@@ -401,13 +481,12 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
         for (const size of sizes) toolbar.append(sizeButton(BAR_SIZE_LABELS[size], `${BAR_SIZE_WIDTH[size]} px na barra`, size === entry.size, () => barSizeTo(entry, size)));
         toolbar.append(make("i", "edit-sp"));
       }
-      if (isConfigurable(entry.id)) toolbar.append(iconButton(ICONS.options, "Opções do widget", () => bridge.commit({ kind: "options", target: "bar", id: entry.id })));
+      toolbar.append(configureButton());
       const remove = iconButton(ICONS.trash, "Remover da barra", () => removeSelected());
       remove.classList.add("edit-ib-danger");
       toolbar.append(remove);
-      const rect = barHandle?.rect(entry.id);
-      if (rect) anchor = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     }
+    const anchor = selectedRect();
     if (!anchor) {
       toolbar.hidden = true;
       return;
@@ -854,8 +933,21 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
     }
   }
 
+  /** Botão direito em um widget: escolhe-o e abre as opções dele, como fora da edição. */
+  function onContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    if (gesture || !(event.target instanceof Element)) return;
+    const uid = event.target.closest<HTMLElement>(".edit-surface .dw-card")?.dataset.uid;
+    const id = event.target.closest<HTMLElement>("[data-bar-widget]")?.dataset.barWidget;
+    if (uid && layout.widgets.some((item) => item.uid === uid)) select({ kind: "area", uid });
+    else if (id && bar.some((item) => item.id === id)) select({ kind: "bar", id });
+    else return;
+    configureSelected();
+  }
+
   const onResize = (): void => buildToolbar();
   shell.addEventListener("pointerdown", onPointerDown);
+  shell.addEventListener("contextmenu", onContextMenu);
   document.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointerup", onPointerUp);
   document.addEventListener("pointercancel", cancelGesture);
@@ -868,6 +960,7 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
     renderGallery();
   });
   bridge.onState((state) => applyState(state));
+  bridge.onCard(applyCard);
   // O teclado (Esc, Delete, setas) só chega se a página tiver o foco.
   shell.tabIndex = -1;
   window.focus();
@@ -887,6 +980,7 @@ export async function mountEditMode(root: HTMLElement, bridge: EditBridge): Prom
       cards.dispose();
       barHandle?.dispose();
       shell.removeEventListener("pointerdown", onPointerDown);
+      shell.removeEventListener("contextmenu", onContextMenu);
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("pointercancel", cancelGesture);

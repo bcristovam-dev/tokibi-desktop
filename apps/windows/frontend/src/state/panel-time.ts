@@ -1,4 +1,4 @@
-import { computeMoonPhaseInfo, renderWeather3dIconHtml, type WeatherWidgetRenderInput } from "./calendar-weather.js";
+import { computeMoonPhaseInfo, renderWeather3dIconHtml, weatherProblem, type WeatherWidgetRenderInput } from "./calendar-weather.js";
 import type { GadgetsAiProviderQuota } from "./gadgets-hub.js";
 import { readPanelBool } from "./panel-widget-values.js";
 import { formatWeatherTempValue } from "./weather.js";
@@ -32,10 +32,10 @@ type EscapeText = (value: string) => string;
 
 const DEFAULT_ZONES = [
   "Tallinn=Europe/Tallinn",
-  "Istanbul=Europe/Istanbul",
-  "London=Europe/London",
-  "New York=America/New_York",
-  "Tokyo=Asia/Tokyo",
+  "Istambul=Europe/Istanbul",
+  "Londres=Europe/London",
+  "Nova York=America/New_York",
+  "Tóquio=Asia/Tokyo",
 ];
 const DEFAULT_PROVIDERS = ["claude", "codex", "antigravity"];
 const zoneFormats = new Map<string, Intl.DateTimeFormat | null>();
@@ -137,7 +137,7 @@ export function renderDigitalClock(
   const unit = weather.temperatureUnit === "fahrenheit" ? "fahrenheit" : "celsius";
   const temp = weather.tempC == null ? "--°" : formatWeatherTempValue(weather.tempC, unit);
   const city = [weather.city, weather.region].filter(Boolean).join(" · ");
-  const weatherLabel = [weather.label || "Clima", city].filter(Boolean).join(" · ");
+  const weatherLabel = [weather.tempC == null ? weatherProblem(weather.errorCode).label : weather.label || "Clima", city].filter(Boolean).join(" · ");
   const activity = `Ritual: ${data.ritualDone ?? 0}/${data.ritualTotal ?? 0} · Commits: ${data.commitsToday ?? 0}`;
   return `
     <div class="${prefix}-clock-wrap" style="--clock-reserve:${reserve}px;${compact ? " justify-content:flex-start;padding-top:4px;" : ""}">
@@ -236,7 +236,8 @@ function renderTimeProgress(widget: TimeWidget, now: Date): string {
 function renderCountdown(widget: TimeWidget, now: Date, escape: EscapeText): string {
   const options = widget.options ?? {};
   const label = options.label?.trim() || (options.label === undefined ? "Ano Novo" : "Contagem");
-  const parsed = Date.parse((options.target ?? "2027-01-01 00:00").trim().replace(" ", "T"));
+  // Sem data escolhida, a contagem vai até o próximo Ano-Novo.
+  const parsed = Date.parse((options.target ?? "").trim().replace(" ", "T"));
   const target = Number.isFinite(parsed) ? new Date(parsed) : new Date(now.getFullYear() + 1, 0, 1);
   const hours = Math.max(0, Math.floor((target.getTime() - now.getTime()) / 3_600_000));
   return `<div class="tk-panel-time tk-panel-countdown">

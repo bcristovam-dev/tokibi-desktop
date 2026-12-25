@@ -4,10 +4,12 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 
 ## Documentos do repositório
 
+- [Guia dos widgets](guia/README.md) ensina a colocar e configurar cada widget, com as contas e as permissões. É feito para quem usa o app.
 - [Reorganização do Tokibi](reorganizacao-do-tokibi.md) registra o mapa do projeto, a localização dos controles e as próximas rodadas.
 - [Plano da Onda 1 do Painel](reorganizacao-do-tokibi.md#plano-para-concluir-a-onda-1-do-painel) lista as pendências dos widgets, o código reaproveitável e os critérios de aceite no Windows, no Android e na placa.
 - [Revisão da Onda 1 no Companion](reorganizacao-do-tokibi.md#revisão-da-onda-1-no-companion) registra a paridade implementada e as verificações em aparelhos ainda pendentes.
 - [Onda 2 do Painel](reorganizacao-do-tokibi.md#onda-2-do-painel) registra os lotes de telemetria, áudio, mídia, controle do PC, IA, baterias e Steam e as regras dos cartões.
+- [Onda 3 do Painel](reorganizacao-do-tokibi.md#onda-3-do-painel) divide as integrações em lotes e registra as regras dos cartões entregues.
 - [Agents Deck como referência do Tokibi](referencias/agents-deck-esp32-s3/README.md) reúne um resumo próprio e links para a documentação e as imagens na origem.
 - [Documento do Top Notch](../previews/tokibi-notch/tokibi-top-notch-preview.html) usado na aba Notch, na janela superior e no painel da barra. [Fronteiras da prévia](seguranca/notch-preview.md)
 - [Seleção de ambientes do wallpaper](seguranca/wallpaper.md) registra a validação dos identificadores e o carregamento local das pinturas.
@@ -23,6 +25,7 @@ Referências de produto, arquitetura, operação e segurança do Tokibi.
 
 Estes materiais dependem da cópia local do projeto.
 
+- [Levantamento de configurações](levantamento-configuracoes.md) lista onde cada cartão se configura e o que ainda pode ficar mais fácil.
 - As cópias das traduções e imagens do Agents Deck ficam em `docs/acervo-local/agents-deck-esp32-s3/`, área ignorada pelo Git.
 - [Agentes e aprovações no Deck](agentes-no-deck.md) registra o protocolo e as verificações da rodada de 10 de dezembro de 2026.
 - [Plano inicial do ESP32-S3 Deck](referencias/agents-deck-esp32-s3/esp32-s3-agents-deck-tamagotchi.md) registra referências, propostas de protocolo e ideias para o pet.

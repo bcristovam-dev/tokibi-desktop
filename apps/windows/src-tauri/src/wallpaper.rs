@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Wry};
 // IDs aceitos no comando de wallpaper, vinculados a recursos empacotados pelo host.
 const THEMES: [&str; 3] = ["lagoon", "polar-village", "natal-em-sao-paulo"];
 const STATUS_EVENT: &str = "wallpaper-status";
+const GROUP_TITLE_EVENT: &str = "wallpaper-group-title";
 const MAX_GROUP_TITLES: usize = 32;
 const MAX_HOST_EVENT_BYTES: usize = 16_384;
 const RECOVERY_DELAYS: [u64; 4] = [1, 3, 8, 20];
@@ -497,6 +498,16 @@ impl WallpaperHost {
                     state.notify(app);
                 }
             }
+            Some("groupTitle") => {
+                if !matches!(state.phase, "active" | "paused") {
+                    return false;
+                }
+                // Quem guarda os nomes é a janela principal; o Core só entrega a mudança já conferida.
+                if let Some(mut change) = parse_group_title(event) {
+                    change["monitorId"] = json!(state.monitor_id);
+                    let _ = app.emit_to("main", GROUP_TITLE_EVENT, change);
+                }
+            }
             Some("wallpaperState") => {
                 let reported = event["state"].as_str();
                 if reported == Some("stopped") {
@@ -568,6 +579,29 @@ impl WallpaperHost {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    /// O nome vindo da área de trabalho só passa com chave, posição e tamanho válidos.
+    #[test]
+    fn group_titles_from_the_desktop_are_checked() {
+        let id = format!("m-{}", "a1".repeat(16));
+        let old = format!("m-{}", "b2".repeat(16));
+        let named = parse_group_title(&json!({ "id": id, "x": 0.5, "y": 0.25, "title": " Trabalho " })).unwrap();
+        assert_eq!(named["title"], "Trabalho");
+        assert_eq!(named["from"], Value::Null);
+        let moved = parse_group_title(&json!({ "id": id, "x": 0.5, "y": 0.25, "title": "Jogos", "from": old })).unwrap();
+        assert_eq!(moved["from"], json!(old));
+        assert!(parse_group_title(&json!({ "id": id, "x": 0, "y": 1, "title": "" })).is_some());
+        for wrong in [
+            json!({ "id": "m-XYZ", "x": 0.5, "y": 0.5, "title": "A" }),
+            json!({ "id": id, "x": 1.5, "y": 0.5, "title": "A" }),
+            json!({ "id": id, "x": 0.5, "y": 0.5, "title": "A".repeat(33) }),
+            json!({ "id": id, "x": 0.5, "y": 0.5, "title": "A", "from": "outro" }),
+            json!({ "id": id, "x": 0.5, "y": 0.5, "title": "", "from": old }),
+            json!({ "id": id, "x": 0.5, "y": 0.5 }),
+        ] {
+            assert!(parse_group_title(&wrong).is_none(), "{wrong}");
+        }
+    }
 
     /// Garante que uma perda da camada reaparece com retentativas limitadas e que Desativar as cancela.
     #[test]
@@ -674,10 +708,7 @@ fn validate_group_titles(titles: &mut Vec<GroupTitle>) -> Result<(), String> {
             return Err("invalid_group_titles".into());
         }
         if let Some(id) = title.id.as_deref() {
-            if id.len() != 34 || !id.starts_with("m-")
-                || !id.as_bytes()[2..].iter().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-                || !used.insert(id)
-            {
+            if !is_group_identity(id) || !used.insert(id) {
                 return Err("invalid_group_titles".into());
             }
         }
@@ -688,6 +719,39 @@ fn validate_group_titles(titles: &mut Vec<GroupTitle>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Confere a chave de composição de um grupo: `m-` seguido de 32 dígitos hexadecimais minúsculos.
+///
+/// # Parâmetros
+/// - `id`: chave recebida da interface ou do host.
+fn is_group_identity(id: &str) -> bool {
+    id.len() == 34
+        && id.starts_with("m-")
+        && id.as_bytes()[2..].iter().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+}
+
+/// Confere o nome dado a um grupo na própria área de trabalho.
+///
+/// # Parâmetros
+/// - `event`: evento do host com a chave, a posição, o nome (vazio remove) e, quando o nome apenas
+///   acompanhou o grupo, a chave da composição anterior em `from`.
+fn parse_group_title(event: &Value) -> Option<Value> {
+    let id = event["id"].as_str().filter(|id| is_group_identity(id))?;
+    let unit = |key: &str| event[key].as_f64().filter(|value| (0.0..=1.0).contains(value));
+    let (x, y) = (unit("x")?, unit("y")?);
+    let title = event["title"].as_str()?.trim();
+    if title.encode_utf16().count() > 32 {
+        return None;
+    }
+    let from = match &event["from"] {
+        Value::Null => None,
+        previous => Some(previous.as_str().filter(|id| is_group_identity(id))?),
+    };
+    if from.is_some() && title.is_empty() {
+        return None;
+    }
+    Some(json!({ "id": id, "x": x, "y": y, "title": title, "from": from }))
 }
 
 fn parse_desktop_groups(value: &Value) -> Option<Vec<Value>> {
@@ -896,10 +960,21 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::desktop_area::desktop_area_set,
             crate::desktop_area::desktop_area_settings,
             crate::desktop_area::desktop_area_layout,
+            crate::desktop_area::desktop_area_move,
+            crate::desktop_area::desktop_area_carry,
             crate::desktop_area::desktop_edit_open,
             crate::desktop_area::desktop_edit_state,
             crate::desktop_area::desktop_edit_commit,
             crate::desktop_area::desktop_edit_close,
+            crate::desktop_area::desktop_edit_options,
+            crate::desktop_area::desktop_options_request,
+            crate::desktop_area::desktop_options_prepare,
+            crate::desktop_area::taskbar_options_request,
+            crate::desktop_area::desktop_options_ready,
+            crate::desktop_area::desktop_options_update,
+            crate::desktop_area::desktop_options_state,
+            crate::desktop_area::desktop_options_commit,
+            crate::desktop_area::desktop_options_close,
             crate::top_notch::top_notch_set,
             crate::top_notch::top_notch_preview_active,
             crate::top_notch::top_notch_browser_pair,
@@ -909,6 +984,7 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::top_notch::top_notch_browser_setup,
             crate::top_notch::top_notch_settings,
             crate::top_notch::top_notch_layout,
+            crate::top_notch::notch_card_options,
             crate::top_notch::top_notch_weather,
             crate::top_notch::top_notch_widget_metrics,
             crate::top_notch::top_notch_widget_glance,
@@ -921,13 +997,16 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::top_notch::widget_open_shot,
             crate::top_notch::widget_start_capture,
             crate::top_notch::widget_open_shelf,
+            crate::widget_paths::widget_paths_pick,
+            crate::widget_paths::widget_paths_remove,
             crate::top_notch::widget_keyboard_lock,
             crate::top_notch::widget_pick_color,
             crate::top_notch::widget_copy_color,
             crate::top_notch::widget_clipboard_state,
             crate::top_notch::top_notch_widget_contrib,
             crate::top_notch::widget_currency_rates,
-            crate::top_notch::widget_open_settings,
+            crate::top_notch::top_notch_widget_agenda,
+            crate::top_notch::widget_open_event,
             crate::top_notch::widget_clipboard_paste,
             crate::top_notch::widget_clipboard_control,
             crate::top_notch::top_notch_media_control,
@@ -958,6 +1037,34 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::weather_engine::set_weather_location,
             crate::weather_engine::set_weather_preferences,
             crate::gadgets_hub_engine::get_gadgets_hub_state,
+            crate::gadgets_hub_engine::add_gadgets_pc_script,
+            crate::gadgets_hub_engine::add_gadgets_pc_snippet,
+            crate::gadgets_hub_engine::remove_gadgets_pc_item,
+            crate::gadgets_hub_engine::list_gadgets_pc_services,
+            crate::gadgets_hub_engine::set_gadgets_obs_connection,
+            crate::gadgets_hub_engine::add_gadgets_calendar,
+            crate::gadgets_hub_engine::remove_gadgets_calendar,
+            crate::gadgets_hub_engine::get_gadgets_calendar_accounts,
+            crate::gadgets_hub_engine::connect_gadgets_calendar_account,
+            crate::gadgets_hub_engine::set_gadgets_calendar_account,
+            crate::gadgets_hub_engine::set_gadgets_discord_connection,
+            crate::gadgets_hub_engine::list_gadgets_workflows,
+            crate::gadgets_hub_engine::set_gadgets_ha_connection,
+            crate::gadgets_hub_engine::list_gadgets_ha_entities,
+            crate::gadgets_hub_engine::add_gadgets_camera,
+            crate::gadgets_hub_engine::remove_gadgets_camera,
+            crate::gadgets_hub_engine::list_gadgets_midi_outputs,
+            crate::gadgets_hub_engine::get_gadgets_connections,
+            crate::gadgets_hub_engine::test_gadgets_connection,
+            crate::gadgets_hub_engine::connect_gadgets_spotify,
+            crate::gadgets_hub_engine::connect_gadgets_plex,
+            crate::gadgets_hub_engine::set_gadgets_steam_connection,
+            crate::gadgets_hub_engine::get_gadgets_card_image,
+            crate::gadgets_hub_engine::pick_gadgets_photo_folder,
+            crate::gadgets_hub_engine::pick_gadgets_sounds,
+            crate::source_search::search_gadgets_radio,
+            crate::source_search::find_gadgets_feeds,
+            crate::gadgets_hub_engine::test_gadgets_sound,
             crate::gadgets_hub_engine::get_deck_agents,
             crate::gadgets_hub_engine::set_openbot_adapter,
             crate::gadgets_hub_engine::get_openbot_hooks_status,
@@ -1001,11 +1108,16 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
             crate::gadgets_hub_engine::install_gadgets_widget_dependency,
             crate::gadgets_hub_engine::open_gadgets_dependency_url,
             crate::gadgets_hub_engine::launch_gadgets_steam_game,
+            crate::gadgets_hub_engine::set_gadgets_board_zones,
             crate::gadgets_hub_engine::push_gadgets_esp32_frame,
             crate::gadgets_hub_engine::refresh_gadgets_ai_telemetry,
             crate::gadgets_hub_engine::preview_gadgets_ai_hook_install,
             crate::gadgets_hub_engine::install_gadgets_ai_hooks,
             crate::gadgets_hub_engine::uninstall_gadgets_ai_hooks,
+            crate::widget_setup::widget_setup_start,
+            crate::widget_setup::widget_setup_state,
+            crate::widget_setup::widget_setup_cancel,
+            crate::widget_setup::widget_app_choices,
             crate::performance_observability::runtime_performance_snapshot
         ])
         .on_window_event(|window, event| {

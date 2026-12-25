@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<!-- Sem rede, sem formulários e sem outras páginas: o código do cartão só desenha e recebe os dados do Tokibi. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'" />
+<style>html { color-scheme: light; } html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #eef2f6; font-family: system-ui, "Segoe UI", sans-serif; }</style>
+</head>
+<body>
+<script>
+(() => {
+  const host = window.parent;
+  const listeners = new Map();
+  const last = new Map();
+  const post = (tokibi, id) => host.postMessage({ tokibi, id: String(id ?? "") }, "*");
+  const call = (fn, value) => { try { fn(value); } catch (error) { console.error(error); } };
+  window.tokibi = window.Tokibi = Object.freeze({
+    // Recebe "state", "media" ou "weather". O último valor chega na hora.
+    on(name, fn) {
+      if (typeof fn !== "function") return;
+      listeners.set(name, [...(listeners.get(name) ?? []), fn]);
+      if (last.has(name)) call(fn, last.get(name));
+    },
+    run: (id) => post("run", id),
+    goto: (id) => post("goto", id),
+  });
+  let loaded = false;
+  window.addEventListener("message", (event) => {
+    if (event.source !== host || !event.data) return;
+    if (event.data.tokibi === "code" && !loaded) {
+      loaded = true;
+      document.body.innerHTML = String(event.data.html ?? "");
+      // Scripts inseridos por texto não rodam; cada um é recriado na mesma ordem.
+      for (const old of document.body.querySelectorAll("script")) {
+        const script = document.createElement("script");
+        script.textContent = old.textContent;
+        old.replaceWith(script);
+      }
+    }
+    if (event.data.tokibi === "data") {
+      for (const [name, value] of Object.entries(event.data.data ?? {})) {
+        if (JSON.stringify(last.get(name)) === JSON.stringify(value)) continue;
+        last.set(name, value);
+        for (const fn of listeners.get(name) ?? []) call(fn, value);
+      }
+    }
+  });
+  post("ready");
+})();
+</script>
+</body>
+</html>

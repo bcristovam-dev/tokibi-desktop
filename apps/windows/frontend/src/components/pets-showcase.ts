@@ -1,3 +1,4 @@
+import type { LazyPicture } from "./lazy-images";
 import { allowsMotion } from "../interface-motion";
 import { CELL_H, CELL_W, FEET_X, type PetFormId } from "./pets-catalog";
 
@@ -479,9 +480,9 @@ export interface PetShowcaseController {
 
 /**
  * Monta o palco "Patrulha na barra de tarefas" (o pet da página) e a galeria de animações, com a forma atual da Succubus.
- * @param sheets Folhas de sprite já carregadas, por forma.
+ * @param sheets Folhas de sprite por forma, abertas quando são desenhadas.
  */
-export function createPetShowcase(sheets: Record<PetFormId, HTMLImageElement>): PetShowcaseController {
+export function createPetShowcase(sheets: Record<PetFormId, LazyPicture>): PetShowcaseController {
   const prefs = readPrefs();
   let form: PetFormId | null = null;
   let active = false;
@@ -689,7 +690,7 @@ export function createPetShowcase(sheets: Record<PetFormId, HTMLImageElement>): 
    * @param scale Ampliação.
    * @param flip Espelhar.
    */
-  function blit(ctx: CanvasRenderingContext2D, image: HTMLImageElement, box: [number, number, number, number], feet: number, x: number, feetY: number, scale: number, flip: boolean): void {
+  function blit(ctx: CanvasRenderingContext2D, image: CanvasImageSource, box: [number, number, number, number], feet: number, x: number, feetY: number, scale: number, flip: boolean): void {
     ctx.save();
     ctx.translate(Math.round(x), 0);
     if (flip) ctx.scale(-1, 1);

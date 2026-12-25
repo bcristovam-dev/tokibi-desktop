@@ -1,13 +1,15 @@
-import { sanitizeProcessIconDataUrl, type GadgetsSystemTelemetry } from "./gadgets-hub.js";
+import { cardGpu, cardMeters } from "./panel-choices.js";
+import { processEndButton } from "./panel-pc.js";
+import { sanitizeProcessIconDataUrl, type GadgetsPcState, type GadgetsSystemTelemetry } from "./gadgets-hub.js";
 
 /** Leituras do coletor aceitas pelos cartões. O Companion pode receber um host anterior, sem parte dos campos. */
 export type PanelSystemReadings = Partial<Pick<GadgetsSystemTelemetry,
   | "collectorBackend" | "collectedAtEpoch" | "cpuPercent" | "cpuHistory" | "cpuBrand" | "cpuLogicalCores" | "cpuTempC"
   | "memoryUsedPercent" | "memoryUsedMb" | "memoryTotalMb" | "memoryHistory" | "uptimeSeconds"
-  | "gpuName" | "gpuPercent" | "gpuHistory" | "gpuVramUsedMb" | "gpuVramTotalMb" | "gpuSharedMb"
+  | "gpuName" | "gpuPercent" | "gpuHistory" | "gpuVramUsedMb" | "gpuVramTotalMb" | "gpuSharedMb" | "gpus"
   | "netRxKbps" | "netTxKbps" | "netHistoryKbps" | "netAdapterName" | "disks"
   | "batteryPresent" | "batteryPercent" | "batteryCharging" | "pingHost" | "pingMs" | "pingOk">>
-  & { topProcesses?: readonly PanelProcess[] };
+  & { topProcesses?: readonly PanelProcess[]; pc?: Partial<GadgetsPcState> };
 
 /** Processo agregado por executável, sem PID nem caminho. */
 interface PanelProcess {
@@ -273,23 +275,25 @@ function renderProcesses(widget: TelemetryWidget, sys: PanelSystemReadings, ns: 
       <span class="tk-tele-sorts" role="group" aria-label="Ordenar processos">${sortButton("cpu")}${sortButton("ram")}</span></div>
     <div class="${ns}-proc-grid ${full ? "is-full" : ""}">${shown.map((item) => `
       <div class="${ns}-proc-row">${processBadge(item.name, item.iconDataUrl, ns, escape)}
-        <span class="${ns}-proc-name"><strong>${escape(item.name)}</strong>${item.instanceCount > 1 ? ` <small>×${item.instanceCount}</small>` : ""}</span>
+        <span class="${ns}-proc-name">${widget.type === "processes" ? processEndButton(widget, sys.pc, item.name, ns === "tm" ? "tm-chip" : "gh-cat-chip", escape) : ""}<strong>${escape(item.name)}</strong>${item.instanceCount > 1 ? ` <small>×${item.instanceCount}</small>` : ""}</span>
         <span class="${ns}-proc-mem ${sort === "ram" ? "is-primary" : ""}">${item.memoryMb} MB</span>
         <span class="${ns}-proc-cpu ${sort === "cpu" ? "is-primary" : ""}">${decimal(item.cpuPercentTenths / 10)}%</span>
         <span class="${ns}-proc-bar" aria-hidden="true"><i style="width:${Math.max(2, percent((amount(item) / top) * 100))}%; background:${sort === "cpu" ? "#2ee0b6" : "#a78bfa"};"></i></span>
       </div>`).join("") || `<span class="${ns}-stat-sub">Aguardando leitura do Windows</span>`}</div>
-    ${widget.type === "processes" ? `<span class="tk-tele-note">Somente leitura. Encerrar processos ainda não está disponível.</span>` : ""}</div>`;
+    ${widget.type === "processes" && !sys.pc?.processAllowed ? `<span class="tk-tele-note">Para fechar programas daqui, ative a permissão em Conexões, no Painel do PC.</span>` : ""}</div>`;
 }
 
-/** Monta as barras de RAM, VRAM e discos fixos, com o tempo ligado do PC. */
-function renderMeters(sys: PanelSystemReadings, ns: TelemetryNamespace, escape: (value: string) => string): string {
+/** Monta as barras de RAM, VRAM e discos escolhidos, com o tempo ligado do PC. */
+function renderMeters(widget: TelemetryWidget, sys: PanelSystemReadings, ns: TelemetryNamespace, escape: (value: string) => string): string {
   const vramTotal = sys.gpuVramTotalMb ?? 0;
-  const rows = !hasReadings(sys) ? [] : [
-    { label: `RAM ${gigabytes(sys.memoryUsedMb)}/${Math.round((sys.memoryTotalMb ?? 0) / 1024)} GB`, share: percent(sys.memoryUsedPercent), color: "#a78bfa" },
-    ...(vramTotal > 0 ? [{
+  const ready = hasReadings(sys);
+  const shown = cardMeters(widget.options, sys);
+  const rows = !ready ? [] : [
+    ...(shown.ram ? [{ label: `RAM ${gigabytes(sys.memoryUsedMb)}/${Math.round((sys.memoryTotalMb ?? 0) / 1024)} GB`, share: percent(sys.memoryUsedPercent), color: "#a78bfa" }] : []),
+    ...(shown.vram ? [{
       label: `VRAM ${gigabytes(sys.gpuVramUsedMb)}/${gigabytes(vramTotal)} GB`, share: percent(((sys.gpuVramUsedMb ?? 0) / vramTotal) * 100), color: "#84cc16",
     }] : []),
-    ...(sys.disks ?? []).slice(0, 3).map((disk) => ({
+    ...shown.disks.map((disk) => ({
       label: `${disk.mount} ${decimal(disk.usedGbTenths / 10)}/${decimal(disk.totalGbTenths / 10)} GB`,
       share: percent(disk.usedPercent), color: disk.usedPercent >= 88 ? "#e84a58" : "#2ee0b6",
     })),
@@ -300,7 +304,7 @@ function renderMeters(sys: PanelSystemReadings, ns: TelemetryNamespace, escape: 
     <div class="tk-tele-meters">${rows.map((row) => `
       <div><div class="tk-tele-head"><span>${escape(row.label)}</span><strong style="color:${row.color};">${row.share}%</strong></div>
         <div class="tk-tele-track"><i style="width:${row.share}%; background:${row.color};"></i></div></div>`).join("")
-      || `<span class="${ns}-stat-sub">Aguardando leitura do Windows</span>`}</div></div>`;
+      || `<span class="${ns}-stat-sub">${ready ? "O item escolhido não está conectado agora." : "Aguardando leitura do Windows"}</span>`}</div></div>`;
 }
 
 /** Monta o Gráfico. Séries percentuais dividem a escala de 0 a 100; a rede usa o próprio pico. */
@@ -338,11 +342,21 @@ export function renderPanelTelemetry(
 ): string | null {
   if (!TELEMETRY_TYPES.has(widget.type)) return null;
   if (widget.type === "topprocs" || widget.type === "processes") return renderProcesses(widget, sys, ns, escape);
-  if (widget.type === "meters") return renderMeters(sys, ns, escape);
+  if (widget.type === "meters") return renderMeters(widget, sys, ns, escape);
   if (widget.type === "chart") return renderChart(widget, sys, ns, escape);
   if (widget.type === "gpu") {
+    const picked = cardGpu(widget.options, sys.gpus);
+    // Com uma placa escolhida, as leituras dela ocupam o lugar das da principal.
+    if (picked) {
+      sys = { ...sys, gpuName: picked.name, gpuPercent: picked.percent, gpuHistory: picked.history,
+        gpuVramUsedMb: picked.vramUsedMb, gpuVramTotalMb: picked.vramTotalMb, gpuSharedMb: picked.sharedMb };
+    }
     const gpu = readMetric("gpu", sys);
     const ready = hasReadings(sys);
+    if (ready && picked === null) {
+      return `<div class="tk-tele"><span class="${ns}-stat-lbl" style="color:${gpu.color};">Detalhes da GPU</span>
+        <span class="${ns}-stat-sub">${escape(widget.options?.gpu ?? "")} não está neste PC agora.</span></div>`;
+    }
     const vram = ready && sys.gpuVramTotalMb ? `${gigabytes(sys.gpuVramUsedMb)} / ${gigabytes(sys.gpuVramTotalMb)} GB` : "--";
     return `<div class="tk-tele">
       <div class="tk-tele-head"><span class="${ns}-stat-lbl" style="color:${gpu.color};">Detalhes da GPU</span><strong class="tk-tele-main">${gpu.percent === null ? "--" : `${gpu.percent}%`}</strong></div>

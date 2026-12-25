@@ -59,3 +59,9 @@ robocopy "H:\.Projetos\tokibi-dock-ai\previews-pixel-arts\tokibi-guardioes-brasi
 
 - O sprite do Tokibi e as pranchas que incluem os cinco Guardiões dependem das folhas oficiais em `tokibi-dock-ai/apps/windows/assets/`.
 - Os scripts de `comfyui/` que geram imagem precisam do ComfyUI local em execução.
+
+## Documentação
+
+| Ferramenta | Entrada e saída | Uso |
+| --- | --- | --- |
+| [Guia dos widgets](gerar-guia-widgets.mjs) | `apps/windows/frontend/src/state/widget-manual.ts` e o catálogo → `docs/guia/`. | Rodar depois de mudar uma opção ou um texto do guia. `--conferir` só diz se a pasta está em dia. |
