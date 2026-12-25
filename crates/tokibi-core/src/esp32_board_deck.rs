@@ -9,6 +9,17 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsSystemTelemetryV1, GadgetsWidgetPlacementV1,
 };
 
+use crate::pc_cards::{chosen_ids, chosen_services, pc_board_keys, pc_note, script_status, service_status};
+use crate::obs_cards::{obs_activity, obs_board_keys, obs_note};
+use crate::calendar_feeds::{card_events, event_countdown, next_event};
+use crate::call_cards::{call_board_keys, discord_note};
+use crate::tool_cards::{card_containers, chosen_workflows, tool_board_keys, tool_note, workflow_status};
+use crate::deck_lists::{brightness_level, deck_items};
+use crate::device_cards::{chosen_entities, device_board_keys, device_note, ha_text};
+use crate::music_cards::{card_playlists, card_tracks, music_board_keys, music_note, track_text};
+use crate::steam_friends::{card_events as steam_events, card_friends, event_text as steam_event_text, friend_text, steam_note};
+use crate::card_choices::{card_battery, card_pulls, notice_shown, CardPulls};
+use crate::card_images::{image_art_id, image_for, image_note};
 use crate::deck_board_link::BoardFeed;
 use crate::esp32_board::{
     BoardCard, MAX_ROWS, Row, WEEKDAYS, board_metric, clamp_text, days_in_month, metric_card, parse_date, percent_of, samples_of,
@@ -32,6 +43,8 @@ pub enum BoardCmd {
     Audio(GadgetsAudioControlCommandV1),
     /// Trocar o plano de energia (pede a permissão de energia marcada no Painel).
     PowerPlan(String),
+    /// Marcar ou desmarcar uma tarefa do próprio cartão.
+    Task { id: String, done: bool },
 }
 
 /// Uma tecla de um cartão de comandos.
@@ -64,6 +77,8 @@ pub enum LevelTarget {
     Ducking { enabled: bool },
     /// Posição da música; guarda a duração em segundos e o player fixado no cartão.
     Seek { dur: u32, source: Option<String> },
+    /// Entrada de áudio do OBS, com o cartão que autoriza o comando.
+    Obs { widget_id: String, name: String },
     /// Só leitura.
     None,
 }
@@ -120,6 +135,9 @@ pub fn board_keys_for(
     system: &GadgetsSystemTelemetryV1,
     signals: &GadgetsLiveSignalsV1,
 ) -> Option<Vec<BoardKey>> {
+    if w.widget_type == "checklist" {
+        return task_keys(w, signals);
+    }
     let mut keys = all_board_keys(w, system, signals)?;
     let (_, capacity) = crate::esp32_board::esp32_key_layout(w.w, w.h);
     if keys.len() > capacity {
@@ -130,6 +148,41 @@ pub fn board_keys_for(
         keys.truncate(capacity);
     }
     Some(keys)
+}
+
+/// Quantas tarefas do cartão estão feitas e quantas ele tem. `None` nos outros widgets.
+pub(crate) fn task_count(w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1) -> Option<(usize, usize)> {
+    let tasks = signals.board_checklists.get(&w.id).filter(|_| w.widget_type == "checklist")?;
+    Some((tasks.iter().filter(|task| task.done).count(), tasks.len()))
+}
+
+/// Teclas de uma Lista de tarefas: tocar marca ou desmarca. `None` no bloco de uma célula, que mostra só a contagem.
+///
+/// Quando nem todas cabem, as pendentes têm preferência e a ordem da lista é mantida.
+fn task_keys(w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1) -> Option<Vec<BoardKey>> {
+    let (_, capacity) = crate::esp32_board::esp32_key_layout(w.w, w.h);
+    let tasks = signals.board_checklists.get(&w.id)?;
+    if capacity < 2 || tasks.is_empty() {
+        return None;
+    }
+    let pending = tasks.iter().filter(|task| !task.done).count();
+    let mut free = capacity.saturating_sub(pending);
+    let visible = tasks.iter().filter(|task| {
+        let shown = !task.done || free > 0;
+        free -= usize::from(task.done && free > 0);
+        shown
+    });
+    Some(
+        visible
+            .take(capacity)
+            .map(|task| BoardKey {
+                label: clamp_text(&task.title, 20),
+                on: task.done,
+                color: GREEN,
+                cmd: BoardCmd::Task { id: task.id.clone(), done: !task.done },
+            })
+            .collect(),
+    )
 }
 
 /// Todas as teclas de um widget de comandos, sem corte por tamanho.
@@ -150,20 +203,29 @@ fn all_board_keys(
             .collect(),
         "audio-profiles" => {
             let current = audio.active_profile_id.as_str();
-            [("balanced", "Equilibrado"), ("call_focus", "Chamadas"), ("music_hi", "Música"), ("silent_night", "Noturno")]
-                .iter()
-                .map(|(id, label)| {
-                    key(label, *id == current, BLUE, BoardCmd::Audio(GadgetsAudioControlCommandV1::ApplyAudioProfile {
-                        profile_id: (*id).to_owned(),
-                    }))
+            deck_items(w)?
+                .into_iter()
+                .map(|(name, id)| {
+                    key(&name, id == current, BLUE, BoardCmd::Audio(GadgetsAudioControlCommandV1::ApplyAudioProfile { profile_id: id }))
                 })
                 .collect()
         }
-        "display-profiles" => fixed(
-            &[("night", "Noite 25%"), ("reading", "Leitura 50%"), ("work", "Trabalho 80%"), ("bright", "Claro 100%")],
-            AMBER,
-            &|id| GadgetsDeckCommandV1::DisplayScene { scene_id: id.to_owned() },
-        ),
+        "display-profiles" => {
+            let mut usable = system.displays.iter().filter(|item| item.supports_control).peekable();
+            let first = usable.peek().map(|item| item.brightness_percent);
+            // Só há uma cena em uso quando todas as telas estão no mesmo brilho.
+            let current = first.filter(|level| usable.all(|item| item.brightness_percent == *level));
+            deck_items(w)?
+                .into_iter()
+                .map(|(name, id)| {
+                    let level = brightness_level(&id);
+                    let on = current.is_some() && level == current;
+                    // O nome é cortado antes do brilho, que diz o que a tecla faz.
+                    let label = format!("{} {}%", clamp_text(&name, 9), level.unwrap_or_default());
+                    key(&label, on, AMBER, BoardCmd::Deck(GadgetsDeckCommandV1::DisplayScene { scene_id: id }))
+                })
+                .collect()
+        }
         "desktops" => fixed(
             &[("prev", "Anterior"), ("next", "Próxima"), ("new", "Nova área"), ("taskview", "Visão geral")],
             BLUE,
@@ -188,18 +250,7 @@ fn all_board_keys(
             AMBER,
             &|id| GadgetsDeckCommandV1::Presentation { action: id.to_owned() },
         ),
-        "soundboard" => fixed(
-            &[
-                ("chime", "Sino"),
-                ("bell", "Chamada"),
-                ("success", "Vitória"),
-                ("alert", "Alerta"),
-                ("fanfare", "Fanfarra"),
-                ("click", "Clique"),
-            ],
-            VIOLET,
-            &|id| GadgetsDeckCommandV1::SoundCue { cue_id: id.to_owned() },
-        ),
+        "soundboard" => deck_items(w)?.into_iter().map(|(name, id)| deck(&name, VIOLET, GadgetsDeckCommandV1::SoundCue { cue_id: id })).collect(),
         "app-console" => {
             if option_text(w, "control") == "false" {
                 return Some(Vec::new());
@@ -295,17 +346,24 @@ fn all_board_keys(
                 BoardCmd::Audio(GadgetsAudioControlCommandV1::PanicMute { muted: !both }),
             )]
         }
-        "push-to-talk" => vec![key(
-            if audio.push_to_talk_active { "Falando" } else { "Falar" },
-            audio.push_to_talk_active,
-            RED,
-            BoardCmd::Audio(GadgetsAudioControlCommandV1::PushToTalk {
-                active: !audio.push_to_talk_active,
-                device_id: endpoint_by_option(w, &audio.inputs).map(|d| d.id.clone()),
-                // A placa alterna com um toque e não renova o comando.
-                hold: false,
-            }),
-        )],
+        "push-to-talk" => {
+            let device = endpoint_by_option(w, &audio.inputs);
+            // Com o microfone escolhido ausente, a tecla só serve para encerrar uma fala em andamento.
+            if device.is_none() && !option_text(w, "device").is_empty() && !audio.push_to_talk_active {
+                return Some(Vec::new());
+            }
+            vec![key(
+                if audio.push_to_talk_active { "Falando" } else { "Falar" },
+                audio.push_to_talk_active,
+                RED,
+                BoardCmd::Audio(GadgetsAudioControlCommandV1::PushToTalk {
+                    active: !audio.push_to_talk_active,
+                    device_id: device.map(|d| d.id.clone()),
+                    // A placa alterna com um toque e não renova o comando.
+                    hold: false,
+                }),
+            )]
+        }
         "audio-outputs" | "audio-inputs" => {
             let list = if w.widget_type == "audio-outputs" { &audio.outputs } else { &audio.inputs };
             let role = match w.options.get("role").map(String::as_str) {
@@ -336,6 +394,39 @@ fn all_board_keys(
                 key(&s.app_name, solo, BLUE, route("solo", Some(&s.session_key)))
             }));
             keys
+        }
+        "system-keys" | "snippets" | "script-pad" | "dictate" => {
+            let color = match w.widget_type.as_str() {
+                "system-keys" => AMBER,
+                "snippets" | "dictate" => MINT,
+                _ => VIOLET,
+            };
+            pc_board_keys(w, &signals.pc)?.into_iter().map(|(label, on, cmd)| key(&label, on, color, BoardCmd::Deck(cmd))).collect()
+        }
+        "meeting-controls" | "discord-controls" | "meeting-profile" => {
+            let color = match w.widget_type.as_str() {
+                "meeting-controls" => BLUE,
+                "discord-controls" => VIOLET,
+                _ => MINT,
+            };
+            call_board_keys(w, &signals.calls)?.into_iter().map(|(label, on, cmd)| key(&label, on, color, BoardCmd::Deck(cmd))).collect()
+        }
+        "midi-pad" | "osc-pad" | "ha" => {
+            let color = match w.widget_type.as_str() {
+                "midi-pad" => VIOLET,
+                "osc-pad" => BLUE,
+                _ => AMBER,
+            };
+            device_board_keys(w, &signals.devices)?.into_iter().map(|(label, on, cmd)| key(&label, on, color, BoardCmd::Deck(cmd))).collect()
+        }
+        "radio" | "media-favorites" | "plex-playlists" => {
+            let color = if w.widget_type == "media-favorites" { MINT } else { AMBER };
+            music_board_keys(w, &signals.music)?.into_iter().map(|(label, on, cmd)| key(&label, on, color, BoardCmd::Deck(cmd))).collect()
+        }
+        "apps" => tool_board_keys(w, &signals.tools)?.into_iter().map(|(label, cmd)| key(&label, false, MINT, BoardCmd::Deck(cmd))).collect(),
+        kind if kind.starts_with("obs-") => {
+            let keys = obs_board_keys(w, &signals.obs)?;
+            keys.into_iter().map(|item| key(&item.label, item.on, if kind == "obs-recording" { RED } else { BLUE }, BoardCmd::Deck(item.cmd))).collect()
         }
         _ => return None,
     })
@@ -495,7 +586,8 @@ pub fn board_levels_for(
             }
             rows
         }
-        "device-volume" => {
+        // O cartão Volume só chega aqui com um dispositivo escolhido.
+        "device-volume" | "volume" => {
             let picked = endpoint_by_option(w, &audio.outputs);
             if picked.is_none() && !option_text(w, "device").is_empty() {
                 return Some(vec![missing_device(w)]);
@@ -566,6 +658,23 @@ pub fn board_levels_for(
                 false,
                 false,
             )]
+        }
+        "obs-mixer" => {
+            // Sem permissão, as barras ficam só para leitura.
+            let control = option_text(w, "control") == "true";
+            signals
+                .obs
+                .inputs
+                .iter()
+                .map(|input| {
+                    let target = if control {
+                        LevelTarget::Obs { widget_id: w.id.clone(), name: input.name.clone() }
+                    } else {
+                        LevelTarget::None
+                    };
+                    level(&input.name, input.percent, percent_text(input.percent, input.muted), target, control, input.muted)
+                })
+                .collect()
         }
         _ => return None,
     })
@@ -644,6 +753,11 @@ fn current_lyric(signals: &GadgetsLiveSignalsV1, offset_ms: i64) -> Option<&str>
         .map(|l| l.text.as_str())
 }
 
+/// Total de pull requests abertos, no singular quando é um só.
+fn open_pulls(total: u32) -> String {
+    if total == 1 { "1 PR aberto".to_owned() } else { format!("{total} PRs abertos") }
+}
+
 /// Monta o cartão de um widget do Control Deck ou de leitura. Devolve `false` quando o tipo não é daqui.
 ///
 /// # Parâmetros
@@ -662,7 +776,25 @@ pub(crate) fn deck_card(
 ) -> bool {
     if let Some(keys) = board_keys_for(w, system, signals) {
         card.kind = "keys";
-        card.value = if keys.is_empty() { "Nada para mostrar" } else { "" }.to_owned();
+        if let Some((done, total)) = task_count(w, signals) {
+            card.label = format!("TAREFAS {done}/{total}");
+        }
+        card.value = if !keys.is_empty() {
+            ""
+        } else if w.widget_type.starts_with("obs-") {
+            obs_note(&w.widget_type, &signals.obs)
+        } else if matches!(w.widget_type.as_str(), "system-keys" | "snippets" | "script-pad" | "dictate") {
+            pc_note(w, &signals.pc)
+        } else if matches!(w.widget_type.as_str(), "midi-pad" | "osc-pad") {
+            device_note(w, &signals.devices)
+        } else if matches!(w.widget_type.as_str(), "radio" | "media-favorites" | "plex-playlists") {
+            music_note(w, &signals.music)
+        } else if w.widget_type == "apps" {
+            tool_note(w, &signals.tools)
+        } else {
+            "Nada para mostrar"
+        }
+        .to_owned();
         card.rows = key_rows(&keys, keys.len());
         return true;
     }
@@ -673,8 +805,16 @@ pub(crate) fn deck_card(
             "brightness" => AMBER,
             "media-seek" | "audio-ducking" => VIOLET,
             _ => MINT,
-        };
-        card.value = if levels.is_empty() { "Nada para mostrar" } else { "" }.to_owned();
+        }
+        .to_owned();
+        card.value = if !levels.is_empty() {
+            ""
+        } else if w.widget_type == "obs-mixer" {
+            obs_note(&w.widget_type, &signals.obs)
+        } else {
+            "Nada para mostrar"
+        }
+        .to_owned();
         card.rows = level_rows(&levels, esp32_level_capacity(w.h));
         return true;
     }
@@ -684,18 +824,28 @@ pub(crate) fn deck_card(
             metric_card(card, board_metric(w, "cpu"), system, w.w);
             card.samples.clear();
         }
-        "battery" | "chargecare" => {
-            let phone = feed.phone_battery;
-            let pc = system.battery_percent.filter(|_| system.battery_present).map(|v| (v.min(100), system.battery_charging));
-            let care = w.widget_type == "chargecare";
-            let reading = if care { phone.or(pc) } else { phone };
+        "battery" => {
+            let battery = card_battery(w, feed.phone_battery, system);
             card.kind = "metric";
             card.icon = "battery".to_owned();
-            card.label = match (care, phone.is_some()) {
-                (true, false) if pc.is_some() => "BATERIA DO PC",
-                _ => "CELULAR",
+            card.label = clamp_text(&battery.name.to_uppercase(), 32);
+            card.percent = battery.percent;
+            card.value = battery.percent.map_or_else(|| "--".to_owned(), |percent| format!("{percent}%"));
+            card.sub = match (battery.percent, battery.charging) {
+                (None, _) => "Sem leitura",
+                (_, Some(true)) => "Carregando",
+                (_, Some(false)) => "Em bateria",
+                (_, None) => "Carga agora",
             }
             .to_owned();
+        }
+        "chargecare" => {
+            let phone = feed.phone_battery;
+            let pc = system.battery_percent.filter(|_| system.battery_present).map(|v| (v.min(100), system.battery_charging));
+            card.kind = "metric";
+            card.icon = "battery".to_owned();
+            card.label = if phone.is_none() && pc.is_some() { "BATERIA DO PC" } else { "CELULAR" }.to_owned();
+            let reading = phone.or(pc);
             let Some((percent, charging)) = reading else {
                 card.value = "--".to_owned();
                 card.sub = "Sem leitura".to_owned();
@@ -706,14 +856,12 @@ pub(crate) fn deck_card(
             let level = |name: &str, fallback: u8| option_text(w, name).parse::<u8>().map_or(fallback, |v| v.min(100));
             let (a, b) = (level("low", 20), level("high", 80));
             let (low, high) = (a.min(b), a.max(b));
-            card.sub = match (care, charging) {
-                (true, true) if percent >= high => "Pode tirar do carregador",
-                (true, false) if percent <= low => "Hora de carregar",
-                (true, _) if percent > high => "Acima da faixa",
-                (true, _) if percent < low => "Abaixo da faixa",
-                (true, _) => "Na faixa ideal",
-                (false, true) => "Carregando",
-                (false, false) => "Em bateria",
+            card.sub = match charging {
+                true if percent >= high => "Pode tirar do carregador",
+                false if percent <= low => "Hora de carregar",
+                _ if percent > high => "Acima da faixa",
+                _ if percent < low => "Abaixo da faixa",
+                _ => "Na faixa ideal",
             }
             .to_owned();
         }
@@ -809,49 +957,330 @@ pub(crate) fn deck_card(
         }
         "push" => {
             card.kind = "info";
-            if let Some((key, value, sub)) = &feed.push {
-                card.label = clamp_text(&format!("PUSH · {key}").to_uppercase(), 32);
-                card.value = clamp_text(value, 48);
-                card.sub = clamp_text(sub, 48);
-            } else {
-                card.label = "VALOR ENVIADO".to_owned();
-                card.value = "--".to_owned();
-                card.sub = "Aguardando o envio".to_owned();
+            let key = option_text(w, "key");
+            let title = option_text(w, "title");
+            // Sem chave, vale o envio mais recente. A bateria que o celular manda sozinho não conta.
+            let free = key.is_empty() || key == "my-value";
+            let item = feed.pushed.iter().find(|v| v.key == key).or_else(|| feed.pushed.iter().find(|v| free && v.key != "phone_battery"));
+            let name = match item {
+                _ if !title.is_empty() => title,
+                Some(item) => item.key.as_str(),
+                None if free => "Valor enviado",
+                None => key,
+            };
+            card.label = clamp_text(&name.to_uppercase(), 32);
+            card.value = "--".to_owned();
+            card.sub = "Veja como enviar em Webhooks".to_owned();
+            if let Some(item) = item {
+                let unit = Some(option_text(w, "unit")).filter(|u| !u.is_empty()).unwrap_or(&item.unit);
+                let gap = if unit.is_empty() || unit == "%" { "" } else { " " };
+                card.value = clamp_text(&format!("{}{gap}{unit}", item.value), 48);
+                card.sub = clamp_text(&item.sub, 48);
             }
         }
         "inbox" => {
             card.kind = "list";
             card.icon = "note".to_owned();
             card.label = "NOTIFICAÇÕES".to_owned();
-            card.value = match feed.notifications.len() {
+            let notices: Vec<_> = feed.notifications.iter().filter(|(title, text, level)| notice_shown(w, title, text, level)).collect();
+            card.value = match notices.len() {
                 0 => "Nenhuma".to_owned(),
                 1 => "1 aviso".to_owned(),
                 n => format!("{n} avisos"),
             };
-            card.rows = feed
-                .notifications
+            card.rows = notices
                 .iter()
                 .take(MAX_ROWS)
                 .map(|(title, text, _)| Row { label: clamp_text(&format!("{title} · {text}"), 30), ..Row::default() })
                 .collect();
+        }
+        "exchange" => {
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            card.label = "CÂMBIO".to_owned();
+            let web = &signals.web;
+            let base = Some(option_text(w, "base").to_uppercase()).filter(|b| !b.is_empty()).unwrap_or_else(|| "BRL".to_owned());
+            let codes = option_codes(w, "symbols", &["USD", "EUR", "GBP"]);
+            card.rows = codes
+                .iter()
+                .map(|code| code.to_uppercase())
+                .filter_map(|code| {
+                    let (price, change) = quote_in(web.rates.get(&code)?, web.rates.get(&base)?)?;
+                    Some(Row { label: clamp_text(&format!("{code} {}", percent_change(change)), 20), text: clamp_text(&money(price, &base), 14), ..Row::default() })
+                })
+                .take(MAX_ROWS)
+                .collect();
+            card.value = web_note(&web.rates_status, card.rows.is_empty(), "Referência do BCE");
+        }
+        "crypto" => {
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            card.label = "CRIPTO".to_owned();
+            let web = &signals.web;
+            let currency = Some(option_text(w, "currency")).filter(|c| matches!(*c, "usd" | "eur")).unwrap_or("brl");
+            card.rows = option_codes(w, "coins", &["bitcoin", "ethereum", "solana"])
+                .iter()
+                .filter_map(|id| web.coins.iter().find(|coin| coin.id == *id && coin.currency == currency))
+                .take(MAX_ROWS)
+                .map(|coin| Row {
+                    label: clamp_text(&format!("{} {}", coin.symbol, coin.change_percent.map_or_else(String::new, percent_change)), 20),
+                    text: clamp_text(&money(coin.price, &currency.to_uppercase()), 14),
+                    ..Row::default()
+                })
+                .collect();
+            card.value = web_note(&web.coins_status, card.rows.is_empty(), "Dados do CoinGecko");
+        }
+        "hackernews" | "feeds" => {
+            card.kind = "list";
+            card.icon = "note".to_owned();
+            let web = &signals.web;
+            let news = w.widget_type == "hackernews";
+            card.label = if news { "HACKER NEWS" } else { "NOTÍCIAS" }.to_owned();
+            let mut items: Vec<&tokibi_contracts::gadgets_hub::GadgetsWebArticleV1> = if news {
+                web.stories.iter().collect()
+            } else {
+                let chosen = option_text(w, "feeds");
+                web.feeds.iter().filter(|feed| chosen.contains(&feed.url)).flat_map(|feed| &feed.items).collect()
+            };
+            // A primeira página já vem da mais votada à menos votada.
+            if !news || option_text(w, "order") == "new" {
+                items.sort_by_key(|item| std::cmp::Reverse(item.epoch));
+            }
+            let timed = option_text(w, "showTime") != "false";
+            let age = |epoch: i64| if timed { short_age(epoch, feed.now_epoch) } else { String::new() };
+            card.rows = items.iter().take(MAX_ROWS).map(|item| Row { label: clamp_text(&item.title, 30), text: age(item.epoch), ..Row::default() }).collect();
+            let status = if news { web.stories_status.as_str() } else { web.feeds.first().map_or("", |feed| feed.status.as_str()) };
+            card.value = if !news && !option_text(w, "feeds").contains("https://") {
+                "Escolha os sites nas opções".to_owned()
+            } else {
+                web_note(status, card.rows.is_empty(), "Manchetes")
+            };
+        }
+        "command" => {
+            card.kind = "info";
+            card.icon = "chip".to_owned();
+            card.label = clamp_text(&Some(option_text(w, "title")).filter(|t| !t.is_empty()).unwrap_or("COMANDO").to_uppercase(), 32);
+            let id = chosen_ids(w).into_iter().next().unwrap_or_default();
+            let script = signals.pc.scripts.iter().find(|script| script.id == id).filter(|_| option_text(w, "control") == "true");
+            if let Some(script) = script {
+                let mut lines = script.output.lines().filter(|line| !line.trim().is_empty());
+                card.value = lines.next().map_or_else(|| script_status(script).to_owned(), |line| clamp_text(line.trim(), 60));
+                card.sub = lines.next().map_or_else(|| script_status(script).to_owned(), |line| clamp_text(line.trim(), 50));
+            } else {
+                card.value = pc_note(w, &signals.pc).to_owned();
+            }
+        }
+        "docker" => {
+            let list = card_containers(w, &signals.tools);
+            card.kind = "list";
+            card.icon = "chip".to_owned();
+            card.label = "DOCKER".to_owned();
+            card.rows = list
+                .iter()
+                .take(MAX_ROWS)
+                .map(|item| Row { label: clamp_text(&format!("{} · {}", clamp_text(&item.name, 20), if item.running { "ativo" } else { "parado" }), 30), ..Row::default() })
+                .collect();
+            card.value = if list.is_empty() {
+                tool_note(w, &signals.tools).to_owned()
+            } else {
+                format!("{} de {} ativos", list.iter().filter(|item| item.running).count(), list.len())
+            };
+        }
+        "workflow-runner" => {
+            let chosen = chosen_workflows(w);
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            card.label = "WORKFLOWS".to_owned();
+            card.rows = chosen
+                .iter()
+                .filter_map(|(id, name)| signals.tools.workflows.iter().find(|item| item.id == *id).map(|item| (item, name)))
+                .take(MAX_ROWS)
+                .map(|(item, name)| Row { label: clamp_text(&format!("{} · {}", clamp_text(name, 16), workflow_status(item)), 30), ..Row::default() })
+                .collect();
+            card.value = if card.rows.is_empty() { tool_note(w, &signals.tools).to_owned() } else { "Última execução".to_owned() };
+        }
+        "agenda" | "nextup" => {
+            let agenda = &signals.calls.agenda;
+            let events = card_events(w, agenda, feed.now_epoch);
+            let when = |event: &tokibi_contracts::gadgets_hub::GadgetsAgendaEventV1| {
+                if event.all_day { "Dia inteiro".to_owned() } else { event.time.clone() }
+            };
+            let list = w.widget_type == "agenda";
+            card.icon = "note".to_owned();
+            card.label = if list { "AGENDA" } else { "A SEGUIR" }.to_owned();
+            card.kind = if list { "list" } else { "info" };
+            if list {
+                card.rows = events
+                    .iter()
+                    .take(MAX_ROWS)
+                    .map(|event| Row { label: clamp_text(&format!("{} {}", when(event), event.title), 30), ..Row::default() })
+                    .collect();
+                card.value = if agenda.calendars.is_empty() {
+                    "Ligue um calendário no Painel".to_owned()
+                } else if events.is_empty() {
+                    "Nada nos próximos dias".to_owned()
+                } else {
+                    format!("{} eventos", events.len())
+                };
+            } else if let Some(event) = next_event(&events) {
+                card.value = clamp_text(&event.title, 48);
+                card.sub = format!("{} · {}", when(event), event_countdown(event, feed.now_epoch));
+                card.live = !event.all_day && event.start <= feed.now_epoch;
+            } else {
+                card.value = if agenda.calendars.is_empty() { "Ligue um calendário no Painel" } else { "Nada marcado" }.to_owned();
+            }
+        }
+        "discord" => {
+            let discord = &signals.calls.discord;
+            card.kind = "info";
+            card.icon = "note".to_owned();
+            card.label = "DISCORD".to_owned();
+            if discord.status == "ready" && !discord.channel_id.is_empty() {
+                card.value = clamp_text(&discord.channel, 40);
+                let voice = if discord.deafened { "sem áudio" } else if discord.muted { "mudo" } else { "com microfone" };
+                card.sub = format!("{} na chamada · {voice}", discord.members.len());
+                card.live = !discord.muted;
+            } else {
+                card.value = discord_note(discord).to_owned();
+            }
+        }
+        "services" => {
+            // Até 2 serviços cabem com nome e situação. A placa só mostra; os botões ficam no celular e no PC.
+            let names = chosen_services(w);
+            let mut lines = names
+                .iter()
+                .filter_map(|name| signals.pc.services.iter().find(|item| item.id == *name))
+                .map(|item| format!("{} · {}", clamp_text(&item.label, 34), service_status(item)));
+            card.kind = "info";
+            card.icon = "chip".to_owned();
+            card.label = "SERVIÇOS".to_owned();
+            card.value = lines.next().unwrap_or_else(|| pc_note(w, &signals.pc).to_owned());
+            card.sub = lines.next().unwrap_or_default();
+        }
+        "trackpad" => {
+            card.kind = "info";
+            card.label = "TRACKPAD".to_owned();
+            card.value = pc_note(w, &signals.pc).to_owned();
+        }
+        "obs" => {
+            let obs = &signals.obs;
+            card.kind = "info";
+            card.icon = "library".to_owned();
+            card.label = "OBS".to_owned();
+            if obs.status == "ready" {
+                card.value = clamp_text(&obs.scene, 40);
+                card.sub = obs_activity(obs);
+                card.live = obs.stream_sec.is_some() || obs.record_sec.is_some();
+                if card.live {
+                    card.accent = RED.to_owned();
+                }
+            } else {
+                card.value = obs_note("obs", obs).to_owned();
+            }
+        }
+        "ha" => {
+            // Sem o controle, o cartão só mostra a situação de cada entidade.
+            card.kind = "list";
+            card.icon = "chip".to_owned();
+            card.label = "CASA".to_owned();
+            card.rows = chosen_entities(w)
+                .iter()
+                .filter_map(|(id, name)| signals.devices.entities.iter().find(|item| item.id == *id).map(|item| (item, name)))
+                .take(MAX_ROWS)
+                .map(|(item, name)| Row { label: clamp_text(&format!("{} · {}", clamp_text(name, 16), ha_text(item)), 30), ..Row::default() })
+                .collect();
+            card.value = if card.rows.is_empty() { device_note(w, &signals.devices) } else { "Casa" }.to_owned();
+        }
+        "media-queue" | "plex-queue" => {
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            card.label = if w.widget_type == "media-queue" { "FILA DO SPOTIFY" } else { "FILA DO PLEX" }.to_owned();
+            let tracks = card_tracks(w, &signals.music);
+            card.rows = tracks.iter().take(MAX_ROWS).map(|track| Row { label: clamp_text(&track_text(track), 30), ..Row::default() }).collect();
+            card.value = if tracks.is_empty() { music_note(w, &signals.music).to_owned() } else { "Agora e a seguir".to_owned() };
+        }
+        "plex-playlists" => {
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            card.label = "PLAYLISTS DO PLEX".to_owned();
+            let lists = card_playlists(w, &signals.music.plex.playlists);
+            card.rows = lists.iter().take(MAX_ROWS).map(|item| Row { label: clamp_text(&item.title, 30), ..Row::default() }).collect();
+            card.value = if lists.is_empty() { music_note(w, &signals.music) } else { "Playlists" }.to_owned();
+        }
+        "media-favorites" => {
+            card.kind = "info";
+            card.icon = "library".to_owned();
+            let track = signals.music.spotify.current.as_ref();
+            card.value = track.map_or_else(|| music_note(w, &signals.music).to_owned(), |track| clamp_text(&track_text(track), 40));
+            card.sub = match signals.music.spotify.saved.filter(|_| track.is_some()) {
+                Some(true) => "Nas suas músicas",
+                Some(false) => "Fora das suas músicas",
+                None => "",
+            }
+            .to_owned();
+        }
+        "steam" | "steam-activity" => {
+            card.kind = "list";
+            card.icon = "library".to_owned();
+            let steam = &signals.steam_friends;
+            let row = |label: String| Row { label: clamp_text(&label, 30), ..Row::default() };
+            if w.widget_type == "steam" {
+                card.label = "AMIGOS DA STEAM".to_owned();
+                let friends = card_friends(w, steam).into_iter().take(MAX_ROWS);
+                card.rows = friends.map(|friend| row(format!("{} · {}", clamp_text(&friend.name, 14), friend_text(friend)))).collect();
+            } else {
+                card.label = "ATIVIDADE DA STEAM".to_owned();
+                card.rows = steam_events(w, steam).into_iter().take(MAX_ROWS).map(|event| row(format!("{} {}", clamp_text(&event.name, 12), steam_event_text(event)))).collect();
+            }
+            card.value = match steam.status.as_str() {
+                "ready" if !card.rows.is_empty() => format!("{} online", steam.online),
+                _ => steam_note(w, steam).to_owned(),
+            };
+        }
+        "pc-listen" => {
+            card.kind = "info";
+            card.icon = "chip".to_owned();
+            card.value = music_note(w, &signals.music).to_owned();
+        }
+        "external-mixer" | "html" | "pcswitch" => {
+            card.kind = "info";
+            card.icon = "chip".to_owned();
+            card.value = device_note(w, &signals.devices).to_owned();
+        }
+        "image" | "photos" | "camera" => {
+            let image = image_for(w, &signals.images);
+            card.kind = "photo";
+            card.icon = "library".to_owned();
+            let photos = w.widget_type == "photos";
+            card.label = if photos { "PORTA-RETRATO" } else if w.widget_type == "camera" { "CÂMERA" } else { "IMAGEM" }.to_owned();
+            card.art = image.map_or(0, |image| image_art_id(&image.id));
+            card.value = if card.art == 0 { image_note(w, image) } else { option_text(w, "caption") }.to_owned();
         }
         "github" => {
             let g = &signals.github_summary;
             card.kind = "list";
             card.icon = "library".to_owned();
             card.label = "GITHUB".to_owned();
+            let CardPulls { review, mine } = card_pulls(w, g);
             card.value = if g.status == "ready" || g.status == "ok" {
-                format!("{} para revisar", g.review_requested_count)
+                match (&review, &mine) {
+                    (Some((_, total)), _) => format!("{total} para revisar"),
+                    (None, Some((_, total))) => open_pulls(*total),
+                    (None, None) => String::new(),
+                }
             } else if g.status_note.is_empty() {
                 "Sem dados".to_owned()
             } else {
                 clamp_text(&g.status_note, 40)
             };
-            card.sub = format!("{} PRs abertos · {} avisos", g.open_prs_count, g.unread_notifications);
-            card.rows = g
-                .review_requests
-                .iter()
-                .chain(g.my_prs.iter())
+            card.sub = match (&review, &mine) {
+                (Some(_), Some((_, total))) => format!("{} · {} avisos", open_pulls(*total), g.unread_notifications),
+                _ => format!("{} avisos", g.unread_notifications),
+            };
+            card.rows = [review, mine]
+                .into_iter()
+                .flatten()
+                .flat_map(|(pulls, _)| pulls)
                 .take(MAX_ROWS)
                 .map(|p| Row {
                     label: clamp_text(&format!("#{} {}", p.number, p.title), 28),
@@ -867,13 +1296,32 @@ pub(crate) fn deck_card(
             card.sub = if feed.rules_paused { "Retome no Painel ou no celular" } else { "Regras valendo agora" }.to_owned();
         }
         "onair" => {
-            let on = system.audio.mic_in_use;
+            let reason = on_air_reason(w, system, feed);
+            let text = Some(option_text(w, "text")).filter(|t| !t.is_empty()).unwrap_or("ON AIR");
             card.kind = "info";
-            card.icon = if on { "eq" } else { "dot" }.to_owned();
+            card.icon = if reason.is_some() { "eq" } else { "dot" }.to_owned();
             card.label = "NO AR".to_owned();
-            card.value = if on { "ON AIR" } else { "LIVRE" }.to_owned();
-            card.sub = clamp_text(&system.audio.default_input_name, 40);
-            card.live = on;
+            card.value = if reason.is_some() { clamp_text(text, 24) } else { "Livre".to_owned() };
+            card.sub = reason.unwrap_or("Nada em uso").to_owned();
+            card.live = reason.is_some();
+        }
+        "meeting-status" => {
+            let audio = &system.audio;
+            let mic = if !audio.mic_available {
+                "Sem microfone"
+            } else if audio.mic_muted {
+                "Mudo"
+            } else if audio.mic_in_use {
+                "Em uso"
+            } else {
+                "Livre"
+            };
+            card.kind = "info";
+            card.live = audio.mic_in_use || system.camera_in_use;
+            card.icon = if card.live { "eq" } else { "dot" }.to_owned();
+            card.label = "REUNIÃO".to_owned();
+            card.value = if card.live { "Em chamada" } else { "Livre" }.to_owned();
+            card.sub = format!("Mic: {mic} · Câmera: {}", if system.camera_in_use { "em uso" } else { "livre" });
         }
         "lyrics" => {
             card.kind = "info";
@@ -898,7 +1346,7 @@ pub(crate) fn deck_card(
             card.icon = "clear_day".to_owned();
             card.label = "SOL E LUA".to_owned();
             card.value = if signals.weather_sunrise_label.is_empty() || signals.weather_sunset_label.is_empty() {
-                "Horários indisponíveis".to_owned()
+                signals.weather_label.clone()
             } else {
                 format!("{} – {}", signals.weather_sunrise_label, signals.weather_sunset_label)
             };
@@ -929,7 +1377,10 @@ pub(crate) fn deck_card(
                 card.icon = "clear_night".to_owned();
                 card.label = "LUA".to_owned();
                 card.value = name.to_owned();
-                card.sub = format!("{lit}% iluminada · {} dias", age.round() as u32);
+                card.sub = format!("{lit}% iluminada");
+                if option_text(w, "showAge") != "false" {
+                    card.sub.push_str(&format!(" · {} dias", age.round() as u32));
+                }
             }
         }
         "progress" => {
@@ -960,11 +1411,13 @@ pub(crate) fn deck_card(
         "countdown" => {
             card.kind = "info";
             card.icon = "clock".to_owned();
-            let label = w.options.get("label").map_or("", String::as_str);
+            // Sem nada salvo, conta para o próximo Ano-Novo, como no celular.
+            let label = w.options.get("label").map_or("Ano Novo", |label| label.trim());
             card.label = clamp_text(&if label.is_empty() { "CONTAGEM".to_owned() } else { label.to_uppercase() }, 32);
-            let target = w.options.get("target").map_or("", String::as_str);
-            let (day, time) = target.split_once(' ').unwrap_or((target, "00:00"));
-            if let (Some((ty, tm, td)), Some((y, m, d))) = (parse_date(day), date) {
+            let target = w.options.get("target").map_or("", |target| target.trim());
+            let (day, time) = target.split_once([' ', 'T']).unwrap_or((target, "00:00"));
+            if let Some((y, m, d)) = date {
+                let (ty, tm, td) = parse_date(day).unwrap_or((y + 1, 1, 1));
                 let left = (days_from_civil(ty, tm, td) - days_from_civil(y, m, d)) * 1440 + minutes_of(time) - minutes_of(hhmm);
                 if left <= 0 {
                     card.value = "Chegou!".to_owned();
@@ -980,50 +1433,39 @@ pub(crate) fn deck_card(
                     card.value = format!("{}h{:02}", left / 60, left % 60);
                     card.live = true;
                 }
-            } else {
-                card.value = "Defina a data".to_owned();
             }
         }
         "note" | "label" => {
             card.kind = "info";
             card.label = if w.widget_type == "note" { "NOTA" } else { "" }.to_owned();
-            let text = w.options.get("text").map_or("", String::as_str);
-            card.value = clamp_text(&text.replace('\n', " "), 60);
+            if w.widget_type == "note" {
+                card.accent = Some(option_text(w, "color")).filter(|color| is_hex_color(color)).unwrap_or("#fbbf24").to_owned();
+            }
+            let text = option_text(w, "text").replace('\n', " ");
+            card.value = if text.is_empty() { "Escreva o texto nas opções".to_owned() } else { clamp_text(&text, 60) };
         }
         "checklist" => {
             card.kind = "info";
             card.icon = "focus".to_owned();
-            card.label = clamp_text(w.options.get("title").filter(|title| !title.trim().is_empty()).map_or("TAREFAS", String::as_str), 32);
-            let (done, total) = signals.board_checklists.get(&w.id).copied().unwrap_or_default();
-            card.value = format!("{done}/{total}");
-            card.sub = "Acompanhe no Painel".to_owned();
-            card.percent = (total > 0).then(|| percent_of(done as u64, total as u64));
+            card.label = "TAREFAS".to_owned();
+            let (done, total) = task_count(w, signals).unwrap_or_default();
+            if total > 0 {
+                card.value = format!("{done}/{total}");
+                card.sub = if done == total { "Tudo feito" } else { "Aumente o bloco para marcar" }.to_owned();
+                card.percent = Some(percent_of(done as u64, total as u64));
+            } else if option_text(w, "source") == "routines" {
+                card.value = "Nenhuma tarefa".to_owned();
+                card.sub = "Crie em Rotinas, no PC".to_owned();
+            } else {
+                card.value = "Escreva os itens nas opções".to_owned();
+            }
         }
         "wordclock" => {
             card.kind = "info";
             card.icon = "clock".to_owned();
             card.label = "HORA POR EXTENSO".to_owned();
             let total = minutes_of(hhmm);
-            // Arredonda para o múltiplo de 5 minutos mais próximo, como o catálogo promete.
-            let rounded = (total + 2) / 5 * 5 % 1440;
-            let (hour, minute) = (rounded / 60, rounded % 60);
-            let name_of = |h: i64| match h % 12 {
-                0 => if h % 24 == 0 { "meia-noite" } else { "meio-dia" },
-                1 => "uma", 2 => "duas", 3 => "três", 4 => "quatro", 5 => "cinco", 6 => "seis",
-                7 => "sete", 8 => "oito", 9 => "nove", 10 => "dez", _ => "onze",
-            };
-            let minutes_of_name = |m: i64| match m {
-                5 => "cinco", 10 => "dez", 15 => "quinze", 20 => "vinte", 25 => "vinte e cinco", 30 => "meia",
-                _ => "",
-            };
-            // Até a meia hora: "dez e quinze"; depois: "onze menos vinte" (hora seguinte menos o que falta).
-            let spoken = if minute == 0 {
-                if hour % 12 == 0 { name_of(hour).to_owned() } else { format!("{} em ponto", name_of(hour)) }
-            } else if minute <= 30 {
-                format!("{} e {}", name_of(hour), minutes_of_name(minute))
-            } else {
-                format!("{} menos {}", name_of(hour + 1), minutes_of_name(60 - minute))
-            };
+            let spoken = spoken_time(total, option_text(w, "roundFive") != "false");
             card.value = clamp_text(&spoken, 48);
             if w.options.get("showPeriod").map_or(true, |v| v != "false") {
                 let period = match total / 60 { 0..=5 => "Madrugada", 6..=11 => "Manhã", 12..=17 => "Tarde", _ => "Noite" };
@@ -1061,23 +1503,199 @@ pub(crate) fn deck_card(
             card.kind = "info";
             card.icon = "dot".to_owned();
             card.label = "COMPANION TOKIBI".to_owned();
-            card.value = if signals.companion_badge.is_empty() { "Pronto".to_owned() } else { clamp_text(&signals.companion_badge, 48) };
-            card.sub = format!("Ritual {}/{} · Commits {}", signals.ritual_done, signals.ritual_total, signals.dev_commits_today);
+            card.value = if option_text(w, "showStatus") == "false" {
+                "Tokibi".to_owned()
+            } else if signals.companion_badge.is_empty() {
+                "Pronto".to_owned()
+            } else {
+                clamp_text(&signals.companion_badge, 48)
+            };
+            let ritual = format!("Ritual {}/{}", signals.ritual_done, signals.ritual_total);
+            let commits = format!("Commits {}", signals.dev_commits_today);
+            card.sub = match option_text(w, "details") {
+                "none" => String::new(),
+                "ritual" => ritual,
+                "commits" => commits,
+                _ => format!("{ritual} · {commits}"),
+            };
         }
         "analog" => {
             card.kind = "time";
             card.icon = "clock".to_owned();
-            let label = w.options.get("label").map_or("", String::as_str);
+            let label = option_text(w, "label");
             card.label = if label.is_empty() { "RELÓGIO".to_owned() } else { clamp_text(&label.to_uppercase(), 32) };
             card.value = hhmm.to_owned();
             if let Some((y, m, d)) = date {
                 card.sub = format!("{}, {d}", clamp_text(WEEKDAYS[weekday(y, m, d) as usize], 3));
+                let zone = option_text(w, "zone");
+                if !zone.is_empty() {
+                    let local = days_from_civil(y, m, d) * 1440 + minutes_of(hhmm);
+                    let there = feed.zones.get(zone).map(|offset| feed.now_epoch.div_euclid(60) + i64::from(*offset));
+                    (card.value, card.sub) = there.map_or_else(|| ("--:--".to_owned(), "Fuso não encontrado".to_owned()), |there| zone_clock(there, local));
+                    // Sem rótulo, vale o nome da cidade no fuso.
+                    if label.is_empty() {
+                        card.label = clamp_text(&zone.rsplit('/').next().unwrap_or(zone).replace('_', " ").to_uppercase(), 32);
+                    }
+                    // O bloco largo de uma linha não desenha o rótulo: a cidade vai na linha de baixo.
+                    if w.h == 1 && w.w > 1 {
+                        card.sub = format!("{} · {}", if label.is_empty() { &card.label } else { label }, card.sub);
+                    }
+                }
             }
             card.live = true;
         }
         _ => return false,
     }
     true
+}
+
+/// Diz se `color` tem o formato `#RRGGBB`, o único que a placa lê.
+fn is_hex_color(color: &str) -> bool {
+    color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Hora de outra cidade e a diferença para a daqui, como `("03:15", "Amanhã · +12 h")`.
+///
+/// # Parâmetros
+/// - `there` e `local`: minutos desde 1970-01-01 nos dois relógios (entrada).
+fn zone_clock(there: i64, local: i64) -> (String, String) {
+    let minute = there.rem_euclid(1440);
+    let day = match there.div_euclid(1440) - local.div_euclid(1440) {
+        0 => "Hoje",
+        days if days > 0 => "Amanhã",
+        _ => "Ontem",
+    };
+    // Os dois relógios são lidos em instantes quase iguais; todo fuso é múltiplo de 15 minutos.
+    let quarters = (there - local + 7).div_euclid(15);
+    let (hours, minutes) = (quarters.abs() / 4, quarters.abs() % 4 * 15);
+    let sign = if quarters < 0 { '-' } else { '+' };
+    let gap = match (hours, minutes) {
+        (0, 0) => "mesma hora".to_owned(),
+        (_, 0) => format!("{sign}{hours} h"),
+        _ => format!("{sign}{hours}h{minutes:02}"),
+    };
+    (format!("{:02}:{:02}", minute / 60, minute % 60), format!("{day} · {gap}"))
+}
+
+/// Códigos de uma lista gravada em JSON ou por linhas. Sem opção salva, usa `fallback`.
+fn option_codes(w: &GadgetsWidgetPlacementV1, name: &str, fallback: &[&str]) -> Vec<String> {
+    match w.options.get(name) {
+        Some(raw) => raw.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-').filter(|code| !code.is_empty()).map(str::to_owned).collect(),
+        None => fallback.iter().map(|code| (*code).to_owned()).collect(),
+    }
+}
+
+/// Preço de uma moeda em outra e a variação desde o dia útil anterior, a partir das séries por euro.
+fn quote_in(symbol: &[f64], base: &[f64]) -> Option<(f64, f64)> {
+    let at = |back: usize| Some(base.get(base.len().checked_sub(back)?)? / symbol.get(symbol.len().checked_sub(back)?)?);
+    let now = at(1)?;
+    Some((now, at(2).map_or(0.0, |before| (now / before - 1.0) * 100.0)))
+}
+
+/// Escreve um valor em dinheiro, como `money` no Painel: `R$ 1.234,56`.
+fn money(value: f64, currency: &str) -> String {
+    let sign = match currency {
+        "BRL" => "R$",
+        "USD" => "US$",
+        "EUR" => "€",
+        "GBP" => "£",
+        code => code,
+    };
+    let digits = if value < 0.01 { 6 } else if value < 1.0 { 4 } else { 2 };
+    let text = format!("{value:.digits$}");
+    let (whole, cents) = text.split_once('.').unwrap_or((&text, ""));
+    let mut grouped = String::new();
+    for (at, ch) in whole.chars().enumerate() {
+        if at > 0 && (whole.len() - at) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    format!("{sign} {grouped},{cents}")
+}
+
+/// Escreve a variação com sinal: `+1,2%`.
+fn percent_change(value: f64) -> String {
+    // Uma queda menor que o arredondamento não pode virar "-0,0%".
+    let shown = (value * 10.0).round() / 10.0 + 0.0;
+    format!("{shown:+.1}%").replace('.', ",")
+}
+
+/// Idade de uma notícia em poucas letras, para a coluna estreita da lista. Vazio quando a data não é conhecida.
+fn short_age(epoch: i64, now: i64) -> String {
+    let minutes = (now - epoch).max(0) / 60;
+    match minutes {
+        _ if epoch <= 0 || now <= 0 => String::new(),
+        0 => "agora".to_owned(),
+        1..=59 => format!("{minutes} min"),
+        60..=1439 => format!("{} h", minutes / 60),
+        _ => format!("{} d", minutes / 1440),
+    }
+}
+
+/// Texto do cartão conforme o estado da consulta.
+fn web_note(status: &str, empty: bool, ready: &str) -> String {
+    match (status, empty) {
+        (_, false) => ready,
+        ("error", _) => "Sem resposta da internet",
+        ("ready", _) => "Nada para mostrar",
+        _ => "Buscando",
+    }
+    .to_owned()
+}
+
+/// Motivo que acende No ar, conforme a origem e o valor enviado escolhidos no cartão.
+fn on_air_reason(w: &GadgetsWidgetPlacementV1, system: &GadgetsSystemTelemetryV1, feed: &BoardFeed) -> Option<&'static str> {
+    let source = option_text(w, "source");
+    let any = source.is_empty() || source == "both";
+    if system.camera_in_use && (any || source == "camera") {
+        return Some("Câmera em uso");
+    }
+    if system.audio.mic_in_use && (any || source == "mic") {
+        return Some("Microfone em uso");
+    }
+    let key = w.options.get("key").map_or("onair", |v| v.trim());
+    let pushed = feed.pushed.iter().find(|v| !key.is_empty() && v.key == key)?;
+    let value = pushed.value.trim().to_lowercase();
+    (!matches!(value.as_str(), "" | "0" | "false" | "off" | "no" | "não" | "nao")).then_some("Valor enviado ativo")
+}
+
+/// Escreve um número de 1 a 59.
+fn number_words(value: i64) -> String {
+    const UNITS: [&str; 20] = [
+        "", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "catorze",
+        "quinze", "dezesseis", "dezessete", "dezoito", "dezenove",
+    ];
+    const TENS: [&str; 6] = ["", "", "vinte", "trinta", "quarenta", "cinquenta"];
+    let (ten, unit) = ((value / 10).clamp(0, 5) as usize, (value % 10) as usize);
+    match value {
+        0..=19 => UNITS[value as usize].to_owned(),
+        _ if unit == 0 => TENS[ten].to_owned(),
+        _ => format!("{} e {}", TENS[ten], UNITS[unit]),
+    }
+}
+
+/// Escreve a hora por extenso, como `spokenTime` no Painel.
+///
+/// # Parâmetros
+/// - `total`: minutos desde a meia-noite (entrada).
+/// - `round_five`: arredonda aos cinco minutos mais próximos (entrada).
+fn spoken_time(total: i64, round_five: bool) -> String {
+    let minutes = if round_five { (total + 2) / 5 * 5 % 1440 } else { total };
+    let (hour, minute) = (minutes / 60, minutes % 60);
+    let name_of = |h: i64| match h % 12 {
+        0 => if h % 24 == 0 { "meia-noite" } else { "meio-dia" },
+        1 => "uma", 2 => "duas", 3 => "três", 4 => "quatro", 5 => "cinco", 6 => "seis",
+        7 => "sete", 8 => "oito", 9 => "nove", 10 => "dez", _ => "onze",
+    };
+    match minute {
+        0 if hour % 12 == 0 => name_of(hour).to_owned(),
+        0 => format!("{} em ponto", name_of(hour)),
+        30 => format!("{} e meia", name_of(hour)),
+        // Depois da meia hora, o modo arredondado diz quanto falta: "onze menos vinte".
+        31..=59 if round_five => format!("{} menos {}", name_of(hour + 1), number_words(60 - minute)),
+        _ => format!("{} e {}", name_of(hour), number_words(minute)),
+    }
 }
 
 #[cfg(test)]
@@ -1113,6 +1731,36 @@ mod tests {
         assert_eq!(name, "Lua cheia");
         assert!(lit >= 97);
         assert_eq!(moon_phase(2000, 1, 6).0, "Lua nova");
+    }
+
+    #[test]
+    /// Confere que as listas da pessoa viram teclas e que a tecla em uso fica marcada.
+    fn listas_do_cartao_viram_teclas() {
+        use tokibi_contracts::gadgets_hub::GadgetsMonitorBrightnessV1;
+        let signals = GadgetsLiveSignalsV1::default();
+        let mut system = GadgetsSystemTelemetryV1::default();
+        let screen = |level: u8, control: bool| GadgetsMonitorBrightnessV1 { brightness_percent: level, supports_control: control, ..Default::default() };
+        let mut scenes = block("display-profiles", 4, 2);
+        scenes.options.insert("scenes".to_owned(), r#"["Cinema em casa | 15","Dia | 90"]"#.to_owned());
+        system.displays = vec![screen(90, true), screen(40, false), screen(90, true)];
+        let keys = all_board_keys(&scenes, &system, &signals).unwrap();
+        assert_eq!(keys.iter().map(|item| (item.label.as_str(), item.on)).collect::<Vec<_>>(), [("Cinema em 15%", false), ("Dia 90%", true)]);
+        assert_eq!(keys[1].cmd, BoardCmd::Deck(GadgetsDeckCommandV1::DisplayScene { scene_id: "90".to_owned() }));
+        // Com as telas em brilhos diferentes, nenhuma cena está em uso.
+        system.displays[2].brightness_percent = 50;
+        assert!(all_board_keys(&scenes, &system, &signals).unwrap().iter().all(|item| !item.on));
+
+        let mut profiles = block("audio-profiles", 4, 2);
+        profiles.options.insert("profiles".to_owned(), "Reunião | 40 | on | 90 | on | Fone (USB) |".to_owned());
+        system.audio.active_profile_id = "40|on|90|on|Fone (USB)|".to_owned();
+        let keys = all_board_keys(&profiles, &system, &signals).unwrap();
+        assert!(keys.len() == 1 && keys[0].on && keys[0].label == "Reunião");
+
+        let mut sounds = block("soundboard", 4, 2);
+        assert_eq!(all_board_keys(&sounds, &system, &signals).unwrap().len(), 6);
+        sounds.options.insert("sounds".to_owned(), "Vinheta | file:abc".to_owned());
+        let keys = all_board_keys(&sounds, &system, &signals).unwrap();
+        assert_eq!(keys[0].cmd, BoardCmd::Deck(GadgetsDeckCommandV1::SoundCue { cue_id: "file:abc".to_owned() }));
     }
 
     #[test]
@@ -1233,6 +1881,97 @@ mod tests {
         assert_eq!(card.value, "7 dias");
     }
 
+    /// Cartão pronto, como vai para a placa.
+    fn drawn(w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1, feed: &BoardFeed) -> BoardCard {
+        let mut card = BoardCard::default();
+        assert!(deck_card(w, signals, &GadgetsSystemTelemetryV1::default(), feed, "12:00", &mut card));
+        card
+    }
+
+    #[test]
+    fn contagem_nota_e_titulo_usam_as_opcoes() {
+        let signals = GadgetsLiveSignalsV1 { local_date: "2026-12-24".to_owned(), ..Default::default() };
+        let feed = BoardFeed::default();
+        let mut w = block("countdown", 2, 1);
+        let card = drawn(&w, &signals, &feed);
+        assert_eq!((card.label.as_str(), card.value.as_str(), card.sub.as_str()), ("ANO NOVO", "7 dias", "e 12h00"));
+        w.options.insert("target".to_owned(), "2026-12-26T18:30".to_owned());
+        w.options.insert("label".to_owned(), "Viagem".to_owned());
+        w.options.insert("showHours".to_owned(), "false".to_owned());
+        let card = drawn(&w, &signals, &feed);
+        assert_eq!((card.label.as_str(), card.value.as_str(), card.sub.as_str()), ("VIAGEM", "2 dias", ""));
+        let mut note = block("note", 2, 1);
+        assert_eq!(drawn(&note, &signals, &feed).value, "Escreva o texto nas opções");
+        note.options.insert("text".to_owned(), " Pagar\nluz ".to_owned());
+        note.options.insert("color".to_owned(), "#38bdf8".to_owned());
+        let card = drawn(&note, &signals, &feed);
+        assert_eq!((card.value.as_str(), card.accent.as_str()), ("Pagar luz", "#38bdf8"));
+        for bad in ["azul", "#38bdfé", "#12345"] {
+            note.options.insert("color".to_owned(), bad.to_owned());
+            assert_eq!(drawn(&note, &signals, &feed).accent, "#fbbf24");
+        }
+    }
+
+    #[test]
+    fn tarefas_viram_teclas_e_a_pendente_aparece() {
+        let task = |id: usize, done: bool| tokibi_contracts::gadgets_hub::PanelTaskViewV1 { id: format!("1:t{id}"), title: format!("t{id}"), done };
+        let mut signals = GadgetsLiveSignalsV1::default();
+        let feed = BoardFeed::default();
+        let mut w = block("checklist", 2, 2);
+        assert_eq!(drawn(&w, &signals, &feed).value, "Escreva os itens nas opções");
+        w.options.insert("source".to_owned(), "routines".to_owned());
+        assert_eq!(drawn(&w, &signals, &feed).sub, "Crie em Rotinas, no PC");
+        // Seis tarefas em quatro lugares: as quatro pendentes, na ordem da lista.
+        signals.board_checklists.insert("b1".to_owned(), (0..6).map(|id| task(id, id < 2)).collect());
+        let system = GadgetsSystemTelemetryV1::default();
+        let shown = |w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1| {
+            board_keys_for(w, &system, signals).unwrap().iter().map(|key| format!("{}{}", key.label, if key.on { "x" } else { "" })).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&w, &signals), ["t2", "t3", "t4", "t5"]);
+        let card = drawn(&w, &signals, &feed);
+        assert_eq!((card.kind, card.label.as_str(), card.rows.len()), ("keys", "TAREFAS 2/6", 4));
+        // Sobrando lugar, as feitas voltam sem mudar de posição.
+        signals.board_checklists.insert("b1".to_owned(), (0..6).map(|id| task(id, id != 3 && id != 5)).collect());
+        assert_eq!(shown(&w, &signals), ["t0x", "t1x", "t3", "t5"]);
+        let keys = board_keys_for(&w, &system, &signals).unwrap();
+        assert_eq!(keys[0].cmd, BoardCmd::Task { id: "1:t0".to_owned(), done: false });
+        assert_eq!(keys[2].cmd, BoardCmd::Task { id: "1:t3".to_owned(), done: true });
+        // Uma célula só mostra a contagem.
+        (w.w, w.h) = (1, 1);
+        assert!(board_keys_for(&w, &system, &signals).is_none());
+        let card = drawn(&w, &signals, &feed);
+        assert_eq!((card.kind, card.value.as_str(), card.percent), ("info", "4/6", Some(66)));
+    }
+
+    #[test]
+    fn relogio_de_outra_cidade_usa_o_fuso() {
+        // 2026-12-24 12:00 em São Paulo (UTC-3) são 15:00 UTC.
+        let signals = GadgetsLiveSignalsV1 { local_date: "2026-12-24".to_owned(), ..Default::default() };
+        let mut feed = BoardFeed { now_epoch: days_from_civil(2026, 12, 24) * 86_400 + 15 * 3600 + 20, ..Default::default() };
+        feed.zones = [("Asia/Tokyo", 540), ("America/Los_Angeles", -480), ("Asia/Kolkata", 330), ("America/Sao_Paulo", -180)]
+            .map(|(name, offset)| (name.to_owned(), offset))
+            .into();
+        let mut w = block("analog", 2, 2);
+        let mut at = |zone: &str| {
+            w.options.insert("zone".to_owned(), zone.to_owned());
+            let card = drawn(&w, &signals, &feed);
+            (card.value, card.sub)
+        };
+        let pair = |value: &str, sub: &str| (value.to_owned(), sub.to_owned());
+        assert_eq!(at("Asia/Tokyo"), pair("00:00", "Amanhã · +12 h"));
+        assert_eq!(at("America/Los_Angeles"), pair("07:00", "Hoje · -5 h"));
+        assert_eq!(at("Asia/Kolkata"), pair("20:30", "Hoje · +8h30"));
+        assert_eq!(at("America/Sao_Paulo"), pair("12:00", "Hoje · mesma hora"));
+        assert_eq!(at("Marte"), pair("--:--", "Fuso não encontrado"));
+        assert_eq!(at("").0, "12:00");
+        w.options.insert("zone".to_owned(), "America/Los_Angeles".to_owned());
+        assert_eq!(drawn(&w, &signals, &feed).label, "LOS ANGELES");
+        (w.h, _) = (1, w.options.insert("label".to_owned(), "Ana".to_owned()));
+        let card = drawn(&w, &signals, &feed);
+        assert_eq!((card.label.as_str(), card.sub.as_str()), ("ANA", "Ana · Hoje · -5 h"));
+        assert_eq!(zone_clock(1430, 1450), pair("23:50", "Ontem · -0h15"));
+    }
+
     #[test]
     fn json_da_placa_leva_teclas_barras_e_cor() {
         let mut system = GadgetsSystemTelemetryV1::default();
@@ -1321,7 +2060,7 @@ mod tests {
     fn tipo_desconhecido_fica_de_fora() {
         let mut card = BoardCard::default();
         assert!(!deck_card(
-            &block("obs", 1, 1),
+            &block("nao-existe", 1, 1),
             &GadgetsLiveSignalsV1::default(),
             &GadgetsSystemTelemetryV1::default(),
             &BoardFeed::default(),
@@ -1382,6 +2121,65 @@ mod tests {
         assert_eq!(board_levels_for(&device, &system, &signals).unwrap()[0].target, LevelTarget::Device("out_1".to_owned()));
         device.options.insert("device".to_owned(), "HDMI".to_owned());
         assert_eq!(board_levels_for(&device, &system, &signals).unwrap()[0].target, LevelTarget::None);
+    }
+
+    /// As escolhas do cartão valem na placa: disco, placa de vídeo, saída de som, sessões, repositórios e avisos.
+    #[test]
+    fn cards_show_only_what_was_chosen() {
+        use tokibi_contracts::gadgets_hub::{GadgetsAiSessionItemV1, GadgetsDiskTelemetryV1, GadgetsGithubPrItemV1, GadgetsGpuV1};
+        let disk = |mount: &str| GadgetsDiskTelemetryV1 { mount: mount.to_owned(), used_percent: 50, ..Default::default() };
+        let system = GadgetsSystemTelemetryV1 {
+            collected_at_epoch: 1,
+            gpu_name: "NVIDIA GeForce RTX 4070".to_owned(),
+            gpu_percent: 80,
+            gpu_vram_total_mb: 12_288,
+            gpus: vec![GadgetsGpuV1 { name: "Intel UHD".to_owned(), percent: 7, ..Default::default() }],
+            disks: vec![disk("C:"), disk("D:")],
+            ..Default::default()
+        };
+        let pr = |repo: &str, number: u32| GadgetsGithubPrItemV1 { repo: repo.to_owned(), number, title: repo.to_owned(), ..Default::default() };
+        let session = |provider: &str, state: &str| GadgetsAiSessionItemV1 { provider: provider.to_owned(), state: state.to_owned(), ..Default::default() };
+        let mut signals = GadgetsLiveSignalsV1 {
+            ai_sessions: vec![session("claude", "working"), session("codex", "waiting"), session("codex", "idle")],
+            dev_working_agents: 1,
+            dev_waiting_agents: 1,
+            ..Default::default()
+        };
+        signals.github_summary.status = "ready".to_owned();
+        signals.github_summary.review_requested_count = 9;
+        signals.github_summary.review_requests = vec![pr("blog", 1)];
+        signals.github_summary.open_prs_count = 2;
+        signals.github_summary.my_prs = vec![pr("tokibi", 2), pr("blog", 3)];
+        let feed = BoardFeed {
+            notifications: vec![("Backup".to_owned(), "ok".to_owned(), "ok".to_owned()), ("Build".to_owned(), "falhou".to_owned(), "error".to_owned())],
+            ..Default::default()
+        };
+        let card = |kind: &str, options: &[(&str, &str)]| {
+            let mut w = block(kind, 2, 2);
+            w.options = options.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect();
+            crate::esp32_board::board_card(&w, &signals, &system, "10:00", true, &[])
+        };
+        let labels = |card: &BoardCard| card.rows.iter().map(|row| row.label.clone()).collect::<Vec<_>>();
+        assert_eq!(labels(&card("meters", &[])), ["RAM", "VRAM", "C:", "D:"]);
+        assert_eq!(labels(&card("meters", &[("items", r#"["D:"]"#)])), ["D:"]);
+        assert_eq!(card("meters", &[("items", r#"["Z:"]"#)]).kind, "info");
+        assert_eq!(card("gpu", &[]).sub, "RTX 4070");
+        let intel = card("gpu", &[("gpu", "Intel UHD")]);
+        assert_eq!((intel.value.as_str(), intel.percent), ("7%", Some(7)));
+        assert_eq!(card("gpu", &[("gpu", "GTX 1060")]).value, "Ausente");
+        assert_eq!(card("volume", &[]).kind, "volume");
+        assert_eq!(card("volume", &[("device", "Fones")]).kind, "levels");
+        let codex = card("sessions", &[("providers", r#"["codex"]"#)]);
+        assert_eq!((codex.value.as_str(), codex.sub.as_str()), ("2 sessões", "0 trabalhando · 1 esperando"));
+        assert_eq!(card("sessions", &[("hideIdle", "true")]).value, "2 sessões");
+        assert_eq!(card("github", &[]).value, "9 para revisar");
+        let mine = card("github", &[("show", "mine"), ("repos", r#"["blog"]"#)]);
+        assert_eq!((mine.value.as_str(), mine.rows.len()), ("1 PR aberto", 1));
+        let mut inbox = BoardCard::default();
+        let mut w = block("inbox", 2, 2);
+        w.options.insert("level".to_owned(), "error".to_owned());
+        deck_card(&w, &signals, &system, &feed, "10:00", &mut inbox);
+        assert_eq!((inbox.value.as_str(), inbox.rows.len()), ("1 aviso", 1));
     }
 
     /// Player de teste com todos os comandos.
@@ -1503,6 +2301,20 @@ mod tests {
 
     /// Os atalhos escolhidos valem na ordem salva, e um atalho removido não vira outra ação.
     #[test]
+    fn fala_na_placa_exige_o_microfone_escolhido() {
+        let mut system = GadgetsSystemTelemetryV1::default();
+        let mut w = block("push-to-talk", 1, 1);
+        let keys = |w: &GadgetsWidgetPlacementV1, system: &GadgetsSystemTelemetryV1| {
+            board_keys_for(w, system, &GadgetsLiveSignalsV1::default()).unwrap().len()
+        };
+        assert_eq!(keys(&w, &system), 1);
+        w.options.insert("device".to_owned(), "Microfone USB".to_owned());
+        assert_eq!(keys(&w, &system), 0);
+        system.audio.push_to_talk_active = true;
+        assert_eq!(keys(&w, &system), 1);
+    }
+
+    #[test]
     fn atalhos_escolhidos_nao_sao_trocados_por_outros() {
         let shortcuts: Vec<_> = ["a-1", "b_2", "c"]
             .iter()
@@ -1558,5 +2370,104 @@ mod tests {
         assert_eq!(read(&list, &system, &feed).2, 3);
         list.options.insert("phone".to_owned(), "false".to_owned());
         assert_eq!(read(&list, &system, &feed).2, 2);
+    }
+
+    #[test]
+    fn hora_exata_e_avisos_seguem_as_opcoes() {
+        assert_eq!(spoken_time(10 * 60 + 41, false), "dez e quarenta e um");
+        assert_eq!(spoken_time(13 * 60 + 17, false), "uma e dezessete");
+        let mut feed = BoardFeed::default();
+        let mut system = GadgetsSystemTelemetryV1::default();
+        let send = |key: &str, value: &str| crate::deck_board_link::PushedValue { key: key.to_owned(), value: value.to_owned(), ..Default::default() };
+        feed.pushed = vec![send("phone_battery", "80"), send("sala", "21"), send("onair", "0")];
+        let read = |w: &GadgetsWidgetPlacementV1, system: &GadgetsSystemTelemetryV1, feed: &BoardFeed| {
+            let mut card = BoardCard::default();
+            assert!(deck_card(w, &GadgetsLiveSignalsV1::default(), system, feed, "00:00", &mut card));
+            (card.value, card.live)
+        };
+        let mut push = block("push", 2, 1);
+        assert_eq!(read(&push, &system, &feed).0, "21");
+        push.options.insert("key".to_owned(), "falta".to_owned());
+        assert_eq!(read(&push, &system, &feed).0, "--");
+        let mut air = block("onair", 2, 1);
+        assert!(!read(&air, &system, &feed).1);
+        system.camera_in_use = true;
+        assert!(read(&air, &system, &feed).1);
+        air.options.insert("source".to_owned(), "mic".to_owned());
+        assert!(!read(&air, &system, &feed).1);
+        feed.pushed[2].value = "1".to_owned();
+        assert!(read(&air, &system, &feed).1);
+        assert!(read(&block("meeting-status", 2, 1), &system, &feed).1);
+    }
+
+    #[test]
+    fn cambio_e_cripto_seguem_as_opcoes() {
+        assert_eq!(money(1_234_567.891, "BRL"), "R$ 1.234.567,89");
+        assert_eq!(money(0.1723, "USD"), "US$ 0,1723");
+        assert_eq!(percent_change(-1.25), "-1,3%");
+        assert_eq!(percent_change(-0.01), "+0,0%");
+        let mut signals = GadgetsLiveSignalsV1::default();
+        signals.web.rates = [("EUR", vec![1.0, 1.0]), ("USD", vec![1.0, 1.1]), ("BRL", vec![6.0, 6.6])].map(|(k, v)| (k.to_owned(), v)).into();
+        let read = |w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1| {
+            let mut card = BoardCard::default();
+            assert!(deck_card(w, signals, &GadgetsSystemTelemetryV1::default(), &BoardFeed::default(), "00:00", &mut card));
+            (card.value, card.rows.iter().map(|r| format!("{}|{}", r.label, r.text)).collect::<Vec<_>>())
+        };
+        let mut w = block("exchange", 2, 2);
+        assert_eq!(read(&w, &signals).1, vec!["USD +0,0%|R$ 6,00", "EUR +10,0%|R$ 6,60"]);
+        w.options.insert("symbols".to_owned(), "[\"BRL\"]".to_owned());
+        w.options.insert("base".to_owned(), "usd".to_owned());
+        assert_eq!(read(&w, &signals).1, vec!["BRL +0,0%|US$ 0,1667"]);
+        assert_eq!(read(&block("crypto", 2, 2), &signals).0, "Buscando");
+        assert_eq!(read(&block("feeds", 2, 2), &signals).0, "Escolha os sites nas opções");
+    }
+
+    #[test]
+    fn noticias_e_companion_seguem_as_opcoes() {
+        assert_eq!([short_age(0, 100), short_age(100, 130), short_age(100, 2_000), short_age(100, 8_000), short_age(100, 200_000)], ["", "agora", "31 min", "2 h", "2 d"]);
+        let story = |title: &str, epoch: i64| tokibi_contracts::gadgets_hub::GadgetsWebArticleV1 { title: title.to_owned(), epoch, ..Default::default() };
+        let mut signals = GadgetsLiveSignalsV1 { companion_badge: "Dançando".to_owned(), ritual_done: 2, ritual_total: 5, dev_commits_today: 3, ..Default::default() };
+        signals.web.stories = vec![story("Votada", 1_000), story("Nova", 9_000)];
+        let feed = BoardFeed { now_epoch: 12_600, ..BoardFeed::default() };
+        let read = |kind: &str, options: &[(&str, &str)]| {
+            let mut w = block(kind, 2, 2);
+            w.options = options.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect();
+            let mut card = BoardCard::default();
+            assert!(deck_card(&w, &signals, &GadgetsSystemTelemetryV1::default(), &feed, "00:00", &mut card));
+            (card.value, card.sub, card.rows.iter().map(|row| format!("{}|{}", row.label, row.text)).collect::<Vec<_>>())
+        };
+        assert_eq!(read("hackernews", &[]).2, ["Votada|3 h", "Nova|1 h"]);
+        assert_eq!(read("hackernews", &[("order", "new"), ("showTime", "false")]).2, ["Nova|", "Votada|"]);
+        assert_eq!(read("companion", &[]).1, "Ritual 2/5 · Commits 3");
+        let quiet = read("companion", &[("showStatus", "false"), ("details", "none")]);
+        assert_eq!((quiet.0.as_str(), quiet.1.as_str()), ("Tokibi", ""));
+        assert_eq!(read("companion", &[("details", "ritual")]).1, "Ritual 2/5");
+    }
+
+    #[test]
+    fn imagem_ocupa_o_espaco_da_capa() {
+        use crate::esp32_board::{BoardArt, esp32_page_art};
+        let mut signals = GadgetsLiveSignalsV1::default();
+        let mut w = block("image", 2, 2);
+        w.options = [("url", "https://a.dev/x.png"), ("caption", "Praia")].map(|(k, v)| (k.to_owned(), v.to_owned())).into();
+        let read = |signals: &GadgetsLiveSignalsV1| {
+            let mut card = BoardCard::default();
+            assert!(deck_card(&w, signals, &GadgetsSystemTelemetryV1::default(), &BoardFeed::default(), "00:00", &mut card));
+            (card.kind, card.value, card.art)
+        };
+        assert_eq!(read(&signals), ("photo", "Buscando a imagem".to_owned(), 0));
+        let image = tokibi_contracts::gadgets_hub::GadgetsCardImageV1 {
+            source: "https://a.dev/x.png|0".to_owned(),
+            id: "000000ff".to_owned(),
+            status: "ready".to_owned(),
+        };
+        signals.images = vec![image];
+        assert_eq!(read(&signals), ("photo", "Praia".to_owned(), 255));
+        let mut page = crate::esp32_board::esp32_board_page(&crate::gadgets_hub::default_gadgets_config(), "");
+        page.board_widgets = vec![w.clone()];
+        assert_eq!(esp32_page_art(&page, &signals), Some(BoardArt::Picture("000000ff")));
+        page.board_widgets.push(block("media", 2, 1));
+        signals.music_artwork_data_url = Some("data:".to_owned());
+        assert_eq!(esp32_page_art(&page, &signals), Some(BoardArt::Track("data:")));
     }
 }

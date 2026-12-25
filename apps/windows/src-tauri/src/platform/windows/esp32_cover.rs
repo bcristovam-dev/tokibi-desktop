@@ -1,13 +1,14 @@
-//! Capa do álbum para o deck `ESP32-S3`: decodifica a imagem que o Windows entrega, reduz e monta o pacote `0x08`.
+//! Capa do álbum ou imagem de um cartão para o deck `ESP32-S3`: decodifica, reduz e monta o pacote `0x08`.
 
 use std::time::{Duration, Instant};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use tokibi_contracts::gadgets_hub::{GadgetsLiveSignalsV1, GadgetsPageV1};
 use tokibi_core::esp32_board::{
-    ESP32_COVER_EDGE, bgra_fit_to_cover_rgb565, bgra_to_cover_rgb565, build_esp32_art_packet, esp32_art_id,
-    esp32_page_shows_art,
+    BoardArt, ESP32_COVER_EDGE, bgra_fit_to_cover_rgb565, bgra_to_cover_rgb565, build_esp32_art_packet,
+    esp32_art_id, esp32_page_art,
 };
+use tokibi_core::card_images::image_art_id;
 use windows::Graphics::Imaging::{
     BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform,
     ColorManagementMode, ExifOrientationMode,
@@ -38,7 +39,7 @@ pub(crate) struct DeckCover {
 }
 
 impl DeckCover {
-    /// Pacote a anexar no envio atual, quando a placa mostra mídia e a capa ainda não foi (ou venceu).
+    /// Pacote a anexar no envio atual, quando a página mostra uma imagem que ainda não foi (ou venceu).
     ///
     /// # Parâmetros
     /// - `page`: página da placa que está sendo enviada (entrada).
@@ -48,16 +49,21 @@ impl DeckCover {
         page: &GadgetsPageV1,
         signals: &GadgetsLiveSignalsV1,
     ) -> Option<(u32, Vec<u8>)> {
-        if !esp32_page_shows_art(page) {
-            // Fora da página de mídia a placa pode descartar a capa: ao voltar, ela é enviada na hora.
+        let Some(art) = esp32_page_art(page, signals) else {
+            // Em uma página sem imagem a placa pode descartar a capa: ao voltar, ela é enviada na hora.
             self.forget_sent();
             return None;
-        }
-        let url = signals.music_artwork_data_url.as_deref()?;
-        let id = esp32_art_id(url);
+        };
+        let id = match art {
+            BoardArt::Track(url) => esp32_art_id(url),
+            BoardArt::Picture(id) => image_art_id(id),
+        };
         if id != self.art_id {
             self.art_id = id;
-            self.pixels = decode_cover(url);
+            self.pixels = match art {
+                BoardArt::Track(url) => decode_cover(url),
+                BoardArt::Picture(id) => crate::card_images::image_bytes(id).and_then(|bytes| decode_cover_bytes(&bytes)),
+            };
             self.sent_at = None;
             self.sends = 0;
             // Sem pixels a placa fica com o quadrado lilás; o log diz que a conversão foi o motivo.
@@ -110,20 +116,24 @@ impl Drop for ComGuard {
     }
 }
 
-/// Converte a data URL na capa `RGB565`, preenchendo o quadrado e cortando as sobras.
-///
-/// Primeiro lê os pixels no tamanho original e ajusta no próprio PC (as miniaturas já vêm com poucos pixels);
-/// se isso falhar, pede ao Windows para redimensionar.
+/// Converte a capa em data URL. O resultado é o de [`decode_cover_bytes`].
 fn decode_cover(url: &str) -> Option<Vec<u8>> {
-    let _com = ComGuard::new();
     let (_, body) = url.split_once(";base64,")?;
     if body.len() > MAX_SOURCE_CHARS {
         return None;
     }
-    let bytes = STANDARD.decode(body).ok()?;
+    decode_cover_bytes(&STANDARD.decode(body).ok()?)
+}
+
+/// Converte a imagem na capa `RGB565`, preenchendo o quadrado e cortando as sobras.
+///
+/// Primeiro lê os pixels no tamanho original e ajusta no próprio PC (as miniaturas já vêm com poucos pixels);
+/// se isso falhar, pede ao Windows para redimensionar.
+fn decode_cover_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    let _com = ComGuard::new();
     let memory = InMemoryRandomAccessStream::new().ok()?;
     let writer = DataWriter::CreateDataWriter(&memory).ok()?;
-    writer.WriteBytes(&bytes).ok()?;
+    writer.WriteBytes(bytes).ok()?;
     writer.StoreAsync().ok()?.join().ok()?;
     memory.Seek(0).ok()?;
     let stream: IRandomAccessStream = memory.cast().ok()?;

@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-options-window",
+  "description": "O painel de opções de um widget recebe o cartão da janela principal, devolve as mudanças e ajusta o que alimenta o widget: cidade, agenda e tarefas.",
+  "windows": ["tokibi-options"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:window:allow-close",
+    "allow-desktop-options-surface",
+    "allow-taskbar-notch-data",
+    "allow-panel-routines"
+  ]
+}

@@ -58,7 +58,7 @@
 
 /* Widgets com conteúdo próprio: o corpo substitui cabeçalho, valor e barra. */
 .dw-body { display: none; min-width: 0; }
-.dw-card[data-custom] > :not(.dw-body) { display: none; }
+.dw-card[data-custom] > :not(.dw-body, .dw-notice) { display: none; }
 .dw-card[data-custom] > .dw-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 6px; }
 .dw-body-empty { margin: 0; color: var(--dw-muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
 .dw-body-note { color: var(--dw-muted); font-size: 12px; font-weight: 500; text-align: center; }
@@ -186,3 +186,5 @@
 .dw-companion { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .dw-card[data-custom] > .dw-body:has(> .dw-companion) { align-content: stretch; min-height: 0; }
 .dw-companion { min-height: 0; }
+/* Aviso curto por cima do cartão (arquivo recusado, lista cheia). */
+.dw-card > .dw-notice { position: absolute; z-index: 2; inset: auto 8px 8px; display: block; margin: 0; padding: 7px 10px; border-radius: 10px; background: #14161bf2; color: #f4e3c8; font: 600 11px/1.35 "Segoe UI", system-ui, sans-serif; }

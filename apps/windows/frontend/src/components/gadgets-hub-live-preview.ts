@@ -14,9 +14,7 @@ import { applyAccentToMarkup, scaleInlineFontSizes } from "../state/gadgets-appe
 import { GADGETS_WIDGET_CATALOG, type GadgetsPageTemplateSpec } from "../state/gadgets-hub-catalog.js";
 import {
   makeInitialWeatherPickerState,
-  renderAgendaSoonWidgetInnerHtml,
   renderAirConditionsWidgetInnerHtml,
-  renderCalendarMonthWidgetInnerHtml,
   renderSunCycleWidgetInnerHtml,
   renderWeatherForecastWidgetInnerHtml,
   type WeatherPickerUiState,
@@ -26,6 +24,18 @@ import { renderSmartStack } from "../state/panel-stack.js";
 import { renderPanelAudio } from "../state/panel-audio.js";
 import { renderPanelControl } from "../state/panel-control.js";
 import { renderPanelMedia } from "../state/panel-media.js";
+import { renderPanelData } from "../state/panel-data.js";
+import { renderPanelCalls } from "../state/panel-calls.js";
+import { renderPanelDevices } from "../state/panel-devices.js";
+import { renderPanelSteam } from "../state/panel-steam.js";
+import { renderPanelMusic } from "../state/panel-music.js";
+import { renderPanelHtml } from "../state/panel-html.js";
+import { renderPanelTools } from "../state/panel-tools.js";
+import { renderPanelInput } from "../state/panel-input.js";
+import { renderPanelPc } from "../state/panel-pc.js";
+import { renderPanelObs } from "../state/panel-obs.js";
+import { renderPanelImage } from "../state/panel-images.js";
+import { renderPanelWeb } from "../state/panel-web.js";
 import { pushedPhoneBattery, renderPanelStatus } from "../state/panel-status.js";
 import { buildSparkSvg, hasReadings, panelMetrics, renderPanelTelemetry } from "../state/panel-telemetry.js";
 import { formatTimeZoneClock, readClockParts, renderDigitalClock, renderPanelTimeWidget } from "../state/panel-time.js";
@@ -52,8 +62,8 @@ function buildPreviewWeatherInput(
   const rawMode = (sig.weatherMode || cfg.general.weather?.mode || "auto").toLowerCase();
   return {
     mode: rawMode === "manual" ? "manual" : "auto",
-    city: sig.weatherCity || cfg.general.weather?.city || "São Paulo",
-    region: sig.weatherRegion || cfg.general.weather?.region || "",
+    city: sig.weatherCity || "",
+    region: sig.weatherRegion || "",
     countryCode: sig.weatherCountryCode || cfg.general.weather?.countryCode || "BR",
     temperatureUnit: cfg.general.weather?.temperatureUnit || sig.weatherTemperatureUnit || "celsius",
     forecastModel: sig.weatherForecastModel || cfg.general.weather?.forecastModel || "auto",
@@ -166,33 +176,6 @@ function resolveDesktopAlbumPalette(
   if (pv.includes("ableton")) return { fill: "#1e293b", accent: "#38bdf8" };
   if (pv.includes("mpc") || pv.includes("vlc") || pv.includes("media player")) return { fill: "#312e81", accent: "#818cf8" };
   return { fill: "#9a3412", accent: "#f59e0b" };
-}
-
-/** Renderiza grade uniforme de comandos fechados do Control Deck (`desktops`, `window-layouts`, `presentation`, `soundboard`).
- * @param styleSpan Posicionamento CSS `grid-column`/`grid-row` na grade `12×6`.
- * @param title Título superior exibido no widget.
- * @param color Cor hexadecimal de destaque.
- * @param buttons Lista de pares `[payloadDeck, labelVisible]`.
- * @param cols Quantidade de colunas (`2` ou `3`).
- * @returns Marcação HTML completa do card interativo.
- */
-function renderDeckActionCardHtml(
-  styleSpan: string,
-  title: string,
-  color: string,
-  buttons: ReadonlyArray<readonly [string, string]>,
-  cols: number,
-): string {
-  return `
-    <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-      <span class="gh-lp-stat-lbl" style="color:${color};">${escapeHubHtml(title)}</span>
-      <div class="gh-lp-deck-grid cols-${cols}" style="flex:1;">
-        ${buttons.map(([cmd, lbl]) => `
-          <button type="button" class="gh-lp-deck-btn" data-gh-lp-deck="${escapeHubHtml(cmd)}">${escapeHubHtml(lbl)}</button>
-        `).join("")}
-      </div>
-    </div>
-  `;
 }
 
 /** Estado de mídia local combinado entre telemetria real (`liveSignals`) e simulação interativa na prévia. */
@@ -530,7 +513,7 @@ function renderLiveWidgetMarkup(
     }, "gh-lp", escapeHubHtml)}</div>`;
   }
 
-  const telemetry = renderPanelTelemetry(w, sys, "gh-lp", escapeHubHtml);
+  const telemetry = renderPanelTelemetry(w, { ...sys, pc: sig.pc }, "gh-lp", escapeHubHtml);
   if (telemetry !== null) {
     const variant = w.type === "stat" || w.type === "gauge" ? ` gh-lp-${w.type}` : "";
     return `<div class="gh-lp-w gh-lp-card${variant}" style="${styleSpan}">${telemetry}</div>`;
@@ -556,6 +539,45 @@ function renderLiveWidgetMarkup(
     rulesPausedUntilEpoch: snapshot.rulesPausedUntilEpoch, steam: sig.steamRuntime,
   }, hasReadings(sys), "gh-lp", escapeHubHtml);
   if (statusCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${statusCard}</div>`;
+
+  const pcCard = renderPanelPc(w, sig.pc, "gh-lp", escapeHubHtml);
+  if (pcCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${pcCard}</div>`;
+
+  const inputCard = renderPanelInput(w, sig.pc, "gh-lp", escapeHubHtml);
+  if (inputCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${inputCard}</div>`;
+
+  const steamCard = renderPanelSteam(w, sig.steamFriends, "gh-lp", escapeHubHtml);
+  if (steamCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${steamCard}</div>`;
+
+  const musicCard = renderPanelMusic(w, sig.music, "gh-lp", escapeHubHtml);
+  if (musicCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${musicCard}</div>`;
+
+  const deviceCard = renderPanelDevices(w, sig.devices, sig.images, "gh-lp", escapeHubHtml);
+  if (deviceCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${deviceCard}</div>`;
+
+  const htmlCard = renderPanelHtml(w, "gh-lp", escapeHubHtml);
+  if (htmlCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:0; overflow:hidden${w.options?.transparent === "true" ? "; background:none; border-color:transparent; box-shadow:none" : ""}">${htmlCard}</div>`;
+
+  const toolCard = renderPanelTools(w, sig.tools, "gh-lp", escapeHubHtml);
+  if (toolCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${toolCard}</div>`;
+
+  const callCard = renderPanelCalls(w, sig.calls, "gh-lp", escapeHubHtml);
+  if (callCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${callCard}</div>`;
+
+  const obsCard = renderPanelObs(w, sig.obs, "gh-lp", escapeHubHtml);
+  if (obsCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${obsCard}</div>`;
+
+  const imageCard = renderPanelImage(w, sig.images, "gh-lp", escapeHubHtml);
+  if (imageCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${imageCard}</div>`;
+
+  const webCard = renderPanelWeb(w, sig.web, "gh-lp", escapeHubHtml);
+  if (webCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${webCard}</div>`;
+
+  const dataCard = renderPanelData(w, {
+    pushed: snapshot.webhooks, notifications: snapshot.notifications,
+    capture: { ...sys.audio, micName: sys.audio.defaultInputName, cameraInUse: sys.cameraInUse },
+  }, hasReadings(sys), "gh-lp", escapeHubHtml);
+  if (dataCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${dataCard}</div>`;
 
   const timeCard = renderPanelTimeWidget(w, sig.weatherCity ?? "", escapeHubHtml);
   if (timeCard !== null) return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}">${timeCard}</div>`;
@@ -712,17 +734,6 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "onair") {
-    const onAir = sys.audio.micInUse;
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; ${onAir ? "border-color:#e84a58;" : ""}">
-        <span class="gh-lp-stat-lbl" style="color:${onAir ? "#e84a58" : "#2ee0b6"};">NO AR (MICROFONE)</span>
-        <strong style="font-size:20px; font-weight:500;">${onAir ? "ON AIR" : "LIVRE"}</strong>
-        <span class="gh-lp-stat-sub">${escapeHubHtml(sys.audio.defaultInputName)}</span>
-      </div>
-    `;
-  }
-
   if (w.type === "quotas" || w.type === "codexbar") {
     return `
       <div class="gh-lp-w is-bare" style="${styleSpan}">
@@ -742,6 +753,7 @@ function renderLiveWidgetMarkup(
       <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:8px;">
         ${renderAiSessionsWidgetHtml({
           sessions: sig.aiSessions,
+          options: w.options,
           commitsToday: sig.devCommitsToday,
           widgetW: w.w,
           nowEpoch: Math.floor(Date.now() / 1000),
@@ -753,33 +765,7 @@ function renderLiveWidgetMarkup(
   if (w.type === "github") {
     return `
       <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:8px;">
-        ${renderGithubSummaryWidgetHtml(sig.githubSummary)}
-      </div>
-    `;
-  }
-
-  if (w.type === "push") {
-    const hit = snapshot.webhooks[0] || { key: "demo", valueDisplay: "--", unit: "", sub: "sem dados", updatedAt: "" };
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}">
-        <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">PUSH (${escapeHubHtml(hit.key)})</span>
-        <strong style="font-size:22px; font-weight:400;">${escapeHubHtml(hit.valueDisplay)}${escapeHubHtml(hit.unit)}</strong>
-        <span class="gh-lp-stat-sub">${escapeHubHtml(hit.sub || hit.updatedAt)}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "inbox") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}">
-        <span class="gh-lp-stat-lbl" style="color:#f4a83e;">NOTIFICAÇÕES (${snapshot.notifications.length})</span>
-        <div style="display:grid; gap:4px;">
-          ${snapshot.notifications.slice(0, 3).map((n) => `
-            <div style="padding:4px 7px; border-radius:7px; background:#090c12; border:1px solid rgba(255,255,255,0.06); font-size:10px;">
-              <strong>${escapeHubHtml(n.title)}</strong> · <span style="color:#8a94a3;">${escapeHubHtml(n.text)}</span>
-            </div>
-          `).join("")}
-        </div>
+        ${renderGithubSummaryWidgetHtml(sig.githubSummary, w.options)}
       </div>
     `;
   }
@@ -817,17 +803,6 @@ function renderLiveWidgetMarkup(
     `;
   }
 
-  if (w.type === "calendar") {
-    return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:10px 12px;">${renderCalendarMonthWidgetInnerHtml(new Date(), w.h <= 3, {
-      startMonday: lpOptBool(w, "startMonday", true),
-      showTodayBadge: lpOptBool(w, "showTodayBadge", true),
-    })}</div>`;
-  }
-
-  if (w.type === "agenda") {
-    return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:10px 12px;">${renderAgendaSoonWidgetInnerHtml(w.h <= 2)}</div>`;
-  }
-
   if (w.type === "sun") {
     return `<div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:10px 12px;">${renderSunCycleWidgetInnerHtml(buildPreviewWeatherInput(cfg, sig), {
       showDaylight: lpOptBool(w, "showDaylight", true),
@@ -840,9 +815,6 @@ function renderLiveWidgetMarkup(
       showHumidity: lpOptBool(w, "showHumidity", true),
     })}</div>`;
   }
-
-  const ext = renderExtendedCatalogWidgetHtml(w, styleSpan, snapshot);
-  if (ext !== null) return ext;
 
   return renderLiveWidgetHtmlFooterFallback(w, styleSpan);
 }
@@ -860,158 +832,6 @@ export interface SingleWidgetPreviewOptions {
   /** Valores em rascunho de `widget.options` para refletir ajustes do usuário em tempo real na prévia. */
   previewOptions?: Record<string, string>;
 }
-
-/** Especificação de grade de ações para cards do Control Deck sem duplicar marcação HTML. */
-interface DeckCardSpec {
-  title: string;
-  color: string;
-  cols: number;
-  buttons: ReadonlyArray<readonly [string, string]>;
-}
-
-const CATALOG_DECK_ACTION_SPECS: Readonly<Record<string, DeckCardSpec>> = {
-  "system-keys": {
-    title: "BLOQUEIO & TELAS",
-    color: "#58a6ff",
-    cols: 3,
-    buttons: [
-      ["sys:lock", "🔒 Bloquear"],
-      ["sys:snip", "✂ Captura"],
-      ["sys:taskmgr", "📊 Gerenc."],
-      ["sys:explorer", "📁 Arquivos"],
-      ["sys:calc", "🧮 Calc"],
-      ["sys:mute", "🔇 Mudo"],
-    ],
-  },
-  "power-controls": {
-    title: "CONTROLES DE ENERGIA",
-    color: "#f4a83e",
-    cols: 2,
-    buttons: [
-      ["pwr:lock", "🔒 Bloquear PC"],
-      ["pwr:sleep", "🌙 Suspender"],
-      ["pwr:screen", "🖥 Apagar tela"],
-      ["pwr:restart", "↻ Reiniciar"],
-    ],
-  },
-  snippets: {
-    title: "TRECHOS RÁPIDOS",
-    color: "#2ee0b6",
-    cols: 2,
-    buttons: [
-      ["snip:git", "git status"],
-      ["snip:sign", "Assinatura"],
-      ["snip:mail", "E-mail dev"],
-      ["snip:date", "Data hoje"],
-    ],
-  },
-  "meeting-controls": {
-    title: "CONTROLES DE REUNIÃO",
-    color: "#58a6ff",
-    cols: 2,
-    buttons: [
-      ["meet:mic", "🎙 Mic Mudo"],
-      ["meet:cam", "📷 Câmera"],
-      ["meet:hand", "✋ Mão"],
-      ["meet:leave", "☎ Encerrar"],
-    ],
-  },
-  "discord-controls": {
-    title: "DISCORD VOZ",
-    color: "#818cf8",
-    cols: 2,
-    buttons: [
-      ["disc:mute", "🎙 Silenciar"],
-      ["disc:deaf", "🎧 Áudio off"],
-      ["disc:share", "🖥 Tela"],
-      ["disc:quit", "⏏ Sair"],
-    ],
-  },
-  "meeting-profile": {
-    title: "PERFIS DE REUNIÃO",
-    color: "#2ee0b6",
-    cols: 2,
-    buttons: [
-      ["mprof:hd", "🎥 Call HD"],
-      ["mprof:voice", "🎙 Só Voz"],
-      ["mprof:priv", "🔒 Privado"],
-      ["mprof:post", "📝 Pós-call"],
-    ],
-  },
-  "workflow-runner": {
-    title: "GITHUB WORKFLOWS",
-    color: "#40d67e",
-    cols: 2,
-    buttons: [
-      ["wf:ci", "▶ CI Check"],
-      ["wf:build", "⚙ Build Win"],
-      ["wf:lint", "✓ Lint"],
-      ["wf:rel", "🚀 Release"],
-    ],
-  },
-  "script-pad": {
-    title: "PAD DE SCRIPTS",
-    color: "#b280ff",
-    cols: 2,
-    buttons: [
-      ["scr:adb", "↻ ADB Reverse"],
-      ["scr:cache", "🧹 Limpar"],
-      ["scr:ping", "📶 Ping 1.1"],
-      ["scr:apk", "📦 APK Build"],
-    ],
-  },
-  "obs-scenes": {
-    title: "CENAS DO OBS",
-    color: "#38bdf8",
-    cols: 2,
-    buttons: [
-      ["obs:main", "● Principal"],
-      ["obs:cam", "🖥 Tela + Cam"],
-      ["obs:code", "</> Código"],
-      ["obs:brb", "⏸ Intervalo"],
-    ],
-  },
-  "obs-sources": {
-    title: "FONTES DO OBS",
-    color: "#38bdf8",
-    cols: 2,
-    buttons: [
-      ["obs_s:cam", "👁 Webcam"],
-      ["obs_s:disp", "👁 Monitor 1"],
-      ["obs_s:chat", "💬 Chat"],
-      ["obs_s:alert", "🔔 Alertas"],
-    ],
-  },
-  "obs-transition": {
-    title: "TRANSIÇÃO OBS",
-    color: "#a78bfa",
-    cols: 2,
-    buttons: [
-      ["obs_t:fade", "Fade 300ms"],
-      ["obs_t:cut", "Corte seco"],
-      ["obs_t:slide", "Slide lat."],
-      ["obs_t:stinger", "Stinger"],
-    ],
-  },
-  "obs-replay": {
-    title: "REPLAY BUFFER OBS",
-    color: "#f4a83e",
-    cols: 2,
-    buttons: [
-      ["obs_r:save", "💾 Salvar Clipe"],
-      ["obs_r:buf", "● Buffer ON"],
-    ],
-  },
-  "obs-camera": {
-    title: "CÂMERA VIRTUAL OBS",
-    color: "#2ee0b6",
-    cols: 2,
-    buttons: [
-      ["obs_c:tog", "📹 Cam Virtual ON"],
-      ["obs_c:mode", "🖼 Cena ativa"],
-    ],
-  },
-};
 
 /** Lê opção booleana persistida em `w.options` aplicando padrão quando não definida.
  * @param w Widget da grade `12×6` (entrada).
@@ -1032,899 +852,6 @@ function lpOptBool(w: GadgetsWidgetPlacement, key: string, fallback: boolean): b
 function lpOptStr(w: GadgetsWidgetPlacement, key: string, fallback: string): string {
   const raw = w.options?.[key];
   return typeof raw === "string" ? raw : fallback;
-}
-
-/** Lê opção numérica persistida em `w.options` retornando fallback quando inválida.
- * @param w Widget da grade `12×6` (entrada).
- * @param key Chave da opção consultada (entrada).
- * @param fallback Número padrão (entrada).
- * @returns Valor numérico válido.
- */
-function lpOptNum(w: GadgetsWidgetPlacement, key: string, fallback: number): number {
-  const raw = w.options?.[key];
-  if (typeof raw !== "string" || !raw.trim()) return fallback;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-/** Converte hora e minuto atuais em frase natural em PT-BR para o widget `wordclock`.
- * @param now Instante local atual (entrada).
- * @param hour12 `true` para ciclo de 12 horas; `false` para 24h (entrada).
- * @param roundFive `true` para arredondar minutos aos 5 mais próximos (entrada opcional).
- * @returns Objeto com cabeçalho contextual e frase legível da hora.
- */
-function formatTimeInWordsPtBr(now: Date, hour12: boolean, roundFive = false): { head: string; body: string } {
-  let hrs = now.getHours();
-  let min = now.getMinutes();
-  if (roundFive) {
-    min = Math.round(min / 5) * 5;
-    if (min >= 60) {
-      min = 0;
-      hrs = (hrs + 1) % 24;
-    }
-  }
-  const hDisplay = hour12 ? (hrs % 12 || 12) : hrs;
-  const hNames = [
-    "meia-noite", "uma", "duas", "três", "quatro", "cinco", "seis", "sete",
-    "oito", "nove", "dez", "onze", "meio-dia", "treze", "catorze", "quinze",
-    "dezesseis", "dezessete", "dezoito", "dezenove", "vinte", "vinte e uma", "vinte e duas", "vinte e três",
-  ];
-  const hTxt = hNames[hDisplay] || String(hDisplay);
-  const period = hrs < 6 ? "Madrugada" : (hrs < 12 ? "Manhã" : (hrs < 18 ? "Tarde" : "Noite"));
-  if (min === 0) return { head: period, body: hDisplay === 0 || hDisplay === 12 ? `${hTxt} em ponto` : `${hTxt} horas em ponto` };
-  if (min === 15) return { head: period, body: `${hTxt} e quinze` };
-  if (min === 30) return { head: period, body: `${hTxt} e meia` };
-  return { head: period, body: `${hTxt} e ${String(min).padStart(2, "0")}` };
-}
-
-/** Renderiza uma lista compacta de linhas título/valor/status com cor de acento consistente.
- * @param styleSpan Posicionamento CSS `grid-column`/`grid-row`.
- * @param title Título superior em maiúsculas.
- * @param color Cor hexadecimal de destaque.
- * @param rows Itens `[rotulo, detalhe, estadoOpcional, tomEstadoOpcional]`.
- * @param rightTag Etiqueta resumida no canto direito do cabeçalho.
- * @returns Card HTML padronizado.
- */
-function renderCompactListCardHtml(
-  styleSpan: string,
-  title: string,
-  color: string,
-  rows: ReadonlyArray<readonly [string, string, string?, string?]>,
-  rightTag = "",
-): string {
-  return `
-    <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:flex-start; gap:5px; padding:10px 12px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <span class="gh-lp-stat-lbl" style="color:${color};">${escapeHubHtml(title)}</span>
-        ${rightTag ? `<span style="font-size:9.5px; color:#8a94a3; white-space:nowrap;">${escapeHubHtml(rightTag)}</span>` : ""}
-      </div>
-      <div style="flex:1; display:grid; grid-auto-rows:minmax(0, 1fr); gap:5px; overflow:hidden; min-height:0;">
-        ${rows.map(([lbl, detail, badge, badgeCol]) => `
-          <div class="gh-lp-task-row" style="padding:5px 8px;">
-            <span style="min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; color:#eef2f6;">${escapeHubHtml(lbl)}</span>
-            <span style="display:inline-flex; align-items:center; gap:5px; white-space:nowrap; font-size:9.5px;">
-              ${detail ? `<span style="color:#8a94a3;">${escapeHubHtml(detail)}</span>` : ""}
-              ${badge ? `<strong style="color:${badgeCol || color};">${escapeHubHtml(badge)}</strong>` : ""}
-            </span>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-  `;
-}
-
-/** Renderiza mesa de faders verticais para mixers externos ou canais do OBS Studio.
- * @param styleSpan Posicionamento CSS `grid-column`/`grid-row`.
- * @param title Cabeçalho do mixer.
- * @param color Cor hexadecimal dos canais ativos.
- * @param channels Canais `[nome, nivelPct, dbTexto]`.
- * @returns Card HTML do banco de faders.
- */
-function renderFaderChannelsCardHtml(
-  styleSpan: string,
-  title: string,
-  color: string,
-  channels: ReadonlyArray<readonly [string, number, string]>,
-): string {
-  return `
-    <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-      <span class="gh-lp-stat-lbl" style="color:${color};">${escapeHubHtml(title)}</span>
-      <div class="gh-lp-fader-bank">
-        ${channels.map(([name, pct, dbTxt]) => `
-          <div class="gh-lp-fader-ch">
-            <span class="gh-lp-fader-db">${escapeHubHtml(dbTxt)}</span>
-            <div class="gh-lp-fader-track">
-              <div class="gh-lp-fader-fill" style="height:${Math.max(8, Math.min(100, pct))}%; background:${color};"></div>
-              <span class="gh-lp-fader-cap" style="bottom:calc(${Math.max(8, Math.min(92, pct))}% - 4px);"></span>
-            </div>
-            <span class="gh-lp-fader-lbl">${escapeHubHtml(name)}</span>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-  `;
-}
-
-/** Renderiza matriz luminosa de pads para widgets MIDI e OSC.
- * @param styleSpan Posicionamento CSS `grid-column`/`grid-row`.
- * @param title Cabeçalho do pad.
- * @param color Cor hexadecimal dos LEDs.
- * @param pads Lista de rótulos dos pads.
- * @returns Card HTML da matriz de pads.
- */
-function renderPadMatrixCardHtml(
-  styleSpan: string,
-  title: string,
-  color: string,
-  pads: ReadonlyArray<readonly [string, boolean?]>,
-): string {
-  return `
-    <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px 12px;">
-      <span class="gh-lp-stat-lbl" style="color:${color};">${escapeHubHtml(title)}</span>
-      <div class="gh-lp-pad-matrix">
-        ${pads.map(([lbl, lit]) => `
-          <button type="button" class="gh-lp-pad-cell ${lit ? "is-lit" : ""}" style="--pad-col:${color};">${escapeHubHtml(lbl)}</button>
-        `).join("")}
-      </div>
-    </div>
-  `;
-}
-
-/** Renderiza widgets restantes do catálogo oficial para que nenhum dos `132` itens caia em placeholder genérico.
- * @param w Posicionamento e metadados do widget (entrada).
- * @param styleSpan Posicionamento CSS na grade `12×6` (entrada).
- * @param snapshot Snapshot atual do Hub com telemetria e preferências (entrada).
- * @returns Marcação HTML completa se o tipo for atendido, ou `null` para fallback final.
- */
-function renderExtendedCatalogWidgetHtml(
-  w: GadgetsWidgetPlacement,
-  styleSpan: string,
-  snapshot: GadgetsHubSnapshot,
-): string | null {
-  const cfg = snapshot.config;
-  const sig = snapshot.liveSignals;
-  const sys = snapshot.system;
-  const now = new Date();
-
-  if (w.type === "wordclock") {
-    const roundFive = lpOptBool(w, "roundFive", false);
-    const showPeriod = lpOptBool(w, "showPeriod", true);
-    const words = formatTimeInWordsPtBr(now, cfg.general.display.hour12, roundFive);
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:center; gap:5px; padding:12px 14px;">
-        ${showPeriod ? `<span class="gh-lp-stat-lbl" style="color:#e2bd83;">RELÓGIO · ${escapeHubHtml(words.head.toUpperCase())}</span>` : ""}
-        <strong style="font-size:clamp(15px, 19cqh, 24px); font-weight:300; line-height:1.18; color:#f1ede6;">São ${escapeHubHtml(words.body)}</strong>
-      </div>
-    `;
-  }
-
-  if (w.type === "nextup") {
-    const titleOpt = lpOptStr(w, "title", "A seguir").trim() || "A seguir";
-    const calOpt = lpOptStr(w, "calendars", "").trim();
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <span class="gh-lp-stat-lbl" style="color:#58a6ff;">${escapeHubHtml(titleOpt.toUpperCase())}</span>
-        <div>
-          <div style="font-size:13px; font-weight:700; color:#eef2f6;">${escapeHubHtml(sig.focusIntention || "Sessão de Foco")}</div>
-          <div class="gh-lp-stat-sub">em ${formatMinutesSeconds(sig.focusRemainingSec)} · Ritual ${sig.ritualDone}/${sig.ritualTotal}</div>
-        </div>
-        <span class="gh-lp-mini-chip">${calOpt ? escapeHubHtml(calOpt) : "Todos os calendários"}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "pcswitch") {
-    return renderCompactListCardHtml(styleSpan, "COMPUTADORES", "#58a6ff", [
-      [sig.hostLabel || "TOKIBI-PC", "USB / LAN", "Ativo", "#40d67e"],
-      ["Estúdio-Lab", "192.168.15.40", "Em espera", "#8a94a3"],
-    ]);
-  }
-
-  if (w.type === "photos" || w.type === "image" || w.type === "camera") {
-    const isCam = w.type === "camera";
-    const title = isCam ? "CÂMERA RTSP" : (w.type === "photos" ? "PORTA-RETRATO" : "IMAGEM / QUADRO");
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; padding:0; overflow:hidden; background:linear-gradient(135deg, #121b26 0%, #1d1624 55%, #161412 100%);">
-        <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; justify-content:space-between; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; z-index:1;">
-            <span class="gh-lp-stat-lbl" style="color:${isCam ? "#e84a58" : "#e2bd83"};">${isCam ? "● AO VIVO · CAM 01" : title}</span>
-            <span class="gh-lp-mini-chip">${isCam ? "1080p" : "OLED"}</span>
-          </div>
-          <svg viewBox="0 0 240 80" preserveAspectRatio="none" style="position:absolute; inset:0; width:100%; height:100%; opacity:0.55;" aria-hidden="true">
-            <circle cx="188" cy="24" r="14" fill="#e2bd83" opacity="0.28" />
-            <path d="M0 80 L65 36 L112 62 L170 28 L240 72 L240 80 Z" fill="rgba(255,255,255,0.08)" />
-            <path d="M0 80 L42 54 L94 74 L152 46 L240 80 Z" fill="rgba(0,0,0,0.34)" />
-          </svg>
-          <span class="gh-lp-stat-sub" style="z-index:1;">${isCam ? "Fluxo local MJPEG / RTSP" : "Galeria local em baixa luminosidade"}</span>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "trackpad") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; padding:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">TRACKPAD REMOTO</span>
-          <span style="font-size:9.5px; color:#8a94a3;">Toque · Rolagem</span>
-        </div>
-        <div class="gh-lp-trackpad-surface">
-          <span class="gh-lp-trackpad-cursor">+</span>
-          <span class="gh-lp-trackpad-scroll" aria-hidden="true"></span>
-        </div>
-        <div class="gh-lp-deck-grid cols-3">
-          <button type="button" class="gh-lp-deck-btn">Esq</button>
-          <button type="button" class="gh-lp-deck-btn">Meio</button>
-          <button type="button" class="gh-lp-deck-btn">Dir</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "docker") {
-    return renderCompactListCardHtml(styleSpan, "DOCKER ENGINE", "#38bdf8", [
-      ["postgres:16", "5432", "Up 3h", "#40d67e"],
-      ["redis:7-alpine", "6379", "Up 3h", "#40d67e"],
-      ["tokibi-worker", "local", "Exited", "#8a94a3"],
-    ], "2 ativos");
-  }
-
-  if (w.type === "discord") {
-    return renderCompactListCardHtml(styleSpan, "DISCORD · VOZ", "#818cf8", [
-      ["🔊 Sala Geral", "3 conectados", "Ativo", "#40d67e"],
-      ["Bryan", "Falando", "Mic ON", "#2ee0b6"],
-      ["Equipe Dev", "Em call", "Ouvindo", "#8a94a3"],
-    ], "Server Tokibi");
-  }
-
-  /** Renderiza miniatura de capa Steam com fallback vetorial quando o cache local ainda não existe. */
-  const renderSteamThumb = (
-    coverDataUrl: string | undefined | null,
-    widthPx: number,
-    heightPx: number,
-    radiusPx: number,
-    borderColor: string,
-    iconPx: number,
-  ): string => {
-    const validCover = typeof coverDataUrl === "string" && coverDataUrl.startsWith("data:image/");
-    return `
-      <div style="width:${widthPx}px; height:${heightPx}px; flex:0 0 ${widthPx}px; border-radius:${radiusPx}px; overflow:hidden; display:flex; align-items:center; justify-content:center; border:1px solid ${borderColor}; background:radial-gradient(circle at 30% 25%, rgba(56,189,248,0.22), rgba(15,23,42,0.94)); box-shadow:0 3px 10px rgba(0,0,0,0.28);">
-        ${validCover
-          ? `<img src="${escapeHubHtml(coverDataUrl!)}" alt="" style="width:100%; height:100%; object-fit:cover; display:block;" />`
-          : `<svg width="${iconPx}" height="${iconPx}" viewBox="0 0 24 24" fill="none" stroke="rgba(148,163,184,0.85)" stroke-width="1.8" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7.5 12h3M9 10.5v3"/><circle cx="15.5" cy="11" r="0.8" fill="currentColor"/><circle cx="17.5" cy="13" r="0.8" fill="currentColor"/></svg>`}
-      </div>
-    `;
-  };
-
-  /** Renderiza barra HUD gamer compacta com telemetria real (GPU/VRAM, CPU/Temp, RAM e Ping). */
-  const renderSteamGamerHudHtml = (): string => {
-    const hasRealSys = Boolean(sys.collectedAtEpoch);
-    const gpuPct = hasRealSys ? sys.gpuPercent : 48;
-    const cpuPct = hasRealSys ? sys.cpuPercent : 26;
-    const ramPct = hasRealSys ? sys.memoryUsedPercent : 44;
-    const vramUsedGb = hasRealSys ? (sys.gpuVramUsedMb / 1024).toFixed(1).replace(".", ",") : "4,2";
-    const vramTotGb = hasRealSys && sys.gpuVramTotalMb > 0 ? `/${(sys.gpuVramTotalMb / 1024).toFixed(0)}G` : "G";
-    const cpuTemp = hasRealSys && typeof sys.cpuTempC === "number" && sys.cpuTempC > 0
-      ? `${Math.round(sys.cpuTempC)}°C`
-      : "CPU";
-    const ramGb = hasRealSys && sys.memoryUsedMb > 0 ? `${(sys.memoryUsedMb / 1024).toFixed(0)}G` : "RAM";
-    const pingVal = hasRealSys && typeof sys.pingMs === "number" && sys.pingMs >= 0 ? `${Math.round(sys.pingMs)} ms` : (hasRealSys && sys.pingOk === false ? "Offline" : "14 ms");
-    const pingColor = hasRealSys && sys.pingOk === false ? "#f87171" : (hasRealSys && typeof sys.pingMs === "number" && sys.pingMs > 85 ? "#fbbf24" : "#3ecf8e");
-    const cells: Array<[string, string, number, string]> = [
-      [`GPU · ${vramUsedGb}${vramTotGb}`, `${gpuPct}%`, gpuPct, "#3ecf8e"],
-      [`CPU · ${cpuTemp}`, `${cpuPct}%`, cpuPct, "#60a5fa"],
-      [`RAM · ${ramGb}`, `${ramPct}%`, ramPct, "#a78bfa"],
-      ["REDE · PING", pingVal, hasRealSys && sys.pingOk === false ? 15 : 85, pingColor],
-    ];
-    return `
-      <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:5px;">
-        ${cells.map(([lbl, val, pct, col]) => `
-          <div style="padding:4px 6px; border-radius:7px; background:rgba(8,12,18,0.62); border:1px solid rgba(255,255,255,0.08); display:grid; gap:3px; min-width:0;">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; min-width:0;">
-              <span style="font-size:8px; font-weight:700; letter-spacing:0.04em; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(lbl)}</span>
-              <strong style="font-size:10px; color:${col}; font-variant-numeric:tabular-nums; flex-shrink:0;">${escapeHubHtml(val)}</strong>
-            </div>
-            <div style="height:2.5px; border-radius:99px; background:rgba(255,255,255,0.08); overflow:hidden;">
-              <div style="height:100%; width:${Math.max(6, Math.min(100, pct))}%; background:${col}; border-radius:99px;"></div>
-            </div>
-          </div>
-        `).join("")}
-      </div>
-    `;
-  };
-
-  if (w.type === "steam-library") {
-    const rt = sig.steamRuntime;
-    const recent = rt?.recentGames || [];
-    const activeGame = rt?.activeGame ?? null;
-    const allowLaunch = lpOptBool(w, "allowLaunch", false);
-    const showCover = lpOptBool(w, "showCover", true);
-    const limit = Math.max(2, Math.min(6, lpOptNum(w, "limit", 3)));
-    if (recent.length > 0 || activeGame) {
-      const runningItem = recent.find((g) => g.runningNow);
-      const hero = activeGame ?? (runningItem
-        ? {
-          appId: runningItem.appId,
-          title: runningItem.title,
-          coverDataUrl: runningItem.coverDataUrl,
-          sessionSec: 0,
-          playtimeMinutes: runningItem.playtimeMinutes,
-          stateLabel: "Jogando agora",
-        }
-        : null);
-      const hasHeroCover = showCover && Boolean(hero?.coverDataUrl && hero.coverDataUrl.startsWith("data:image/"));
-      const secondaryList = hero
-        ? recent.filter((g) => g.appId !== hero.appId).slice(0, Math.max(1, limit - 1))
-        : recent.slice(0, limit);
-      const heroMatch = hero ? recent.find((g) => g.appId === hero.appId) : undefined;
-      const heroDiskLbl = heroMatch && heroMatch.sizeOnDiskMb > 0
-        ? `${(heroMatch.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB`
-        : "Biblioteca Steam";
-      const totalDiskGb = recent.reduce((acc, g) => acc + (g.sizeOnDiskMb || 0), 0) / 1024;
-      const totalHrs = Math.round(recent.reduce((acc, g) => acc + (g.playtimeMinutes || 0), 0) / 60);
-
-      return `
-        <div class="gh-lp-w gh-lp-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <span class="gh-lp-stat-lbl" style="color:${hero ? "#3ecf8e" : "#60a5fa"};">${hero ? "BIBLIOTECA STEAM · AO VIVO" : "BIBLIOTECA STEAM"}</span>
-            <span class="gh-lp-pill" style="font-size:9.5px; padding:1px 7px; border-color:rgba(255,255,255,0.10); color:#9aa4b2;">${rt?.installedCount || recent.length} jogos${totalDiskGb >= 1 ? ` · ${totalDiskGb.toFixed(0)} GB` : ""}${totalHrs > 0 ? ` · ${totalHrs} h` : ""}</span>
-          </div>
-          ${hero ? `
-            <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:6px;">
-              <div style="flex:1; min-height:112px; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; gap:8px; padding:10px 11px; border-radius:11px; border:1px solid rgba(62,207,142,0.54); background:linear-gradient(145deg, rgba(15,48,38,0.95), rgba(10,15,21,0.98)); box-shadow:0 8px 22px rgba(0,0,0,0.34);">
-                ${hasHeroCover ? `<img src="${escapeHubHtml(hero.coverDataUrl!)}" alt="" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.25; filter:blur(13px) saturate(1.3) scale(1.18); pointer-events:none;" />` : ""}
-                <div style="position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <span style="font-size:9.5px; font-weight:800; letter-spacing:0.06em; color:#3ecf8e;">● JOGANDO AGORA</span>
-                    <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(255,255,255,0.08); color:#cbd5e1;">#${hero.appId}</span>
-                  </div>
-                  ${hero.sessionSec > 0 ? `<span class="gh-lp-pill" style="padding:2px 8px; border-color:rgba(62,207,142,0.52); background:rgba(16,46,36,0.82); color:#d1fae5; font-size:10.5px; font-weight:700; font-variant-numeric:tabular-nums;">⏱ ${escapeHubHtml(formatMinutesSeconds(hero.sessionSec))}</span>` : ""}
-                </div>
-                <div style="position:relative; flex:1; display:flex; align-items:center; gap:12px; min-width:0;">
-                  ${showCover ? renderSteamThumb(hero.coverDataUrl, 114, 66, 9, "rgba(62,207,142,0.58)", 24) : ""}
-                  <div style="position:relative; min-width:0; flex:1; display:grid; gap:4px;">
-                    <strong style="font-size:16px; line-height:1.15; color:#ffffff; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHubHtml(hero.title)}</strong>
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:10px; color:#cbd5e1;">
-                      <span>🏆 <strong style="color:#f8fafc;">${hero.playtimeMinutes > 0 ? `${(hero.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h na Steam` : "Sessão local"}</strong></span>
-                      <span style="color:#64748b;">•</span>
-                      <span>💾 ${escapeHubHtml(heroDiskLbl)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div style="position:relative;">${renderSteamGamerHudHtml()}</div>
-              </div>
-              ${secondaryList.length > 0 ? `
-                <div style="flex:0 0 auto; display:grid; grid-template-columns:repeat(${secondaryList.length >= 2 ? 2 : 1}, minmax(0, 1fr)); gap:5px;">
-                  ${secondaryList.map((g) => {
-                    const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
-                    const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
-                    return `
-                      <div style="display:flex; align-items:center; justify-content:space-between; gap:7px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,0.032); border:1px solid rgba(255,255,255,0.07); min-width:0;">
-                        <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1;">
-                          ${showCover ? renderSteamThumb(g.coverDataUrl, 38, 22, 5, "rgba(255,255,255,0.14)", 13) : ""}
-                          <div style="min-width:0; display:grid; gap:1px;">
-                            <span style="font-size:10.5px; font-weight:600; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(g.title)}</span>
-                            <span style="font-size:8.5px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(hrs)} · ${escapeHubHtml(diskLbl)}</span>
-                          </div>
-                        </div>
-                        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                          <span style="font-size:9px; color:#60a5fa; font-weight:700;">Pronto</span>
-                          ${allowLaunch ? `<button type="button" class="gh-btn is-sm" data-gh-lp-steam-launch="${g.appId}">▶</button>` : ""}
-                        </div>
-                      </div>
-                    `;
-                  }).join("")}
-                </div>
-              ` : ""}
-            </div>
-          ` : `
-            <div style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
-              ${secondaryList.map((g, idx) => {
-                const hrs = g.playtimeMinutes > 0 ? `${(g.playtimeMinutes / 60).toFixed(1).replace(".", ",")} h` : "Local";
-                const diskLbl = g.sizeOnDiskMb > 0 ? `${(g.sizeOnDiskMb / 1024).toFixed(1).replace(".", ",")} GB` : "Steam";
-                const highlightFirst = idx === 0;
-                return `
-                  <div style="flex:1; min-height:30px; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 8px; border-radius:8px; background:${highlightFirst ? "rgba(96,165,250,0.09)" : "rgba(255,255,255,0.03)"}; border:1px solid ${highlightFirst ? "rgba(96,165,250,0.28)" : "rgba(255,255,255,0.06)"};">
-                    <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
-                      ${showCover ? renderSteamThumb(g.coverDataUrl, highlightFirst ? 60 : 48, highlightFirst ? 35 : 28, 6, highlightFirst ? "rgba(96,165,250,0.40)" : "rgba(255,255,255,0.12)", 15) : ""}
-                      <div style="min-width:0; display:grid; gap:1px;">
-                        <span style="font-size:${highlightFirst ? "12px" : "11px"}; font-weight:700; color:#eef2f6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(g.title)}</span>
-                        <span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(diskLbl)}${highlightFirst ? " · Último jogado" : ""}</span>
-                      </div>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; font-size:10px;">
-                      <span style="color:#9aa4b2; font-variant-numeric:tabular-nums;">${escapeHubHtml(hrs)}</span>
-                      <span style="color:#60a5fa; font-weight:700;">Pronto</span>
-                      ${allowLaunch ? `<button type="button" class="gh-btn is-sm" data-gh-lp-steam-launch="${g.appId}">▶</button>` : ""}
-                    </div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          `}
-        </div>
-      `;
-    }
-    return renderCompactListCardHtml(styleSpan, "BIBLIOTECA STEAM", "#60a5fa", [
-      ["Hollow Knight", "42,5 h", "Jogando", "#40d67e"],
-      ["Balatro", "18,2 h", "Recente", "#e2bd83"],
-      ["Hades II", "31,0 h", "Pronto", "#8a94a3"],
-    ], rt?.steamInstalled ? `${rt.installedCount} locais` : "Demo");
-  }
-
-  if (w.type === "steam") {
-    const rt = sig.steamRuntime;
-    const recent = rt?.recentGames || [];
-    const showOffline = lpOptBool(w, "offline", false);
-    const sortBy = lpOptStr(w, "sort", "ingame");
-    const showCover = lpOptBool(w, "showCover", true);
-    const showStatusChip = lpOptBool(w, "showStatusChip", true);
-    const g0 = recent[0];
-    const g1 = recent[1];
-
-    interface DemoSteamFriend {
-      name: string;
-      initials: string;
-      avatarBg: string;
-      state: "ingame" | "online" | "away" | "offline";
-      stateText: string;
-      gameTitle?: string;
-      coverUrl?: string | null;
-      elapsed?: string;
-    }
-
-    const baseFriends: DemoSteamFriend[] = [
-      {
-        name: "Kael",
-        initials: "KL",
-        avatarBg: "linear-gradient(135deg,#10b981,#047857)",
-        state: "ingame",
-        stateText: "Em partida",
-        gameTitle: g0?.title || "Counter-Strike 2",
-        coverUrl: g0?.coverDataUrl || null,
-        elapsed: "há 42 min",
-      },
-      {
-        name: "Nyx",
-        initials: "NX",
-        avatarBg: "linear-gradient(135deg,#38bdf8,#1d4ed8)",
-        state: "ingame",
-        stateText: "Co-op ativo",
-        gameTitle: g1?.title || "Grand Theft Auto V",
-        coverUrl: g1?.coverDataUrl || null,
-        elapsed: "há 18 min",
-      },
-      {
-        name: "Dante",
-        initials: "DT",
-        avatarBg: "linear-gradient(135deg,#8b5cf6,#6d28d9)",
-        state: "online",
-        stateText: "Online na Steam",
-        elapsed: "Lobby",
-      },
-      {
-        name: "Maya",
-        initials: "MY",
-        avatarBg: "linear-gradient(135deg,#f59e0b,#b45309)",
-        state: "away",
-        stateText: "Ausente",
-        elapsed: "há 25 min",
-      },
-      {
-        name: "Rafa",
-        initials: "RF",
-        avatarBg: "linear-gradient(135deg,#475569,#334155)",
-        state: "offline",
-        stateText: "Offline",
-        elapsed: "Visto há 3 h",
-      },
-    ];
-
-    const stateOrder: Record<DemoSteamFriend["state"], number> = { ingame: 0, online: 1, away: 2, offline: 3 };
-    const visibleFriends = baseFriends
-      .filter((f) => showOffline || f.state !== "offline")
-      .sort((a, b) => {
-        if (sortBy === "name") return a.name.localeCompare(b.name, "pt-BR");
-        if (sortBy === "status") {
-          const sa = a.state === "ingame" ? 0 : stateOrder[a.state];
-          const sb = b.state === "ingame" ? 0 : stateOrder[b.state];
-          return sa - sb || a.name.localeCompare(b.name, "pt-BR");
-        }
-        return stateOrder[a.state] - stateOrder[b.state];
-      });
-    const inGameCount = baseFriends.filter((f) => f.state === "ingame").length;
-    const onlineCount = baseFriends.filter((f) => f.state === "online" || f.state === "away").length;
-    const dotCol = (st: DemoSteamFriend["state"]): string => (
-      st === "ingame" ? "#3ecf8e" : st === "online" ? "#60a5fa" : st === "away" ? "#fbbf24" : "#64748b"
-    );
-
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-steam-list-card" style="${styleSpan}; display:flex; flex-direction:column; gap:7px; padding:10px 12px;">
-        <div class="gh-lp-steam-list-head" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
-            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">AMIGOS STEAM</span>
-            <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
-          </div>
-          ${showStatusChip ? `
-            <div style="display:flex; align-items:center; gap:6px; font-size:9.5px; flex-shrink:0;">
-              <span style="color:#3ecf8e; font-weight:700;">● ${inGameCount} jogando</span>
-              <span style="color:#60a5fa; font-weight:600;">• ${onlineCount} online</span>
-            </div>
-          ` : ""}
-        </div>
-        <div class="gh-lp-steam-list" style="flex:1; min-height:0; display:flex; flex-direction:column; gap:5px;">
-          ${visibleFriends.slice(0, 5).map((f) => {
-            const col = dotCol(f.state);
-            const inGame = f.state === "ingame";
-            return `
-              <div class="gh-lp-steam-list-row" style="flex:1; min-height:34px; display:flex; align-items:center; justify-content:space-between; gap:9px; padding:5px 8px; border-radius:9px; background:${inGame ? "rgba(62,207,142,0.08)" : "rgba(255,255,255,0.03)"}; border:1px solid ${inGame ? "rgba(62,207,142,0.28)" : "rgba(255,255,255,0.06)"};">
-                <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
-                  <div class="gh-lp-steam-avatar" style="position:relative; width:32px; height:32px; flex:0 0 32px; border-radius:8px; background:${f.avatarBg}; border:1.5px solid ${col}; display:grid; place-items:center; font-size:11px; font-weight:800; color:#f8fafc; box-shadow:0 3px 8px rgba(0,0,0,0.28);">
-                    ${escapeHubHtml(f.initials)}
-                    <span style="position:absolute; right:-3px; bottom:-3px; width:9px; height:9px; border-radius:99px; background:${col}; border:2px solid #111317;"></span>
-                  </div>
-                  <div style="min-width:0; display:grid; gap:1px; flex:1;">
-                    <div style="display:flex; align-items:center; gap:6px; min-width:0;">
-                      <strong style="font-size:12px; color:#f1f5f9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(f.name)}</strong>
-                      <span style="font-size:9px; color:${col}; font-weight:700; flex-shrink:0;">${escapeHubHtml(f.stateText)}</span>
-                    </div>
-                    <span style="font-size:10px; color:${inGame ? "#bbf7d0" : "#8a94a3"}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                      ${f.gameTitle ? `🎮 ${escapeHubHtml(f.gameTitle)}` : escapeHubHtml(f.elapsed || "")}
-                    </span>
-                  </div>
-                </div>
-                <div class="gh-lp-steam-event-side" style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
-                  ${showCover && f.gameTitle ? renderSteamThumb(f.coverUrl, 40, 24, 5, "rgba(62,207,142,0.34)", 12) : ""}
-                  ${f.gameTitle && f.elapsed ? `<span style="font-size:9.5px; color:#8a94a3; font-variant-numeric:tabular-nums;">${escapeHubHtml(f.elapsed)}</span>` : ""}
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "steam-activity") {
-    const rt = sig.steamRuntime;
-    const recent = rt?.recentGames || [];
-    const eventFilter = lpOptStr(w, "events", "all");
-    const showTimestamps = lpOptBool(w, "showTimestamps", true);
-    const compact = lpOptBool(w, "compact", false);
-    const g0 = recent[0];
-    const g1 = recent[1];
-
-    interface DemoSteamFeedItem {
-      kind: "games" | "presence";
-      actor: string;
-      action: string;
-      target: string;
-      detail: string;
-      timeAgo: string;
-      accent: string;
-      coverUrl?: string | null;
-    }
-
-    const feed: DemoSteamFeedItem[] = [
-      {
-        kind: "games",
-        actor: "Kael",
-        action: "começou a jogar",
-        target: g0?.title || "Counter-Strike 2",
-        detail: "Partida competitiva · Lobby aberto",
-        timeAgo: "agora",
-        accent: "#3ecf8e",
-        coverUrl: g0?.coverDataUrl || null,
-      },
-      {
-        kind: "presence",
-        actor: "Dante",
-        action: "ficou online na",
-        target: "Steam",
-        detail: "Disponível para jogar",
-        timeAgo: "há 6 min",
-        accent: "#60a5fa",
-      },
-      {
-        kind: "games",
-        actor: "Nyx",
-        action: "entrou em",
-        target: g1?.title || "Grand Theft Auto V",
-        detail: "Sessão privada · Co-op",
-        timeAgo: "há 18 min",
-        accent: "#3ecf8e",
-        coverUrl: g1?.coverDataUrl || null,
-      },
-      {
-        kind: "presence",
-        actor: "Maya",
-        action: "saiu da partida e ficou",
-        target: "Ausente",
-        detail: "Último jogo: Balatro",
-        timeAgo: "há 41 min",
-        accent: "#fbbf24",
-      },
-    ];
-
-    const filtered = feed.filter((ev) => eventFilter === "all" || ev.kind === eventFilter);
-    return `
-      <div class="gh-lp-w gh-lp-card gh-lp-steam-list-card" style="${styleSpan}; display:flex; flex-direction:column; gap:${compact ? "5px" : "7px"}; padding:10px 12px;">
-        <div class="gh-lp-steam-list-head" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
-            <span class="gh-lp-stat-lbl" style="color:#60a5fa;">ATIVIDADE STEAM</span>
-            <span style="font-size:9px; padding:1px 6px; border-radius:99px; background:rgba(96,165,250,0.12); border:1px solid rgba(96,165,250,0.28); color:#93c5fd;">Prévia Web API</span>
-          </div>
-          <span class="gh-lp-pill" style="font-size:9.5px; padding:1px 7px; border-color:rgba(255,255,255,0.10); color:#9aa4b2;">${filtered.length} alertas</span>
-        </div>
-        <div class="gh-lp-steam-list" style="flex:1; min-height:0; display:flex; flex-direction:column; gap:${compact ? "4px" : "5px"};">
-          ${filtered.map((ev, idx) => `
-            <div class="gh-lp-steam-list-row" style="flex:1; min-height:${compact ? "26px" : "34px"}; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:${compact ? "4px 7px" : "5px 9px"}; border-radius:8px; background:${idx === 0 ? "rgba(62,207,142,0.07)" : "rgba(255,255,255,0.03)"}; border:1px solid ${idx === 0 ? "rgba(62,207,142,0.24)" : "rgba(255,255,255,0.06)"}; border-left:3px solid ${ev.accent};">
-              <div style="min-width:0; flex:1; display:grid; gap:1px;">
-                <div style="font-size:${compact ? "10.5px" : "11px"}; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                  <strong style="color:#ffffff;">${escapeHubHtml(ev.actor)}</strong>
-                  <span style="color:#94a3b8;"> ${escapeHubHtml(ev.action)} </span>
-                  <strong style="color:${ev.accent};">${escapeHubHtml(ev.target)}</strong>
-                </div>
-                ${!compact ? `<span style="font-size:9px; color:#8a94a3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHubHtml(ev.detail)}</span>` : ""}
-              </div>
-              <div class="gh-lp-steam-event-side" style="display:flex; align-items:center; gap:7px; flex-shrink:0;">
-                ${!compact && ev.kind === "games" ? renderSteamThumb(ev.coverUrl, 36, 22, 5, "rgba(255,255,255,0.14)", 12) : ""}
-                ${showTimestamps ? `<span style="font-size:9.5px; color:${idx === 0 ? "#3ecf8e" : "#8a94a3"}; font-weight:${idx === 0 ? "700" : "500"}; font-variant-numeric:tabular-nums;">${escapeHubHtml(ev.timeAgo)}</span>` : ""}
-              </div>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "apps") {
-    return renderDeckActionCardHtml(styleSpan, "TODOS OS APLICATIVOS", "#2ee0b6", [
-      ["app:code", "VS Code"],
-      ["app:wt", "Terminal"],
-      ["app:brave", "Brave"],
-      ["app:spot", "Spotify"],
-      ["app:obs", "OBS Studio"],
-      ["app:exp", "Arquivos"],
-    ], 3);
-  }
-
-  if (w.type === "obs") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px; border-color:rgba(232,74,88,0.34);">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#38bdf8;">OBS STUDIO</span>
-          <span style="font-size:10px; font-weight:700; color:#e84a58;">● REC 00:14:32</span>
-        </div>
-        <div style="font-size:12px; font-weight:600; color:#eef2f6;">Cena: Tela + Câmera</div>
-        <div class="gh-lp-deck-grid cols-3">
-          <button type="button" class="gh-lp-deck-btn" aria-pressed="true">Gravar</button>
-          <button type="button" class="gh-lp-deck-btn">Stream</button>
-          <button type="button" class="gh-lp-deck-btn">Replay</button>
-        </div>
-      </div>
-    `;
-  }
-
-  if (w.type === "dictate") {
-    const bars = [26, 52, 84, 64, 92, 46, 70, 38, 60, 28];
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:6px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#f06c4e;">DITADO DE VOZ</span>
-          <span class="gh-lp-mini-chip is-active">Win + H</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:3px; height:26px;">
-          ${bars.map((pct) => `<span style="flex:1; height:${pct}%; border-radius:99px; background:#f06c4e; opacity:0.85;"></span>`).join("")}
-        </div>
-        <span class="gh-lp-stat-sub">Toque para iniciar transcrição no PC</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "command") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; gap:5px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#2ee0b6;">COMANDO</span>
-          <span style="font-size:9.5px; color:#40d67e;">Exit 0</span>
-        </div>
-        <code style="font-size:11px; padding:5px 7px; border-radius:6px; background:rgba(0,0,0,0.45); border:1px solid rgba(255,255,255,0.08); color:#e2bd83; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">$ cargo check --quiet</code>
-        <span class="gh-lp-stat-sub">Execução segura via lista permitida</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "ha") {
-    return renderDeckActionCardHtml(styleSpan, "HOME ASSISTANT", "#38bdf8", [
-      ["ha:desk", "💡 Bancada ON"],
-      ["ha:ac", "❄ Ar · 22°C"],
-      ["ha:led", "🌈 Fita LED"],
-      ["ha:night", "🌙 Modo Noite"],
-    ], 2);
-  }
-
-  if (w.type === "feeds" || w.type === "hackernews") {
-    const isHn = w.type === "hackernews";
-    return renderCompactListCardHtml(
-      styleSpan,
-      isHn ? "HACKER NEWS" : "FEEDS RSS",
-      isHn ? "#f59e0b" : "#2ee0b6",
-      isHn
-        ? [
-            ["Show HN: Local-first desktop hub", "há 2h", "▲ 342", "#f59e0b"],
-            ["Zero-copy telemetry in Rust", "há 4h", "▲ 218", "#f59e0b"],
-            ["Designing AMOLED dark palettes", "há 5h", "▲ 164", "#f59e0b"],
-            ["Open-source WebView2 IPC patterns", "há 6h", "▲ 129", "#f59e0b"],
-          ]
-        : [
-            ["Tokibi Release Notes v0.1.6", "Hoje", "Novo", "#2ee0b6"],
-            ["Guia WebView2 + Tauri v2", "Ontem", "Artigo", "#8a94a3"],
-            ["Pareamento USB Android em 1 clique", "2d", "Guia", "#8a94a3"],
-          ],
-      "Ao vivo",
-    );
-  }
-
-  if (w.type === "exchange" || w.type === "crypto") {
-    const isCrypto = w.type === "crypto";
-    return renderCompactListCardHtml(
-      styleSpan,
-      isCrypto ? "CRIPTOMOEDAS" : "CÂMBIO",
-      isCrypto ? "#f59e0b" : "#40d67e",
-      isCrypto
-        ? [
-            ["BTC · Bitcoin", "US$ 98.420", "+2,1%", "#40d67e"],
-            ["ETH · Ethereum", "US$ 3.480", "+1,4%", "#40d67e"],
-            ["SOL · Solana", "US$ 212,40", "-0,6%", "#e84a58"],
-          ]
-        : [
-            ["USD / BRL", "R$ 5,82", "+0,3%", "#40d67e"],
-            ["EUR / BRL", "R$ 6,14", "-0,1%", "#e84a58"],
-          ],
-    );
-  }
-
-  if (w.type === "html") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between; border-style:dashed; border-color:rgba(226,189,131,0.34);">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#e2bd83;">HTML PERSONALIZADO</span>
-          <span class="gh-lp-mini-chip">Sandbox</span>
-        </div>
-        <div style="font-size:11px; color:#cbd5e1; font-family:Consolas, monospace;">&lt;div class="card"&gt;Tokibi&lt;/div&gt;</div>
-        <span class="gh-lp-stat-sub">Renderização isolada sem acesso externo</span>
-      </div>
-    `;
-  }
-
-  const deckSpec = CATALOG_DECK_ACTION_SPECS[w.type];
-  if (deckSpec) {
-    return renderDeckActionCardHtml(styleSpan, deckSpec.title, deckSpec.color, deckSpec.buttons, deckSpec.cols);
-  }
-
-  if (w.type === "midi-pad" || w.type === "osc-pad") {
-    const isMidi = w.type === "midi-pad";
-    return renderPadMatrixCardHtml(
-      styleSpan,
-      isMidi ? "PAD MIDI" : "PAD OSC",
-      isMidi ? "#b280ff" : "#58a6ff",
-      isMidi
-        ? [["C3", true], ["D3", false], ["E3", false], ["F3", true], ["G3", false], ["A3", false], ["B3", false], ["C4", true]]
-        : [["/scene/1", true], ["/fx/glow", false], ["/vol/+", false], ["/mute", true], ["/cue/1", false], ["/cue/2", false], ["/tap", true], ["/sync", false]],
-    );
-  }
-
-  if (w.type === "obs-mixer" || w.type === "external-mixer") {
-    const isObs = w.type === "obs-mixer";
-    return renderFaderChannelsCardHtml(
-      styleSpan,
-      isObs ? "MIXER DO OBS" : "MIXER EXTERNO",
-      isObs ? "#38bdf8" : "#e2bd83",
-      isObs
-        ? [["Mic/Aux", 78, "-4dB"], ["Desktop", 62, "-10dB"], ["Música", 48, "-16dB"], ["Alertas", 70, "-6dB"]]
-        : [["Master", 82, "82%"], ["Mídia", 66, "66%"], ["Voz", 74, "74%"], ["Jogo", 54, "54%"]],
-    );
-  }
-
-  if (w.type === "radio" || w.type === "media-queue" || w.type === "plex-queue" || w.type === "plex-playlists" || w.type === "media-favorites") {
-    const nowTitle = sig.musicTitle && sig.musicTitle !== "Nada tocando" ? sig.musicTitle : "Late Night Refactoring";
-    const metaMap: Record<string, { title: string; color: string; rows: Array<[string, string, string, string]> }> = {
-      radio: {
-        title: "RÁDIO NA INTERNET",
-        color: "#e2bd83",
-        rows: [
-          ["▶ Lofi Focus 24/7", "128 kbps", "Tocando", "#40d67e"],
-          ["SomaFM Groove", "Ambient", "Estação", "#8a94a3"],
-          ["Jazz24 Live", "MP3 Stream", "Estação", "#8a94a3"],
-        ],
-      },
-      "media-queue": {
-        title: "FILA DO SPOTIFY",
-        color: "#22c55e",
-        rows: [
-          [`1. ${nowTitle}`, sig.musicArtist || "Atual", "Agora", "#22c55e"],
-          ["2. Midnight City", "M83", "A seguir", "#8a94a3"],
-          ["3. Resonance", "Home", "Fila", "#8a94a3"],
-        ],
-      },
-      "plex-queue": {
-        title: "FILA DO PLEX",
-        color: "#f59e0b",
-        rows: [
-          [`1. ${nowTitle}`, "Servidor local", "Agora", "#f59e0b"],
-          ["2. Ep. 02 · S03", "1080p", "A seguir", "#8a94a3"],
-        ],
-      },
-      "plex-playlists": {
-        title: "PLAYLISTS DO PLEX",
-        color: "#f59e0b",
-        rows: [
-          ["Favoritos FLAC", "48 itens", "LAN", "#f59e0b"],
-          ["Concertos HD", "12 vídeos", "LAN", "#8a94a3"],
-        ],
-      },
-      "media-favorites": {
-        title: "FAVORITOS DO SPOTIFY",
-        color: "#22c55e",
-        rows: [
-          ["♥ Músicas curtidas", "Reproduzir", "Aleatório", "#22c55e"],
-          [`♥ ${nowTitle}`, "Salva", "Ativa", "#8a94a3"],
-        ],
-      },
-    };
-    const m = metaMap[w.type];
-    return renderCompactListCardHtml(styleSpan, m.title, m.color, m.rows);
-  }
-
-  if (w.type === "pc-listen") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:#58a6ff;">OUVIR ÁUDIO DO PC</span>
-          <span class="gh-lp-mini-chip">18 ms · Opus</span>
-        </div>
-        <div style="font-size:12px; color:#eef2f6;">Loopback: ${escapeHubHtml(sys.audio.defaultOutputName)}</div>
-        <button type="button" class="gh-lp-deck-btn">🎧 Transmitir para o aparelho</button>
-      </div>
-    `;
-  }
-
-  if (w.type === "services") {
-    return renderCompactListCardHtml(styleSpan, "SERVIÇOS DO SISTEMA", "#40d67e", [
-      ["Tokibi Core HTTP", `Porta ${cfg.general.webhookPort || 9475}`, "Ativo", "#40d67e"],
-      ["ADB Bridge USB", "127.0.0.1", "Pronto", "#40d67e"],
-      ["SMTC Media Hook", "Windows", "Ativo", "#40d67e"],
-    ]);
-  }
-
-  if (w.type === "meeting-status" || w.type === "meeting-timer") {
-    const isTimer = w.type === "meeting-timer";
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="gh-lp-stat-lbl" style="color:${sys.audio.micInUse ? "#e84a58" : "#58a6ff"};">${isTimer ? "TIMER DE REUNIÃO" : "STATUS DA REUNIÃO"}</span>
-          <span class="gh-lp-mini-chip">${sys.audio.micInUse ? "Em chamada" : "Livre"}</span>
-        </div>
-        <strong style="font-size:24px; font-weight:300; color:#f1ede6;">${isTimer ? "00:24:18" : (sys.audio.micMuted ? "Mic mudo" : "Mic aberto")}</strong>
-        <span class="gh-lp-stat-sub">${isTimer ? "Cronômetro automático ao detectar microfone" : escapeHubHtml(sys.audio.defaultInputName)}</span>
-      </div>
-    `;
-  }
-
-  if (w.type === "obs-recording") {
-    return `
-      <div class="gh-lp-w gh-lp-card" style="${styleSpan}; justify-content:space-between;">
-        <span class="gh-lp-stat-lbl" style="color:#e84a58;">GRAVAÇÃO &amp; LIVE OBS</span>
-        <div class="gh-lp-deck-grid">
-          <button type="button" class="gh-lp-deck-btn" style="border-color:rgba(232,74,88,0.65); color:#fda4af;">● REC 00:14</button>
-          <button type="button" class="gh-lp-deck-btn">📡 LIVE OFF</button>
-        </div>
-      </div>
-    `;
-  }
-
-  return null;
 }
 
 /** Renderiza cartão genérico de segurança para tipos futuros ainda não registrados no renderizador ao vivo.
@@ -2003,7 +930,7 @@ export function renderSingleWidgetPreviewHtml(
       <div class="gh-map-device">
         <div class="gh-map-device-head"><time>${screenClock}</time><strong>${label}</strong><span>ESP32-S3</span></div>
         <div class="gh-map-device-screen">${unsupported ? `<div class="gh-map-unavailable">
-          <strong>Ideal para a tela 12×6</strong><button class="gh-btn" type="button" data-gh-map-pv-mode="grid">Ver na tela 12×6</button>
+          <strong>Ideal para a tela do celular</strong>
         </div>` : widget}</div>
       </div>
     </div>`;
@@ -2011,12 +938,11 @@ export function renderSingleWidgetPreviewHtml(
 
   if (mode === "grid") {
     return `<div class="gh-map-stage gh-map-stage-grid" data-tone="${tone}">
-      <div class="gh-map-board-shell">
-        <div class="gh-map-board-cols" aria-hidden="true">${Array.from({ length: 12 }, (_, index) => `<span class="${index >= col && index < col + w ? "is-used" : ""}">${index + 1}</span>`).join("")}</div>
-        <div class="gh-map-board-rows" aria-hidden="true">${Array.from({ length: 6 }, (_, index) => `<span class="${index >= row && index < row + h ? "is-used" : ""}">${index + 1}</span>`).join("")}</div>
-        <div class="gh-map-board" role="group" aria-label="Grade 12 por 6. Coluna ${col + 1}, linha ${row + 1}, ocupa ${w} por ${h} células.">
+      <div class="gh-map-phone">
+        <span class="gh-map-phone-camera" aria-hidden="true"></span>
+        <div class="gh-map-phone-screen"><div class="gh-map-board" role="group" aria-label="Tela do celular deitado. O widget ocupa ${w} por ${h} células da grade 12 por 6.">
           <div class="gh-map-board-slot" style="grid-column:${col + 1}/span ${w};grid-row:${row + 1}/span ${h}">${widget}</div>
-        </div>
+        </div></div>
       </div>
     </div>`;
   }

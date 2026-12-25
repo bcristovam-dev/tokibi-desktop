@@ -64,7 +64,8 @@ export interface PanelFocusSignals {
   focusCueVolume?: number;
 }
 
-const DEFAULT_PROFILES = ["Foco | 25 | 5 | 4 | 15", "Estudo | 50 | 10 | 3 | 20", "Leitura | 15 | 3"];
+/** Perfis usados enquanto a pessoa não cria os dela. Iguais aos de `panel_profile_lines` no Core. */
+export const DEFAULT_PROFILES = ["Foco | 25 | 5 | 4 | 15", "Estudo | 50 | 10 | 3 | 20", "Leitura | 15 | 3"];
 const FOCUS_ACTIONS: readonly string[] = ["focus_start", "focus_pause", "focus_resume", "focus_reset", "focus_skip", "focus_clear_profile"];
 const FOCUS_LABELS: Record<string, string> = { focusing: "Foco", paused: "Foco pausado", break: "Pausa curta", long_break: "Pausa longa" };
 
@@ -81,7 +82,7 @@ const manualQuotes = new Map<string, { intervalId: number; index: number }>();
 const quoteLinesByElement = new WeakMap<HTMLElement, string[]>();
 
 /** Lê `raw` do editor de linhas em JSON ou no formato antigo de uma entrada por linha. */
-function optionList(raw = ""): string[] {
+export function optionList(raw = ""): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === "string");
@@ -191,7 +192,7 @@ export function renderPanelWidget(widget: PanelWidget, context: PanelWidgetConte
   if (widget.type === "playlists") {
     const selected = new Set(optionList(opts.ids).map((id) => id.trim()).filter(Boolean));
     const openable = (context.shortcuts ?? []).filter((shortcut) => selected.has(shortcut.id) && isPlaylistShortcut(shortcut));
-    const empty = selected.size ? "Os atalhos selecionados estão indisponíveis." : "Selecione atalhos de URL nas opções do cartão.";
+    const empty = selected.size ? "Os atalhos selecionados estão indisponíveis." : (context.shortcuts ?? []).some(isPlaylistShortcut) ? "Selecione os links nas opções do cartão." : "Cadastre um link em Atalhos, no Painel do PC.";
     return `<div class="tk-pw"><span class="tk-pw-label">${escape(opts.title?.trim() || "Abrir playlists")}</span>
       ${openable.length ? `<div class="tk-pw-buttons">${openable.map((shortcut) =>
         `<button type="button" data-pw-action="open_playlist" data-pw-shortcut="${escape(shortcut.id)}"${enabled ? "" : " disabled"}>${escape(shortcut.label)}</button>`).join("")}</div>`
@@ -247,6 +248,19 @@ export function renderPanelWidget(widget: PanelWidget, context: PanelWidgetConte
         `<button type="button" data-pw-action="set_task" data-pw-task="${escape(task.id)}" aria-pressed="${task.done}"${disabled}>
           <span aria-hidden="true">${task.done ? "✓" : "○"}</span><span>${escape(task.title)}</span>
         </button>`).join("") : "<span>Nenhuma tarefa.</span>"}</div></div>`;
+  }
+  if (widget.type === "meeting-timer") {
+    const rawLimit = Number(opts.minutes || 30);
+    const limit = Number.isFinite(rawLimit) ? Math.min(600, Math.max(1, Math.round(rawLimit))) : 30;
+    const anchor = view?.anchorMs ?? 0;
+    const stored = view?.storedMs ?? 0;
+    return `<div class="tk-pw" data-pw-clock="stopwatch" data-pw-stored="${stored}" data-pw-anchor="${anchor}" data-pw-limit="${limit * 60_000}" data-pw-state="${anchor ? "running" : "paused"}">
+      <span class="tk-pw-label">${escape(opts.title?.trim() || "Timer de reunião")}</span>
+      <strong class="tk-pw-time" data-pw-time>${clockText(stored)}</strong>
+      <small data-pw-extra>Previsto: ${limit} min</small>
+      <div class="tk-pw-buttons"><button type="button" data-pw-action="start"${disabled}>Iniciar</button>
+      <button type="button" data-pw-action="pause"${disabled}>Pausar</button>
+      <button type="button" data-pw-action="reset"${disabled}>Zerar</button></div></div>`;
   }
   if (widget.type !== "timer" && widget.type !== "stopwatch") return null;
   const timer = widget.type === "timer";
@@ -387,6 +401,13 @@ export function paintTimedPanelWidgets(root: ParentNode | null, now = Date.now()
     const text = timer ? clockText(ms) : stopwatchText(ms, clock.dataset.pwTenths === "true");
     const readout = clock.querySelector("[data-pw-time]");
     if (readout && readout.textContent !== text) readout.textContent = text;
+    // Na reunião, o tempo além do previsto ganha destaque.
+    const limit = Number(clock.dataset.pwLimit);
+    if (limit > 0) {
+      const over = ms > limit;
+      if (clock.dataset.pwOver !== String(over)) clock.dataset.pwOver = String(over);
+      updateText(clock.querySelector("[data-pw-extra]"), over ? `Tempo extra: ${clockText(ms - limit)}` : `Previsto: ${limit / 60_000} min`);
+    }
     if (clock.dataset.pwState !== phase) {
       justEnded ||= phase === "ended" && clock.dataset.pwState === "running";
       clock.dataset.pwState = phase;

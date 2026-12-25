@@ -8,7 +8,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::Url;
+use tauri::{AppHandle, Manager, Url, Wry};
+use tokibi_contracts::weather::{WeatherCityCandidate, WeatherForecastModel, WeatherTemperatureUnit};
+use tokibi_core::weather::{forecast_model_to_str, open_meteo_model_query_param, temperature_unit_to_str};
+use crate::weather_engine::{fetch_auto_ip_location, WeatherRuntimeManager};
 use windows::{core::PCWSTR, Win32::Networking::WinHttp::*};
 
 /// Operações do painel, com consulta textual ou coordenadas em graus decimais.
@@ -16,7 +19,12 @@ use windows::{core::PCWSTR, Win32::Networking::WinHttp::*};
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Query {
     Search { name: String },
+    /// Volta a localizar a cidade pela internet, no app inteiro.
     Locate,
+    /// Cidade em vigor no app inteiro.
+    Current,
+    /// Troca a cidade do app inteiro por uma das cidades encontradas.
+    Choose { name: String, region: String, country_code: String, latitude: f64, longitude: f64 },
     Forecast { latitude: f64, longitude: f64 },
 }
 
@@ -26,11 +34,24 @@ pub(crate) struct City {
     name: String,
     region: String,
     country: String,
+    country_code: String,
     latitude: f64,
     longitude: f64,
 }
 
-/// Ponto da previsão, em horário local da cidade e graus Celsius.
+/// Cidade em vigor, para a janela saber quando precisa buscar outra previsão.
+#[derive(Serialize)]
+pub(crate) struct Place {
+    name: String,
+    latitude: f64,
+    longitude: f64,
+    /// `true` quando a pessoa escolheu a cidade.
+    manual: bool,
+    /// Muda junto com a cidade, a unidade ou o modelo.
+    key: String,
+}
+
+/// Ponto da previsão, em horário local da cidade e na unidade escolhida no app.
 #[derive(Serialize)]
 pub(crate) struct Point {
     time: String,
@@ -49,7 +70,7 @@ pub(crate) struct Forecast {
     wind: Option<f64>,
     sunrise: Option<String>,
     sunset: Option<String>,
-    /// Sensação térmica atual, em °C.
+    /// Sensação térmica atual.
     feels: Option<f64>,
     /// Índice UV máximo previsto para hoje.
     uv: Option<f64>,
@@ -64,16 +85,27 @@ pub(crate) struct Forecast {
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub(crate) enum Reply {
     Cities(Vec<City>),
-    Location(City),
+    Current(Option<Place>),
     Forecast(Forecast),
 }
 
 /// Executa consultas somente nos serviços do Dock necessários à operação selecionada.
 ///
 /// # Parâmetros
+/// - `app`: acesso à cidade, à unidade e ao modelo guardados pelo motor de clima do app (entrada).
 /// - `query`: ação e dados da busca, limitados antes de formar a URL.
-pub(crate) fn query(query: Query) -> Result<Reply, &'static str> {
+pub(crate) fn query(app: &AppHandle<Wry>, query: Query) -> Result<Reply, &'static str> {
+    let weather = app.try_state::<WeatherRuntimeManager>().ok_or("weather_state_unavailable")?;
+    let current = || Reply::Current(weather.active_place(app).map(|place| Place {
+        key: format!("{:.4},{:.4},{},{}", place.latitude, place.longitude, temperature_unit_to_str(place.unit), forecast_model_to_str(place.model)),
+        name: place.name, latitude: place.latitude, longitude: place.longitude, manual: place.manual,
+    }));
     match query {
+        Query::Current => Ok(current()),
+        Query::Choose { name, region, country_code, latitude, longitude } => {
+            weather.choose_place(app, Some(WeatherCityCandidate { name, region, country_code, latitude, longitude }))?;
+            Ok(current())
+        }
         Query::Search { name } => {
             let name = name.trim();
             if !(2..=64).contains(&name.chars().count()) || name.chars().any(char::is_control) {
@@ -90,24 +122,43 @@ pub(crate) fn query(query: Query) -> Result<Reply, &'static str> {
             Ok(Reply::Cities(cities.into_iter().take(8).map(|(_, city)| city).collect()))
         }
         Query::Locate => {
-            let url = Url::parse("https://get.geojs.io/v1/ip/geo.json").unwrap();
-            city(&get_json(&url)?, "city", "region")
-                .map(Reply::Location).ok_or("weather_location_unavailable")
+            // Confere antes de trocar: uma falha aqui não pode apagar a cidade que já valia.
+            fetch_auto_ip_location()?;
+            weather.choose_place(app, None)?;
+            Ok(current())
         }
         Query::Forecast { latitude, longitude } => {
             if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
                 return Err("weather_location_invalid");
             }
-            let mut url = Url::parse("https://api.open-meteo.com/v1/forecast").unwrap();
-            url.query_pairs_mut().append_pair("latitude", &format!("{latitude:.4}"))
-                .append_pair("longitude", &format!("{longitude:.4}"))
-                .append_pair("timezone", "auto").append_pair("forecast_days", "5")
-                .append_pair("current", "temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m,apparent_temperature")
-                .append_pair("hourly", "temperature_2m,weather_code,is_day,precipitation_probability")
-                .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max");
-            parse_forecast(&get_json(&url)?).map(Reply::Forecast)
+            let (unit, model) = weather.current_unit_and_model();
+            forecast(latitude, longitude, unit, model).or_else(|error| {
+                // Nem todo modelo cobre todas as cidades nem todos os campos.
+                if model == WeatherForecastModel::Auto { return Err(error); }
+                forecast(latitude, longitude, unit, WeatherForecastModel::Auto)
+            }).map(Reply::Forecast)
         }
     }
+}
+
+/// Busca a previsão já na unidade escolhida no app, então as janelas só arredondam o número.
+///
+/// # Parâmetros
+/// - `latitude` e `longitude`: posição já conferida (entrada).
+/// - `unit` e `model`: unidade e modelo de previsão em vigor (entrada).
+fn forecast(latitude: f64, longitude: f64, unit: WeatherTemperatureUnit, model: WeatherForecastModel) -> Result<Forecast, &'static str> {
+    let mut url = Url::parse("https://api.open-meteo.com/v1/forecast").unwrap();
+    url.query_pairs_mut().append_pair("latitude", &format!("{latitude:.4}"))
+        .append_pair("longitude", &format!("{longitude:.4}"))
+        .append_pair("timezone", "auto").append_pair("forecast_days", "5")
+        .append_pair("temperature_unit", temperature_unit_to_str(unit))
+        .append_pair("current", "temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m,apparent_temperature")
+        .append_pair("hourly", "temperature_2m,weather_code,is_day,precipitation_probability")
+        .append_pair("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max");
+    if let Some(name) = open_meteo_model_query_param(model) {
+        url.query_pairs_mut().append_pair("models", name);
+    }
+    parse_forecast(&get_json(&url)?)
 }
 
 /// Normaliza o nome e aceita somente coordenadas válidas dos dois serviços de localização.
@@ -126,7 +177,7 @@ fn city(row: &Value, name: &str, region: &str) -> Option<City> {
     if name.is_empty() || !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
         return None;
     }
-    Some(City { name, region: clean(region), country: clean("country"), latitude, longitude })
+    Some(City { name, region: clean(region), country: clean("country"), country_code: clean("country_code"), latitude, longitude })
 }
 
 /// Extrai a leitura atual, as próximas seis horas (e nove, para o cartão da área) e cinco datas do catálogo.
@@ -186,7 +237,7 @@ impl Drop for OwnedHttp {
 fn get_json(url: &Url) -> Result<Value, &'static str> {
     const ERROR: &str = "weather_unavailable";
     let host = url.host_str().ok_or(ERROR)?;
-    if url.scheme() != "https" || !matches!(host, "api.open-meteo.com" | "geocoding-api.open-meteo.com" | "get.geojs.io") {
+    if url.scheme() != "https" || !matches!(host, "api.open-meteo.com" | "geocoding-api.open-meteo.com") {
         return Err(ERROR);
     }
     let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();

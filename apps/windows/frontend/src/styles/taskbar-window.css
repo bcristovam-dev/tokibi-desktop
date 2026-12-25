@@ -43,7 +43,7 @@
 .taskbar-live[data-edge="top"] .taskbar-live-split-host:not([hidden]) {
   inset-block: 0 auto;
 }
-.taskbar-live[data-format="obsidiana"] .taskbar-native-chrome { border-width: 1px 0 0; border-radius: 0; }
+.taskbar-live:is([data-format="obsidiana"], [data-fill]) .taskbar-native-chrome:not([data-tray]) { border-width: 1px 0 0; border-radius: 0; }
 .taskbar-native-chrome[data-garland]::after {
   position: absolute;
   /* Os enfeites ficam em primeiro plano na junção entre a barra e o painel. */
@@ -90,7 +90,7 @@
   background: var(--chrome);
   box-shadow: var(--sheen);
 }
-.taskbar-live:is([data-format="obsidiana"], [data-format="prisma"]) .taskbar-live-tools:not([hidden]),
+.taskbar-live:is([data-format="obsidiana"], [data-format="prisma"], [data-fill]) .taskbar-live-tools:not([hidden]),
 .taskbar-live-tools[data-joined]:not([hidden]) {
   border-color: transparent;
   background: transparent;
@@ -196,8 +196,8 @@
   width: 100%;
   height: var(--chrome-width);
 }
-.taskbar-live[data-edge="left"][data-format="obsidiana"] .taskbar-native-chrome { border-width: 0 1px 0 0; }
-.taskbar-live[data-edge="right"][data-format="obsidiana"] .taskbar-native-chrome { border-width: 0 0 0 1px; }
+.taskbar-live[data-edge="left"]:is([data-format="obsidiana"], [data-fill]) .taskbar-native-chrome { border-width: 0 1px 0 0; }
+.taskbar-live[data-edge="right"]:is([data-format="obsidiana"], [data-fill]) .taskbar-native-chrome { border-width: 0 0 0 1px; }
 .taskbar-live:is([data-edge="left"], [data-edge="right"]) .taskbar-live-tools:not([hidden]) {
   inset-inline: 2px;
   bottom: auto;
@@ -322,5 +322,51 @@
   background: #1b1d22;
 }
 .taskbar-live[data-format="mosaico"] .taskbar-live-system-action { color: var(--tile-ink, #2a2622); }
+/* De ponta a ponta, o relógio fica num bloco igual aos dos widgets, com a mesma margem em cima, embaixo e no fim da barra. */
+.taskbar-live[data-format="mosaico"][data-fill] .taskbar-native-chrome[data-tray] {
+  --tray-height: min(40px, calc(var(--native-height, 48px) - 8px));
+  bottom: calc((var(--native-height, 48px) - var(--tray-height)) / 2);
+  height: var(--tray-height);
+  border-radius: 10px;
+  box-shadow: 0 1px 3px #3b2f2455;
+}
+.taskbar-live[data-edge="top"][data-format="mosaico"][data-fill] .taskbar-native-chrome[data-tray] {
+  inset-block: calc((var(--native-height, 48px) - var(--tray-height)) / 2) auto;
+}
 /* Mosaico: a moldura é simétrica em torno da linha central dos ícones (sem os 4px extras acima da barra). */
 .taskbar-live[data-format="mosaico"] { --taskbar-surface-height: var(--native-height, 48px); }
+
+/* Menu do botão direito da barra. Sem sombra: o recorte da janela a cortaria, deixando cantos escuros. */
+.taskbar-live-menu {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  width: max-content;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  background: #1d1f25;
+  color: #f4f1e9;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.taskbar-live-menu[hidden] { display: none; }
+.taskbar-live .taskbar-live-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 34px;
+  padding: 0 16px 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+}
+.taskbar-live .taskbar-live-menu > button:is(:hover, :focus-visible) { background: #ffffff17; box-shadow: none; }
+.taskbar-live .taskbar-live-menu > button:active { background: #ffffff0f; }
+.taskbar-live-menu hr { width: calc(100% - 12px); height: 1px; margin: 3px auto; border: 0; background: #ffffff1f; }
+.taskbar-live-menu svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

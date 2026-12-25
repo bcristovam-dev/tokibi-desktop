@@ -1348,7 +1348,7 @@ fn collect_and_store(
     } else {
         GadgetsGithubSummaryV1 {
             status: "disabled".to_owned(),
-            status_note: "Monitoramento GitHub desativado em Geral › IA & Hooks".to_owned(),
+            status_note: "GitHub desligado em Geral, IA & Hooks".to_owned(),
             ..Default::default()
         }
     };
@@ -1670,12 +1670,12 @@ fn build_codex_quota_card(
     } else if rpc.is_some_and(|r| r.needs_auth) {
         (
             "needs_auth".to_owned(),
-            "Sem login ativo no Codex; execute codex login".to_owned(),
+            "Abra o Codex neste PC e entre na sua conta".to_owned(),
         )
     } else {
         (
             "unavailable".to_owned(),
-            "Nenhuma cota do Codex recebida ainda; inicie uma sessão ou atualize".to_owned(),
+            "O Codex ainda não informou os limites. Use-o uma vez neste PC".to_owned(),
         )
     };
 
@@ -1742,7 +1742,7 @@ fn build_claude_quota_card(
     let (status, status_note) = if logged_out {
         (
             "needs_auth".to_owned(),
-            "Sem login ativo no Claude Code; execute claude login no terminal".to_owned(),
+            "Entre na sua conta pelo botão de Conexões, no Painel do PC".to_owned(),
         )
     } else if !windows.is_empty() {
         let is_stale = updated.is_some_and(|ep| now_epoch.saturating_sub(ep) > 600);
@@ -1757,13 +1757,13 @@ fn build_claude_quota_card(
     } else if auth.is_some_and(|a| a.logged_in) {
         (
             "unavailable".to_owned(),
-            "Conectado ao Claude Code; abra /usage na CLI para publicar janelas em .claude.json"
+            "O Claude Code ainda não informou os limites. Use o botão de Conexões, no Painel do PC"
                 .to_owned(),
         )
     } else {
         (
             "needs_auth".to_owned(),
-            "Claude Code não conectado nesta máquina; execute claude login".to_owned(),
+            "Falta ligar o Claude Code, pelo botão de Conexões, no Painel do PC".to_owned(),
         )
     };
 
@@ -1838,7 +1838,7 @@ fn build_antigravity_quota_card(
     } else if last_probe_outcome == "empty_or_unauth" {
         (
             "needs_auth".to_owned(),
-            "Consulta automática pausada (sem sessão ativa no agy); use statusLine ou clique Atualizar"
+            "Entre na sua conta no Antigravity e clique em Atualizar, em IA & Hooks"
                 .to_owned(),
         )
     } else if last_probe_outcome == "timeout_guard" {
@@ -1850,12 +1850,12 @@ fn build_antigravity_quota_card(
     } else if local.running_ide || local.running_cli {
         (
             "unavailable".to_owned(),
-            "Antigravity em execução; use statusLine ou aguarde próximo ciclo CLI".to_owned(),
+            "O Antigravity está aberto, mas ainda não informou os limites".to_owned(),
         )
     } else {
         (
             "unavailable".to_owned(),
-            "Antigravity inativo; inicie agy ou clique Atualizar para consultar cotas".to_owned(),
+            "Abra o Antigravity neste PC para ler os limites".to_owned(),
         )
     };
 
@@ -1930,7 +1930,7 @@ fn build_chatgpt_quota_card(
         plan_label: String::new(),
         auth_badge: String::new(),
         status: "needs_auth".to_owned(),
-        status_note: "Sem login ChatGPT OAuth ativo; execute codex login com conta ChatGPT"
+        status_note: "Entre no Codex com a sua conta do ChatGPT"
             .to_owned(),
         ..Default::default()
     }
@@ -2296,12 +2296,12 @@ fn probe_github_via_gh_cli(now_epoch: i64) -> GadgetsGithubSummaryV1 {
     let Some(gh) = resolve_gh_executable() else {
         return GadgetsGithubSummaryV1 {
             status: "unavailable".to_owned(),
-            status_note: "GitHub CLI (gh.exe) não encontrado".to_owned(),
+            status_note: "Programa do GitHub não encontrado. Ligue em Conexões, no Painel do PC".to_owned(),
             ..Default::default()
         };
     };
 
-    let gql_query = r#"query { viewer { login } rev: search(query: "is:pr is:open review-requested:@me", type: ISSUE, first: 4) { issueCount nodes { ... on PullRequest { number title repository { name } } } } mine: search(query: "is:pr is:open author:@me", type: ISSUE, first: 4) { issueCount nodes { ... on PullRequest { number title repository { name } statusCheckRollup { state } } } } }"#;
+    let gql_query = r#"query { viewer { login } rev: search(query: "is:pr is:open review-requested:@me", type: ISSUE, first: 20) { issueCount nodes { ... on PullRequest { number title repository { name } } } } mine: search(query: "is:pr is:open author:@me", type: ISSUE, first: 20) { issueCount nodes { ... on PullRequest { number title repository { name } statusCheckRollup { state } } } } }"#;
     let mut cmd = Command::new(&gh);
     cmd.args(["api", "graphql", "-f", &format!("query={gql_query}")])
         .stdin(Stdio::null())
@@ -2326,7 +2326,7 @@ fn probe_github_via_gh_cli(now_epoch: i64) -> GadgetsGithubSummaryV1 {
         if stderr.contains("auth login") || stderr.contains("not logged") || stderr.contains("401") {
             return GadgetsGithubSummaryV1 {
                 status: "needs_auth".to_owned(),
-                status_note: "Execute gh auth login no terminal".to_owned(),
+                status_note: "Falta ligar a conta do GitHub em Conexões, no Painel do PC".to_owned(),
                 ..Default::default()
             };
         }
@@ -2416,12 +2416,15 @@ pub fn parse_github_graphql_response(
     })
 }
 
+/// Itens guardados de cada lista do GitHub. Há folga para o cartão que mostra só alguns repositórios.
+const MAX_GITHUB_PULLS: usize = 20;
+
 fn parse_github_pr_nodes(nodes: Option<&Value>) -> Vec<GadgetsGithubPrItemV1> {
     let Some(arr) = nodes.and_then(Value::as_array) else {
         return Vec::new();
     };
-    let mut out = Vec::with_capacity(arr.len().min(4));
-    for item in arr.iter().take(4) {
+    let mut out = Vec::with_capacity(arr.len().min(MAX_GITHUB_PULLS));
+    for item in arr.iter().take(MAX_GITHUB_PULLS) {
         let Some(num) = item.get("number").and_then(Value::as_u64) else {
             continue;
         };
@@ -3539,7 +3542,7 @@ fn resolve_codex_executable() -> Option<PathBuf> {
         .filter(|p| p.is_file())
 }
 
-fn resolve_claude_executable() -> Option<PathBuf> {
+pub(crate) fn resolve_claude_executable() -> Option<PathBuf> {
     if let Some(p) = resolve_on_path("claude.exe") {
         return Some(p);
     }
@@ -4028,7 +4031,7 @@ mod tests {
             "empty_or_unauth",
         );
         assert_eq!(unauth_card.status, "needs_auth");
-        assert!(unauth_card.status_note.contains("statusLine"));
+        assert!(unauth_card.status_note.contains("Entre na sua conta"));
 
         let claude_sl = r#"{"session_id":"s2","model":{"display_name":"Opus 4.1"},"rate_limits":{"five_hour":{"used_percentage":18.2,"resets_at":"2026-11-24T22:00:00Z"},"seven_day":{"used_percentage":42.0,"resets_at":"2026-11-30T10:00:00Z"}}}"#;
         let (_, _, _, _, model_lbl, _, sl_wins) = sanitize_hook_stdin_payload("claude", true, claude_sl);

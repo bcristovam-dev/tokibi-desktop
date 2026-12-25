@@ -27,12 +27,12 @@ A [trilha de apresentação do README](trilha-midia-readme.md) usa a navegação
 | **Ajustes → Agente Windows-Use** | Modo de acesso, provedor, modelo, cofre e memória de rotina. |
 | **Ajustes → Dados e privacidade** | Informações sobre preferências e dados do wallpaper. |
 | **Ambientes** | Escolha do cenário, ativação e pausa do wallpaper. |
-| **Painel → Páginas** | Editor 12×6, prévias e a lista de 133 itens para adição direta. **Abrir catálogo**, no menu lateral, exibe o Mapa de widgets com a mesma página ativa e o mesmo rascunho. |
+| **Painel → Páginas** | Editor 12×6, prévias e a lista de 133 itens para adição direta. A aba **Widgets** usa a mesma página ativa e o mesmo rascunho. |
 | **Painel → Pet** | Pet do Desktop e Pet do Deck na mesma área, cada um com seu progresso. O Desktop concentra a prévia, o XP e as evoluções, com os testes em seção recolhível. A barra acompanha a forma do Pet do Desktop. [Pet na barra](../apps/windows/frontend/src/taskbar-pet.ts) |
 | **Painel → Dispositivos** | O submenu lateral alterna entre **ESP32 Deck** e **Android**. O Deck oferece Lago, Sessões, Placa e Ajustes da prévia. O Android reúne os atalhos para APK, conexão USB e pareamento por QR. |
 | **Painel → Configurar Painel** | Geral, Atalhos, Regras, Webhooks e Avançado no mesmo módulo. |
 | **Área de Trabalho → Barra de tarefas** | Acabamento, formato, altura, visibilidade do Pet, lista de widgets e resumo das preferências da barra do Windows. |
-| **Área de Trabalho → Galeria** | Busca, prévias e adição de widgets à área de trabalho e à barra de tarefas. O botão **+** da barra do Tokibi abre a Galeria. |
+| **Widgets** | Lugar único para escolher um widget e onde ele aparece: celular, placa, Notch, barra de tarefas ou área de trabalho. Reúne os 132 cartões do Painel e 11 que só existem no computador. O botão **+** da barra e os botões **Adicionar widgets** abrem a aba já filtrada. |
 | **Rotinas** | Tela principal para organizar a lista por dia e usar o Windows-Use em Chat ou Tarefa no Windows. O botão **Usar no assistente** preenche um rascunho editável. A configuração de provedor, acesso e memória fica em **Ajustes → Agente Windows-Use**. [Lista diária](../apps/windows/frontend/src/components/routines-module.ts) · [Painel do agente](../apps/windows/frontend/src/components/routines-agent.ts) |
 | **Notch** | Prévia e preferências do **Top Notch** na parte superior e do **Taskbar Notch** na barra de tarefas. As duas superfícies compartilham o módulo compacto **Rotinas** com sugestões e atalhos fixados, além do acesso à tela principal de Rotinas. [Preferências dos Notches](../apps/windows/frontend/src/settings/notch-settings.ts) |
 
@@ -45,7 +45,7 @@ A [trilha de apresentação do README](trilha-midia-readme.md) usa a navegação
 | **Gadgets → Páginas** e **Widgets → Mapa de widgets** | **Painel → Páginas**. Um editor, um catálogo pesquisável, uma página ativa e um rascunho. Widgets e gadgets/atalhos entram pelo mesmo catálogo. A prévia e a edição compartilham a página selecionada. |
 | **Pets** e **ESP32 Deck → Companions → Cuidar do pet** | **Painel → Pet**, com **Pet do Desktop** e **Pet do Deck** acessíveis nessa área. A entrada própria no Mobile faz parte da etapa de sincronização do progresso. **Mostrar pet na barra** fica no cabeçalho de **Barra de tarefas**. |
 | **Gadgets → Geral → Dispositivos** e **ESP32 Deck → Placa** | **Painel → Dispositivos** separa o acesso ao Android da experiência do ESP32 Deck. **Placa** abre na prévia. Em **Gerenciar placa → Conexão**, **Configurar conexão e envio** abre o formulário que edita transporte, formato de envio e reconexão. **Lago**, agentes, aprovações e OpenBot ficam acessíveis no Deck. |
-| **Painel → Widgets da barra** | **Área de Trabalho → Barra de tarefas** gerencia os widgets instalados. **Área de Trabalho → Galeria** adiciona widgets. As preferências dos Notches ficam em **Notch**. |
+| **Painel → Widgets da barra** | **Área de Trabalho → Barra de tarefas** gerencia os widgets instalados. A aba **Widgets** adiciona. As preferências dos Notches ficam em **Notch**. |
 | **Gadgets → Atalhos, Regras, Webhooks, Geral e Avançado** | **Configurar Painel**, no cabeçalho do **Painel**, abre **Geral** dentro da moldura do módulo. **Atalhos** cadastra as ações, **Regras** configura as automações, **Webhooks** reúne integrações e pareamento em rede, e **Avançado** agrupa JSON, diagnóstico e manutenção. A página **Atalhos** continua em **Painel → Páginas** para montar e usar as ações cadastradas. [Preview das configurações](../previews/painel-tokibi/painel-tokibi-preview.html#configuracoes) |
 
 Cada página tem uma identidade, ordem e opções compartilhadas. Android e ESP32 Deck devem receber a mesma seleção de widgets e gadgets e adaptar o layout ao visor. No Deck, cada item pode começar com um resumo legível quando o cartão completo ainda estiver em desenvolvimento. Comandos por toque devem refletir quais ações o firmware aceita. **Do PC** é o endereço atual do resumo e a entrada a evoluir para as páginas do painel.
@@ -62,7 +62,7 @@ O Desktop já reúne as áreas com o editor atual e seus dados salvos. As próxi
 
 ### Páginas do Hub, app mobile e visor ESP32-S3
 
-1. Edite a composição em **Painel → Páginas**. **Abrir catálogo**, no menu lateral, leva ao **Mapa de widgets**, que usa o mesmo rascunho e insere widgets na página selecionada. **Descartar** e **Salvar** ficam no cabeçalho do módulo. **Salvar** envia a configuração ao backend do Tokibi, que valida e grava `hub-config-v1.json` no diretório local do app. [Editor e Mapa](../apps/windows/frontend/src/components/gadgets-hub-module.ts) · [Validação e gravação](../apps/windows/src-tauri/src/gadgets_hub_engine.rs)
+1. Edite a composição em **Painel → Páginas**. A aba **Widgets** usa o mesmo rascunho e insere widgets na página escolhida. **Descartar** e **Salvar** ficam no cabeçalho do módulo. **Salvar** envia a configuração ao backend do Tokibi, que valida e grava `hub-config-v1.json` no diretório local do app. [Editor e Mapa](../apps/windows/frontend/src/components/gadgets-hub-module.ts) · [Validação e gravação](../apps/windows/src-tauri/src/gadgets_hub_engine.rs)
 2. O APK Android e o companion web leem as páginas validadas do Hub. Os clientes recebem revisões pelo fluxo de eventos do servidor (SSE) no navegador ou por consultas que aguardam alterações no Android. Trocar de página atualiza a seleção compartilhada em memória. **Página inicial**, em **Configurar Painel → Geral → Páginas & Retorno**, é a preferência gravada que o motor usa ao iniciar. [Cliente mobile](../apps/mobile/src/main.ts) · [Motor de páginas](../crates/tokibi-core/src/gadgets_hub.rs)
 3. **Configurar Painel → Geral → Dispositivos** edita transporte, porta COM e formato de envio. Na ES3C35P, o **Estado compacto** alimenta **Do PC** com até seis cartões de resumo. O RGB565 completo atende receptores compatíveis. O envio automático usa a página ativa e a COM configurada. **Enviar Quadro Agora** valida e salva o rascunho antes do envio manual. [Envio no Desktop](../apps/windows/src-tauri/src/gadgets_hub_engine.rs) · [Receptor do firmware](../firmware/tokibi-gadgets-es3c35p/main/dock_receiver.cpp) · [Tela Do PC](../firmware/tokibi-gadgets-es3c35p/main/deck_screen.cpp)
 
@@ -92,12 +92,12 @@ Em **Notch → Configurar Notch**, escolha **Top Notch** ou **Taskbar Notch** um
 
 | Preferência | Onde editar e como chega à superfície |
 | --- | --- |
-| Widgets da barra | **Área de Trabalho → Barra de tarefas → Widgets na barra** edita a lista `taskbarWidgets`. O botão **+** da barra abre **Área de Trabalho → Galeria**. |
+| Widgets da barra | **Área de Trabalho → Barra de tarefas → Widgets na barra** edita a lista `taskbarWidgets`. O botão **+** da barra abre **Widgets**, filtrada pela barra. |
 | Acabamento, formato, altura e pet da barra | **Barra de tarefas**. As preferências são salvas pelo app em `tokibi-desktop.modules.v1` e entregues à janela nativa da barra pelo estado do Tauri. |
 | Preferências da barra do Windows | **Barra de tarefas → Preferências do Windows** mostra **Barra e ícones** e **Monitores e agrupamento**. **Abrir configurações do Windows** leva à tela do sistema que edita essas opções. |
 | Abas do Top Notch e do Taskbar Notch | **Notch → Abas**. Cada superfície grava sua ordem, visibilidade e aba inicial. A preferência inicial antiga é aplicada aos dois perfis na migração. Atalhos e pedidos do agente ainda podem abrir Rotinas diretamente. |
 | Abas personalizadas | **Notch → Abas → Nova aba**. Cada superfície pode guardar até 12 abas personalizadas. O editor de grade 12×6 permite adicionar, mover e redimensionar cartões e escolher o nome e o ícone Material da aba. Salvar aplica o rascunho ao perfil do Notch selecionado. As abas do Android são editadas em **Painel → Páginas**. |
-| Cartões de Widgets | **Notch → Widgets do Painel → Abrir catálogo**. A busca e os grupos ajudam a localizar cartões. Cada linha aceita Top Notch e Taskbar Notch como destinos independentes. A ordem é editada no cartão Widgets do Painel. O primeiro cartão libera a aba Widgets no destino. A composição salva ordem e seleção por superfície em `tokibi-desktop.modules.v1`. A grade do Android continua em `hub-config-v1.json`. |
+| Cartões de Widgets | **Widgets**, com o filtro **Notch**. A busca e as categorias ajudam a localizar cartões. Cada linha aceita Top Notch e Taskbar Notch como destinos independentes. A ordem é editada no cartão Widgets do Painel. O primeiro cartão libera a aba Widgets no destino. A composição salva ordem e seleção por superfície em `tokibi-desktop.modules.v1`. A grade do Android continua em `hub-config-v1.json`. |
 | Steam como mídia de reserva | **Notch → Mídia compartilhada**. A opção entra na leitura de mídia que o backend distribui ao Top Notch e ao Taskbar Notch. |
 | Comportamento de cada superfície | **Notch → Comportamento**. A apresentação inicial pertence ao Top Notch. O modo de abertura e a posição na barra pertencem ao Taskbar Notch. O formulário exibe os controles da superfície selecionada e grava nas preferências existentes. |
 | Atalho global e Windows-Use | **Ajustes → Notch** edita o atalho global. **Ajustes → Agente Windows-Use** edita o provedor e a memória. Nos dois Notches, **Rotinas → Abrir Rotinas no Tokibi** leva à agenda e ao agente na janela principal. |
@@ -140,6 +140,8 @@ Os nomes e os identificadores de origem vêm do catálogo do Painel. A apresenta
 | Aplicado no Desktop · 15/12/2026 | Painel compartilhado | Uma entrada para editar páginas, cuidar do Pet e configurar os destinos. Catálogo, grade e rascunho existentes. A expansão das páginas no firmware e o progresso compartilhado com o Mobile seguem como etapas próprias. [Mockup do Painel](../previews/painel-tokibi/painel-tokibi-preview.html) |
 | Aplicado no Desktop · 15/12/2026 | Abas e widgets dos Notches | **Notch → Editar abas** salva ordem, visibilidade, aba inicial e cartões do catálogo em cada superfície. As páginas Android continuam editadas em **Painel → Páginas**. |
 | Aplicado no Desktop · 15/12/2026 | Catálogo e visual dos widgets dos Notches | **Notch → Widgets do Painel** reúne os destinos por item. Os cartões usam fundo preto comum, agrupam as informações de cada tipo e reservam espaço para gráficos e ações. |
+| Aplicado no Desktop · 23/12/2026 | Aba Widgets | Substitui o Catálogo do Painel, a Galeria da Área de Trabalho e o catálogo do Notch. Cada item mostra onde já está em uso. A placa e o celular continuam dependendo de **Salvar**. |
+| Aplicado no Desktop · 23/12/2026 | Nome do grupo na área de trabalho | O botão **+** sobre o grupo de ícones abre o campo de nome. **Ambientes → Grupos** continua com a lista completa. |
 | Aplicado no Desktop · 16/12/2026 | Editor de abas personalizadas | **Editar abas → Nova aba** usa a geometria 12×6 e as regras de encaixe do Painel. Cada Notch armazena suas próprias composições e renderiza a grade na aba escolhida. |
 | Aplicado no Desktop · 16/12/2026 | Layout das configurações do Notch | Um seletor de superfície controla Abas, Widgets do Painel e Comportamento. Prévia e configurações dividem o espaço em janelas largas. A mídia compartilhada sai da lista de configurações por superfície. |
 | Aplicado · 15/12/2026 | Dependências de compilação do Notch | Liberadas as três fontes importadas pelo frontend. O recorte de arquivos elegíveis ao Git reproduziu a falta dos arquivos antes do ajuste e compilou após a inclusão. |
@@ -157,7 +159,7 @@ Ao fechar uma rodada, registre aqui os caminhos e as decisões que continuam út
 
 O primeiro lote integra Timer rápido, Cronômetro, Lista de tarefas, Nota, Título e Botões de página. O host mantém o estado dos cartões e importa a lista local de Rotinas uma vez. O Companion opera os cartões das páginas publicadas pelo canal pareado. A lista de tarefas da placa exibe um resumo de leitura. [Estado e persistência](../apps/windows/src-tauri/src/panel_widgets.rs) · [Renderização compartilhada](../apps/windows/frontend/src/state/panel-widgets.ts)
 
-O ponto de partida é **Painel → Páginas → Abrir catálogo**. Cada cartão da Onda 1 deve cumprir a função anunciada numa página salva do Painel, com o comportamento do Companion Android conferido. Para o ESP32-S3, o aceite cobre os cartões que o catálogo oferece para a placa e as ações que cada um anuncia. O modo **Eventos de exemplo** serve para experimentar a composição. [Catálogo do Painel](../apps/windows/frontend/src/state/gadgets-hub-catalog.ts) · [Catálogo da placa](../apps/windows/frontend/src/components/gadgets-board-editor.ts) · [Cliente Android](../apps/mobile/src/main.ts)
+O ponto de partida é a aba **Widgets**. Cada cartão da Onda 1 deve cumprir a função anunciada numa página salva do Painel, com o comportamento do Companion Android conferido. Para o ESP32-S3, o aceite cobre os cartões que o catálogo oferece para a placa e as ações que cada um anuncia. O modo **Eventos de exemplo** serve para experimentar a composição. [Catálogo do Painel](../apps/windows/frontend/src/state/gadgets-hub-catalog.ts) · [Catálogo da placa](../apps/windows/frontend/src/components/gadgets-board-editor.ts) · [Cliente Android](../apps/mobile/src/main.ts)
 
 ### Reaproveitamento confirmado no código
 
@@ -243,9 +245,9 @@ Implementado no código em `0.7.0`. Os seis cartões usam [um renderizador](../a
 | --- | --- |
 | Player do cartão | Vale pelo ID ou pelo nome. Fechado, o cartão avisa e não controla outro. |
 | Sem player no cartão | Segue o fixado em Fontes de mídia ou, no automático, o que estiver tocando. |
-| Timer para dormir | Existe um só timer. Ele baixa o volume nos últimos 30 s, pausa e devolve o volume. |
-| Pausa recusada | O player fica mudo antes de o volume voltar. |
-| Letras | A busca no LRCLIB exige a opção ligada em algum cartão salvo e envia título e artista. |
+| Timer para dormir | Existe um só timer. Ele baixa o volume do player nos últimos 30 s, pausa e devolve o volume. Um player escolhido que não aparece no mixer só é pausado. |
+| Pausa recusada | O player fica mudo antes de o volume voltar. Sem player no mixer, o volume volta e o PC avisa. |
+| Letras | A busca no LRCLIB exige a opção ligada em algum cartão ou camada ativa e envia título e artista. |
 
 A compilação no Windows e a conferência com players reais estão pendentes.
 
@@ -273,8 +275,179 @@ Implementado no código em `0.7.0`. Sete cartões usam [um renderizador](../apps
 | Baterias | Lista os aparelhos Bluetooth conectados que informam carga, o PC e o celular. |
 | Cuidado com a bateria | Usa o celular ou, sem ele, o PC. A faixa inicial vai de 20% a 80%. |
 | Regras | A pausa dura 1 hora e vale para todas as regras. Na placa, o cartão só informa. |
-| Abrir jogos | Pelo Companion, exige a opção ligada em algum cartão salvo da Steam. |
+| Abrir jogos | Pelo Companion, exige a opção ligada no cartão tocado e só alcança os jogos recentes. |
 | Servidores do Tokibi | Só a rede local tem botão. Desligar desconecta os aparelhos no Wi-Fi. |
 | Cotas | Um provedor ou limite sem dados mostra aviso e não é trocado por outro. |
 
 Com este lote, os 50 cartões da Onda 2 estão no código. A compilação no Windows e a conferência com aparelhos reais estão pendentes.
+
+## Onda 3 do Painel
+
+A Onda 3 tem 55 cartões: 43 de integração e 12 que dependem de autorização por segurança. Os que ainda não foram entregues mostram exemplos no Painel, sem dados reais, e não têm tela própria no Companion.
+
+| Lote | Cartões | Situação |
+| --- | --- | --- |
+| 1 · Dados do próprio app | Calendário, Relógio por extenso, Valor enviado, Notificações, No ar, Status e Timer de reunião, Biblioteca da Steam | No código em `0.8.0` |
+| 2 · Dados da internet sem conta | Taxas de câmbio, Preços de cripto, Hacker News, Feeds | No código em `0.8.0` |
+| 3 · Imagens | Imagem por endereço e Porta-retrato | No código em `0.8.0` |
+| 4 · OBS | OBS Studio, mixer, cenas, fontes, gravação, replay, transição e câmera virtual | No código em `0.8.0` |
+| 5 · Comandos do PC com autorização | Bloqueio e telas, Energia, Processos, Trechos, Comando e Scripts | No código em `0.8.0` |
+| 6 · Entrada remota | Trackpad, Ditado e Serviços | No código em `0.8.0` |
+| 7 · Agenda e chamadas | Agenda, A seguir, Discord, controles e perfis de reunião | No código em `0.8.0` |
+| 8.1 · Programas deste PC | Docker, Workflows do GitHub e Todos os aplicativos | No código em `0.8.0` |
+| 8.2 · Casa e aparelhos | Home Assistant, Câmera, Pad MIDI, Pad OSC, Mixer externo, HTML personalizado e Computadores | No código em `0.8.0` |
+| 8.3 · Música e áudio | Rádio, Fila e Favoritos do Spotify, Fila e Playlists do Plex e Ouvir o áudio do PC | No código em `0.8.0` |
+| 8.4 · Amigos da Steam | Amigos e Atividade de amigos | No código em `0.8.0` |
+
+O [levantamento de configurações](levantamento-configuracoes.md) lista onde cada um dos 133 cartões se configura, o que falta em cada tela e a ordem de trabalho.
+
+### Primeiro lote · dados do próprio app
+
+Implementado no código em `0.8.0`, com o [renderizador de dados](../apps/windows/frontend/src/state/panel-data.ts) usado pelo Painel, pelo Companion e pelo Smart Stack. A placa aplica as escolhas em [`esp32_board_deck.rs`](../crates/tokibi-core/src/esp32_board_deck.rs).
+
+| Regra | Comportamento |
+| --- | --- |
+| Valor enviado | Mostra só a chave escolhida. Sem chave, mostra o envio mais recente, exceto a bateria do celular. |
+| No ar | Acende por microfone, câmera ou valor enviado. Os valores `0`, `false`, `off` e `não` apagam. |
+| Timer de reunião | Cartões com o mesmo ID contam juntos, em qualquer página. A placa não oferece este cartão. |
+| Biblioteca da Steam | Mostra até 12 jogos enviados pelo host. Abrir um jogo pede um segundo toque, salvo se a opção for desligada. |
+
+A compilação no Windows e a conferência com câmera e chamada reais estão pendentes.
+
+### Segundo lote · dados da internet
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-web.ts) comum às telas e as [consultas](../apps/windows/src-tauri/src/web_cards.rs) no host.
+
+| Regra | Comportamento |
+| --- | --- |
+| Consulta | Só ocorre com o cartão em uma página salva ou camada ligada. Câmbio renova a cada hora, Cripto a cada 5 minutos, Hacker News a cada 15 e Feeds a cada 30. |
+| Falha | O cartão mantém os últimos dados, mostra "Sem atualizar" e tenta de novo em 5 minutos. |
+| Feeds | Aceita até 12 endereços `https` públicos no total, um por linha: `Nome \| https://...`. |
+| Abrir artigo | Exige a opção ligada no cartão tocado e um endereço que ele recebeu. |
+
+A compilação no Windows e a conferência com a internet real estão pendentes.
+
+### Terceiro lote · imagens
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-images.ts) comum às telas e o [preparo das imagens](../apps/windows/src-tauri/src/card_images.rs) no host.
+
+| Regra | Comportamento |
+| --- | --- |
+| Pasta de fotos | Só é lida depois de escolhida na janela do Windows. Inclui três níveis de subpastas e até 5.000 fotos, conferidas a cada 5 minutos. |
+| Troca | De 5 segundos a 1 hora. No modo aleatório, todas as fotos aparecem antes de repetir. |
+| Imagem por endereço | Exige `https` público e até 8 MB. Com zero minutos, é baixada uma vez por execução. |
+| Envio | A imagem segue fora do estado do Hub, reduzida e sem metadados. São até 12 imagens diferentes ao mesmo tempo. |
+| Placa | Mostra uma imagem por página, em 112 × 112 pontos ampliados. A capa da música tem prioridade. |
+
+A compilação no Windows e os testes com fotos reais e com a placa estão pendentes.
+
+### Quarto lote · OBS
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-obs.ts) comum às telas e a [conexão](../apps/windows/src-tauri/src/obs_link.rs) no host.
+
+| Regra | Comportamento |
+| --- | --- |
+| Conexão | Só com o OBS deste PC, pela porta e senha do servidor WebSocket. Sem cartão nem regra que use o OBS, ela é encerrada. |
+| Controle | Desligado por padrão em cada cartão. Um cartão só executa as ações que mostra. |
+| Transmissão | Entrar e sair do ar pede um segundo toque no Painel e no celular. A placa não oferece esse botão. |
+| Volume | O valor 100 equivale a 0 dB. Um ganho acima disso, definido no OBS, aparece como 100. |
+| Replay | Aparece quando o buffer está habilitado nas configurações de saída do OBS. |
+
+A compilação no Windows e o teste com o OBS real estão pendentes.
+
+### Quinto lote · comandos do PC
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-pc.ts) comum às telas e a [execução](../apps/windows/src-tauri/src/pc_commands.rs) no host.
+
+| Cartão | Autorização | Comportamento |
+| --- | --- | --- |
+| Bloqueio e telas | Permissão de energia em Geral | Bloqueia o PC ou apaga as telas em um toque. |
+| Energia | Permissão de energia em Geral | Segundo toque e 10 segundos para cancelar. O Windows ainda avisa sobre programas abertos ao reiniciar e desligar. Não aparece na placa. |
+| Processos | Permissão de processos em Geral | Segundo toque. Fecha como o botão X ou encerra na hora, conforme a opção. |
+| Scripts e Comando | Arquivo escolhido no Windows, item marcado e controle do cartão ligado | Um arquivo alterado precisa ser autorizado de novo. Cada script roda uma vez por vez. |
+| Trechos | Item marcado e controle do cartão ligado | Digita na janela em uso. Cada quebra de linha vira Enter. |
+
+A compilação no Windows passou. O teste com scripts, trechos e ações de energia reais está pendente.
+
+### Sexto lote · entrada remota
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-input.ts) comum às telas, o [mouse](../apps/windows/src-tauri/src/platform/windows/remote_input.rs) e os [serviços](../apps/windows/src-tauri/src/platform/windows/service_control.rs) no host. O Trackpad e o Ditado do Android exigem o APK `0.1.8`.
+
+| Cartão | Autorização | Comportamento |
+| --- | --- | --- |
+| Trackpad | Mouse e ditado em Geral e controle do cartão ligado | Só no celular. Um dedo move, um toque clica, dois dedos rolam ou fazem o clique direito, e segurar arrasta. |
+| Ditado | Mouse e ditado em Geral e controle do cartão ligado | Digita na janela em uso. Usa a voz do Android, o ditado do teclado no navegador ou o ditado do Windows no Painel e na placa. |
+| Serviços | Serviço escolhido e, para agir, controle do cartão ligado | Parar e reiniciar pedem um segundo toque. Quando o Windows exige administrador, o cartão avisa. A placa só mostra a situação. |
+
+A compilação e o teste no Windows e no Android estão pendentes.
+
+### Sétimo lote · agenda e chamadas
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-calls.ts) comum às telas, a [agenda](../apps/windows/src-tauri/src/agenda_feeds.rs), o [leitor iCalendar](../crates/tokibi-core/src/calendar_feeds.rs) e a [conexão com o Discord](../apps/windows/src-tauri/src/discord_link.rs).
+
+| Cartão | O que precisa | Comportamento |
+| --- | --- | --- |
+| Agenda e A seguir | Endereço iCal de cada calendário | Leitura a cada 15 minutos. O botão Entrar exige a opção do cartão e só abre serviços de reunião conhecidos. |
+| Discord | Aplicativo criado pela pessoa no portal do Discord e autorização no próprio Discord | Mostra o canal, as pessoas e as notificações. Silenciar, sair e entrar exigem o controle do cartão. |
+| Controles do Discord | Discord aberto | Com a conexão, mostra a situação real. Sem ela, usa os atalhos padrão. |
+| Controles de reunião | Teams, Zoom ou Meet abertos | Envia os atalhos padrão. A situação do microfone e da câmera na reunião não é conhecida. Sair pede um segundo toque e não aparece na placa. |
+| Perfis de reunião | Nada | Fecha ou abre o microfone, ajusta o volume, pausa a música e pode abrir a reunião. Encerrar devolve o microfone e o volume. |
+
+O Discord desfaz as mudanças de voz feitas por um aplicativo quando ele se desconecta. Tirar o último cartão do Discord pode, por isso, religar o microfone nele.
+
+A compilação e o teste com calendários, Discord e reuniões reais estão pendentes.
+
+### Oitavo lote, parte 1 · programas deste PC
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-tools.ts) comum às telas e a [leitura e os comandos](../apps/windows/src-tauri/src/tool_cards.rs) no host.
+
+| Cartão | O que precisa | Comportamento |
+| --- | --- | --- |
+| Docker | Docker ou Podman instalado | Mostra situação, CPU e memória. Iniciar é direto; parar e reiniciar pedem um segundo toque. |
+| Workflows do GitHub | GitHub CLI com a conta conectada e o GitHub ligado em Geral | Mostra a última execução. Iniciar pede um segundo toque e exige o gatilho `workflow_dispatch` no arquivo. |
+| Todos os aplicativos | Nada | Busca e abre o que está no menu Iniciar. Na placa, só os fixados, com a confirmação desligada. |
+
+Os comandos exigem o controle do cartão ligado. A compilação e o teste no Windows estão pendentes.
+
+### Oitavo lote, parte 2 · casa e aparelhos
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-devices.ts) comum às telas e as [regras](../crates/tokibi-core/src/device_cards.rs) no Core.
+
+| Cartão | O que precisa | Comportamento |
+| --- | --- | --- |
+| Home Assistant | Endereço e token de longa duração | Lê a casa a cada 5 segundos. Fechaduras e portões pedem um segundo toque e não viram teclas na placa. |
+| Câmera | Endereço da câmera; `ffmpeg` no `PATH` para RTSP | Renova a imagem a cada 2 a 300 segundos. |
+| Pad MIDI e Pad OSC | Saída MIDI ou destino OSC | Cada linha das opções vira um botão. |
+| Mixer externo | Saída MIDI ou destino OSC | Envia o nível. Mostra a última posição enviada, porque o Tokibi não recebe a do outro programa. |
+| HTML personalizado | Nada | Roda isolado e sem rede. Não entra no Smart Stack nem na placa. |
+| Computadores | App Android | Troca o PC comandado, entre os que o celular já usou. |
+
+A compilação no Windows e o teste com aparelhos reais estão pendentes.
+
+### Oitavo lote, parte 3 · música e áudio
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-music.ts) comum às telas e as [regras](../crates/tokibi-core/src/music_cards.rs) no Core.
+
+| Cartão | O que precisa | Comportamento |
+| --- | --- | --- |
+| Rádio | Endereço direto da estação | Toca no PC, uma estação por vez. Para quando o cartão sai da página. |
+| Fila e Favoritos do Spotify | Conta Premium e um aplicativo próprio no [portal do Spotify](https://developer.spotify.com/dashboard), com o retorno `http://127.0.0.1:8888/callback` | A API não toca um item da fila, então o Tokibi avança uma faixa por vez, até dez. |
+| Fila e Playlists do Plex | Entrar na conta pelo navegador | Só os players anunciados na rede informam a fila e aceitam comandos. Os outros mostram apenas a faixa atual. |
+| Ouvir o áudio do PC | App Android `0.1.8` ou navegador | Envia o som sem compressão. No Android, para quando o aplicativo sai da tela. |
+
+O nível Personal da API do Spotify é [para uso pessoal e não comercial](https://developer.spotify.com/documentation/web-api/references/changes/december-2026). Por isso cada pessoa cria o próprio aplicativo; um Tokibi vendido com Spotify embutido precisaria do nível Business.
+
+O código compilou no Windows em 23/12/2026. O teste com contas, players e celulares reais está pendente.
+
+### Oitavo lote, parte 4 · amigos da Steam
+
+Implementado no código em `0.8.0`, com o [renderizador](../apps/windows/frontend/src/state/panel-steam.ts) comum às telas e a [leitura](../apps/windows/src-tauri/src/steam_friends.rs) no host.
+
+| Cartão | O que precisa | Comportamento |
+| --- | --- | --- |
+| Amigos da Steam | [Chave da Web API](https://steamcommunity.com/dev/apikey) e lista de amigos pública | Lê a situação a cada 30 segundos. Mostra até 60 amigos, com quem está online primeiro. |
+| Atividade de amigos | A mesma conexão | Compara as leituras. Começa vazio quando o Tokibi abre e guarda os 30 eventos mais novos. |
+
+A conta é a que está aberta na Steam deste PC, ou a do perfil escrito nas opções. As mensagens de amigos não existem nessa API.
+
+Com esta parte, todos os cartões da Onda 3 mostram dados reais. A compilação da parte 4 e o teste com uma conta real estão pendentes.

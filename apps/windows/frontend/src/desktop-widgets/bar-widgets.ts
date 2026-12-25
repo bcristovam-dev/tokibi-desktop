@@ -5,14 +5,15 @@ import { widgetById, type BarSize } from "./catalog";
 import type { FeedKind, Feeds, HubClaude, HubGlance, HubPr, HubQuotaWindow, WeatherPoint, WeatherView } from "./bar-feeds";
 import { BAR_READY_IDS, BAR_SIZE_WIDTH, type TaskbarWidgetEntry } from "./model";
 import type { ClipState, ContribState, RecentFile } from "./bar-feeds";
-import { fillAnalogFlyout, fillCalendarFlyout, fillClockFlyout, fillNetFlyout, fillProgressFlyout, fillTasksFlyout } from "./bar-flyouts";
+import { agendaNote, countdown, featured, minutesTo, upcoming, whenOf } from "./agenda";
+import { fillAgendaFlyout, fillAnalogFlyout, fillCalendarFlyout, fillClockFlyout, fillNetFlyout, fillProgressFlyout, fillTasksFlyout } from "./bar-flyouts";
 import { dueCount, dueLabel, localDay, openTasksByUrgency, setTaskDone, type TaskItem } from "./tasks-store";
 import { clockText, stopwatchElapsed, timerRemaining } from "../state/panel-widget-values.js";
 export { clockText } from "../state/panel-widget-values.js";
 import { mountCompanion } from "./companion";
 import { convert, formatAmount, getCurrencyRates, nextValue, parseConverterConfig, unitLabel } from "./converter";
 import { currencyStatus, ensureCurrencyRates } from "./currency-rates";
-import { parseAppsConfig, parseEmojiConfig, parseKeyboardLockConfig, parseShelfConfig, parseCountdownConfig, parseFoldersConfig, parseNoteConfig, parseShortcutConfig, parseWorldConfig, zoneName } from "./widget-config";
+import { MAX_FOLDERS, MAX_SHELF, parseAppsConfig, parseEmojiConfig, parseKeyboardLockConfig, parseShelfConfig, parseCountdownConfig, parseFoldersConfig, parseNoteConfig, parseShortcutConfig, parseWorldConfig, zoneName } from "./widget-config";
 
 /** Espaço, em pixels CSS, entre dois widgets vizinhos na barra. */
 const BAR_GAP = 5;
@@ -100,14 +101,18 @@ interface FaceContext {
 interface WidgetImpl {
   /** Fontes de dados que precisam estar ligadas enquanto o widget existir. */
   feeds?: FeedKind[];
+  /** Fontes usadas só pelo painel que abre na barra; o cartão da área não as liga. */
+  barFeeds?: FeedKind[];
   /** Monta o conteúdo do widget. */
   face(context: FaceContext): Face;
   /** Ação do clique; sem ela, o clique abre `flyout` quando houver. `config` é a do item da lista ou do cartão; `uid` é o cartão na área (vazio na barra). */
   click?(context: { config?: string; uid?: string }): void;
-  /** Diz se o widget ainda precisa ser configurado; enquanto precisar, o clique abre a configuração dele no Tokibi. */
+  /** Diz se o widget ainda precisa ser configurado; enquanto precisar, o clique abre as opções dele. */
   setup?(config: string | undefined): boolean;
-  /** Ação do botão direito (reiniciar contadores). */
+  /** Ação do botão direito (reiniciar contadores). Na área ela roda no clique; na barra, vira o primeiro item do menu. */
   secondary?(): void;
+  /** Nome dessa ação no menu da barra. */
+  secondaryLabel?: string;
   /** Ajuste por roda do mouse (`+1` ou `-1`), usado pelo Timer parado. */
   wheel?(direction: 1 | -1): void;
   /** Botão desenhado dentro do cartão (`data-act`): marcar volta, pular fase, escolher minutos. */
@@ -239,7 +244,7 @@ function weatherFace({ size, feeds }: FaceContext): Face {
   const view = state.phase === "ready" || state.phase === "loading" || state.phase === "error" ? state.view : undefined;
   if (!view) {
     const text = state.phase === "no-city" ? "Cidade" : state.phase === "error" ? "Sem rede" : "…";
-    return { symbol: "web", text, detail: state.phase === "no-city" ? "Escolha no Notch" : undefined, label: "Clima: " + text };
+    return { symbol: "web", text, detail: state.phase === "no-city" ? "Clique para escolher" : undefined, label: "Clima: " + text };
   }
   const temperature = view.now.temperature === null ? "--°" : `${Math.round(view.now.temperature)}°`;
   const condition = WEATHER_LABEL[view.now.kind];
@@ -305,9 +310,9 @@ export function usageLevel(percent: number): "ok" | "warn" | "high" {
 export function claudeState(hub: HubGlance | null): { claude: HubClaude } | { notice: string } {
   if (!hub) return { notice: "Lendo os limites do Claude…" };
   const claude = hub.claude;
-  if (!claude || claude.status === "disabled") return { notice: "O Claude está desligado nos Gadgets." };
+  if (!claude || claude.status === "disabled") return { notice: "Claude desligado. Clique para ligar em IA & Hooks." };
   if (claude.status === "needs_auth") return { notice: "Entre no Claude Code para ver os limites." };
-  if (claude.windows.length === 0) return { notice: "Sem leitura dos limites no momento." };
+  if (claude.windows.length === 0) return { notice: "Clique para mostrar os limites." };
   return { claude };
 }
 
@@ -318,8 +323,9 @@ export function claudeState(hub: HubGlance | null): { claude: HubClaude } | { no
  */
 export function githubNotice(hub: HubGlance | null): string | undefined {
   if (!hub) return "Lendo o GitHub…";
-  if (hub.github.status === "disabled") return "O GitHub está desligado nos Gadgets.";
-  if (hub.github.status === "needs_auth") return "Entre no GitHub CLI (gh auth login).";
+  if (hub.github.status === "disabled") return "GitHub desligado. Clique para ligar em IA & Hooks.";
+  if (hub.github.status === "needs_auth") return "Falta ligar a sua conta do GitHub.";
+  if (hub.github.note.includes("não encontrado")) return "Falta ligar a sua conta do GitHub.";
   if (hub.github.status !== "ready") return "O GitHub não respondeu agora.";
   return undefined;
 }
@@ -435,6 +441,9 @@ function svgEl(name: string, attributes: Record<string, string>): SVGElement {
   return node;
 }
 
+/** Onde escolher a cidade, quando o app não a encontrou sozinho. */
+const WEATHER_CITY_HINT = "Clique para escolher a cidade.";
+
 /**
  * Lê a previsão do feed e diz o que falta, quando falta.
  * @param feeds Fontes de dados.
@@ -443,7 +452,7 @@ function svgEl(name: string, attributes: Record<string, string>): SVGElement {
 export function weatherSource(feeds: Feeds): { view?: WeatherView; empty: string } {
   const state = feeds.weather();
   const view = state.phase === "ready" || state.phase === "loading" || state.phase === "error" ? state.view : undefined;
-  const empty = state.phase === "no-city" ? "Escolha a cidade no painel do Notch (aba Clima)." : state.phase === "error" ? "Sem conexão para buscar a previsão." : "Buscando a previsão…";
+  const empty = state.phase === "no-city" ? WEATHER_CITY_HINT : state.phase === "error" ? "Sem conexão para buscar a previsão." : "Buscando a previsão…";
   return { view, empty };
 }
 
@@ -493,6 +502,7 @@ function fillFolderList(root: HTMLElement, config: string | undefined, uid: stri
     root.append(el("p", "dw-body-empty taskbar-bar-flyout-empty", kind === "shelf" ? "Clique no cartão para escolher os arquivos." : "Clique no cartão para escolher as pastas."));
     return;
   }
+  const id = kind === "shelf" ? "shelf" : "favs";
   const status = el("small", "dw-folder-status");
   const list = el("ul", "dw-folders");
   // Um botão por pasta; o índice é a posição na lista guardada no Core.
@@ -507,10 +517,22 @@ function fillFolderList(root: HTMLElement, config: string | undefined, uid: stri
         status.textContent = typeof error === "string" ? error : "Não foi possível abrir.";
       });
     });
-    row.append(open);
+    const drop = el("button", "dw-folder-remove", "×");
+    drop.type = "button";
+    drop.title = `Tirar ${item.name} da lista`;
+    drop.setAttribute("aria-label", drop.title);
+    drop.addEventListener("click", () => { void removeWidgetPath(id, uid, index).then((text) => { status.textContent = text; }); });
+    row.append(open, drop);
     list.append(row);
   });
-  root.append(list, status);
+  root.append(list);
+  if (items.length < (kind === "shelf" ? MAX_SHELF : MAX_FOLDERS)) {
+    const more = el("button", "dw-folder dw-folder-add", kind === "shelf" ? "+ Adicionar arquivo" : "+ Adicionar pasta");
+    more.type = "button";
+    more.addEventListener("click", () => { void pickWidgetPaths(id, uid).then((text) => { status.textContent = text; }); });
+    root.append(more);
+  }
+  root.append(status);
 }
 
 /**
@@ -623,8 +645,8 @@ function fillShotsPanel(root: HTMLElement, items: RecentFile[], now: Date, limit
 export const CONTRIB_MESSAGES: Record<ContribState["status"], string> = {
   loading: "Carregando…",
   ok: "",
-  disabled: "Ligue o monitoramento do GitHub em Geral › IA & Hooks.",
-  needs_auth: "Execute gh auth login no terminal.",
+  disabled: "GitHub desligado. Clique para ligar em IA & Hooks.",
+  needs_auth: "Falta ligar a sua conta do GitHub.",
   unavailable: "Não foi possível ler as contribuições.",
 };
 
@@ -850,6 +872,26 @@ export function converterOf(config: string | undefined): { key: string; cfg: Ret
   return { key, cfg, state };
 }
 
+/**
+ * Título e horário do próximo compromisso em duas linhas curtas, ou o que falta para haver um.
+ * @param feeds Fontes de dados (agenda).
+ * @param now Agora.
+ */
+function agendaLine(feeds: Feeds, now: Date): { text: string; detail: string; near: boolean; label: string } {
+  const agenda = feeds.agenda();
+  const next = featured(upcoming(agenda, now));
+  if (!next) {
+    const detail = { none: "Ligar a agenda", auth: "Entrar de novo", loading: "Lendo…", error: "Sem leitura", ready: "Nada marcado" }[agenda.phase];
+    return { text: "Agenda", detail, near: false, label: `Próximo evento: ${agendaNote(agenda)}` };
+  }
+  const minutes = minutesTo(next, now);
+  const when = whenOf(next, now, true);
+  // Hoje cabem a hora e o tempo que falta; nos outros dias, o dia e a hora bastam.
+  const today = !next.allDay && minutes < 12 * 60 && !when.includes(",");
+  const detail = minutes <= 0 && !next.allDay ? countdown(next, now) : today ? `${when} · ${countdown(next, now)}` : when;
+  return { text: next.title, detail, near: !next.allDay && minutes > 0 && minutes <= 10, label: `Próximo evento: ${next.title}, ${detail}` };
+}
+
 /** Aviso curto (erro ao abrir) mostrado por alguns segundos no widget Atalho, por id de atalho. */
 export const shortcutNotice = new Map<string, { text: string; until: number }>();
 
@@ -865,6 +907,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     },
   },
   date: {
+    barFeeds: ["agenda"],
     face({ size, now }) {
       const day = String(now.getDate());
       const long = `${weekdayLong.format(now)}, ${day} de ${monthLong.format(now)}`;
@@ -878,6 +921,35 @@ const IMPLS: Record<string, WidgetImpl> = {
       fillCalendarFlyout(root, now, feeds);
     },
   },
+  next: {
+    feeds: ["agenda"],
+    face({ now, feeds }) {
+      const { near, ...line } = agendaLine(feeds, now);
+      return { symbol: "cal", ...line, tone: near ? "warn" : undefined };
+    },
+    flyout(root, { now, feeds }) {
+      fillAgendaFlyout(root, now, feeds);
+    },
+  },
+  dateev: {
+    feeds: ["agenda"],
+    face({ now, feeds }) {
+      const { near, ...line } = agendaLine(feeds, now);
+      const day = String(now.getDate());
+      return { ...line, leaf: { band: plain(weekdayShort.format(now)).toUpperCase(), day }, tone: near ? "warn" : undefined, label: `Dia ${day}. ${line.label}` };
+    },
+    flyout(root, { now, feeds }) {
+      fillCalendarFlyout(root, now, feeds, "dateev");
+    },
+  },
+  // Só existe na área de trabalho, com desenho próprio (area-faces-calendar.ts); a face é o texto acessível.
+  dateag: {
+    feeds: ["agenda"],
+    face({ now, feeds }) {
+      const { near: _near, ...line } = agendaLine(feeds, now);
+      return { symbol: "cal", ...line };
+    },
+  },
   wnow: {
     feeds: ["weather"],
     face: weatherFace,
@@ -886,8 +958,9 @@ const IMPLS: Record<string, WidgetImpl> = {
       const view = state.phase === "ready" || state.phase === "loading" || state.phase === "error" ? state.view : undefined;
       if (!view) {
         root.append(el("p", "taskbar-bar-flyout-empty", state.phase === "no-city"
-          ? "Escolha a cidade no painel do Notch (aba Clima). Ela vale para todos os widgets de clima."
-          : "Sem conexão para buscar a previsão agora."));
+          ? WEATHER_CITY_HINT
+          : state.phase === "error" ? "Sem conexão para buscar a previsão agora. O Tokibi tenta de novo sozinho."
+          : "Buscando a previsão…"));
         return;
       }
       fillWeatherFlyout(root, view);
@@ -984,7 +1057,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         label: settings.label ? `Contagem regressiva: ${settings.label}` : "Contagem regressiva",
         render(root) {
           if (days === null) {
-            root.append(el("p", "dw-body-empty", "Escolha o nome e a data no editor (selecione o cartão)."));
+            root.append(el("p", "dw-body-empty", "Clique para escolher a data."));
             return;
           }
           const box = el("div", "dw-count");
@@ -1019,7 +1092,7 @@ const IMPLS: Record<string, WidgetImpl> = {
           const paper = el("div", "dw-note");
           paper.dataset.tone = note.tone;
           // `textContent` mantém o texto do usuário como texto, nunca como HTML.
-          paper.textContent = note.text || "Escreva a nota no editor (selecione o cartão).";
+          paper.textContent = note.text || "Clique para escrever a nota.";
           if (!note.text) paper.dataset.empty = "";
           root.append(paper);
         },
@@ -1030,7 +1103,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     setup: (config) => parseShelfConfig(config).items.length === 0,
     face({ size, config }) {
       const count = parseShelfConfig(config).items.length;
-      if (count === 0) return { symbol: "file", text: size === 1 ? "" : "Prateleira", detail: size >= 2 ? "Clique para configurar" : undefined, label: "Prateleira: clique para escolher os arquivos" };
+      if (count === 0) return { symbol: "file", text: size === 1 ? "" : "Prateleira", detail: size >= 2 ? "Escolher arquivos" : undefined, label: "Prateleira: clique para escolher os arquivos" };
       return { symbol: "file", text: size === 1 ? "" : "Prateleira", detail: size >= 2 ? `${count} ${count === 1 ? "arquivo" : "arquivos"}` : undefined, label: `Prateleira (${count})` };
     },
     flyout(root, { config }) {
@@ -1330,13 +1403,14 @@ const IMPLS: Record<string, WidgetImpl> = {
         symbol: size >= 3 ? "gauge" : undefined,
         text: left,
         detail: `= ${right}`,
-        label: `Conversor: ${left} = ${right}.${quoted} Clique muda o valor; botão direito troca de lado.`,
+        label: `Conversor: ${left} = ${right}.${quoted} Clique muda o valor.`,
       };
     },
     click({ config }) {
       const { state } = converterOf(config);
       state.value = nextValue(state.value);
     },
+    secondaryLabel: "Trocar os lados",
     secondary() {
       const state = converterState.get(lastConverterConfig);
       if (state) state.swapped = !state.swapped;
@@ -1418,7 +1492,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     setup: (config) => parseFoldersConfig(config).items.length === 0,
     face({ size, config }) {
       const count = parseFoldersConfig(config).items.length;
-      if (count === 0) return { symbol: "folder", text: size === 1 ? "" : "Pastas", detail: size >= 2 ? "Clique para configurar" : undefined, label: "Pastas favoritas: clique para escolher as pastas" };
+      if (count === 0) return { symbol: "folder", text: size === 1 ? "" : "Pastas", detail: size >= 2 ? "Escolher pastas" : undefined, label: "Pastas favoritas: clique para escolher as pastas" };
       return { symbol: "folder", text: size === 1 ? "" : "Pastas", detail: size >= 2 ? `${count} ${count === 1 ? "pasta" : "pastas"}` : undefined, label: `Pastas favoritas (${count})` };
     },
     flyout(root, { config }) {
@@ -1461,6 +1535,7 @@ const IMPLS: Record<string, WidgetImpl> = {
     },
   },
   cal: {
+    feeds: ["agenda"],
     face({ now }) {
       return { symbol: "cal", text: String(now.getDate()), detail: plain(monthLong.format(now)), label: `Calendário de ${monthLong.format(now)}` };
     },
@@ -1924,7 +1999,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         text: clockText(clocks.pomo.remaining),
         detail: size >= 3 ? `${phase}${running ? "" : " · parado"}` : undefined,
         tone: clocks.pomo.phase === "break" ? "ok" : undefined,
-        label: `Pomodoro (${phase}): ${clockText(clocks.pomo.remaining)}. Clique para ${running ? "pausar" : "iniciar"}; botão direito reinicia.`,
+        label: `Pomodoro (${phase}): ${clockText(clocks.pomo.remaining)}. Clique para ${running ? "pausar" : "iniciar"}.`,
       };
     },
     click() {
@@ -1935,6 +2010,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         clocks.pomo.deadline = Date.now() + clocks.pomo.remaining;
       }
     },
+    secondaryLabel: "Reiniciar",
     secondary() {
       clocks.pomo.phase = "focus";
       clocks.pomo.remaining = POMO_PHASE_MS.focus;
@@ -1964,7 +2040,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         ringText: "",
         text: done ? "Fim!" : clockText(clocks.timer.remaining),
         detail: size >= 3 ? (running ? "Timer" : "Timer · parado") : undefined,
-        label: `Timer: ${clockText(clocks.timer.remaining)}. Clique para ${running ? "pausar" : "iniciar"}; botão direito reinicia; a roda ajusta os minutos quando parado.`,
+        label: `Timer: ${clockText(clocks.timer.remaining)}. Clique para ${running ? "pausar" : "iniciar"}; a roda ajusta os minutos quando parado.`,
       };
     },
     click() {
@@ -1976,6 +2052,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         clocks.timer.deadline = Date.now() + clocks.timer.remaining;
       }
     },
+    secondaryLabel: "Reiniciar",
     secondary() {
       clocks.timer.remaining = clocks.timer.duration;
       clocks.timer.deadline = 0;
@@ -2003,7 +2080,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         symbol: "focus-dial",
         text: clockText(elapsed).replace(/^(\d\d:\d\d)$/, "$1"),
         detail: size >= 3 ? (running ? "Cronômetro" : "Cronômetro · parado") : undefined,
-        label: `Cronômetro: ${clockText(elapsed)}. Clique para ${running ? "pausar" : "iniciar"}; botão direito zera.`,
+        label: `Cronômetro: ${clockText(elapsed)}. Clique para ${running ? "pausar" : "iniciar"}.`,
       };
     },
     click() {
@@ -2014,6 +2091,7 @@ const IMPLS: Record<string, WidgetImpl> = {
         clocks.stopw.startedAt = Date.now();
       }
     },
+    secondaryLabel: "Zerar",
     secondary() {
       clocks.stopw.elapsed = 0;
       clocks.stopw.startedAt = 0;
@@ -2057,12 +2135,13 @@ const IMPLS: Record<string, WidgetImpl> = {
         text: size === 1 ? String(count) : `${count}/${WATER_GOAL}`,
         detail: size >= 3 ? "copos hoje" : undefined,
         bar: Math.min(1, count / WATER_GOAL),
-        label: `Beber água: ${count} de ${WATER_GOAL} copos. Clique soma um; botão direito tira um.`,
+        label: `Beber água: ${count} de ${WATER_GOAL} copos. Clique soma um.`,
       };
     },
     click() {
       writeWater(readWater() + 1);
     },
+    secondaryLabel: "Tirar um copo",
     secondary() {
       writeWater(readWater() - 1);
     },
@@ -2112,7 +2191,7 @@ export function fillWidgetPanel(id: string, root: HTMLElement, size: BarSize, fe
   return true;
 }
 
-/** Fontes de dados que um widget precisa ligadas. @param id Id do catálogo. */
+/** Fontes de dados que o cartão de um widget na área precisa ligadas. @param id Id do catálogo. */
 export function widgetFeedKinds(id: string): readonly FeedKind[] {
   return IMPLS[id]?.feeds ?? [];
 }
@@ -2127,12 +2206,68 @@ export function widgetNeedsSetup(id: string, config: string | undefined): boolea
 }
 
 /**
- * Pede ao Core para abrir o Tokibi na configuração deste widget.
+ * Diz se o widget está sem dados por algo que a pessoa resolve no painel de opções: cidade, conta, provedor desligado, nenhuma tarefa ou nenhum calendário.
+ * Falha de rede e espera não contam: ali o clique não ajudaria.
  * @param id Id do catálogo.
- * @param uid Cartão da área; vazio quando o clique veio da barra.
+ * @param feeds Fontes de dados.
  */
-export function openWidgetSettings(id: string, uid?: string): void {
-  void invoke("widget_open_settings", { id, uid: uid ?? null }).catch(() => undefined);
+export function widgetIsBlocked(id: string, feeds: Feeds): boolean {
+  const off = (status: string | undefined): boolean => status === "disabled" || status === "needs_auth";
+  switch (id) {
+    case "wnow":
+    case "wcond":
+    case "wfore":
+      return feeds.weather().phase === "no-city";
+    case "claude": {
+      const hub = feeds.hub();
+      return hub !== null && (hub.claude === null || off(hub.claude.status));
+    }
+    case "prs":
+    case "waiting":
+      return off(feeds.hub()?.github.status);
+    case "contrib":
+      return off(feeds.contrib().status);
+    case "tasks":
+    case "nexttask":
+      return feeds.tasks().length === 0;
+    case "next":
+    case "dateev":
+    case "dateag":
+      return feeds.agenda().phase === "none" || feeds.agenda().phase === "auth";
+    default:
+      return false;
+  }
+}
+
+/**
+ * Abre a janela do Windows para escolher os arquivos da Prateleira ou as Pastas favoritas.
+ * @param id `shelf` ou `favs`.
+ * @param uid Cartão da área; vazio quando o clique veio da barra.
+ * @returns Vazio se deu certo; caso contrário, o aviso para mostrar no widget.
+ */
+export function pickWidgetPaths(id: string, uid?: string): Promise<string> {
+  return pathsCommand("widget_paths_pick", { id, uid: uid ?? null });
+}
+
+/**
+ * Tira um item da Prateleira ou das Pastas favoritas; o arquivo não é apagado.
+ * @param id `shelf` ou `favs`.
+ * @param uid Cartão da área; `undefined` na barra.
+ * @param index Posição do item.
+ * @returns Vazio se deu certo; caso contrário, o aviso para mostrar no widget.
+ */
+export function removeWidgetPath(id: string, uid: string | undefined, index: number): Promise<string> {
+  return pathsCommand("widget_paths_remove", { id, uid: uid ?? null, index });
+}
+
+/** Chama um comando de caminhos e devolve o motivo da recusa como texto. @param command Comando do Core. @param args Argumentos. */
+async function pathsCommand(command: string, args: Record<string, unknown>): Promise<string> {
+  try {
+    await invoke(command, args);
+    return "";
+  } catch (error) {
+    return typeof error === "string" ? error : "Não foi possível concluir.";
+  }
 }
 
 /** Ações do clique, do botão direito e da roda de um widget; vazio se ele só mostra informação. @param id Id do catálogo. */
@@ -2277,8 +2412,19 @@ export interface BarWidgetsHandle {
   rect(id: string): DOMRect | undefined;
   /** Fecha o painel suspenso. */
   closeFlyout(): void;
+  /**
+   * Itens do menu do botão direito de um widget: a ação dele, quando há, e Configurar.
+   * @param id Widget sob o ponteiro.
+   */
+  menuOf(id: string): BarMenuEntry[];
   /** Desliga assinaturas e timers. */
   dispose(): void;
+}
+
+/** Item que um widget acrescenta ao menu do botão direito da barra. */
+export interface BarMenuEntry {
+  label: string;
+  run(): void;
 }
 
 /** Opções de `mountBarWidgets`. */
@@ -2295,6 +2441,16 @@ export interface BarWidgetsOptions {
   onReorder?: (next: TaskbarWidgetEntry[]) => void;
   /** Chamado quando o arrastar começa (`true`) e termina (`false`), para a barra cobrir a faixa inteira com o ponteiro. */
   onDragState?: (active: boolean) => void;
+  /**
+   * Abre as opções de um widget ao lado dele.
+   * @param id Widget.
+   * @param anchor Lugar dele na janela; o do bloco "+N" quando ele está oculto.
+   */
+  onConfigure?: (id: string, anchor: DOMRect) => void;
+  /** Chamado quando o ponteiro chega perto de algo que abre as opções, para elas já estarem carregadas no clique. */
+  onPrepare?: () => void;
+  /** Mostra um aviso curto na barra. */
+  onNotice?: (text: string) => void;
   /**
    * Modo de edição: o clique só escolhe o widget (sem painel nem ações do widget) e o arrastar reordena.
    * Exige `onReorder` e `flyoutHost` para o arrastar funcionar.
@@ -2401,6 +2557,8 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
   let flyout: HTMLElement | undefined;
   let flyoutOwner = "";
   let flyoutAnchor: HTMLElement | undefined;
+  /** `true` com o botão do mouse apertado no painel: refazê-lo nessa hora faria o clique se perder. */
+  let flyoutPressed = false;
   // Faixa da esquerda do último `update`, orientação da barra e estado do arrastar.
   let lanes: BarLanes | undefined;
   let laneHost: HTMLElement | undefined;
@@ -2415,6 +2573,22 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
     flyout.setAttribute("role", "dialog");
     options.flyoutHost.append(flyout);
   }
+
+  /**
+   * Abre as opções de um widget ao lado dele e fecha o painel suspenso.
+   * @param id Widget.
+   */
+  function configure(id: string): void {
+    const root = nodes.get(id)?.root;
+    const anchor = root?.isConnected ? root : more;
+    if (!anchor) return;
+    const place = anchor.getBoundingClientRect();
+    closeFlyout();
+    options.onConfigure?.(id, place);
+  }
+
+  /** Diz se falta algo que a pessoa precisa escolher ou ligar. @param entry Item da lista. */
+  const needsSetup = (entry: TaskbarWidgetEntry): boolean => widgetNeedsSetup(entry.id, entry.config) || widgetIsBlocked(entry.id, feeds);
 
   /**
    * Cria os elementos de um widget.
@@ -2449,7 +2623,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
   }
 
   /**
-   * Liga clique, botão direito e roda do mouse de um widget interativo.
+   * Liga clique e roda do mouse de um widget interativo. O botão direito é do menu da barra, que usa `menuOf`.
    * @param node Widget já criado.
    */
   function bindNode(node: BarNode): void {
@@ -2484,9 +2658,11 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
       if (action === "previous" || action === "play_pause" || action === "next") feeds.control(action);
     });
     node.root.addEventListener("click", () => {
-      // Widget ainda sem configuração: em vez de um painel vazio, leva o usuário ao ajuste dele.
-      if (impl.setup?.(node.entry.config)) {
-        openWidgetSettings(node.entry.id);
+      // Falta algo: em vez de um painel vazio, abre as opções do widget. A Prateleira e as Pastas vão direto à escolha.
+      if (needsSetup(node.entry)) {
+        const { id } = node.entry;
+        if (id === "shelf" || id === "favs") void pickWidgetPaths(id).then((text) => { if (text) options.onNotice?.(text); });
+        else configure(id);
         return;
       }
       if (impl.click) {
@@ -2497,14 +2673,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
         toggleFlyout(node.entry.id, node.root);
       }
     });
-    if (impl.secondary) {
-      node.root.addEventListener("contextmenu", (event) => {
-        event.preventDefault();
-        impl.secondary?.();
-        renderFaces();
-        schedule();
-      });
-    }
+    node.root.addEventListener("pointerenter", () => { if (needsSetup(node.entry)) options.onPrepare?.(); });
     if (impl.wheel) {
       node.root.addEventListener("wheel", (event) => {
         event.preventDefault();
@@ -2699,7 +2868,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
       const node = nodes.get(id);
       if (node) paint(node, now);
     }
-    if (flyout && !flyout.hidden && flyoutOwner) {
+    if (flyout && !flyout.hidden && flyoutOwner && !flyoutPressed) {
       fillFlyout(now);
       placeFlyout();
       options.onLayout?.();
@@ -2759,6 +2928,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
         const face = impl.face({ size: 3, now, feeds, config: node.entry.config });
         const row = el("li");
         row.append(el("strong", undefined, face.text), el("small", undefined, face.detail ?? widgetById(id)?.name ?? ""));
+        if (options.onConfigure) row.append(configureButton(id));
         list.append(row);
       }
       flyout.append(list);
@@ -2767,6 +2937,16 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
     const impl = IMPLS[flyoutOwner];
     const node = nodes.get(flyoutOwner);
     if (impl?.flyout && node) impl.flyout(flyout, { size: node.entry.size, now, feeds, config: node.entry.config });
+    if (options.onConfigure) flyout.append(configureButton(flyoutOwner));
+  }
+
+  /** Cria o botão que abre as opções de um widget a partir do painel. @param id Widget. */
+  function configureButton(id: string): HTMLButtonElement {
+    const button = el("button", "taskbar-bar-flyout-configure", "Configurar");
+    button.type = "button";
+    button.dataset.configure = id;
+    button.setAttribute("aria-label", `Configurar ${widgetById(id)?.name ?? id}`);
+    return button;
   }
 
   /**
@@ -2816,6 +2996,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
   function closeFlyout(): void {
     if (!flyout) return;
     flyout.hidden = true;
+    flyoutPressed = false;
     flyoutOwner = "";
     flyoutAnchor = undefined;
     flyout.replaceChildren();
@@ -2834,6 +3015,16 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
       if (event.key === "Escape") closeFlyout();
     });
     window.addEventListener("blur", closeFlyout);
+    // O painel é refeito a cada leitura nova; com o botão apertado, espera o clique terminar.
+    flyout?.addEventListener("pointerdown", () => { flyoutPressed = true; });
+    for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { flyoutPressed = false; });
+    /** Botão Configurar (ou Ligar a agenda) sob o evento, com o widget dono dele. */
+    const configureTarget = (event: Event): string => (event.target instanceof Element ? event.target.closest<HTMLElement>("[data-configure]")?.dataset.configure ?? "" : "");
+    flyout?.addEventListener("pointerover", (event) => { if (configureTarget(event)) options.onPrepare?.(); });
+    flyout?.addEventListener("click", (event) => {
+      const id = configureTarget(event);
+      if (id) configure(id);
+    });
     // Outra janela (outro monitor) mexeu na água: mostra o valor novo.
     window.addEventListener("storage", (event) => {
       if (event.key === WATER_KEY) queueRender();
@@ -2941,7 +3132,7 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
       if (lanes) place(lanes.host, leftChildren);
       const wanted = new Set<FeedKind>();
       // Só entram as fontes dos widgets ligados, inclusive os que estão no bloco "+N".
-      for (const entry of ready) for (const kind of IMPLS[entry.id]?.feeds ?? []) wanted.add(kind);
+      for (const entry of ready) for (const kind of [...(IMPLS[entry.id]?.feeds ?? []), ...(IMPLS[entry.id]?.barFeeds ?? [])]) wanted.add(kind);
       if (interactive) syncFeeds(wanted);
       renderFaces();
       placeFlyout();
@@ -2960,6 +3151,24 @@ export function mountBarWidgets(container: HTMLElement, options: BarWidgetsOptio
       return root && root.isConnected && !root.hidden ? root.getBoundingClientRect() : undefined;
     },
     closeFlyout,
+    menuOf(id) {
+      const impl = IMPLS[id];
+      if (!impl || !nodes.has(id)) return [];
+      const list: BarMenuEntry[] = [];
+      const { secondary, secondaryLabel } = impl;
+      if (secondary && secondaryLabel) {
+        list.push({
+          label: secondaryLabel,
+          run() {
+            secondary();
+            renderFaces();
+            schedule();
+          },
+        });
+      }
+      if (options.onConfigure) list.push({ label: `Configurar ${widgetById(id)?.name ?? id}`, run: () => configure(id) });
+      return list;
+    },
     dispose() {
       disposed = true;
       window.clearTimeout(tick);

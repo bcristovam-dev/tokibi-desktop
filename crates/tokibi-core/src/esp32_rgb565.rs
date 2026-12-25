@@ -298,7 +298,7 @@ fn summarize_widget_for_esp32(
         "weather" | "forecast" => {
             let t = signals
                 .weather_temp_c
-                .map_or_else(|| "--*C".to_owned(), |v| format!("{v}*C"));
+                .map_or_else(|| "--*".to_owned(), |v| format!("{}*", crate::weather::temperature_in_unit(v, &signals.weather_temperature_unit)));
             (
                 "CLIMA".to_owned(),
                 format!("{t} {}", signals.weather_city),

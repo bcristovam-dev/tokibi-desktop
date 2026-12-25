@@ -10,7 +10,25 @@ use crate::gadgets_compat::{
     sanitize_artwork_data_url, sanitize_process_icon_data_url,
 };
 use crate::operational_logging::{LogEvent, LogSeverity, OperationalLogger};
-use crate::panel_widgets::{PanelStore, PanelWidgetAction, PanelWidgetRequest, RoutineAction, RoutineView, panel_profile_lines, playlist_shortcut_url};
+use crate::card_images::{card_images, image_data_url, image_needs, pick_folder, set_storage_dir};
+use crate::pc_commands::{
+    add_snippet, cancel_power, pc_library, pc_needs, pc_state, pick_script, remove_item, run_script, schedule_power, snippet_text, PcNeeds,
+};
+use crate::obs_link::{obs_command, obs_reconnect, obs_state, obs_wanted};
+use crate::web_cards::{article_shown, web_data, web_needs, WebNeeds};
+use crate::agenda_feeds::{add_calendar, agenda_state, calendar_list, current_meeting_link, event_link, remove_calendar};
+use crate::calendar_accounts::{accounts_view, cancel_login, connect_account, forget_account, switch_calendar, AccountsView, Provider};
+use crate::cameras::{add_camera, camera_list, remove_camera};
+use crate::home_assistant::{ha_command, ha_entities, ha_needs, ha_reconnect, ha_state};
+use crate::pc_audio::Quality;
+use crate::plex_link::{plex_command, plex_needs, plex_state, PlexNeeds};
+use crate::radio_player::{play_radio, radio_needs, radio_state, set_radio_volume, stop_radio};
+use crate::spotify_link::{spotify_command, spotify_needs, spotify_state, SpotifyNeeds};
+use crate::pad_output::{fader_state, midi_outputs, move_fader, play_pad};
+use crate::call_control::{active_profile, end_profile, start_profile};
+use crate::discord_link::{discord_command, discord_needs, discord_ready, discord_reconnect, discord_state, DiscordNeeds};
+use crate::panel_widgets::{article_card, call_card, obs_control_allowed, device_card, music_card, dictation_enter, pc_command_allowed, PanelStore, PanelWidgetAction, PanelWidgetRequest, RoutineAction, RoutineView, panel_profile_lines, lyrics_lookup_enabled, playlist_shortcut_url, saved_cards, steam_launch_allowed, tool_card, uses_weather};
+use crate::tool_cards::{app_target, docker_action, list_workflows, run_workflow, tool_needs, tool_state, ToolNeeds};
 use crate::credential_vault::{
     copy_webhook_token_to_windows_clipboard, ensure_webhook_token_summary,
     rotate_webhook_token_in_vault, verify_webhook_bearer_constant_time, VaultTokenSummary,
@@ -30,14 +48,14 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tokibi_contracts::gadgets_hub::{
     GadgetsAiConfigV1, GadgetsAiHookPreviewV1, GadgetsAudioControlCommandV1,
     GadgetsDeckCommandV1, GadgetsHubSnapshotV1, GadgetsLiveSignalsV1,
     GadgetsMediaPlaybackSourceV1, GadgetsMediaPlaybackStateV1, GadgetsMediaSessionInfoV1,
-    GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPersistedConfigV1,
+    GadgetsAgendaCalendarV1, GadgetsConnectionV1, GadgetsCallStateV1, GadgetsMusicStateV1, GadgetsNotificationItemV1, GadgetsPageV1, GadgetsPcServiceV1, GadgetsPcStateV1, GadgetsPersistedConfigV1, GadgetsPointerInputV1,
     GadgetsQrPairingTicketV1, GadgetsShortcutActionV1, GadgetsShortcutV1,
     GadgetsSystemTelemetryV1, GadgetsTelemetryTickEventV1, GadgetsWeatherConfigV1,
     GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GadgetsWidgetPlacementV1, GADGETS_HUB_CONTRACT_ID,
@@ -50,17 +68,23 @@ use tokibi_contracts::weather::{
     WeatherCityCandidate, WeatherLoadStatus, WeatherLocationMode, WeatherPreferencesUpdateV1,
     WeatherSnapshot,
 };
+use tokibi_core::card_images::CardImage;
 use tokibi_core::esp32_board::{esp32_board_keys, esp32_board_page, esp32_neighbor_page};
 use tokibi_core::agent_deck::deck_board;
-use tokibi_core::deck_board_link::{board_actions, set_board_feed, BoardAction, BoardFeed};
+use tokibi_core::deck_lists::{brightness_level, sound_file_code};
+use tokibi_core::deck_board_link::{board_actions, set_board_feed, BoardAction, BoardFeed, PushedValue};
+use tokibi_core::call_cards::{chosen_app, uses_agenda};
+use tokibi_core::pc_cards::clean_dictation;
 use tokibi_core::panel_focus::{PanelFocus, PanelFocusAction};
 use tokibi_core::esp32_board_deck::{board_keys_for, board_levels_for, BoardCmd, LevelTarget};
 use tokibi_core::deck_pet::{deck_pet, BoardPetEvent, PetSnapshot};
 use tokibi_core::gadgets_hub::{
-    default_gadgets_config, external_shortcut_url, lookup_widget_dependency_spec, lyrics_lookup_enabled,
-    media_audio_session_key, sanitize_plain_text, steam_launch_enabled, GadgetsHubEngine,
+    default_gadgets_config, external_shortcut_url, lookup_widget_dependency_spec,
+    media_audio_session_key, sanitize_plain_text, GadgetsHubEngine,
 };
-use tokibi_core::weather::{forecast_model_to_str, sanitize_city_query, temperature_unit_to_str};
+use tokibi_core::weather::{
+    forecast_model_to_str, sanitize_city_query, temperature_unit_to_str, weather_problem_label,
+};
 
 /// Nome estável do arquivo versionado de configuração do Hub sob `AppLocalData`.
 const GADGETS_HUB_STORAGE_FILE_NAME: &str = "hub-config-v1.json";
@@ -90,10 +114,18 @@ struct SleepTimerState {
 /// Volume reduzido pelo timer para dormir e o valor a devolver.
 #[derive(Debug, Clone)]
 struct SleepFade {
-    /// Sessão do mixer; `None` reduz o volume principal quando o player não é encontrado.
+    /// Sessão do mixer; `None` reduz o volume principal, só quando o cartão não escolheu um player.
     session_key: Option<String>,
     base: u8,
     last: u8,
+}
+
+/// Ordena as gravações de volume do timer para dormir: um passo antigo não pode chegar depois do cancelamento.
+static SLEEP_WRITES: Mutex<()> = Mutex::new(());
+
+/// Reserva as gravações de volume do timer. Deve ser obtida antes de travar `SleepTimerState`.
+fn sleep_writes() -> MutexGuard<'static, ()> {
+    SLEEP_WRITES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// ID da mídia vista pela extensão ou por players locais, sem sessão SMTC própria.
@@ -184,7 +216,7 @@ impl EngineWebhookSink {
         &self,
         webhook_server: GadgetsWebhookServerStatusV1,
     ) -> GadgetsHubSnapshotV1 {
-        let (prev_dev, ai_cfg, lyrics_on) = {
+        let (prev_dev, ai_cfg, grants) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
@@ -192,7 +224,7 @@ impl EngineWebhookSink {
             (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
         };
         let smtc = self.media_smtc.current_snapshot();
@@ -210,7 +242,7 @@ impl EngineWebhookSink {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
-            lyrics_on,
+            &grants,
             &webhook_server,
             now_epoch,
             &mut signals,
@@ -238,7 +270,7 @@ impl EngineWebhookSink {
             export_json,
         );
         snap.widget_dependencies = self.device_bridges.current_dependencies();
-        snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
+        snap.panel_widgets = guard.panel_widgets.editor_views(&snap.config, &current_local_date_and_time().0);
         snap
     }
 }
@@ -247,12 +279,12 @@ impl WebhookCommandSink for EngineWebhookSink {
     /// Serializa páginas `12×6`, sinais ao vivo, resumo de telemetria e metadados seguros para Android APK / iOS PWA sem jamais vazar atalhos privados ou tokens.
     fn state_snapshot_json(&self) -> Result<Value, &'static str> {
         let now_epoch = current_unix_epoch_seconds();
-        let (prev_dev, ai_cfg, lyrics_on) = {
+        let (prev_dev, ai_cfg, grants) = {
             let guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
             (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
         };
         let smtc = self.media_smtc.current_snapshot();
@@ -272,7 +304,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
-            lyrics_on,
+            &grants,
             &srv_status,
             now_epoch,
             &mut signals,
@@ -381,6 +413,7 @@ impl WebhookCommandSink for EngineWebhookSink {
             _ => serde_json::Map::new(),
         };
         if let Value::Object(extra) = json!({
+            "gpus": system.gpus,
             "disks": safe_disks,
             "topProcesses": safe_processes,
             "pingHost": system.ping_host,
@@ -389,9 +422,20 @@ impl WebhookCommandSink for EngineWebhookSink {
             "batteryPresent": system.battery_present,
             "batteryPercent": system.battery_percent,
             "batteryCharging": system.battery_charging,
+            "cameraInUse": system.camera_in_use,
             "deviceBatteries": system.device_batteries,
             "acOnline": system.ac_online,
             "idleSeconds": system.idle_seconds,
+            "displays": system.displays,
+            "displayProfiles": system.display_profiles,
+            "powerPlans": system.power_plans,
+            "devTasks": system.dev_tasks,
+            "uptimeSeconds": system.uptime_seconds,
+        }) {
+            sys_map.extend(extra);
+        }
+        // O áudio fica em um bloco próprio: `json!` tem um limite de campos por chamada.
+        if let Value::Object(audio) = json!({
             "audioMasterVolume": system.audio.master_volume_percent,
             "audioMasterMuted": system.audio.master_muted,
             "audioMasterPeakPercent": system.audio.master_peak_percent,
@@ -417,13 +461,8 @@ impl WebhookCommandSink for EngineWebhookSink {
             "outputs": system.audio.outputs,
             "inputs": system.audio.inputs,
             "appSessions": system.audio.app_sessions,
-            "displays": system.displays,
-            "displayProfiles": system.display_profiles,
-            "powerPlans": system.power_plans,
-            "devTasks": system.dev_tasks,
-            "uptimeSeconds": system.uptime_seconds,
         }) {
-            sys_map.extend(extra);
+            sys_map.extend(audio);
         }
         let system_summary = Value::Object(sys_map);
         Ok(json!({
@@ -704,6 +743,25 @@ impl WebhookCommandSink for EngineWebhookSink {
         Ok(())
     }
 
+    fn card_image(&self, id: &str) -> Option<String> {
+        image_data_url(id)
+    }
+
+    fn listen_quality(&self, widget_id: &str) -> Result<Quality, &'static str> {
+        let guard = self.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let card = music_card(guard.engine.config(), widget_id, "listen", "")?;
+        Ok(Quality::new(card.options.get("quality").is_some_and(|value| value == "light")))
+    }
+
+    fn listeners_changed(&self) {
+        card_notifier(&self.app, Some(&self.server_ref))();
+    }
+
+    fn apply_pointer(&self, input: &GadgetsPointerInputV1) -> Result<(), &'static str> {
+        pc_command_allowed(self.inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &input.widget_id, "pointer", "")?;
+        crate::remote_input::apply_pointer_input(input)
+    }
+
     fn apply_deck_command(&self, cmd: GadgetsDeckCommandV1) -> Result<String, &'static str> {
         let label = execute_deck_command_with_deps(
             &self.app,
@@ -826,6 +884,8 @@ struct GadgetsHubManagerInner {
     focus: PanelFocus,
     /// Página da placa escolhida por último no app (vazio = a primeira).
     board_page_id: String,
+    /// Diferença para a hora UTC, em minutos, dos fusos usados nos relógios da placa. A janela principal calcula.
+    board_zones: std::collections::BTreeMap<String, i32>,
     /// Núcleo de regras puras e validações em `tokibi-core`.
     engine: GadgetsHubEngine,
     /// Estado dos cartões e das tarefas locais, fora do arquivo de layout exportado.
@@ -907,6 +967,79 @@ impl GadgetsHubRuntimeManager {
         Ok(sc.label)
     }
 
+    /// Liga a leitura do Claude ou do GitHub, se estava desligada em Geral › IA & Hooks.
+    /// `provider` é `claude` ou `github`.
+    pub(crate) fn enable_ai(&self, app: &AppHandle, provider: &str) -> Result<(), String> {
+        let ai = {
+            let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.engine.config().general.ai.clone()
+        };
+        let on = if provider == "claude" { ai.claude_enabled } else { ai.github_enabled };
+        if on {
+            return Ok(());
+        }
+        let saved = self.mutate_and_broadcast(app, "gadgets_hub.ai.enable", true, |inner| {
+            inner.engine.enable_ai_provider(provider);
+            Ok(())
+        })?;
+        self.ai_telemetry.trigger_background_refresh(true, Some(saved.config.general.ai));
+        Ok(())
+    }
+
+    /// Relê os limites de IA e o GitHub em segundo plano. `force` também consulta os programas dos provedores.
+    pub(crate) fn refresh_ai(&self, force: bool) {
+        self.ai_telemetry.trigger_background_refresh(force, None);
+    }
+
+    /// Última leitura das cotas de IA e do GitHub, sem consultar nada agora.
+    fn ai_reading(&self) -> crate::ai_telemetry::AiTelemetrySnapshot {
+        let ai = {
+            let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.engine.config().general.ai.clone()
+        };
+        self.ai_telemetry.current_snapshot(&ai)
+    }
+
+    /// Diz se o GitHub respondeu na última leitura.
+    pub(crate) fn github_ready(&self) -> bool {
+        matches!(self.ai_reading().github.status.as_str(), "ready" | "ok")
+    }
+
+    /// Diz se o Claude Code publicou os limites depois do instante `since`, em segundos UNIX.
+    pub(crate) fn claude_limits_since(&self, since: i64) -> bool {
+        self.ai_reading()
+            .quotas
+            .iter()
+            .any(|quota| quota.provider == "claude" && !quota.windows.is_empty() && quota.updated_at_epoch.is_some_and(|at| at >= since))
+    }
+
+    /// Instala um programa da lista fechada de dependências, a pedido da pessoa. Bloqueia a thread que chama.
+    /// `id` é `github_cli` ou `claude_code`.
+    pub(crate) fn install_dependency(&self, id: &str) -> Result<(), String> {
+        let adb = {
+            let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.engine.config().general.connection.adb_path.clone()
+        };
+        self.device_bridges.install_widget_dependency(id, &adb).map(|_| ())
+    }
+
+    /// Atalhos do Painel que um widget pode abrir (programa ou link, sem alternância): identificador, nome e cor.
+    /// O destino e os argumentos não saem daqui.
+    pub(crate) fn widget_shortcut_choices(&self) -> Vec<(String, String, String)> {
+        let guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard
+            .engine
+            .config()
+            .shortcuts
+            .iter()
+            .filter(|item| !item.toggle && matches!(item.action, GadgetsShortcutActionV1::Program | GadgetsShortcutActionV1::Url))
+            .map(|item| (item.id.clone(), item.label.clone(), item.color.clone()))
+            .collect()
+    }
+
     /// Lê somente os campos de telemetria usados pelos Notches.
     pub(crate) fn notch_metrics(&self) -> Option<crate::top_notch::WidgetMetrics> {
         self.telemetry.notch_metrics()
@@ -948,6 +1081,13 @@ impl GadgetsHubRuntimeManager {
         diagnostics: OperationalLogger,
     ) -> Result<(), String> {
         let storage_path = local_data_dir.map(|dir| dir.join(GADGETS_HUB_STORAGE_FILE_NAME));
+        if let Some(dir) = local_data_dir {
+            set_storage_dir(dir);
+            crate::pc_commands::set_storage_dir(dir);
+            crate::agenda_feeds::set_storage_dir(dir);
+            crate::cameras::set_storage_dir(dir);
+            crate::sound_files::set_storage_dir(dir);
+        }
         let (persisted, load_error) = match storage_path.as_deref() {
             Some(path) => match read_persisted_gadgets_config(path) {
                 Ok(data) => (data, None),
@@ -1012,6 +1152,7 @@ impl GadgetsHubRuntimeManager {
             test_seq: 0,
             cached_dev_metrics: (0, 0, 0),
             board_page_id: String::new(),
+            board_zones: std::collections::BTreeMap::new(),
             state_revision: 1,
             companion_burst_until_epoch_ms: 0,
             sync_toast_seq: 0,
@@ -1050,7 +1191,7 @@ impl GadgetsHubRuntimeManager {
             let (_, hhmm) = current_local_date_and_time();
             let day_code = current_local_day_code();
             let now_epoch = current_unix_epoch_seconds();
-            let (cached_dev, ai_cfg, lyrics_on) = {
+            let (cached_dev, ai_cfg, grants) = {
                 let guard = match inner_for_tick.lock() {
                     Ok(g) => g,
                     Err(poisoned) => poisoned.into_inner(),
@@ -1058,7 +1199,7 @@ impl GadgetsHubRuntimeManager {
                 (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
             };
             let smtc_snap = media_for_tick.get().map(SmtcMediaHandle::current_snapshot);
@@ -1078,7 +1219,7 @@ impl GadgetsHubRuntimeManager {
                     &sleep_for_tick,
                     &ai_for_tick,
                     &ai_cfg,
-                    lyrics_on,
+                    &grants,
                     &srv_st,
                     now_epoch,
                     &mut signals,
@@ -1187,7 +1328,7 @@ impl GadgetsHubRuntimeManager {
             let (_, hhmm) = current_local_date_and_time();
             let day_code = current_local_day_code();
             let now_epoch = current_unix_epoch_seconds();
-            let (cached_dev, ai_cfg, lyrics_on) = {
+            let (cached_dev, ai_cfg, grants) = {
                 let guard = match inner_for_smtc.lock() {
                     Ok(g) => g,
                     Err(poisoned) => poisoned.into_inner(),
@@ -1195,7 +1336,7 @@ impl GadgetsHubRuntimeManager {
                 (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
             };
             let mut signals = collect_live_signals(&app_for_smtc, false, cached_dev, Some(smtc_snap));
@@ -1214,7 +1355,7 @@ impl GadgetsHubRuntimeManager {
                 &sleep_for_smtc,
                 &ai_for_smtc,
                 &ai_cfg,
-                lyrics_on,
+                &grants,
                 &webhook_status,
                 now_epoch,
                 &mut signals,
@@ -1265,7 +1406,7 @@ impl GadgetsHubRuntimeManager {
                     export_json,
                 );
                 full.widget_dependencies = bridges_for_smtc.current_dependencies();
-                full.panel_widgets = guard.panel_widgets.views(full.config.pages.iter(), &current_local_date_and_time().0);
+                full.panel_widgets = guard.panel_widgets.editor_views(&full.config, &current_local_date_and_time().0);
                 (tick_ev, full)
             };
 
@@ -1334,6 +1475,12 @@ impl GadgetsHubRuntimeManager {
         Ok(())
     }
 
+    /// Indica se algum cartão salvo mostra a previsão do tempo.
+    pub(crate) fn weather_in_use(&self) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        uses_weather(guard.engine.config())
+    }
+
     /// Atualiza `general.weather` com os dados sincronizados pelo `WeatherRuntimeManager` e retransmite o snapshot do Hub.
     ///
     /// # Parâmetros
@@ -1350,8 +1497,8 @@ impl GadgetsHubRuntimeManager {
             let next = GadgetsWeatherConfigV1 {
                 mode: match loc.map(|l| l.mode) {
                     Some(WeatherLocationMode::Manual) => "manual".to_owned(),
-                    Some(WeatherLocationMode::Auto) => "auto".to_owned(),
-                    None => current.mode.clone(),
+                    // Só o modo automático fica sem cidade, enquanto procura ou quando não encontra.
+                    Some(WeatherLocationMode::Auto) | None => "auto".to_owned(),
                 },
                 city: loc
                     .map(|l| l.name.clone())
@@ -1433,7 +1580,7 @@ impl GadgetsHubRuntimeManager {
 
     /// Constrói o snapshot completo combinando estado do Hub, sinais dos motores Tokibi e telemetria Windows.
     fn build_snapshot(&self, app: &AppHandle) -> GadgetsHubSnapshotV1 {
-        let (prev_dev, ai_cfg, lyrics_on) = {
+        let (prev_dev, ai_cfg, grants) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
@@ -1441,7 +1588,7 @@ impl GadgetsHubRuntimeManager {
             (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
         };
         let smtc = self.media_smtc.current_snapshot();
@@ -1460,7 +1607,7 @@ impl GadgetsHubRuntimeManager {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
-            lyrics_on,
+            &grants,
             &webhook_status,
             now_epoch,
             &mut signals,
@@ -1496,7 +1643,7 @@ impl GadgetsHubRuntimeManager {
             export_json,
         );
         snap.widget_dependencies = self.device_bridges.current_dependencies();
-        snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
+        snap.panel_widgets = guard.panel_widgets.editor_views(&snap.config, &current_local_date_and_time().0);
         snap
     }
 
@@ -1512,7 +1659,7 @@ impl GadgetsHubRuntimeManager {
         F: FnOnce(&mut GadgetsHubManagerInner) -> Result<(), &'static str>,
     {
         let op_id = OperationalLogger::new_operation_id();
-        let (prev_dev, ai_cfg, lyrics_on) = {
+        let (prev_dev, ai_cfg, grants) = {
             let guard = match self.inner.lock() {
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
@@ -1520,7 +1667,7 @@ impl GadgetsHubRuntimeManager {
             (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
         };
         let smtc = self.media_smtc.current_snapshot();
@@ -1539,7 +1686,7 @@ impl GadgetsHubRuntimeManager {
             &self.sleep_timer,
             &self.ai_telemetry,
             &ai_cfg,
-            lyrics_on,
+            &grants,
             &webhook_status,
             now_epoch,
             &mut signals,
@@ -1609,7 +1756,7 @@ impl GadgetsHubRuntimeManager {
                 export_json,
             );
             snap.widget_dependencies = self.device_bridges.current_dependencies();
-            snap.panel_widgets = guard.panel_widgets.views(snap.config.pages.iter(), &current_local_date_and_time().0);
+            snap.panel_widgets = guard.panel_widgets.editor_views(&snap.config, &current_local_date_and_time().0);
             let _recorded = guard.diagnostics.record(LogEvent {
                 component: "gadgets_hub",
                 event: event_name,
@@ -1631,6 +1778,52 @@ impl GadgetsHubRuntimeManager {
     }
 }
 
+/// Consultas externas autorizadas pelos cartões salvos.
+struct CardGrants {
+    /// Busca de letras no LRCLIB.
+    lyrics: bool,
+    web: WebNeeds,
+    images: Vec<CardImage>,
+    /// Conexão com o OBS deste PC.
+    obs: bool,
+    /// Scripts e permissões dos cartões de comandos.
+    pc: PcNeeds,
+    /// Leitura dos calendários ligados ao Painel.
+    agenda: bool,
+    discord: DiscordNeeds,
+    tools: ToolNeeds,
+    /// Entidades do Home Assistant dos cartões salvos.
+    home: Vec<String>,
+    /// Cartões que usam o MIDI ou o OSC deste PC.
+    pads: Vec<String>,
+    /// Cartões de rádio.
+    radios: Vec<String>,
+    spotify: SpotifyNeeds,
+    plex: PlexNeeds,
+    steam_friends: bool,
+}
+
+impl CardGrants {
+    fn from_config(config: &GadgetsPersistedConfigV1) -> Self {
+        Self {
+            lyrics: lyrics_lookup_enabled(config),
+            web: web_needs(config),
+            images: image_needs(config),
+            obs: obs_wanted(config),
+            pc: pc_needs(config),
+            agenda: saved_cards(config).any(|card| uses_agenda(&card)),
+            discord: discord_needs(config),
+            tools: tool_needs(config),
+            home: ha_needs(config),
+            pads: crate::pad_output::pad_needs(config),
+            radios: radio_needs(config),
+            spotify: spotify_needs(config),
+            plex: plex_needs(config),
+            steam_friends: crate::steam_friends::friends_needed(config),
+        }
+    }
+}
+
 /// Enriquece sinais e telemetria com janela em foco, letras sincronizadas, sleep timer, Cotas/Sessões de IA e tarefas allowlisted Onda 2.
 #[allow(clippy::too_many_arguments)]
 fn enrich_wave2_telemetry_and_signals(
@@ -1641,7 +1834,7 @@ fn enrich_wave2_telemetry_and_signals(
     sleep_timer: &Arc<Mutex<SleepTimerState>>,
     ai_telemetry: &AiTelemetryHandle,
     ai_cfg: &GadgetsAiConfigV1,
-    lyrics_on: bool,
+    grants: &CardGrants,
     webhook_status: &GadgetsWebhookServerStatusV1,
     now_epoch: i64,
     signals: &mut GadgetsLiveSignalsV1,
@@ -1681,7 +1874,8 @@ fn enrich_wave2_telemetry_and_signals(
 
     let app_clone = app.clone();
     let srv_clone = server_ref.cloned();
-    let lyr = lyrics_cache.resolve_or_fetch(&signals.music_title, &signals.music_artist, lyrics_on, move || {
+    // Avisa as telas quando uma busca em segundo plano termina.
+    let notify = move || {
         if let Some(mgr) = app_clone.try_state::<GadgetsHubRuntimeManager>() {
             let snap = mgr.build_snapshot(&app_clone);
             emit_main_event(&app_clone, GADGETS_HUB_STATE_EVENT, &snap);
@@ -1690,7 +1884,28 @@ fn enrich_wave2_telemetry_and_signals(
         if let Some(weak_srv) = srv_clone.as_ref().and_then(|s| s.get()).and_then(|w| w.upgrade()) {
             weak_srv.notify_state_changed();
         }
-    });
+    };
+    let lyr = lyrics_cache.resolve_or_fetch(&signals.music_title, &signals.music_artist, grants.lyrics, notify.clone());
+    signals.web = web_data(&grants.web, notify.clone());
+    signals.images = card_images(&grants.images, notify.clone());
+    signals.obs = obs_state(grants.obs, notify.clone());
+    signals.calls = GadgetsCallStateV1 {
+        agenda: agenda_state(grants.agenda, notify.clone()),
+        discord: discord_state(grants.discord, notify.clone()),
+        active_profile: active_profile(),
+    };
+    signals.tools = tool_state(&grants.tools, notify.clone());
+    (signals.devices.ha_status, signals.devices.entities) = ha_state(&grants.home, notify.clone());
+    signals.music = GadgetsMusicStateV1 {
+        radio: radio_state(&grants.radios),
+        spotify: spotify_state(grants.spotify, notify.clone()),
+        plex: plex_state(grants.plex, notify.clone()),
+        listeners: crate::pc_audio::listeners(),
+    };
+    signals.steam_friends = crate::steam_friends::friends_state(grants.steam_friends, notify.clone());
+    signals.devices.faders = fader_state(&grants.pads);
+    signals.devices.pc_name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    signals.pc = pc_state(&grants.pc, notify);
     signals.lyrics_track_key = lyr.track_key;
     signals.lyrics_status = lyr.status;
     signals.lyrics_lines = lyr.lines;
@@ -1746,6 +1961,7 @@ fn start_sleep_timer(
 
 /// Cancela o timer e devolve o volume reduzido, sem pausar a mídia.
 fn cancel_sleep_timer(telemetry: &SystemTelemetryHandle, sleep_timer: &Arc<Mutex<SleepTimerState>>) {
+    let _writes = sleep_writes();
     let fade = {
         let mut st = sleep_timer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let generation = st.generation.wrapping_add(1);
@@ -1775,6 +1991,8 @@ fn step_sleep_timer(
     sleep_timer: &Arc<Mutex<SleepTimerState>>,
     generation: u64,
 ) -> bool {
+    // Vale até o volume ser devolvido, para o cancelamento e um timer novo esperarem o fim deste passo.
+    let writes = sleep_writes();
     let mut finished = None;
     let mut step = None;
     {
@@ -1794,8 +2012,11 @@ fn step_sleep_timer(
                 let session = source
                     .and_then(|id| media_audio_session_key(&id, &audio.app_sessions))
                     .and_then(|key| audio.app_sessions.iter().find(|s| s.session_key == key));
-                let base = session.map_or(audio.master_volume_percent, |s| s.volume_percent);
-                st.fade = Some(SleepFade { session_key: session.map(|s| s.session_key.clone()), base, last: base });
+                // Um player escolhido que não aparece no mixer não pode baixar o volume dos outros.
+                if session.is_some() || st.source_id.is_none() {
+                    let base = session.map_or(audio.master_volume_percent, |s| s.volume_percent);
+                    st.fade = Some(SleepFade { session_key: session.map(|s| s.session_key.clone()), base, last: base });
+                }
             }
             if let Some(fade) = st.fade.as_mut() {
                 let level = (i64::from(fade.base) * left / 30).clamp(0, 100) as u8;
@@ -1813,30 +2034,36 @@ fn step_sleep_timer(
     let Some((source_id, fade)) = finished else {
         return true;
     };
-    let paused = match &source_id {
-        Some(id) => media_smtc.control_source(id, "pause", None),
-        None => control_desktop_or_smtc_media(app, media_smtc, "pause", None),
-    } == Ok(true);
+    let outcome = control_card_media(app, media_smtc, source_id.as_deref(), "pause", None);
     let after = media_smtc.current_snapshot();
-    let still_playing = !paused
+    let still_playing = outcome != Ok(true)
         && match &source_id {
             Some(id) => after.media_sessions.iter().any(|s| s.id == *id && s.playing),
             None => after.playing,
         };
     if let Some(fade) = fade {
-        if still_playing {
-            // O player recusou a pausa. Silencia antes de devolver o volume, para o som não voltar alto.
-            let _ = telemetry.apply_audio_control(match &fade.session_key {
-                Some(key) => GadgetsAudioControlCommandV1::AppMute { session_key: key.clone(), muted: true },
-                None => GadgetsAudioControlCommandV1::MasterMute { muted: true },
-            });
-        } else {
+        match &fade.session_key {
+            // O player recusou a pausa. Silencia só ele antes de devolver o volume, para o som não voltar alto.
+            Some(key) if still_playing => {
+                let _ = telemetry.apply_audio_control(GadgetsAudioControlCommandV1::AppMute { session_key: key.clone(), muted: true });
+            }
             // O player ainda pode estar terminando a própria transição de pausa.
-            std::thread::sleep(Duration::from_millis(500));
+            _ => std::thread::sleep(Duration::from_millis(500)),
         }
         let _ = apply_sleep_volume(telemetry, &fade, fade.base);
     }
+    drop(writes);
+    let notice = if source_id.is_some() && outcome == Err("unknown_media_source_id") {
+        Some("Timer para dormir: o player escolhido foi fechado")
+    } else if still_playing {
+        Some("Timer para dormir: o player não aceitou a pausa")
+    } else {
+        None
+    };
     if let Some(mgr) = app.try_state::<GadgetsHubRuntimeManager>() {
+        if let (Some(text), Ok(mut guard)) = (notice, mgr.inner.lock()) {
+            guard.bump_sync_event(Some(text), false);
+        }
         let snap = mgr.build_snapshot(app);
         emit_main_event(app, GADGETS_HUB_STATE_EVENT, &snap);
         let _ = mgr.webhook_server.notify_state_changed();
@@ -1946,6 +2173,22 @@ fn execute_shortcut_safely(
     }
 }
 
+/// Avisa o Painel e os aparelhos quando algo iniciado por um cartão muda de estado.
+fn card_notifier(app: &AppHandle, server_ref: Option<&Arc<OnceLock<Weak<WebhookServerHandle>>>>) -> impl Fn() + Clone + Send + 'static {
+    let app = app.clone();
+    let server = server_ref.cloned();
+    move || {
+        if let Some(mgr) = app.try_state::<GadgetsHubRuntimeManager>() {
+            let snap = mgr.build_snapshot(&app);
+            emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &snap);
+            let _ = mgr.webhook_server.notify_state_changed();
+        }
+        if let Some(server) = server.as_ref().and_then(|s| s.get()).and_then(|w| w.upgrade()) {
+            server.notify_state_changed();
+        }
+    }
+}
+
 /// Despacha comando fechado do Control Deck Onda 2 e retorna mensagem curta PT-BR para sincronização.
 #[allow(clippy::too_many_arguments)]
 fn execute_deck_command_with_deps(
@@ -1969,16 +2212,14 @@ fn execute_deck_command_with_deps(
             execute_presentation_action(&action).map(str::to_owned)
         }
         GadgetsDeckCommandV1::SoundCue { cue_id } => {
-            play_soundboard_cue(&cue_id).map(str::to_owned)
+            match sound_file_code(&cue_id) {
+                Some(code) => crate::sound_files::play_sound(code),
+                None => play_soundboard_cue(&cue_id),
+            }
+            .map(str::to_owned)
         }
         GadgetsDeckCommandV1::DisplayScene { scene_id } => {
-            let pct = match scene_id.trim().to_ascii_lowercase().as_str() {
-                "night" => 25u8,
-                "reading" => 50u8,
-                "work" => 80u8,
-                "bright" => 100u8,
-                _ => return Err("unknown_display_scene"),
-            };
+            let pct = brightness_level(&scene_id).ok_or("unknown_display_scene")?;
             let snap = telemetry.current_snapshot();
             let mut applied = 0usize;
             for disp in snap.displays.iter().filter(|d| d.supports_control) {
@@ -1994,15 +2235,150 @@ fn execute_deck_command_with_deps(
         GadgetsDeckCommandV1::AppConsoleKey { action_id } => {
             execute_app_console_action(&action_id).map(str::to_owned)
         }
-        GadgetsDeckCommandV1::SteamLaunch { app_id } => {
-            let allowed = steam_launch_enabled(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config());
-            if !allowed {
-                return Err("steam_launch_not_allowed");
-            }
+        GadgetsDeckCommandV1::SteamLaunch { app_id, widget_id } => {
+            let allowed = steam_launch_allowed(
+                &inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config().pages,
+                &widget_id,
+            );
             let steam = app
                 .try_state::<crate::steam_telemetry::SteamTelemetryHandle>()
                 .ok_or("steam_telemetry_unavailable")?;
+            // Além da permissão do cartão tocado, o jogo precisa estar entre os que as telas recebem.
+            if !allowed || !steam.probe().recent_games.iter().any(|game| game.app_id == app_id) {
+                return Err("steam_launch_not_allowed");
+            }
             steam.launch_installed_game(app_id).map(|title| format!("Abrindo {title}"))
+        }
+        GadgetsDeckCommandV1::Pc { widget_id, action, target } => {
+            pc_command_allowed(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id, &action, &target)?;
+            let notify = card_notifier(app, server_ref);
+            match action.as_str() {
+                "lock" => lock_windows_workstation().map(|()| "PC bloqueado"),
+                "screen_off" => turn_off_monitors_safely().map(|()| "Telas desligadas"),
+                "power_cancel" => {
+                    cancel_power();
+                    Ok("Ação de energia cancelada")
+                }
+                "close_process" | "end_process" => {
+                    // Só vale o que as telas mostram agora, e não qualquer nome recebido.
+                    if !telemetry.current_snapshot().top_processes.iter().any(|item| item.name == target) {
+                        return Err("process_missing");
+                    }
+                    if action == "end_process" {
+                        crate::process_control::end_app(&target)
+                    } else {
+                        crate::process_control::close_app(&target)
+                    }
+                }
+                "run_script" => run_script(&target, notify).map(|()| "Script iniciado"),
+                "type_snippet" => crate::deck_actions::type_text_in_window(&snippet_text(&target)?).map(|()| "Texto digitado"),
+                "type_dictation" => {
+                    let text = clean_dictation(&target).ok_or("dictation_invalid")?;
+                    let enter = dictation_enter(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id);
+                    // O espaço separa este ditado do próximo.
+                    let text = zeroize::Zeroizing::new(format!("{text}{}", if enter { '\n' } else { ' ' }));
+                    crate::deck_actions::type_text_in_window(&text).map(|()| "Texto digitado")
+                }
+                "windows_dictation" => crate::deck_actions::open_windows_dictation().map(|()| "Ditado do Windows aberto"),
+                "service_start" | "service_stop" | "service_restart" => crate::service_control::control_service(&target, &action, notify),
+                "sleep" | "restart" | "shutdown" => schedule_power(&action, notify),
+                _ => Err("pc_control_not_allowed"),
+            }
+            .map(str::to_owned)
+        }
+        GadgetsDeckCommandV1::Music { widget_id, action, target, value } => {
+            let (card, needs) = {
+                let guard = inner.lock().map_err(|_| "hub_lock_poisoned")?;
+                let config = guard.engine.config();
+                (music_card(config, &widget_id, &action, &target)?.into_owned(), spotify_needs(config))
+            };
+            let notify = card_notifier(app, server_ref);
+            let result = match action.as_str() {
+                "radio_play" => play_radio(&card, &target, notify.clone()),
+                "radio_stop" => stop_radio(),
+                "radio_volume" => set_radio_volume(value.clamp(0, 100) as u8),
+                "plex_play" | "plex_playlist" => plex_command(&card, &action, &target, notify.clone()),
+                _ => spotify_command(&action, &target, needs, notify.clone()),
+            };
+            if result.is_ok() {
+                notify();
+            }
+            result.map(str::to_owned)
+        }
+        GadgetsDeckCommandV1::Device { widget_id, action, target, value } => {
+            let card = device_card(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id, &action, &target)?.into_owned();
+            let percent = value.clamp(0, 100) as u8;
+            let result = match action.as_str() {
+                "pad" => play_pad(&card, &target),
+                "fader" => {
+                    let moved = move_fader(&card, &target, percent);
+                    card_notifier(app, server_ref)();
+                    moved
+                }
+                _ => ha_command(&target, (action == "ha_level").then_some(percent), card_notifier(app, server_ref)),
+            };
+            result.map(str::to_owned)
+        }
+        GadgetsDeckCommandV1::Tool { widget_id, action, target } => {
+            let card = tool_card(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id, &action, &target)?.into_owned();
+            let notify = card_notifier(app, server_ref);
+            match action.as_str() {
+                "app_open" => crate::deck_actions::open_start_app(&app_target(&target)?).map(|()| "Aplicativo aberto no PC"),
+                "workflow_run" => run_workflow(&target, card.options.get("branch").map_or("", |value| value.trim()), notify),
+                _ => docker_action(&target, &action, notify),
+            }
+            .map(str::to_owned)
+        }
+        GadgetsDeckCommandV1::Call { widget_id, action, target, on } => {
+            // A cópia do cartão libera a trava antes de falar com janelas, rede ou Discord.
+            let card = call_card(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id, &action)?.into_owned();
+            match action.as_str() {
+                "open_event" => {
+                    crate::deck_actions::open_meeting_url(&event_link(&target).ok_or("event_link_missing")?)?;
+                    Ok("Reunião aberta no PC".to_owned())
+                }
+                "discord_mute" | "discord_deafen" if card.widget_type == "discord-controls" && !discord_ready() => {
+                    crate::deck_actions::send_call_shortcut(None, &action).map(|_| "Atalho enviado ao Discord".to_owned())
+                }
+                "discord_mute" | "discord_deafen" | "discord_leave" | "discord_join" => discord_command(&action, &target, on).map(str::to_owned),
+                "profile_start" => {
+                    start_profile(&card, &telemetry.current_snapshot(), telemetry)?;
+                    if card.options.get("pause").is_none_or(|value| value != "false") {
+                        // Sem nada tocando não há o que pausar, e isso não é uma falha do perfil.
+                        let _ = control_card_media(app, media_smtc, None, "pause", None);
+                    }
+                    if card.options.get("openLink").is_some_and(|value| value == "true") {
+                        return match current_meeting_link() {
+                            Some(link) => crate::deck_actions::open_meeting_url(&link).map(|()| "Perfil aplicado e reunião aberta".to_owned()),
+                            None => Ok("Perfil aplicado. Nenhuma reunião com link agora".to_owned()),
+                        };
+                    }
+                    Ok("Perfil de reunião aplicado".to_owned())
+                }
+                "profile_end" => end_profile(&card.id, telemetry).map(|()| "Som devolvido ao que era".to_owned()),
+                _ => {
+                    let app_name = crate::deck_actions::send_call_shortcut(chosen_app(&card), &action)?;
+                    Ok(format!("Atalho enviado ao {}", match app_name { "teams" => "Teams", "zoom" => "Zoom", _ => "Meet" }))
+                }
+            }
+        }
+        GadgetsDeckCommandV1::Obs { widget_id, action, name, value, on } => {
+            let allowed = obs_control_allowed(inner.lock().map_err(|_| "hub_lock_poisoned")?.engine.config(), &widget_id, &action);
+            if !allowed {
+                return Err("obs_control_not_allowed");
+            }
+            obs_command(&action, &name, value, on).map(str::to_owned)
+        }
+        GadgetsDeckCommandV1::OpenArticle { widget_id, url } => {
+            let allowed = {
+                let guard = inner.lock().map_err(|_| "hub_lock_poisoned")?;
+                article_card(&guard.engine.config().pages, &widget_id).is_some_and(|card| article_shown(&card, &url))
+            };
+            if !allowed {
+                return Err("article_not_allowed");
+            }
+            crate::deck_actions::open_validated_external_url(&url)?;
+            Ok("Aberto no navegador do PC".to_owned())
         }
         GadgetsDeckCommandV1::DevTaskAction { task_id, op } => {
             if task_id == "tokibi_hub_lan" {
@@ -2068,7 +2444,13 @@ fn execute_deck_command_with_deps(
                 Ok("Timer para dormir cancelado".to_owned())
             } else {
                 let clamped = minutes.clamp(1, 180);
-                start_sleep_timer(app, telemetry, media_smtc, sleep_timer, clamped, own_media_source(source_id))?;
+                let source_id = own_media_source(source_id);
+                if let Some(id) = &source_id {
+                    if !media_source_open(app, media_smtc, id) {
+                        return Err("unknown_media_source_id");
+                    }
+                }
+                start_sleep_timer(app, telemetry, media_smtc, sleep_timer, clamped, source_id)?;
                 Ok(format!("Pausa em {clamped} min"))
             }
         }
@@ -2082,10 +2464,7 @@ fn execute_deck_command_with_deps(
                 "repeat_cycle" => ("repeat_cycle", "Repetição alternada"),
                 _ => return Err("media_action_invalid"),
             };
-            let accepted = match own_media_source(source_id) {
-                Some(id) => media_smtc.control_source(&id, clean, position_sec)?,
-                None => control_desktop_or_smtc_media(app, media_smtc, clean, position_sec)?,
-            };
+            let accepted = control_card_media(app, media_smtc, own_media_source(source_id).as_deref(), clean, position_sec)?;
             if accepted { Ok(label.to_owned()) } else { Err("media_action_rejected") }
         }
         GadgetsDeckCommandV1::MediaMode { mode } => {
@@ -2113,9 +2492,53 @@ fn execute_deck_command_with_deps(
     }
 }
 
-/// Player pedido pelo cartão; vazio ou mídia sem sessão própria voltam ao controle unificado.
+/// Player pedido pelo cartão; vazio segue o controle automático.
 fn own_media_source(source_id: Option<String>) -> Option<String> {
-    source_id.filter(|id| !id.is_empty() && id != DESKTOP_MEDIA_SOURCE_ID)
+    source_id.filter(|id| !id.is_empty())
+}
+
+/// Indica se o player `source_id` escolhido em um cartão está aberto agora.
+fn media_source_open(app: &AppHandle, media_smtc: &SmtcMediaHandle, source_id: &str) -> bool {
+    if source_id == DESKTOP_MEDIA_SOURCE_ID {
+        return app
+            .try_state::<crate::media_smtc::MediaHandle>()
+            .is_some_and(|media| media.snapshot().available);
+    }
+    media_smtc.current_snapshot().media_sessions.iter().any(|s| s.id == source_id)
+}
+
+/// Controla o player escolhido no cartão ou, sem escolha, o que o controle unificado seguir.
+///
+/// # Retorno
+/// `Ok(false)` quando o player recusa; `unknown_media_source_id` quando o escolhido não está aberto.
+fn control_card_media(
+    app: &AppHandle,
+    media_smtc: &SmtcMediaHandle,
+    source_id: Option<&str>,
+    action: &str,
+    position_sec: Option<u32>,
+) -> Result<bool, &'static str> {
+    let Some(id) = source_id else {
+        return control_desktop_or_smtc_media(app, media_smtc, action, position_sec);
+    };
+    if id != DESKTOP_MEDIA_SOURCE_ID {
+        return media_smtc.control_source(id, action, position_sec);
+    }
+    // Mídia vista pela extensão ou por players locais: só aceita os comandos básicos e nunca passa a outro player.
+    let media = app
+        .try_state::<crate::media_smtc::MediaHandle>()
+        .ok_or("unknown_media_source_id")?;
+    let now = media.snapshot();
+    if !now.available {
+        return Err("unknown_media_source_id");
+    }
+    Ok(match action {
+        "pause" => !now.playing || media.control("play_pause").is_ok(),
+        "playpause" => media.control("play_pause").is_ok(),
+        "next" => media.control("next").is_ok(),
+        "prev" => media.control("previous").is_ok(),
+        _ => false,
+    })
 }
 
 /// Retorna a abreviatura em inglês minúsculo do dia da semana local (`"sun"`, `"mon"`, ...) para regras.
@@ -2189,7 +2612,11 @@ fn collect_live_signals(
             out.weather_daily = wsnap.daily.iter().take(5).cloned().collect();
         } else if wsnap.status == WeatherLoadStatus::Loading {
             out.weather_label = "Atualizando clima...".to_owned();
+        } else {
+            out.weather_label = weather_problem_label(wsnap.error_code.as_deref()).to_owned();
         }
+        // Sem localização, o cartão não pode exibir a cidade de exemplo.
+        out.weather_city.clear();
         if let Some(loc) = wsnap.location {
             out.weather_city = sanitize_plain_text(&loc.name, 48);
             out.weather_region = sanitize_plain_text(&loc.region, 48);
@@ -2584,7 +3011,11 @@ fn apply_panel_widget_request(
 
 /// Identifica `label` de uma janela que já exibe as tarefas do usuário.
 fn is_routine_surface(label: &str) -> bool {
-    label == "main" || label == "tokibi-taskbar" || label.starts_with("tokibi-taskbar-secondary-") || label.starts_with("tokibi-area-")
+    label == "main"
+        || label == "tokibi-taskbar"
+        || label.starts_with("tokibi-taskbar-secondary-")
+        || label.starts_with("tokibi-area-")
+        || crate::desktop_area::is_options_label(label)
 }
 
 /// Publica a `view` confirmada apenas às janelas de Rotinas, Área de Trabalho e barra do `app`.
@@ -2642,6 +3073,359 @@ pub(crate) fn get_gadgets_hub_state(
 ) -> Result<GadgetsHubSnapshotV1, String> {
     require_allowed_window(&window, true)?;
     Ok(hub_manager(&app)?.build_snapshot(&app))
+}
+
+/// Abre a janela do Windows e autoriza um script para os cartões de comandos.
+///
+/// # Retorno
+/// Código do script escolhido, vazio se a pessoa cancelou, e a lista atualizada.
+#[tauri::command]
+pub(crate) async fn add_gadgets_pc_script(window: WebviewWindow<Wry>) -> Result<(String, GadgetsPcStateV1), String> {
+    require_allowed_window(&window, false)?;
+    let owner = window.hwnd().map_err(|_| "native_dialog_failed".to_owned())?.0 as isize;
+    let id = OperationalLogger::new_operation_id();
+    let picked = tauri::async_runtime::spawn_blocking(move || pick_script(owner, id))
+        .await
+        .map_err(|_| "native_dialog_failed".to_owned())?
+        .map_err(str::to_owned)?;
+    Ok((picked.unwrap_or_default(), pc_library()))
+}
+
+/// Guarda um trecho de texto cifrado neste PC. O texto não volta para a interface.
+#[tauri::command]
+pub(crate) fn add_gadgets_pc_snippet(
+    window: WebviewWindow<Wry>,
+    label: String,
+    text: String,
+) -> Result<(String, GadgetsPcStateV1), String> {
+    require_allowed_window(&window, false)?;
+    let text = zeroize::Zeroizing::new(text);
+    let id = add_snippet(&label, &text, OperationalLogger::new_operation_id()).map_err(str::to_owned)?;
+    Ok((id, pc_library()))
+}
+
+/// Lista os serviços do Windows para o editor do cartão Serviços.
+#[tauri::command]
+pub(crate) async fn list_gadgets_pc_services(window: WebviewWindow<Wry>) -> Result<Vec<GadgetsPcServiceV1>, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(crate::service_control::list_services)
+        .await
+        .map_err(|_| "service_list_failed".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Tira um script ou trecho da lista. O arquivo do script continua no disco.
+#[tauri::command]
+pub(crate) fn remove_gadgets_pc_item(window: WebviewWindow<Wry>, id: String) -> Result<GadgetsPcStateV1, String> {
+    require_allowed_window(&window, false)?;
+    remove_item(&id).map_err(str::to_owned)?;
+    Ok(pc_library())
+}
+
+/// Guarda no Cofre do Windows a porta e a senha do OBS deste PC e refaz a conexão.
+///
+/// # Parâmetros
+/// - `port`: porta do servidor WebSocket do OBS; `0` esquece a conexão (entrada).
+/// - `password`: senha mostrada pelo OBS, ou vazia se ele não exigir uma (entrada).
+#[tauri::command]
+pub(crate) fn set_gadgets_obs_connection(window: WebviewWindow<Wry>, port: u16, password: String) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let password = zeroize::Zeroizing::new(password);
+    let connection = if port == 0 { None } else { Some((port, password.trim())) };
+    if port != 0 && (port < 1_024 || password.len() > 256 || password.chars().any(char::is_control)) {
+        return Err("obs_connection_invalid".to_owned());
+    }
+    crate::credential_vault::save_obs_connection(connection).map_err(str::to_owned)?;
+    obs_reconnect();
+    Ok(())
+}
+
+/// A agenda pode ser ligada na janela principal ou no painel de opções de um widget.
+fn require_calendar_window(window: &WebviewWindow<Wry>) -> Result<(), String> {
+    if crate::desktop_area::is_options_label(window.label()) { Ok(()) } else { require_allowed_window(window, false) }
+}
+
+/// Liga um calendário ao Painel pelo endereço iCalendar. O endereço não volta para a interface.
+#[tauri::command]
+pub(crate) fn add_gadgets_calendar(window: WebviewWindow<Wry>, name: String, url: String) -> Result<Vec<GadgetsAgendaCalendarV1>, String> {
+    require_calendar_window(&window)?;
+    let url = zeroize::Zeroizing::new(url);
+    add_calendar(&name, &url, OperationalLogger::new_operation_id()).map_err(str::to_owned)?;
+    agenda_notifier(window.app_handle())();
+    Ok(calendar_list())
+}
+
+/// Avisa o Painel, os aparelhos e os widgets do computador que a lista de calendários mudou.
+pub(crate) fn agenda_notifier(app: &AppHandle) -> impl Fn() + Clone + Send + 'static {
+    let refresh = card_notifier(app, None);
+    let app = app.clone();
+    move || {
+        refresh();
+        // Sem dados: cada janela pede a agenda de novo pelo comando dela.
+        let _ = app.emit("widget-agenda-changed", ());
+    }
+}
+
+/// Contas de calendário ligadas e o andamento de um pedido de entrada. Nenhuma chave vai para a tela.
+#[tauri::command]
+pub(crate) fn get_gadgets_calendar_accounts(window: WebviewWindow<Wry>) -> Result<AccountsView, String> {
+    require_calendar_window(&window)?;
+    Ok(accounts_view())
+}
+
+/// Abre no navegador a página de entrada do Google ou da Microsoft. O resultado aparece em `get_gadgets_calendar_accounts`.
+///
+/// # Parâmetros
+/// - `provider`: `google` ou `microsoft`; vazio desiste do pedido em andamento (entrada).
+#[tauri::command]
+pub(crate) async fn connect_gadgets_calendar_account(window: WebviewWindow<Wry>, provider: String) -> Result<(), String> {
+    require_calendar_window(&window)?;
+    if provider.is_empty() {
+        cancel_login();
+        return Ok(());
+    }
+    let provider = Provider::parse(&provider).ok_or("calendar_login_unavailable")?;
+    let app = window.app_handle().clone();
+    let work = move || {
+        let taken = calendar_list().into_iter().map(|item| item.name).collect();
+        connect_account(provider, taken, OperationalLogger::new_operation_id, crate::deck_actions::open_account_page, agenda_notifier(&app))
+    };
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "calendar_login_failed".to_owned())?.map_err(str::to_owned)
+}
+
+/// Liga ou desliga um calendário de uma conta, ou esquece a conta.
+///
+/// # Parâmetros
+/// - `account`: conta a esquecer; vazio quando a mudança é em um calendário (entrada).
+/// - `calendar`: calendário a mudar (entrada).
+/// - `on`: `true` liga (entrada).
+#[tauri::command]
+pub(crate) fn set_gadgets_calendar_account(window: WebviewWindow<Wry>, account: String, calendar: String, on: bool) -> Result<AccountsView, String> {
+    require_calendar_window(&window)?;
+    if account.is_empty() {
+        switch_calendar(&calendar, on).map_err(str::to_owned)?;
+    } else {
+        forget_account(&account).map_err(str::to_owned)?;
+    }
+    agenda_notifier(window.app_handle())();
+    Ok(accounts_view())
+}
+
+/// Lista os workflows de um repositório para o editor do cartão Workflows do GitHub.
+///
+/// # Retorno
+/// Arquivo e nome de cada workflow.
+#[tauri::command]
+pub(crate) async fn list_gadgets_workflows(window: WebviewWindow<Wry>, repo: String) -> Result<Vec<(String, String)>, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(move || list_workflows(repo.trim()))
+        .await
+        .map_err(|_| "github_failed".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Desliga um calendário do Painel. Um código vazio só devolve a lista atual.
+#[tauri::command]
+pub(crate) fn remove_gadgets_calendar(window: WebviewWindow<Wry>, id: String) -> Result<Vec<GadgetsAgendaCalendarV1>, String> {
+    require_calendar_window(&window)?;
+    if !id.is_empty() {
+        remove_calendar(&id).map_err(str::to_owned)?;
+        agenda_notifier(window.app_handle())();
+    }
+    Ok(calendar_list())
+}
+
+/// Guarda no Cofre do Windows o aplicativo do Discord criado pela pessoa e inicia a autorização.
+///
+/// # Parâmetros
+/// - `client_id`: código do aplicativo; vazio esquece a conexão (entrada).
+/// - `secret`: segredo do aplicativo (entrada).
+#[tauri::command]
+pub(crate) fn set_gadgets_discord_connection(window: WebviewWindow<Wry>, client_id: String, secret: String) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let secret = zeroize::Zeroizing::new(secret.trim().to_owned());
+    let client_id = client_id.trim();
+    if client_id.is_empty() {
+        crate::credential_vault::save_discord_login(None).map_err(str::to_owned)?;
+    } else {
+        let valid_id = (16..=22).contains(&client_id.len()) && client_id.bytes().all(|byte| byte.is_ascii_digit());
+        let valid_secret = (16..=80).contains(&secret.len()) && secret.bytes().all(|byte| byte.is_ascii_graphic());
+        if !valid_id || !valid_secret {
+            return Err("discord_connection_invalid".to_owned());
+        }
+        let login = crate::credential_vault::DiscordLogin { client_id: client_id.to_owned(), secret, refresh: Default::default() };
+        crate::credential_vault::save_discord_login(Some(&login)).map_err(str::to_owned)?;
+    }
+    discord_reconnect();
+    Ok(())
+}
+
+/// Guarda no Cofre do Windows o endereço e o token do Home Assistant. O endereço vazio esquece a conexão.
+#[tauri::command]
+pub(crate) fn set_gadgets_ha_connection(window: WebviewWindow<Wry>, url: String, token: String) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let token = zeroize::Zeroizing::new(token.trim().to_owned());
+    let url = url.trim().trim_end_matches('/');
+    if url.is_empty() {
+        crate::credential_vault::save_ha_login(None).map_err(str::to_owned)?;
+    } else {
+        let valid_token = (32..=1_024).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic());
+        if !valid_token || crate::home_assistant::ha_url(url).is_none() {
+            return Err("ha_connection_invalid".to_owned());
+        }
+        crate::credential_vault::save_ha_login(Some((url, &token))).map_err(str::to_owned)?;
+    }
+    ha_reconnect();
+    Ok(())
+}
+
+/// Lista as entidades do Home Assistant como `(código, nome)`, para a escolha no editor.
+#[tauri::command]
+pub(crate) async fn list_gadgets_ha_entities(window: WebviewWindow<Wry>) -> Result<Vec<(String, String)>, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(ha_entities).await.map_err(|_| "ha_failed".to_owned())?.map_err(str::to_owned)
+}
+
+/// Conecta o Spotify pelo navegador. O Client ID vazio esquece a conta.
+#[tauri::command]
+pub(crate) async fn connect_gadgets_spotify(window: WebviewWindow<Wry>, client_id: String) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let app = window.app_handle().clone();
+    let work = move || {
+        let client = client_id.trim();
+        if client.is_empty() {
+            crate::spotify_link::disconnect_spotify()
+        } else {
+            crate::spotify_link::connect_spotify(client, crate::deck_actions::open_account_page, card_notifier(&app, None))
+        }
+    };
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "spotify_connect_failed".to_owned())?.map_err(str::to_owned)
+}
+
+/// Conecta o Plex pelo navegador, ou esquece o servidor quando `forget` é verdadeiro.
+#[tauri::command]
+pub(crate) async fn connect_gadgets_plex(window: WebviewWindow<Wry>, forget: bool) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let app = window.app_handle().clone();
+    let work = move || {
+        if forget {
+            crate::plex_link::disconnect_plex()
+        } else {
+            crate::plex_link::connect_plex(OperationalLogger::new_operation_id(), crate::deck_actions::open_account_page, card_notifier(&app, None))
+        }
+    };
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "plex_connect_failed".to_owned())?.map_err(str::to_owned)
+}
+
+/// Confere e guarda a chave da Steam, e devolve o nome da conta. A chave vazia esquece a conexão.
+#[tauri::command]
+pub(crate) async fn set_gadgets_steam_connection(window: WebviewWindow<Wry>, key: String, profile: String) -> Result<String, String> {
+    require_allowed_window(&window, false)?;
+    let key = zeroize::Zeroizing::new(key);
+    let work = move || crate::steam_friends::connect_steam(&key, &profile, crate::steam_telemetry::signed_in_account());
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "steam_failed".to_owned())?.map_err(str::to_owned)
+}
+
+/// Cadastra uma câmera e devolve a lista atualizada, como `(código, nome)`. O endereço fica cifrado no PC.
+#[tauri::command]
+pub(crate) fn add_gadgets_camera(window: WebviewWindow<Wry>, name: String, url: String) -> Result<Vec<(String, String)>, String> {
+    require_allowed_window(&window, false)?;
+    let url = zeroize::Zeroizing::new(url);
+    add_camera(&name, &url, OperationalLogger::new_operation_id()).map_err(str::to_owned)?;
+    Ok(camera_list())
+}
+
+/// Remove uma câmera e devolve a lista atualizada. Com o código vazio, só devolve a lista.
+#[tauri::command]
+pub(crate) fn remove_gadgets_camera(window: WebviewWindow<Wry>, id: String) -> Result<Vec<(String, String)>, String> {
+    require_allowed_window(&window, false)?;
+    if !id.is_empty() {
+        remove_camera(&id).map_err(str::to_owned)?;
+    }
+    Ok(camera_list())
+}
+
+/// Lista as contas e os cadastros da aba Conexões, sem segredos.
+#[tauri::command]
+pub(crate) async fn get_gadgets_connections(window: WebviewWindow<Wry>) -> Result<Vec<GadgetsConnectionV1>, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(crate::connections::connection_list).await.map_err(|_| "connection_failed".to_owned())
+}
+
+/// Testa uma conta ou cadastro da aba Conexões e devolve a situação informada pelo serviço.
+///
+/// # Parâmetros
+/// - `id`: código devolvido por [`get_gadgets_connections`] (entrada).
+#[tauri::command]
+pub(crate) async fn test_gadgets_connection(window: WebviewWindow<Wry>, id: String) -> Result<GadgetsConnectionV1, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(move || crate::connections::test_connection(&id))
+        .await
+        .map_err(|_| "connection_failed".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Lista as saídas MIDI deste PC.
+#[tauri::command]
+pub(crate) fn list_gadgets_midi_outputs(window: WebviewWindow<Wry>) -> Result<Vec<String>, String> {
+    require_allowed_window(&window, false)?;
+    Ok(midi_outputs())
+}
+
+/// Entrega ao Painel a imagem `id` de um cartão Imagem ou Porta-retrato, em data URL.
+#[tauri::command]
+pub(crate) fn get_gadgets_card_image(window: WebviewWindow<Wry>, id: String) -> Result<Option<String>, String> {
+    require_allowed_window(&window, true)?;
+    Ok(image_data_url(&id))
+}
+
+/// Pede uma pasta de fotos à pessoa. Só as pastas escolhidas aqui podem ser lidas pelo Porta-retrato.
+///
+/// # Retorno
+/// `Nome | código`, ou `None` se a janela foi cancelada.
+#[tauri::command]
+pub(crate) async fn pick_gadgets_photo_folder(window: WebviewWindow<Wry>) -> Result<Option<String>, String> {
+    require_allowed_window(&window, false)?;
+    let owner = window.hwnd().map_err(|_| "photo_folder_dialog_failed".to_owned())?.0 as isize;
+    let id = OperationalLogger::new_operation_id();
+    tauri::async_runtime::spawn_blocking(move || pick_folder(owner, id))
+        .await
+        .map_err(|_| "photo_folder_dialog_failed".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Pede à pessoa os sons da Mesa de efeitos sonoros. Só os arquivos escolhidos aqui podem tocar.
+///
+/// # Retorno
+/// `Nome | file:código` de cada som, ou uma lista vazia se a janela foi cancelada.
+#[tauri::command]
+pub(crate) async fn pick_gadgets_sounds(window: WebviewWindow<Wry>) -> Result<Vec<String>, String> {
+    require_allowed_window(&window, false)?;
+    let owner = window.hwnd().map_err(|_| "sound_dialog_failed".to_owned())?.0 as isize;
+    tauri::async_runtime::spawn_blocking(move || crate::sound_files::pick_sounds(owner, OperationalLogger::new_operation_id))
+        .await
+        .map_err(|_| "sound_dialog_failed".to_owned())?
+        .map_err(str::to_owned)
+}
+
+/// Toca um som da lista enquanto ela é editada e avisa se o arquivo não serve.
+///
+/// # Parâmetros
+/// - `window`: janela Tauri, que precisa ser a principal (entrada).
+/// - `id`: código de um efeito pronto ou de um arquivo já escolhido neste PC (entrada).
+///
+/// # Retorno
+/// `false` quando o som já tocava e parou.
+#[tauri::command]
+pub(crate) async fn test_gadgets_sound(window: WebviewWindow<Wry>, id: String) -> Result<bool, String> {
+    require_allowed_window(&window, false)?;
+    tauri::async_runtime::spawn_blocking(move || match sound_file_code(&id) {
+        Some(code) => crate::sound_files::test_sound(code),
+        None => play_soundboard_cue(&id).map(|_| true),
+    })
+    .await
+    .map_err(|_| "sound_failed".to_owned())?
+    .map_err(str::to_owned)
 }
 
 /// Entrega à aba "ESP32 Deck" os agentes vistos pelos hooks e o contador de eventos recebidos.
@@ -3886,7 +4670,7 @@ fn collect_esp32_push_inputs(
     GadgetsSystemTelemetryV1,
     String,
 ) {
-    let (cached_dev, ai_cfg, lyrics_on) = {
+    let (cached_dev, ai_cfg, grants) = {
         let guard = match mgr.inner.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
@@ -3894,7 +4678,7 @@ fn collect_esp32_push_inputs(
         (
                 guard.cached_dev_metrics,
                 guard.engine.config().general.ai.clone(),
-                lyrics_lookup_enabled(guard.engine.config()),
+                CardGrants::from_config(guard.engine.config()),
             )
     };
     let smtc = mgr.media_smtc.current_snapshot();
@@ -3912,7 +4696,7 @@ fn collect_esp32_push_inputs(
         &mgr.sleep_timer,
         &mgr.ai_telemetry,
         &ai_cfg,
-        lyrics_on,
+        &grants,
         &mgr.webhook_server.current_status(),
         now_epoch,
         &mut signals,
@@ -3961,19 +4745,22 @@ fn collect_esp32_push_inputs(
                 .engine
                 .notifications()
                 .iter()
-                .take(5)
                 .map(|n| (n.title.clone(), n.text.clone(), n.level.clone()))
                 .collect(),
-            push: guard.engine.webhooks().first().map(|v| {
-                let value = if v.unit.is_empty() { v.value_display.clone() } else { format!("{} {}", v.value_display, v.unit) };
-                (v.key.clone(), value, v.sub.clone())
-            }),
+            pushed: guard
+                .engine
+                .webhooks()
+                .iter()
+                .map(|v| PushedValue { key: v.key.clone(), value: v.value_display.clone(), unit: v.unit.clone(), sub: v.sub.clone() })
+                .collect(),
             rules_live: u32::try_from(rules.len()).unwrap_or(u32::MAX),
             rules_paused: guard.engine.rules_paused_until_epoch().is_some(),
+            now_epoch,
             phone_battery: guard.engine.webhooks().iter().find(|v| v.key == "phone_battery").and_then(|v| {
                 let percent = v.value_display.trim().parse::<u8>().ok().filter(|p| *p <= 100)?;
                 Some((percent, v.sub.to_lowercase().contains("carregando")))
             }),
+            zones: guard.board_zones.clone(),
         });
         (page, cfg_snapshot, anim, badge)
     };
@@ -4062,8 +4849,8 @@ fn spawn_deck_autopush(app: AppHandle) {
                 if !actions.is_empty() {
                     if let Ok(state) = hub_manager(&app) {
                         let mgr = state.inner().clone();
-                        for action in actions {
-                            run_board_action(&app, &mgr, action);
+                        for (touched_at, action) in actions {
+                            run_board_action(&app, &mgr, touched_at, action);
                         }
                         mgr.webhook_server.notify_state_changed();
                         emit_main_event(&app, GADGETS_HUB_STATE_EVENT, &mgr.build_snapshot(&app));
@@ -4109,19 +4896,77 @@ fn spawn_deck_autopush(app: AppHandle) {
                 if mgr
                     .device_bridges
                     .push_esp32_frame(&page, &config, &signals, &system, &hhmm, Some("state_json"))
-                    .is_err()
+                    .is_ok()
                 {
+                    remember_board_frame(&page, &config, &signals, &system);
+                } else {
                     next_allowed = std::time::Instant::now() + std::time::Duration::from_secs(3);
                 }
             }
         });
 }
 
+/// Dados de um quadro que a placa já recebeu. O toque vale para o que estava desenhado, não para as leituras de agora.
+struct SentBoardFrame {
+    /// Instante em que o envio terminou.
+    at: Instant,
+    /// Posição da página entre as páginas da placa.
+    page_index: usize,
+    page: GadgetsPageV1,
+    shortcuts: Vec<GadgetsShortcutV1>,
+    signals: GadgetsLiveSignalsV1,
+    system: GadgetsSystemTelemetryV1,
+}
+
+/// Últimos quadros enviados à placa, do mais antigo ao mais novo.
+static SENT_BOARD_FRAMES: Mutex<Vec<Arc<SentBoardFrame>>> = Mutex::new(Vec::new());
+
+/// Quadros guardados. Com um envio por toque ou a cada 1,5 s, cobrem os toques que esperam na fila.
+const MAX_SENT_BOARD_FRAMES: usize = 4;
+
+/// Tempo que a placa leva para desenhar um quadro depois de recebê-lo.
+const BOARD_DRAW_DELAY: Duration = Duration::from_millis(150);
+
+/// Guarda o quadro que acabou de ser enviado à placa.
+fn remember_board_frame(
+    page: &GadgetsPageV1,
+    config: &GadgetsPersistedConfigV1,
+    signals: &GadgetsLiveSignalsV1,
+    system: &GadgetsSystemTelemetryV1,
+) {
+    let Some(page_index) = config.board_pages.iter().position(|p| p.id == page.id) else {
+        return;
+    };
+    let mut frames = SENT_BOARD_FRAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if frames.len() >= MAX_SENT_BOARD_FRAMES {
+        frames.remove(0);
+    }
+    frames.push(Arc::new(SentBoardFrame {
+        at: Instant::now(),
+        page_index,
+        page: page.clone(),
+        shortcuts: config.shortcuts.clone(),
+        signals: signals.clone(),
+        system: system.clone(),
+    }));
+}
+
+/// Quadro que a placa mostrava em `touched_at`, ou `None` se nenhum foi enviado nesta execução.
+fn board_frame_at(touched_at: Instant) -> Option<Arc<SentBoardFrame>> {
+    let frames = SENT_BOARD_FRAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    frames
+        .iter()
+        .rev()
+        .find(|frame| frame.at + BOARD_DRAW_DELAY <= touched_at)
+        .or_else(|| frames.first())
+        .cloned()
+}
+
 /// Executa o que um toque em um cartão da placa pediu, com as mesmas funções usadas pelo celular.
 ///
 /// A placa só escolhe entre ações fixas; para atalhos ela manda a posição da tecla, e o PC resolve qual é
 /// pela configuração salva. Comandos de energia continuam exigindo a permissão marcada no Painel.
-fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, action: BoardAction) {
+fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, touched_at: Instant, action: BoardAction) {
     let toast = match action {
         BoardAction::MediaPrevious => media_from_board(app, mgr, "prev", "Faixa anterior"),
         BoardAction::MediaPlayPause => media_from_board(app, mgr, "playpause", "Reproduzir / Pausar"),
@@ -4140,11 +4985,11 @@ fn run_board_action(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, action: Boa
         BoardAction::FocusReset => apply_board_focus(mgr, PanelFocusAction::Reset),
         BoardAction::PagePrevious => board_page_step(mgr, -1),
         BoardAction::PageNext => board_page_step(mgr, 1),
-        BoardAction::Key { page, col, row, index } => board_key(app, mgr, page, col, row, index),
+        BoardAction::Key { page, col, row, index } => board_key(app, mgr, touched_at, page, col, row, index),
         BoardAction::Level { page, col, row, index, percent } => {
-            board_level(app, mgr, page, col, row, index, Some(percent))
+            board_level(app, mgr, touched_at, page, col, row, index, Some(percent))
         }
-        BoardAction::LevelMute { page, col, row, index } => board_level(app, mgr, page, col, row, index, None),
+        BoardAction::LevelMute { page, col, row, index } => board_level(app, mgr, touched_at, page, col, row, index, None),
     };
     if let Ok(mut guard) = mgr.inner.lock() {
         match toast {
@@ -4195,54 +5040,29 @@ fn media_from_board(
     control_desktop_or_smtc_media(app, &mgr.media_smtc, action, None).map(|_| Some(toast.to_owned()))
 }
 
-/// Bloco da página em exibição na placa que fica na célula tocada, junto com a configuração e os dados atuais.
+/// Bloco que a placa mostrava na célula tocada, junto com o quadro de onde ele veio.
 ///
 /// Devolve `Ok(None)` quando a página tocada já saiu da tela (o toque é ignorado).
 fn board_block_at(
-    app: &AppHandle,
-    mgr: &GadgetsHubRuntimeManager,
+    touched_at: Instant,
     page: u8,
     col: u8,
     row: u8,
-) -> Result<
-    Option<(GadgetsWidgetPlacementV1, GadgetsPersistedConfigV1, GadgetsLiveSignalsV1, GadgetsSystemTelemetryV1)>,
-    &'static str,
-> {
-    let (block, config, cached_dev) = {
-        let guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
-        let config = guard.engine.config().clone();
-        let shown = esp32_board_page(&config, &guard.board_page_id);
-        if config.board_pages.iter().position(|p| p.id == shown.id) != Some(usize::from(page)) {
-            return Ok(None);
-        }
-        let block = shown
-            .board_widgets
-            .iter()
-            .find(|w| w.col == col && w.row == row)
-            .cloned()
-            .ok_or("unknown_board_key")?;
-        (block, config, guard.cached_dev_metrics)
+) -> Result<Option<(GadgetsWidgetPlacementV1, Arc<SentBoardFrame>)>, &'static str> {
+    let Some(frame) = board_frame_at(touched_at) else {
+        return Ok(None);
     };
-    let smtc = mgr.media_smtc.current_snapshot();
-    let mut signals = collect_live_signals(app, false, cached_dev, Some(&smtc));
-    let mut system = mgr.telemetry.current_snapshot();
-    // Com o mesmo enriquecimento do desenho do cartão, para a posição tocada bater com a tecla exibida.
-    enrich_wave2_telemetry_and_signals(
-        app,
-        &mgr.telemetry,
-        &mgr.lyrics_cache,
-        &mgr.dev_tasks,
-        &mgr.sleep_timer,
-        &mgr.ai_telemetry,
-        &config.general.ai,
-        lyrics_lookup_enabled(&config),
-        &mgr.webhook_server.current_status(),
-        current_unix_epoch_seconds(),
-        &mut signals,
-        &mut system,
-        None,
-    );
-    Ok(Some((block, config, signals, system)))
+    if frame.page_index != usize::from(page) {
+        return Ok(None);
+    }
+    let block = frame
+        .page
+        .board_widgets
+        .iter()
+        .find(|w| w.col == col && w.row == row)
+        .cloned()
+        .ok_or("unknown_board_key")?;
+    Ok(Some((block, frame)))
 }
 
 /// Executa um comando de uma tecla de Controle Deck (energia, áudio, janelas, mídia...).
@@ -4268,24 +5088,49 @@ fn run_board_cmd(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, cmd: BoardCmd,
             }
             mgr.telemetry.apply_power_plan(&guid)?;
         }
+        // A tarefa depende do cartão tocado: `board_key` a resolve antes de chegar aqui.
+        BoardCmd::Task { .. } => return Err("unknown_board_key"),
     }
     Ok(Some(label.to_owned()))
 }
 
+/// Marca ou desmarca a tarefa tocada na placa e atualiza as telas que a mostram.
+///
+/// # Parâmetros
+/// - `page` e `widget`: página da placa e cartão tocado (entrada).
+/// - `id` e `done`: tarefa e situação nova (entrada).
+fn board_task(app: &AppHandle, mgr: &GadgetsHubRuntimeManager, page: &str, widget: &str, id: &str, done: bool) -> Result<(), &'static str> {
+    let view = {
+        let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+        let GadgetsHubManagerInner { engine, panel_widgets, .. } = &mut *guard;
+        panel_widgets.board_task(engine.config(), page, widget, id, done, &current_local_date_and_time().0)?
+    };
+    if let Some(view) = view {
+        publish_routines(app, &view);
+    }
+    mgr.webhook_server.notify_state_changed();
+    let snapshot = mgr.build_snapshot(app);
+    emit_main_event(app, GADGETS_HUB_STATE_EVENT, &snapshot);
+    Ok(())
+}
+
 /// Move a barra tocada (`percent` presente) ou liga/silencia a linha (`percent` ausente).
+#[allow(clippy::too_many_arguments)]
 fn board_level(
     app: &AppHandle,
     mgr: &GadgetsHubRuntimeManager,
+    touched_at: Instant,
     page: u8,
     col: u8,
     row: u8,
     index: u8,
     percent: Option<u8>,
 ) -> Result<Option<String>, &'static str> {
-    let Some((block, _config, signals, system)) = board_block_at(app, mgr, page, col, row)? else {
+    let Some((block, frame)) = board_block_at(touched_at, page, col, row)? else {
         return Ok(None);
     };
-    let levels = board_levels_for(&block, &system, &signals).ok_or("unknown_board_key")?;
+    let system = &frame.system;
+    let levels = board_levels_for(&block, system, &frame.signals).ok_or("unknown_board_key")?;
     let level = levels.get(usize::from(index)).ok_or("unknown_board_key")?;
     let audio = &system.audio;
     let telemetry = &mgr.telemetry;
@@ -4319,12 +5164,14 @@ fn board_level(
             enabled: !enabled,
             level_percent: level.percent,
         })?,
+        (LevelTarget::Obs { widget_id, name }, _) => {
+            let (action, value, on) = percent.map_or(("mute", 0, !level.muted), |p| ("volume", i64::from(p), false));
+            let command = GadgetsDeckCommandV1::Obs { widget_id: widget_id.clone(), action: action.to_owned(), name: name.clone(), value, on };
+            run_board_cmd(app, mgr, BoardCmd::Deck(command), "")?;
+        }
         (LevelTarget::Seek { dur, source }, Some(p)) => {
             let target = u32::try_from(u64::from(*dur) * u64::from(p) / 100).unwrap_or(0);
-            match source {
-                Some(id) => mgr.media_smtc.control_source(id, "seek", Some(target))?,
-                None => control_desktop_or_smtc_media(app, &mgr.media_smtc, "seek", Some(target))?,
-            };
+            control_card_media(app, &mgr.media_smtc, source.as_deref(), "seek", Some(target))?;
         }
         _ => return Ok(None),
     }
@@ -4335,34 +5182,31 @@ fn board_level(
 fn board_key(
     app: &AppHandle,
     mgr: &GadgetsHubRuntimeManager,
+    touched_at: Instant,
     page: u8,
     col: u8,
     row: u8,
     index: u8,
 ) -> Result<Option<String>, &'static str> {
-    // Cartões do Controle Deck (energia, áudio, janelas...) rodam um comando fixo em vez de um atalho cadastrado.
-    if let Some((block, _config, signals, system)) = board_block_at(app, mgr, page, col, row)? {
-        if let Some(keys) = board_keys_for(&block, &system, &signals) {
-            let key = keys.get(usize::from(index)).ok_or("unknown_board_key")?;
-            return run_board_cmd(app, mgr, key.cmd.clone(), &key.label);
-        }
-    } else {
+    let Some((block, frame)) = board_block_at(touched_at, page, col, row)? else {
         return Ok(None);
+    };
+    // Cartões do Controle Deck (energia, áudio, janelas...) rodam um comando fixo em vez de um atalho cadastrado.
+    if let Some(keys) = board_keys_for(&block, &frame.system, &frame.signals) {
+        let key = keys.get(usize::from(index)).ok_or("unknown_board_key")?;
+        if let BoardCmd::Task { id, done } = &key.cmd {
+            board_task(app, mgr, &frame.page.id, &block.id, id, *done)?;
+            return Ok(Some(format!("{}: {}", if *done { "Feita" } else { "Pendente" }, key.label)));
+        }
+        return run_board_cmd(app, mgr, key.cmd.clone(), &key.label);
     }
+    let id = esp32_board_keys(&block, &frame.shortcuts)
+        .get(usize::from(index))
+        .map(|s| s.id.clone())
+        .ok_or("unknown_board_key")?;
     let sc = {
         let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
-        let config = guard.engine.config().clone();
-        let shown = esp32_board_page(&config, &guard.board_page_id);
-        // Toque em uma página que já saiu da tela é ignorado.
-        if config.board_pages.iter().position(|p| p.id == shown.id) != Some(usize::from(page)) {
-            return Ok(None);
-        }
-        let id = shown
-            .board_widgets
-            .iter()
-            .find(|w| w.col == col && w.row == row)
-            .and_then(|w| esp32_board_keys(w, &config.shortcuts).get(usize::from(index)).map(|s| s.id.clone()))
-            .ok_or("unknown_board_key")?;
+        let config = guard.engine.config();
         if config.shortcuts.iter().any(|s| s.id == id && shortcut_controls_power(s))
             && !config.general.allow_power_opt_in
         {
@@ -4376,6 +5220,31 @@ fn board_key(
     } else {
         format!("Atalho: {} · {detail}", sc.label)
     }))
+}
+
+/// Quantos fusos os relógios da placa podem usar: um por bloco, com folga.
+const MAX_BOARD_ZONES: usize = 64;
+
+/// Guarda a diferença de cada fuso dos relógios da placa para a hora UTC. O Core não tem a tabela de fusos; o WebView tem.
+///
+/// # Parâmetros
+/// - `window`: janela principal, a única que pode enviar (entrada).
+/// - `zones`: nome do fuso e diferença em minutos; entradas inválidas são descartadas (entrada).
+#[tauri::command]
+pub(crate) fn set_gadgets_board_zones(
+    window: WebviewWindow<Wry>,
+    app: AppHandle,
+    zones: std::collections::BTreeMap<String, i32>,
+) -> Result<(), String> {
+    require_allowed_window(&window, false)?;
+    let mgr = hub_manager(&app)?;
+    let mut guard = mgr.inner.lock().map_err(|_| "hub_lock_poisoned")?;
+    guard.board_zones = zones
+        .into_iter()
+        .filter(|(name, offset)| (1..=64).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_graphic()) && (-900..=900).contains(offset))
+        .take(MAX_BOARD_ZONES)
+        .collect();
+    Ok(())
 }
 
 /// Renderiza quadro `480×320 RGB565` (ou JSON `TKB1`) da página selecionada e envia via Serial COM ou Wi-Fi LAN para o ESP32-S3.
@@ -4413,7 +5282,11 @@ pub(crate) async fn push_gadgets_esp32_frame(
             &system,
             &hhmm,
             frame_format.as_deref(),
-        )
+        )?;
+        if board {
+            remember_board_frame(&page, &config, &signals, &system);
+        }
+        Ok::<(), String>(())
     })
     .await
     .map_err(|_| "gadgets_bridge_task_failed".to_owned())??;

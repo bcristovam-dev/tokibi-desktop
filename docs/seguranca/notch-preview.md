@@ -12,6 +12,8 @@ Os cartões recebem texto do catálogo e são montados com nós DOM. O comando `
 
 O gráfico de cada métrica usa até 16 leituras recebidas enquanto a aba está visível, mantidas na memória do iframe. O cartão de mídia usa a capa JPEG que passou pela ponte existente e revalida tamanho e formato antes de atribuir a imagem local. Os desenhos de clima vêm da biblioteca embarcada e usam somente as condições conhecidas. A seleção de destinos no catálogo é gravada pelas operações de preferências existentes.
 
+As opções de um cartão são escolhidas no iframe, que só informa a aba, o cartão e os valores. A janela que o hospeda confere se o cartão existe na composição e se cada valor está no catálogo. O comando `notch_card_options` aceita chamadas do Top Notch e das barras com o Notch ligado, e a origem define qual dos dois muda. O Core aceita até oito opções por cartão: ligar ou desligar, um texto de até 48 caracteres restrito a letras, números, `_`, `-`, `+` e `/`, ou uma lista de até seis deles. Ele não grava nada: entrega a mudança à janela principal, que confere tudo de novo antes de guardar. A cidade do clima continua seguindo o canal próprio, com a escolha pela posição na lista. [Opções](../../apps/windows/frontend/src/settings/notch-card-options.ts) · [Validação no Core](../../apps/windows/src-tauri/src/notch_cards.rs)
+
 O recorte do Top Notch anuncia quando está pronto para receber a seleção. A página host numera as seleções e descarta as medições que pertençam a uma seleção anterior, mesmo quando vêm do iframe correto. O evento nativo de preferências é destinado à WebView do Top Notch.
 
 ## Janela flutuante do Top Notch
@@ -26,7 +28,9 @@ O botão de instalação aceita chamadas apenas de `main`. O Core consulta a ass
 
 ## Calendário e previsão do tempo
 
-O mês usa a data local. Somente a janela `tokibi-top-notch` pode consultar a previsão atual, as cidades do Open-Meteo e, por ação explícita, a localização aproximada pelo IP público no GeoJS. O iframe sem privilégios pode solicitar apenas ações conhecidas, com texto limitado e seleção pelo índice das cidades retornadas. O host guarda o nome e as coordenadas da cidade escolhida no armazenamento local da WebView.
+O mês usa a data local. As janelas do Notch, da barra e da Área de Trabalho em uso, e a principal com a prévia aberta, podem consultar a previsão atual, as cidades do Open-Meteo e, por ação explícita, a localização aproximada pelo IP público no GeoJS. O iframe sem privilégios pode solicitar apenas ações conhecidas, com texto limitado e seleção pelo índice das cidades retornadas.
+
+A cidade é uma só para o app e fica no motor de clima do Core. O Notch, a barra e a Área de Trabalho a leem e a trocam pelo mesmo comando `top_notch_weather`, que confere a janela, o nome e as coordenadas. O iframe continua enviando só a posição escolhida na lista. O aviso `tokibi-weather-place` não leva dados. Sem cidade escolhida, a localização aproximada pelo IP público (GeoJS, com ipwho.is como reserva) é consultada ao abrir o app e quando a pessoa pede.
 
 O Core limita os destinos e monta os caminhos fixos dos provedores. WinHTTP usa HTTPS sem autenticação, cookies ou redirecionamentos, com limites de tempo e tamanho. Somente dados normalizados chegam ao iframe e entram no DOM como texto. A busca envia o termo ao geocodificador, e a previsão usa coordenadas da cidade. A prévia usa dados de exemplo e a seção de compromissos indica que nenhuma agenda está conectada.
 

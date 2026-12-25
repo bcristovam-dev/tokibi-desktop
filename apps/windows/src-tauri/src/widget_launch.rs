@@ -168,15 +168,40 @@ const MAX_SHELF_PATH: usize = 120;
 fn shelf_file_at(config: &str, index: usize) -> Result<String, &'static str> {
     let parsed: FolderConfig = serde_json::from_str(config).map_err(|_| "Configuração da Prateleira inválida.")?;
     let item = parsed.items.into_iter().take(MAX_SHELF).nth(index).ok_or("Arquivo não encontrado na lista.")?;
-    if !path_is_acceptable(&item.path, MAX_SHELF_PATH) {
-        return Err("Caminho inválido: use o caminho completo, como C:\\Docs\\arquivo.pdf.");
+    shelf_path_check(&item.path)?;
+    Ok(item.path)
+}
+
+/// Confere se um arquivo pode ficar na Prateleira, sem consultar o disco.
+/// `path` vem da configuração, da janela de arquivos do Windows ou de um arquivo solto no cartão.
+pub(crate) fn shelf_path_check(path: &str) -> Result<(), &'static str> {
+    if path.chars().count() > MAX_SHELF_PATH {
+        return Err("O caminho desse arquivo é longo demais.");
+    }
+    if !path_is_acceptable(path, MAX_SHELF_PATH) {
+        return Err("Caminho inválido: use um arquivo de uma unidade do PC, como C:\\Docs\\arquivo.pdf.");
     }
     // Programas, scripts e atalhos executáveis não abrem pela Prateleira.
-    let extension = Path::new(&item.path).extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    let extension = Path::new(path).extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
     if extension.is_empty() || BLOCKED_EXTENSIONS.contains(&extension.as_str()) {
         return Err("Esse tipo de arquivo não abre pela Prateleira.");
     }
-    Ok(item.path)
+    Ok(())
+}
+
+/// Confere se uma pasta pode ficar nas Pastas favoritas, sem consultar o disco.
+/// `path` vem da janela de arquivos do Windows ou de uma pasta solta no cartão.
+pub(crate) fn folder_path_check(path: &str) -> Result<(), &'static str> {
+    if path.chars().count() > MAX_PATH_CHARS {
+        return Err("O caminho dessa pasta é longo demais.");
+    }
+    folder_path_is_acceptable(path).then_some(()).ok_or("Use uma pasta de uma unidade do PC, como C:\\Projetos.")
+}
+
+/// Quantos itens a configuração JSON de um desses widgets já tem.
+/// `config` vem do estado do Core; ausente ou ilegível conta como vazia.
+pub(crate) fn saved_paths(config: Option<&str>) -> usize {
+    config.and_then(|text| serde_json::from_str::<FolderConfig>(text).ok()).map_or(0, |parsed| parsed.items.len())
 }
 
 /// Abre no programa padrão o arquivo `index` da Prateleira.
@@ -256,6 +281,67 @@ fn emoji_at(config: &str, index: usize) -> Result<String, &'static str> {
         return Err("Esse item não é um emoji.");
     }
     Ok(emoji)
+}
+
+/// O que um item guardado abre.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LinkTarget {
+    App(String),
+    Site(String),
+}
+
+/// Diz se `id` é de um programa ou site guardado no próprio widget, e não de um atalho do Painel.
+pub(crate) fn is_saved_link(id: &str) -> bool {
+    id.starts_with("app-") || id.starts_with("web-")
+}
+
+/// Procura o item `id` na configuração `config`, que vem do estado do Core.
+pub(crate) fn saved_link(config: &str, id: &str) -> Option<LinkTarget> {
+    // O Atalho guarda um item; a Coleção de apps, uma lista. `open` é o código do programa ou o endereço do site.
+    let saved: serde_json::Value = serde_json::from_str(config).ok()?;
+    let text = |item: &serde_json::Value, key: &str| item.get(key).and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+    let list = saved.get("items").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+    let open = std::iter::once(&saved).chain(&list).find(|item| text(item, "id") == id).map(|item| text(item, "open")).filter(|open| !open.is_empty())?;
+    if open.len() > 300 || open.chars().any(|c| c.is_control() || c == '"') {
+        return None;
+    }
+    if id.starts_with("app-") {
+        return (!open.contains("://")).then_some(LinkTarget::App(open));
+    }
+    tokibi_core::web_feeds::public_https_url(&open).is_some().then_some(LinkTarget::Site(open))
+}
+
+/// Abre o programa ou o site guardado. O endereço já passou por `saved_link`.
+pub(crate) fn open_link(target: &LinkTarget) -> Result<(), String> {
+    match target {
+        LinkTarget::App(code) => crate::deck_actions::open_start_app(&format!(r"shell:AppsFolder\{code}")).map_err(|_| "O Windows não abriu esse programa.".into()),
+        LinkTarget::Site(url) => crate::deck_actions::open_validated_external_url(url).map_err(|_| "O Windows não abriu esse site.".into()),
+    }
+}
+
+/// Abre a tela do Windows em que se ligam os itens abertos recentemente. O endereço é fixo.
+pub(crate) fn open_recent_settings() -> Result<(), String> {
+    let target: Vec<u16> = "ms-settings:personalization-start".encode_utf16().chain([0]).collect();
+    // SAFETY: `target` termina em NUL e vive até o fim da chamada síncrona.
+    let handle = unsafe { ShellExecuteW(null_mut(), null(), target.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    if handle as isize <= 32 { Err("O Windows não abriu as Configurações.".into()) } else { Ok(()) }
+}
+
+/// Abre um programa de terminal em uma janela própria, sem passar por um interpretador de comandos.
+///
+/// # Parâmetros
+/// - `program`: caminho já localizado pelo Core.
+/// - `argument`: argumento fixo, escolhido pelo Core.
+/// - `folder`: pasta de trabalho.
+pub(crate) fn open_terminal_program(program: &Path, argument: &str, folder: &Path) -> Result<(), String> {
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        text.encode_wide().chain([0]).collect()
+    };
+    let (program, argument, folder) = (wide(program.as_os_str()), wide(argument.as_ref()), wide(folder.as_os_str()));
+    // SAFETY: os três textos terminam em NUL e vivem até o fim da chamada síncrona.
+    let handle = unsafe { ShellExecuteW(null_mut(), null(), program.as_ptr(), argument.as_ptr(), folder.as_ptr(), SW_SHOWNORMAL) };
+    if handle as isize <= 32 { Err("O Windows não abriu o programa.".into()) } else { Ok(()) }
 }
 
 /// Põe `text` na área de transferência do Windows como texto Unicode, substituindo o conteúdo anterior.
@@ -530,6 +616,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn saved_links_open_only_what_the_widget_keeps() {
+        let one = r##"{"id":"app-1f","label":"Word","color":"#112233","open":"Microsoft.Office.WINWORD.EXE.15"}"##;
+        assert_eq!(saved_link(one, "app-1f"), Some(LinkTarget::App("Microsoft.Office.WINWORD.EXE.15".into())));
+        assert_eq!(saved_link(one, "app-2f"), None);
+        let list = r#"{"items":[{"id":"vscode","label":"VS Code"},{"id":"web-9","open":"https://github.com/tokibi"},{"id":"web-8","open":"http://a.com"},{"id":"app-7","open":"https://a.com"}]}"#;
+        assert_eq!(saved_link(list, "web-9"), Some(LinkTarget::Site("https://github.com/tokibi".into())));
+        // Só `https`, nunca um endereço no lugar de um programa, e atalhos do Painel não abrem por aqui.
+        for id in ["web-8", "app-7", "vscode"] {
+            assert_eq!(saved_link(list, id), None, "{id}");
+        }
+        assert!(is_saved_link("app-1f") && is_saved_link("web-9") && !is_saved_link("vscode"));
+    }
 
     #[test]
     fn colors_must_be_exactly_seven_chars_hex() {

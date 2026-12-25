@@ -53,6 +53,15 @@ internal sealed class JsonLineProtocol
             groups = groups.Select(group => new { id = group.Id, x = group.X, y = group.Y, count = group.Count }),
         });
 
+    /// <summary>Entrega ao Core o nome dado a um grupo na área de trabalho; o aplicativo é quem o guarda.</summary>
+    /// <param name="id">Chave da composição que recebe o nome.</param>
+    /// <param name="x">Centro horizontal do grupo, normalizado.</param>
+    /// <param name="y">Centro vertical do grupo, normalizado.</param>
+    /// <param name="title">Nome digitado; vazio remove o nome atual.</param>
+    /// <param name="previousId">Composição anterior do mesmo grupo, quando o nome apenas acompanha a mudança dos ícones.</param>
+    public void WriteGroupTitle(string id, double x, double y, string title, string? previousId = null) =>
+        WriteEvent(new { v = 1, type = "groupTitle", id, x, y, title, @from = previousId });
+
     private void ReadLoop(Action<HostCommand> dispatch)
     {
         try

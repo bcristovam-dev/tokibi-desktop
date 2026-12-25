@@ -139,6 +139,9 @@ export function readPanelDeckAction(target: EventTarget | null, kind: "click" | 
   if (!control || (control instanceof HTMLInputElement) !== (kind === "change")) return null;
   try {
     const command = JSON.parse(control.dataset.pwDeck ?? "") as GadgetsDeckCommand;
+    if ((command.kind === "obs" || command.kind === "device" || command.kind === "music") && control instanceof HTMLInputElement) {
+      return { command: { ...command, value: Math.max(0, Math.min(100, Math.round(Number(control.value) || 0))) } };
+    }
     if (command.kind !== "media_control" || command.action !== "seek") return { command };
     const positionSec = control instanceof HTMLInputElement ? Math.round(Number(control.value) || 0) : command.positionSec ?? 0;
     return { command: { ...command, positionSec }, ...(command.sourceId ? {} : { positionSec }) };
@@ -207,6 +210,12 @@ export function renderPanelMedia(
       `<div class="${ns}-lyric-line ${start + index === active ? "is-active" : ""}">${escape(line.text)}</div>`).join("")}</div>`);
   }
 
+  const left = signals.musicSleepRemainingSec ?? 0;
+  if (widget.type === "media-sleep" && left > 0) {
+    // Cancelar não depende do player, que pode já ter sido fechado.
+    return card(`Pausa em ${mediaClock(left)}`, VIOLET, `${message(left <= 30 ? "Terminando" : "O volume baixa nos últimos 30 segundos")}
+      <button type="button" class="${button}" ${attrs({ kind: "media_sleep_timer", minutes: 0 })}>Cancelar</button>`);
+  }
   const player = panelMediaPlayer(widget.options, signals, positionSec);
   if (!player) return card("", BLUE, message(`${option(widget, "player")} não está aberto no PC.`));
   const target = player.sourceId ? { sourceId: player.sourceId } : {};
@@ -239,11 +248,8 @@ export function renderPanelMedia(
       ${send("repeat_cycle", repeat, player.canRepeat, `aria-pressed="${player.repeat === "track" || player.repeat === "list"}"`)}</div>`);
   }
 
-  const left = signals.musicSleepRemainingSec ?? 0;
-  const timer = (minutes: number, label: string, extra = ""): string =>
-    `<button type="button" class="${button}" ${extra} ${attrs({ kind: "media_sleep_timer", minutes, ...target })}>${label}</button>`;
-  return card(left > 0 ? `Pausa em ${mediaClock(left)}` : "Desligado", VIOLET, left > 0
-    ? `${message(left <= 30 ? "Baixando o volume" : "O volume baixa nos últimos 30 segundos")}${timer(0, "Cancelar")}`
-    : `<div class="tk-media-row">${sleepMinutes(widget.options).map((minutes, index) =>
-        timer(minutes, `${minutes} min`, index === 0 ? "data-pw-main" : "")).join("")}</div>${message("Baixa o volume, pausa e devolve o volume")}`);
+  const timer = (minutes: number, extra: string): string =>
+    `<button type="button" class="${button}" ${extra} ${attrs({ kind: "media_sleep_timer", minutes, ...target })}>${minutes} min</button>`;
+  return card("Desligado", VIOLET, `<div class="tk-media-row">${sleepMinutes(widget.options).map((minutes, index) =>
+    timer(minutes, index === 0 ? "data-pw-main" : "")).join("")}</div>${message("Baixa o volume, pausa e devolve o volume")}`);
 }

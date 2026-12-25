@@ -5,6 +5,8 @@
  * arte comprada, fora do Git). Cada efeito é um PNG com 4 linhas (ground, behind, front, glow) e os quadros lado a lado.
  */
 
+import { lazyImages, type LazyPicture } from "./components/lazy-images";
+
 /** Pasta das folhas dos efeitos, relativa à página. */
 const FX_BASE = "./pets/succubus/bloodmoon/";
 /** Camadas na ordem das linhas do PNG. */
@@ -23,24 +25,14 @@ export interface FxMeta {
   loop: boolean;
 }
 
-/** Efeitos carregados: metadados e imagens por nome. */
+/** Efeitos disponíveis: metadados e imagens por nome. Cada folha só é aberta quando um efeito a desenha. */
 export interface FxLibrary {
   meta: Readonly<Record<string, FxMeta>>;
-  images: ReadonlyMap<string, HTMLImageElement>;
-}
-
-/** Carrega uma imagem; rejeita se o arquivo não existir. */
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error(`Falhou ao carregar ${src}`));
-    image.src = src;
-  });
+  images: Readonly<Record<string, LazyPicture>>;
 }
 
 /**
- * Carrega o manifesto e as folhas.
+ * Carrega o manifesto dos efeitos; as folhas ficam para a hora do desenho.
  * @returns A biblioteca, ou `null` se a arte não estiver na máquina (ela fica fora do Git).
  */
 export async function loadFxLibrary(): Promise<FxLibrary | null> {
@@ -48,15 +40,7 @@ export async function loadFxLibrary(): Promise<FxLibrary | null> {
     const response = await fetch(`${FX_BASE}manifest.json`);
     if (!response.ok) return null;
     const meta = (await response.json()) as Record<string, FxMeta>;
-    const names = Object.keys(meta);
-    const images = new Map<string, HTMLImageElement>();
-    await Promise.all(
-      names.map(async (name) => {
-        const entry = meta[name] as FxMeta;
-        images.set(name, await loadImage(FX_BASE + entry.file));
-      }),
-    );
-    return { meta, images };
+    return { meta, images: lazyImages(Object.keys(meta), (name) => FX_BASE + (meta[name] as FxMeta).file) };
   } catch {
     return null;
   }
@@ -100,8 +84,9 @@ export function drawFx(
   flip: boolean,
 ): void {
   const meta = library.meta[name];
-  const image = library.images.get(name);
-  if (!meta || !image || frame < 0) return;
+  if (!meta || frame < 0) return;
+  const image = library.images[name];
+  if (!image) return;
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   if (flip) ctx.scale(-1, 1);

@@ -6,6 +6,7 @@
  * O laço de desenho só roda enquanto a aba está ativa (`PetDeck.setActive`).
  */
 import { drawFx, FORM_FX, fxDuration, fxFrame, HIT_REACH, loadFxLibrary, SHOT_REACH, type FxLibrary, type FxRow } from "../taskbar-pet-fx";
+import { imageReady, lazyImages } from "./lazy-images";
 import { deckPetXpForLevel } from "./pets-progress";
 import { DECK_PET_STORAGE_KEY } from "./pets-state";
 
@@ -376,38 +377,6 @@ const EVOLUTIONS = [SELO, ECLIPSE, FENDA, PILAR];
 
 
 
-/** Carrega uma imagem e rejeita se o arquivo estiver ausente ou corrompido.
- * @param file Nome do arquivo dentro de `PETS_ASSET_BASE`.
- * @returns Imagem decodificada, pronta para `drawImage`.
- */
-function loadImage(file) {
-    return new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error("Falha ao carregar " + file));
-        image.src = PETS_ASSET_BASE + file;
-    });
-}
-/** Carrega todas as folhas e camadas necessárias; falha inteira se qualquer arquivo faltar.
- * @returns Conjunto de imagens usado pelo `PetStage`.
- */
-async function loadPetAssets() {
-    const forms = ["humana", "palida", "padrao", "roxa", "vermelha"];
-    const effects = ["heartbeat", "orb", "coffin", "sigil", "wings", "eclipse", "rift", "pillar", "circle"];
-    const sheetImages = await Promise.all(forms.map((form) => loadImage(`sheet-${form}.png`)));
-    const sheets = {};
-    // Associa cada folha carregada ao identificador da forma, na mesma ordem da lista.
-    forms.forEach((form, index) => { sheets[form] = sheetImages[index]; });
-    const fx = {};
-    // Carrega as 4 camadas de cada efeito em paralelo e monta o mapa efeito -> camada -> imagem.
-    for (const effect of effects) {
-        const layerImages = await Promise.all(FX_LAYERS.map((layer) => loadImage(`fx-${effect}-${layer}.png`)));
-        const layers = {};
-        FX_LAYERS.forEach((layer, index) => { layers[layer] = layerImages[index]; });
-        fx[effect] = layers;
-    }
-    return { sheets, fx };
-}
 /** Gerador pseudoaleatório determinístico (mulberry32) para o ruído da dissolução do coração.
  * @param seed Semente inteira; a mesma semente sempre produz a mesma sequência.
  * @returns Função que devolve o próximo número em [0, 1).
@@ -859,7 +828,8 @@ class PetStage {
             }
         }
         ctx.putImageData(image, 0, 0);
-        this.dissolved.set(key, canvas);
+        if (imageReady(this.assets.fx[fx][layer]))
+            this.dissolved.set(key, canvas);
         return canvas;
     }
     /** Desenha o pet nascido na animação atual. */
@@ -1064,17 +1034,20 @@ const SERIF="Georgia,'Palatino Linotype',serif";
 
 /* ---------- Succubus (GandalfHardcore) + efeitos Bloodmoon Grimoire (NogitsuneGurl) ---------- */
 // Imagens embutidas em PETA: 5 folhas (156x72 por quadro) e 9 efeitos x 4 camadas (128x128 por quadro).
+// Cada folha passa de 10 MB aberta: elas só entram na memória quando são desenhadas e saem depois de paradas.
 const assets={sheets:{},fx:{}};
 const PETDIR="./pets/succubus/";
 const url=f=>new URL(PETDIR+f,document.baseURI).href;
-const cobSheets={},semSheets={};
-["humana","palida","padrao","roxa","vermelha"].forEach(k=>{cobSheets[k]=img(url("sheet-"+k+".png"));assets.sheets[k]=cobSheets[k]});
+const DEVILS=["palida","padrao","roxa","vermelha"];
+const cobSheets=lazyImages(["humana",...DEVILS],k=>url("sheet-"+k+".png"));
 // Versão "Sem sutiã": só as quatro formas diabas têm folha própria (a humana é uma só). Arquivos locais, fora do Git.
-["palida","padrao","roxa","vermelha"].forEach(k=>{semSheets[k]=img(url("sheet-"+k+"-sem.png"))});
+const semSheets=lazyImages(DEVILS,k=>url("sheet-"+k+"-sem.png"));
+// Enquanto a folha "Sem sutiã" não abre (ou se ela não existir), vale a coberta.
+["humana",...DEVILS].forEach(k=>Object.defineProperty(assets.sheets,k,{enumerable:true,get(){const alt=S.outfit==='sem'&&k!=='humana'?semSheets[k]:null;return alt&&imageReady(alt)?alt:cobSheets[k]}}));
 // Retratos do perfil (64x64, gerados por tools/gen_portraits.py em public/pets/portraits; arte comprada, fora do Git).
 const PORT:Record<string,HTMLImageElement>={};
 ["humana","diaba","roxa","vermelha"].forEach(k=>{PORT[k]=img(new URL("./pets/portraits/portrait-"+k+".png",document.baseURI).href)});
-["heartbeat","orb","coffin","sigil","wings","eclipse","rift","pillar","circle"].forEach(k=>{assets.fx[k]={};["ground","behind","front","glow"].forEach(l=>{assets.fx[k][l]=img(url("fx-"+k+"-"+l+".png"))})});
+["heartbeat","orb","coffin","sigil","wings","eclipse","rift","pillar","circle"].forEach(k=>{assets.fx[k]=lazyImages(["ground","behind","front","glow"],l=>url("fx-"+k+"-"+l+".png"))});
 
 // A cena usa uma grade de 160x107 ampliada 3x: cenário, pet, efeitos e comida no mesmo tamanho de pixel.
 const g=c.getContext('2d'), B=document.createElement('canvas'); B.width=160; B.height=107;
@@ -1090,7 +1063,7 @@ const setFX=x=>ps.setFeetX(x*3/PETK);
 // Efeitos do Bloodmoon por forma (golpe, especial, vitória, chamas e auras): mesma tabela da barra de tarefas, em outra escala.
 // A camada do pet tem 192 px de largura, então o alvo fica mais perto dela que na barra (0,64 do alcance de lá).
 let fxLib:FxLibrary|null=null;
-// Só carrega quando a aba aparece pela primeira vez: são 32 folhas grandes e o app não deve pagar isso ao abrir.
+// Só lê a lista de efeitos quando a aba aparece pela primeira vez; cada folha abre na hora do desenho.
 let fxAsked=false;
 const fxLoad=()=>{if(fxAsked)return;fxAsked=true;loadFxLibrary().then(l=>{fxLib=l}).catch(()=>{})};
 const FX_K=.64, FX_SHOT_FROM=26, FX_SHOT_RISE=44, FX_SHOT_MS=380, FX_APEX=5;
@@ -1112,13 +1085,12 @@ const S={tokens:130000,hearts:3,joy:70,energy:80,coins:6,ai:'idle',sleep:false,p
 let now=0,last=0,act=null,food=null,game=null,evo=null,bubble=null,parts=[],px=80,tx=80,dir=1,nextWalk=3000,wob=0,shown=-1,clipNow='';
 
 const say=m=>host.say(m);
-/** Troca a versão da Succubus (Coberta ou Sem sutiã); sem a folha própria carregada, fica a coberta. */
+/** Troca a versão da Succubus (Coberta ou Sem sutiã). */
 function setOutfit(v){
   S.outfit=v==='sem'?'sem':'cob';
-  ["palida","padrao","roxa","vermelha"].forEach(k=>{const im=semSheets[k];assets.sheets[k]=S.outfit==='sem'&&im.complete&&im.naturalWidth?im:cobSheets[k]});
   try{localStorage.setItem('tokibi.deck.outfit',S.outfit)}catch(e){}
 }
-try{if(localStorage.getItem('tokibi.deck.outfit')==='sem')setTimeout(()=>setOutfit('sem'),400)}catch(e){}
+try{if(localStorage.getItem('tokibi.deck.outfit')==='sem')S.outfit='sem'}catch(e){}
 /** Emojis em pixel art 9x9 do balão: wink, olhos de coração, diabinho, beijo, língua, sacana, fogo, lábios, corado. */
 const EMO_PAL:Record<string,string>={"o": "#7A4A18", "y": "#FFCE4A", "k": "#2A1A14", "r": "#E0345A", "p": "#FF9AA8", "w": "#FFFFFF", "v": "#A05AD0", "q": "#4A2070", "f": "#FF7A1A", "l": "#FFD23A"};
 const EMO:string[][]=[["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykyyykyo", "oykyykyko", "oyyyyyyyo", ".okyyyko.", "..okkko..", "...ooo..."], ["...ooo...", "..oyyyo..", ".oyyyyyo.", "oryryryro", "orrryrrro", "oyryyyryo", ".okyyyko.", "..okkko..", "...ooo..."], [".r.qqq.r.", ".rqvvvqr.", ".qvvvvvq.", "qvkvvvkvq", "qvvkvkvvq", "qvvvvvvvq", ".qkkkkkq.", "..qwvwq..", "...qqq..."], ["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykyyykyo", "okykykyko", "opyyyyypo", ".oyyryyo.", "..oyryo..", "...ooo..."], ["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykyyykyo", "oykyykyko", "oyyyyyyyo", ".okkkkko.", "..oyppo..", "...ooo..."], ["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykkykkyo", "oyykyykyo", "oyyyyyyko", ".oyyyyko.", "..okkko..", "...ooo..."], ["....f....", "....f....", "...ff.f..", "...fff.f.", "..ffffff.", ".fffllff.", ".ffllllf.", ".ffllllf.", "..ffllf.."], [".........", "..rr.rr..", ".rrpprrr.", "rrrrrrrrr", "kkkkkkkkk", "rrrrrrrrr", ".rrprrrr.", "..rrrrr..", "........."], ["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykyyykyo", "okykykyko", "oppyyyppo", ".okyyyko.", "..okkko..", "...ooo..."],["...ooo...", "..oyyyo..", ".oyyyyyo.", "oykyyykyo", "okykykyko", "oppyyyppo", ".okyyyko.", "..okkko..", "...ooo..."]];
@@ -1681,8 +1653,8 @@ function ui(){
       panel(x,92,72,114,cur,'rgba(22,40,29,.9)');
       g.save();if(!seen)g.filter='brightness(0) invert(.22)';
       if(i===0){ // ovo: o coração pulsante do Bloodmoon (quadro de batida cheia)
-        const hb=assets.fx.heartbeat.behind;if(hb.complete)g.drawImage(hb,5*128+30,23,68,78,x+2,98,68,78)}
-      else{const sh=assets.sheets[PET_LEVELS[i-1].form];if(sh.complete)g.drawImage(sh,0,0,156,72,x+36-78,166-71,156,72)}
+        const hb=assets.fx.heartbeat.behind;if(imageReady(hb))g.drawImage(hb,5*128+30,23,68,78,x+2,98,68,78)}
+      else{const sh=assets.sheets[PET_LEVELS[i-1].form];if(imageReady(sh))g.drawImage(sh,0,0,156,72,x+36-78,166-71,156,72)}
       g.restore();
       text(n.length>14?'Humana Diaba':n,x+36,180,n.length>8?9:11,seen?IV:MUTE,'center',true);
       if(n.length>14)text('(Morena)',x+36,191,8.5,seen?IV:MUTE,'center',true);
@@ -1705,7 +1677,7 @@ function ui(){
         panel(x,y,216,28,done[i],'rgba(14,24,18,.9)');gem(x+16,y+14,6,done[i]);text(n,x+32,y+15,13,done[i]?GL:MUTE,'left',true)});
     }else{
       panel(22,94,136,136,false,'rgba(14,24,18,.94)');
-      if(st===0){const hb=assets.fx.heartbeat.behind;if(hb.complete)g.drawImage(hb,5*128+30,23,68,78,36,102,108,125)}
+      if(st===0){const hb=assets.fx.heartbeat.behind;if(imageReady(hb))g.drawImage(hb,5*128+30,23,68,78,36,102,108,125)}
       else{const im=PORT[['','humana','diaba','diaba','roxa','vermelha'][st]];
         if(im&&im.complete&&im.naturalWidth){const sm=g.imageSmoothingEnabled;g.imageSmoothingEnabled=false;g.drawImage(im,26,98,128,128);g.imageSmoothingEnabled=sm}}
       text(['Ovo','Humana','Humana Diaba','Morena','Diaba Roxa','Diaba Vermelha'][st],90,244,13,IV,'center',true);

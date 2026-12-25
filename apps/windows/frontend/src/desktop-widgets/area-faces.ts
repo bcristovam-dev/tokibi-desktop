@@ -4,6 +4,7 @@ import { CALENDAR_FACES } from "./area-faces-calendar";
 import { CLOCK_FACES } from "./area-faces-clocks";
 import { MEDIA_FACES } from "./area-faces-media";
 import { SYSTEM_FACES } from "./area-faces-system";
+import { cardColor } from "./area-palette";
 import { EXTRA_FACES } from "./area-faces-extras";
 import { TASK_FACES } from "./area-faces-tasks";
 import { TOOL_FACES } from "./area-faces-tools";
@@ -37,5 +38,7 @@ const FACES: Record<string, (context: AreaContext) => AreaBody> = {
  * @returns O desenho, ou `undefined` se o widget ainda usa o desenho antigo.
  */
 export function areaFace(id: string, context: AreaContext): AreaBody | undefined {
-  return FACES[id]?.(context);
+  const body = FACES[id]?.(context);
+  // A cor do estilo Colorido vem da paleta, menos nos desenhos que escolhem a própria (Data, Post-it e Clima).
+  return body && { ...body, gradient: body.gradient ?? cardColor(id) };
 }

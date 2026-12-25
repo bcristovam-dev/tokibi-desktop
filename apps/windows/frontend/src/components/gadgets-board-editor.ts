@@ -2,14 +2,19 @@
  * Layout próprio da placa ESP32-S3 (480×320) no editor do Painel: grade 4×3, texto de cada cartão,
  * detecção de conexão e o desenho em HTML da tela e das abas. Os eventos ficam no módulo.
  */
-import { GADGETS_WIDGET_CATALOG, type GadgetsCatalogItem } from "../state/gadgets-hub-catalog.js";
+import { GADGETS_WIDGET_CATALOG, type GadgetsCatalogItem, type GadgetsCatalogOptionSpec } from "../state/gadgets-hub-catalog.js";
+import { renderPanelManual } from "./widget-manual-view.js";
 import type { GadgetsBoardPage, GadgetsHubSnapshot, GadgetsWidgetPlacement, GadgetsShortcutConfig } from "../state/gadgets-hub.js";
-import { deckBoardCard } from "./gadgets-board-deck.js";
-import { type BoardCard, renderBoardTileInner } from "./gadgets-board-screen.js";
+import { deckBoardCard, taskCount } from "./gadgets-board-deck.js";
+import { type BoardCard, type BoardRow, renderBoardTileInner } from "./gadgets-board-screen.js";
 import { escapeHubHtml, getWidgetSvgIcon } from "./gadgets-hub-live-preview.js";
 import { chosenAiProviders } from "../state/ai-quotas.js";
+import { cardGpu, cardMeters, cardSessions } from "../state/panel-choices.js";
 import { controlShortcuts } from "../state/panel-control.js";
+import { hours, libraryGames, sessionText } from "../state/panel-status.js";
 import { panelMetrics, savedProcessSort, type PanelMetric } from "../state/panel-telemetry.js";
+import { formatWeatherTempValue } from "../state/weather.js";
+import { renderCardSetupHtml } from "./card-setup.js";
 import { renderWidgetOptionsEditorHtml } from "./gadgets-widget-options.js";
 import { pageLabelHtml, renderPageIconPickerHtml, splitPageName } from "./gadgets-page-editor.js";
 
@@ -21,18 +26,20 @@ export const BOARD_MAX_PAGES = 12;
 /** Widgets do Mapa de widgets que a placa sabe desenhar com dado ao vivo. */
 export const BOARD_TYPES: readonly string[] = [
   "clock", "calendar", "pomodoro", "weather", "forecast", "stat", "chart", "gpu", "meters", "media", "volume",
-  "steam-playing", "steam-library", "quotas", "sessions", "shortcuts", "button", "app-dock", "hotkeys", "macro-pad",
+  "steam-playing", "steam-library", "steam", "steam-activity", "quotas", "sessions", "shortcuts", "button", "app-dock", "hotkeys", "macro-pad",
   "project-launcher",
   // Control Deck: teclas de comandos.
   "power-plans", "audio-profiles", "display-profiles", "desktops", "window-layouts", "presentation", "soundboard",
   "app-console", "media-modes", "media-sleep", "media-sources", "media-remote", "task-runner", "dev-servers",
   "panic-mute", "push-to-talk", "audio-routing", "audio-outputs", "audio-inputs",
+  "obs-scenes", "obs-sources", "obs-recording", "obs-replay", "obs-transition", "obs-camera",
+  "system-keys", "snippets", "script-pad", "dictate", "meeting-controls", "discord-controls", "meeting-profile", "apps", "midi-pad", "osc-pad", "radio", "media-favorites", "plex-playlists",
   // Control Deck: barras que se arrastam.
   "audio-mixer", "app-volume", "device-volume", "microphone", "brightness",
-  "audio-ducking", "media-seek",
+  "audio-ducking", "media-seek", "obs-mixer",
   // Leitura.
   "gauge", "battery", "batteries", "chargecare", "topprocs", "processes", "audio-meter", "spectrum", "audio-balance",
-  "push", "inbox", "github", "rules", "onair", "lyrics", "quotaring", "codexbar", "sun", "moon", "progress", "countdown",
+  "push", "inbox", "github", "rules", "onair", "meeting-status", "exchange", "crypto", "hackernews", "feeds", "image", "photos", "camera", "ha", "media-queue", "plex-queue", "obs", "command", "services", "agenda", "nextup", "discord", "docker", "workflow-runner", "lyrics", "quotaring", "codexbar", "sun", "moon", "progress", "countdown",
   "note", "label", "checklist", "analog", "wordclock", "quote", "companion",
 ];
 
@@ -41,20 +48,65 @@ const KEY_TYPES: readonly string[] = ["shortcuts", "button", "app-dock", "hotkey
 
 /** Opções do catálogo que a placa aplica em cada cartão. Métrica, ordenação e atalho único têm campos próprios. */
 const BOARD_OPTION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  volume: ["device"], gpu: ["gpu"], meters: ["items"], sessions: ["providers", "hideIdle"], github: ["show", "repos"], inbox: ["level", "match"],
   "audio-mixer": ["application"], "app-volume": ["application"], "device-volume": ["device"], microphone: ["device"],
   "audio-balance": ["device"], "audio-meter": ["device"], "push-to-talk": ["device"], "audio-outputs": ["role", "labels"],
   "audio-inputs": ["role", "labels"], "audio-ducking": ["level"], "media-remote": ["player"], "media-seek": ["player"],
   "media-modes": ["player"], "media-sleep": ["player", "minutes"], lyrics: ["lookup", "offset"],
+  "audio-profiles": ["profiles"], "display-profiles": ["scenes"], soundboard: ["sounds"],
   shortcuts: ["ids"], "app-dock": ["ids"], hotkeys: ["ids"], "macro-pad": ["ids"], "project-launcher": ["ids"], brightness: ["device"],
+  weather: ["place", "showHighLow"], forecast: ["place", "mode"], sun: ["place", "showDaylight", "showMoon"], clock: ["place", "weather", "date"],
+  countdown: ["label", "target", "showHours"], analog: ["zone", "label"], progress: ["showYear"], moon: ["showAge"],
+  note: ["text", "color"], label: ["text"], checklist: ["source", "items", "daily"], quote: ["quotes", "minutes"], media: ["showSteamGame"],
+  pomodoro: ["focus", "break", "longEvery", "longBreak", "sequence", "rounds", "sound", "soundVolume"],
   "app-console": ["control", "dial"], quotas: ["providers"], codexbar: ["providers"], quotaring: ["provider", "limit"],
-  batteries: ["phone"], chargecare: ["low", "high"],
+  battery: ["device"], calendar: ["startMonday", "showTodayBadge"], hackernews: ["order", "showTime"], companion: ["showStatus", "details"],
+  "steam-playing": ["showSessionTimer", "showPlaytime", "idleBehavior"], "steam-library": ["favorites", "onlyFavorites"],
+  batteries: ["phone"], chargecare: ["low", "high"], push: ["key", "title", "unit"], onair: ["source", "key", "text"],
+  wordclock: ["roundFive", "showPeriod"], exchange: ["base", "symbols"], crypto: ["coins", "currency"], feeds: ["feeds", "showTime"],
+  image: ["url", "minutes", "caption"], photos: ["folder", "interval", "shuffle"],
+  snippets: ["ids", "control"], "script-pad": ["ids", "control", "confirm"], command: ["ids", "control", "interval", "title"],
+  dictate: ["control"], services: ["ids"],
+  steam: ["link", "offline", "sort"], "steam-activity": ["link", "events"],
+  radio: ["stations"], "media-queue": ["link"], "media-favorites": ["link", "control"], "plex-queue": ["link", "player"], "plex-playlists": ["link", "player", "ids", "control"],
+  ha: ["link", "items", "control"], camera: ["camera", "seconds", "caption"], "midi-pad": ["output", "pads"], "osc-pad": ["target", "pads"],
+  docker: ["filter", "stopped"], "workflow-runner": ["ids"], apps: ["pinned", "control", "confirm"],
+  agenda: ["links", "days", "calendars"], nextup: ["links", "calendars"], discord: ["link"], "discord-controls": ["link"],
+  "meeting-controls": ["app", "buttons"], "meeting-profile": ["mic", "volume", "pause", "links", "openLink"],
+  obs: ["link"], ...Object.fromEntries(["mixer", "scenes", "sources", "recording", "replay", "transition", "camera"].map((name) => [`obs-${name}`, ["link", "control"]])),
 };
 
-/** Definição do catálogo reduzida às opções que a placa aplica, ou `undefined` quando não há nenhuma. */
+/** Opções que só existem na placa, porque o cartão do celular desenha outra coisa. */
+const BOARD_ONLY: Readonly<Record<string, readonly GadgetsCatalogOptionSpec[]>> = {
+  companion: [{
+    key: "details", label: "Linha de baixo", type: "select", default: "all",
+    choices: [
+      { value: "all", label: "Ritual do dia e commits" }, { value: "ritual", label: "Só o ritual do dia" },
+      { value: "commits", label: "Só os commits de hoje" }, { value: "none", label: "Nada" },
+    ],
+  }],
+};
+
+/** Diferenças de uma opção do catálogo na placa. O calendário dela começa no domingo enquanto a pessoa não muda. */
+const BOARD_CHANGES: Readonly<Record<string, Readonly<Record<string, Partial<GadgetsCatalogOptionSpec>>>>> = {
+  calendar: {
+    startMonday: { default: false, hint: "Precisa do programa da placa desta versão. Com um mais antigo, a semana continua começando no domingo." },
+    showTodayBadge: { label: "Mostrar o dia da semana ao lado do mês" },
+  },
+};
+
+/** Definição do catálogo com as opções que a placa aplica, ou `undefined` quando não há nenhuma. O título vale para todos. */
 export function boardOptionSpec(type: string): GadgetsCatalogItem | undefined {
-  const keys = BOARD_OPTION_KEYS[type];
-  const def = keys && GADGETS_WIDGET_CATALOG.find((item) => item.type === type);
-  return def ? { ...def, options: def.options.filter((opt) => keys.includes(opt.key)) } : undefined;
+  const keys = [...(BOARD_OPTION_KEYS[type] ?? []), "title"];
+  const def = GADGETS_WIDGET_CATALOG.find((item) => item.type === type);
+  const options = [...def?.options ?? [], ...BOARD_ONLY[type] ?? []].filter((opt) => keys.includes(opt.key))
+    .map((opt) => ({ ...opt, ...BOARD_CHANGES[type]?.[opt.key] }));
+  return def && options.length ? { ...def, options } : undefined;
+}
+
+/** Tamanhos tentados ao pôr um widget na placa, do preferido ao menor. A lista de tarefas precisa de mais de uma tecla. */
+export function boardStartSizes(type: string): ReadonlyArray<readonly [number, number]> {
+  return type === "checklist" ? [[2, 2], [2, 1], [1, 1]] : [[1, 1]];
 }
 
 /** Tamanhos prontos na grade da placa. */
@@ -192,6 +244,9 @@ const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "jul
   "novembro", "dezembro"];
 const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const MAX_ROWS = 5;
+
+/** Linha de um jogo com as horas jogadas, quando a Steam informou. */
+const gameRow = (title: string, minutes: number): BoardRow => ({ label: clamp(title, 30), value: 0, text: minutes > 0 ? hours(minutes) : "" });
 const MAX_SAMPLES = 24;
 
 const clamp = (value: string, max: number): string => [...value].slice(0, max).join("");
@@ -200,13 +255,29 @@ const share = (used: number, total: number): number => (total > 0 ? percent(Math
 const gigabytes = (mb: number): string => `${Math.floor(mb / 1024)},${Math.floor(((mb % 1024) * 10) / 1024)}`;
 const rate = (kbps: number): string =>
   kbps >= 1024 ? `${Math.floor(kbps / 1024)},${Math.floor(((kbps % 1024) * 10) / 1024)} MB/s` : `${kbps} KB/s`;
-const temperature = (value: number | null | undefined): string =>
-  value === null || value === undefined ? "--°" : `${value}°`;
+/** Temperatura na unidade escolhida no Painel, ou `--°` sem leitura. */
+const temperature = (value: number | null | undefined, unit: string | undefined): string =>
+  value === null || value === undefined ? "--°" : formatWeatherTempValue(value, unit);
 
 /** Métrica exibida por um bloco da placa. O Gráfico mostra a primeira série e, sem escolha, a rede. */
 export function boardMetric(block: GadgetsWidgetPlacement): PanelMetric {
   const fallback = block.type === "chart" ? "net" : "cpu";
   return panelMetrics(block, fallback)[0] ?? fallback;
+}
+
+/** Nome da placa de vídeo sem o prefixo do fabricante, para sobrar espaço para o modelo. */
+const shortGpuName = (name: string): string => clamp(name.replace(/^NVIDIA /, "").replace(/^GeForce /, ""), 40);
+
+/** Cartão da placa de vídeo escolhida, ou da principal quando não há escolha. */
+function gpuCard(card: BoardCard, snapshot: GadgetsHubSnapshot, block: GadgetsWidgetPlacement): void {
+  metricCard(card, "gpu", snapshot, block.w);
+  const picked = cardGpu(block.options, snapshot.system.gpus);
+  if (!card.live || picked === undefined) return;
+  card.value = picked ? `${picked.percent}%` : "Ausente";
+  card.percent = picked ? percent(picked.percent) : null;
+  card.samples = picked ? picked.history.slice(-MAX_SAMPLES).map(percent) : [];
+  card.sub = shortGpuName(picked?.name ?? block.options?.gpu?.trim() ?? "");
+  card.live = picked !== null;
 }
 
 function metricCard(card: BoardCard, metric: string, snapshot: GadgetsHubSnapshot, width: number): void {
@@ -227,7 +298,7 @@ function metricCard(card: BoardCard, metric: string, snapshot: GadgetsHubSnapsho
     card.value = `${sys.gpuPercent}%`;
     card.percent = percent(sys.gpuPercent);
     card.samples = sys.gpuHistory.slice(-MAX_SAMPLES).map(percent);
-    card.sub = clamp(sys.gpuName.replace(/^NVIDIA /, "").replace(/^GeForce /, ""), 40);
+    card.sub = shortGpuName(sys.gpuName);
   } else if (metric === "ram") {
     card.label = "MEMÓRIA";
     card.value = `${sys.memoryUsedPercent}%`;
@@ -273,23 +344,25 @@ export function summarizeBoardBlock(
   const steam = sig.steamRuntime;
   const game = steam?.activeGame;
   const narrow = block.w === 1;
+  // Sem nada salvo, a parte aparece, como no celular.
+  const shows = (name: string): boolean => block.options?.[name] !== "false";
   const year = today.getFullYear();
   const month = today.getMonth();
   const day = today.getDate();
   switch (block.type) {
     case "stat":
     case "chart": metricCard(card, boardMetric(block), snapshot, block.w); break;
-    case "gpu": metricCard(card, "gpu", snapshot, block.w); break;
+    case "gpu": gpuCard(card, snapshot, block); break;
     case "clock": {
       card.kind = "time";
       card.icon = "clock";
       card.label = "AGORA";
       card.value = clock;
       const weekday = WEEKDAYS[today.getDay()];
-      card.sub = narrow
+      if (shows("date")) card.sub = narrow
         ? `${clamp(weekday, 3)}, ${day} ${clamp(MONTHS[month], 3)}`
         : `${weekday}, ${day} de ${MONTHS[month]}`;
-      if (sig.weatherTempC !== null) card.extra = `${sig.weatherCity} · ${sig.weatherTempC}°`;
+      if (sig.weatherTempC != null && shows("weather")) card.extra = `${sig.weatherCity} · ${temperature(sig.weatherTempC, sig.weatherTemperatureUnit)}`;
       card.live = true;
       break;
     }
@@ -298,34 +371,43 @@ export function summarizeBoardBlock(
       card.label = "CALENDÁRIO";
       const name = MONTHS[month].charAt(0).toUpperCase() + MONTHS[month].slice(1);
       card.value = narrow ? name : `${name} ${year}`;
-      card.sub = WEEKDAYS[today.getDay()];
+      // Só o bloco grande desenha o mês; nos outros, o dia da semana é parte da data.
+      if (shows("showTodayBadge") || narrow || block.h === 1) card.sub = WEEKDAYS[today.getDay()];
       card.rows = [{
         label: String(new Date(year, month, 1).getDay()), value: day, text: String(new Date(year, month + 1, 0).getDate()),
+        ...(block.options?.startMonday === "true" ? { flags: 1 } : {}),
       }];
       break;
     }
     case "weather":
       card.kind = "weather";
       card.icon = sig.weatherCondition ?? "";
-      card.label = sig.weatherCity.toUpperCase();
-      card.value = temperature(sig.weatherTempC);
+      card.label = sig.weatherCity ? sig.weatherCity.toUpperCase() : "CLIMA";
+      card.value = temperature(sig.weatherTempC, sig.weatherTemperatureUnit);
       card.sub = sig.weatherLabel;
-      if (sig.weatherHighTempC !== null && sig.weatherHighTempC !== undefined) {
-        card.extra = `Máx ${temperature(sig.weatherHighTempC)} · Mín ${temperature(sig.weatherLowTempC)}`;
+      if (sig.weatherHighTempC !== null && sig.weatherHighTempC !== undefined && shows("showHighLow")) {
+        card.extra = `Máx ${temperature(sig.weatherHighTempC, sig.weatherTemperatureUnit)} · Mín ${temperature(sig.weatherLowTempC, sig.weatherTemperatureUnit)}`;
       }
       card.live = true;
       break;
     case "forecast":
       card.kind = "forecast";
       card.icon = sig.weatherCondition ?? "";
-      card.label = sig.weatherCity.toUpperCase();
-      card.value = "Próximas horas";
-      card.rows = (sig.weatherHourly ?? []).slice(0, MAX_ROWS)
-        .map((h) => ({ label: clamp(h.timeLabel, 6), value: h.temperatureC, text: h.condition }));
+      card.label = sig.weatherCity ? sig.weatherCity.toUpperCase() : "PREVISÃO";
+      {
+        // Na previsão por dia, a temperatura é a máxima.
+        const daily = block.options?.mode === "daily";
+        const points = daily
+          ? (sig.weatherDaily ?? []).map((d) => ({ label: d.dayLabel, celsius: d.tempMaxC, condition: d.condition }))
+          : (sig.weatherHourly ?? []).map((h) => ({ label: h.timeLabel, celsius: h.temperatureC, condition: h.condition }));
+        card.value = !points.length ? sig.weatherLabel : daily ? "Próximos dias" : "Próximas horas";
+        card.rows = points.slice(0, MAX_ROWS)
+          .map((p) => ({ label: clamp(p.label, 6), value: Number.parseInt(formatWeatherTempValue(p.celsius, sig.weatherTemperatureUnit), 10), text: p.condition }));
+      }
       card.live = true;
       break;
     case "media": {
-      if (game && !sig.musicPlaying) {
+      if (game && !sig.musicPlaying && shows("showSteamGame")) {
         card.icon = "game";
         card.label = "STEAM";
         card.value = game.title;
@@ -354,6 +436,11 @@ export function summarizeBoardBlock(
       break;
     }
     case "volume": {
+      // Com um dispositivo escolhido, o cartão vira a barra dele, como na placa.
+      if (block.options?.device?.trim()) {
+        deckBoardCard({ block, snapshot, clock, today, card, metric: (c, metric) => metricCard(c, metric, snapshot, block.w) });
+        break;
+      }
       card.kind = "volume";
       card.label = narrow ? "VOLUME" : "VOLUME DO PC";
       const level = percent(sys.audio.masterVolumePercent);
@@ -398,7 +485,7 @@ export function summarizeBoardBlock(
     case "project-launcher": {
       card.kind = "keys";
       const keys = boardKeys(block, snapshot.config.shortcuts);
-      card.value = keys.length ? "" : narrow ? "Sem atalhos" : "Cadastre atalhos no Painel";
+      card.value = keys.length ? "" : narrow ? "Sem atalhos" : snapshot.config.shortcuts.length ? "Nenhum serve para este cartão" : "Cadastre em Atalhos, no PC";
       card.rows = keys.map((s) => ({
         label: clamp(s.label, 20), value: s.active ? 1 : 0,
         text: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#7DC8FF",
@@ -409,11 +496,14 @@ export function summarizeBoardBlock(
       card.kind = "list";
       card.icon = "agents";
       card.label = narrow ? "AGENTES" : "AGENTES LOCAIS";
-      const sessions = sig.aiSessions ?? [];
+      const sessions = cardSessions(block.options, sig.aiSessions);
+      const count = (state: string): number => sessions.filter((item) => item.state === state).length;
+      const whole = sessions.length === (sig.aiSessions ?? []).length;
+      const [working, waiting] = whole ? [sig.devWorkingAgents, sig.devWaitingAgents] : [count("working"), count("waiting")];
       card.value = sessions.length === 0 ? "Nenhuma sessão" : sessions.length === 1 ? "1 sessão" : `${sessions.length} sessões`;
       card.sub = narrow
-        ? `${sig.devWorkingAgents} ativas · ${sig.devWaitingAgents} esp.`
-        : `${sig.devWorkingAgents} trabalhando · ${sig.devWaitingAgents} esperando`;
+        ? `${working} ativas · ${waiting} esp.`
+        : `${working} trabalhando · ${waiting} esperando`;
       card.rows = sessions.slice(0, MAX_ROWS).map((x) => ({
         label: clamp(`${x.clientLabel} · ${x.projectLabel}`, 26), value: 0, text: clamp(x.stateLabel, 14),
       }));
@@ -437,31 +527,53 @@ export function summarizeBoardBlock(
           value: percent(remaining ? q.windows[limit].remainingPercent : q.windows[limit].usedPercent),
           text: clamp(q.windows[limit].label, 10),
         }));
+      if (!card.rows.length) {
+        card.kind = "info";
+        card.value = "Sem cotas";
+        card.sub = "Ajuste em Geral, IA & Hooks";
+      }
       break;
     }
     case "meters": {
       card.kind = "meters";
       card.label = narrow ? "PC" : "COMPUTADOR";
       card.value = "Memória e discos";
-      card.rows = [{ label: "RAM", value: percent(sys.memoryUsedPercent), text: "" }];
-      if (sys.gpuVramTotalMb > 0) {
+      const shown = cardMeters(block.options, sys);
+      card.rows = shown.ram ? [{ label: "RAM", value: percent(sys.memoryUsedPercent), text: "" }] : [];
+      if (shown.vram) {
         card.rows.push({ label: "VRAM", value: share(sys.gpuVramUsedMb, sys.gpuVramTotalMb), text: "" });
       }
-      card.rows.push(...sys.disks.slice(0, MAX_ROWS - card.rows.length)
+      card.rows.push(...shown.disks.slice(0, MAX_ROWS - card.rows.length)
         .map((d) => ({ label: clamp(d.mount, 8), value: percent(d.usedPercent), text: "" })));
+      if (!card.rows.length) {
+        card.kind = "info";
+        card.value = "Sem leitura";
+        card.sub = "O item escolhido não está conectado";
+      }
       break;
     }
     case "steam-playing": {
+      const recent = steam?.recentGames ?? [];
+      const idle = block.options?.idleBehavior?.trim();
+      // Nos blocos baixos e estreitos só cabe a primeira parte da frase.
+      const roomy = block.w > 2 || (block.w > 1 && block.h > 1);
+      const total = (minutes: number): string[] => (roomy && minutes > 0 && shows("showPlaytime") ? [`${hours(minutes)} no total`] : []);
       card.icon = "game";
       card.label = "STEAM";
-      const last = steam?.recentGames?.[0];
       if (game) {
         card.value = game.title;
-        card.sub = `Jogando há ${Math.floor(game.sessionSec / 60)} min`;
+        card.sub = [...(shows("showSessionTimer") ? [`Jogando há ${sessionText(game.sessionSec)}`] : []), ...total(game.playtimeMinutes)].join(" · ") || "Jogando agora";
         card.live = true;
-      } else if (last) {
-        card.value = last.title;
-        card.sub = "Último jogado";
+      } else if (idle === "waiting") {
+        card.value = "Nenhum jogo aberto";
+        card.sub = narrow ? "Aguardando" : "Aguardando a próxima partida";
+      } else if (idle === "launcher" && block.h > 1 && recent.length) {
+        card.kind = "list";
+        card.value = "Últimos jogos";
+        card.rows = recent.slice(0, 3).map((item) => gameRow(item.title, shows("showPlaytime") ? item.playtimeMinutes : 0));
+      } else if (recent.length) {
+        card.value = recent[0].title;
+        card.sub = ["Último jogado", ...total(recent[0].playtimeMinutes)].join(" · ");
       } else {
         card.value = "Sem jogo ativo";
       }
@@ -472,10 +584,22 @@ export function summarizeBoardBlock(
       card.label = "STEAM";
       card.value = `${steam?.installedCount ?? 0} jogos`;
       card.sub = narrow ? "Instalados" : "Instalados neste PC";
+      // Os blocos de duas linhas têm espaço para os nomes.
+      if (block.h > 1 && steam?.installedCount) {
+        card.kind = "list";
+        card.rows = libraryGames(block.options, steam.recentGames).slice(0, MAX_ROWS).map((item) => gameRow(item.title, item.playtimeMinutes));
+        if (!card.rows.length) card.sub = "Nenhum favorito recente";
+      }
       break;
     // Control Deck e cartões de leitura ficam em outro módulo (espelho de `esp32_board_deck.rs`).
     default:
       deckBoardCard({ block, snapshot, clock, today, card, metric: (c, metric) => metricCard(c, metric, snapshot, block.w) });
+  }
+  // O título escolhido no Painel vale para qualquer cartão que o ofereça.
+  const title = block.options?.title?.trim();
+  if (title) {
+    const count = taskCount(block, snapshot);
+    card.label = count ? `${clamp(title.toUpperCase(), 24)} ${count}` : title.toUpperCase();
   }
   card.label = clamp(card.label, 32);
   card.value = clamp(card.value, 48);
@@ -645,12 +769,16 @@ export function renderBoardBlockTabHtml(
     ? `<label class="gh-pgh-card"><span class="gh-pgh-title">Qual atalho o botão aciona</span><select class="gh-input" id="gh-sel-board-shortcut">${shortcuts.map((s) =>
         `<option value="${escapeHubHtml(s.id)}" ${boardKeys(selected, shortcuts)[0]?.id === s.id ? "selected" : ""}>${escapeHubHtml(s.label)}</option>`).join("")}</select></label>`
     : "";
-  const keysHint = KEY_TYPES.includes(selected.type)
-    ? '<p class="gh-sc-hint">Na placa, tocar numa tecla aciona o atalho no PC. Os atalhos são os cadastrados no Painel.</p>'
-    : "";
+  // Com uma linha de altura, as teclas ocupam o cartão inteiro e não sobra lugar para o título.
+  const hiddenTitle = Boolean(snapshot && selected.h === 1 && selected.options?.title?.trim() && spec?.options.some((opt) => opt.key === "title")
+    && summarizeBoardBlock(snapshot, selected, "12:00").kind === "keys");
+  const keysHint = `${KEY_TYPES.includes(selected.type) ? '<p class="gh-sc-hint">Na placa, tocar numa tecla aciona o atalho no PC.</p>'
+    : selected.type === "checklist" ? '<p class="gh-sc-hint">Na placa, tocar em uma tarefa marca ou desmarca.</p>' : ""
+  }${hiddenTitle ? '<p class="gh-sc-hint">Com altura 1, as teclas ocupam o cartão e o título não aparece.</p>' : ""}`;
   return `
     <div class="gh-blk-title"><span class="gh-add-ico" aria-hidden="true">${getWidgetSvgIcon(selected.type)}</span><strong>${escapeHubHtml(selected.title)}</strong></div>
     <p class="gh-sc-hint">${escapeHubHtml(def ? def.desc : selected.sub)}</p>
+    ${renderPanelManual(selected.type)}
     <span class="gh-pgh-title">Tamanho</span>
     <div class="gh-blk-sizes" role="group" aria-label="Tamanho do bloco">${BOARD_SIZES.map((s) => {
       const on = s.w === selected.w && s.h === selected.h;
@@ -666,6 +794,7 @@ export function renderBoardBlockTabHtml(
     ${metric}
     ${sort}
     ${key}
+    ${snapshot ? renderCardSetupHtml(selected, snapshot) : ""}
     ${spec && snapshot ? `<div class="gh-pgh-card" id="gh-board-options">${renderWidgetOptionsEditorHtml(selected, spec, snapshot)}</div>` : ""}
     ${keysHint}
     <div class="gh-blk-actions">

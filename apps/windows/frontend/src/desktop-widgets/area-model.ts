@@ -66,7 +66,7 @@ export interface AreaGrid {
  * Widgets que já têm desenho e dados reais para a área de trabalho: os da barra mais os que só existem na área
  * (Previsão e Condições). Os demais aparecem na Galeria como "Em breve".
  */
-export const AREA_READY_IDS: ReadonlySet<string> = new Set([...BAR_READY_IDS, "wfore", "wcond", "world", "count", "note", "cal", "shortcut", "favs", "recent", "apps", "conv", "emoji", "pet", "shots", "shelf", "kbd", "picker", "clip", "nexttask", "counter", "tasks", "contrib"]);
+export const AREA_READY_IDS: ReadonlySet<string> = new Set([...BAR_READY_IDS, "wfore", "wcond", "world", "count", "note", "cal", "shortcut", "favs", "recent", "apps", "conv", "emoji", "pet", "shots", "shelf", "kbd", "picker", "clip", "nexttask", "counter", "tasks", "contrib", "dateag"]);
 
 /** Preferências iniciais: nada na área e layout vazio no estilo Vidro. */
 export function defaultAreaPreferences(): AreaPreferences {
@@ -152,6 +152,37 @@ export function findFreeSpot(
     }
   }
   return undefined;
+}
+
+/**
+ * Procura o lugar livre mais perto de onde o cartão foi solto.
+ * @param widgets Cartões do monitor, inclusive o arrastado.
+ * @param grid Grade do monitor.
+ * @param entry Cartão arrastado; o lugar atual dele conta como livre.
+ * @param col Coluna sob o cartão (pode ser fracionária e sair da grade).
+ * @param row Linha sob o cartão (pode ser fracionária e sair da grade).
+ */
+export function nearestFreeSpot(
+  widgets: readonly AreaWidgetEntry[],
+  grid: AreaGrid,
+  entry: AreaWidgetEntry,
+  col: number,
+  row: number,
+): { col: number; row: number } {
+  let best = { col: entry.col, row: entry.row };
+  let distance = Number.POSITIVE_INFINITY;
+  // Compara todas as células em que o cartão cabe; o lugar de origem sempre serve, então há sempre um destino.
+  for (let r = 0; r + entry.h <= grid.rows; r += 1) {
+    for (let c = 0; c + entry.w <= grid.cols; c += 1) {
+      const away = (c - col) ** 2 + (r - row) ** 2;
+      if (away >= distance) continue;
+      const candidate = { col: c, row: r, w: entry.w, h: entry.h };
+      if (widgets.some((other) => other.uid !== entry.uid && overlaps(candidate, other))) continue;
+      best = { col: c, row: r };
+      distance = away;
+    }
+  }
+  return best;
 }
 
 /** Gera um identificador curto e único para um cartão novo. */

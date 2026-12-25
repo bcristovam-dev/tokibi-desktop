@@ -1,3 +1,11 @@
+import { obsErrorText } from "./panel-obs.js";
+import { callErrorText } from "./panel-calls.js";
+import { musicErrorText } from "./panel-music.js";
+import { deviceErrorText } from "./panel-devices.js";
+import { toolErrorText } from "./panel-tools.js";
+import { inputErrorText } from "./panel-input.js";
+import { pcErrorText } from "./panel-pc.js";
+import { deckItems, deckListErrorText, sharedBrightness } from "./panel-deck-lists.js";
 import type { GadgetsDeckCommand, GadgetsDisplayMode, GadgetsMonitorBrightness, GadgetsPowerPlan } from "./gadgets-hub.js";
 
 /** Atalho aceito pelos cartões. O Companion não recebe destino nem argumentos. */
@@ -60,15 +68,6 @@ const DESKTOP_KEYS: readonly LabeledKey[] = [["prev", "Anterior"], ["next", "Pr�
 
 const SLIDE_KEYS: readonly LabeledKey[] = [
   ["prev", "Slide anterior"], ["next", "Próximo slide"], ["start", "Do início"], ["current", "Do slide atual"], ["blank", "Tela escura"], ["end", "Sair"],
-];
-
-const SOUND_KEYS: readonly LabeledKey[] = [
-  ["chime", "Sino"], ["bell", "Chamada"], ["success", "Vitória"], ["alert", "Alerta"], ["fanfare", "Fanfarra"], ["click", "Clique"],
-];
-
-/** Cenas de brilho e o percentual que o host aplica em cada uma. */
-const BRIGHTNESS_SCENES: ReadonlyArray<readonly [id: string, label: string, percent: number]> = [
-  ["night", "Noite", 25], ["reading", "Leitura", 50], ["work", "Trabalho", 80], ["bright", "Claro", 100],
 ];
 
 const CODE_KEYS: readonly LabeledKey[] = [
@@ -179,6 +178,9 @@ export function controlErrorText(code: string): string | null {
   if (code.includes("unknown_shortcut_id")) return "Esse atalho não existe mais.";
   if (code.includes("power_opt_in_required")) return "Ative os controles de energia no Painel do PC.";
   if (code.includes("steam_launch_not_allowed")) return "Ligue a opção de abrir jogos no cartão da Steam e salve.";
+  const known = obsErrorText(code) ?? callErrorText(code) ?? toolErrorText(code) ?? deviceErrorText(code) ?? musicErrorText(code) ?? inputErrorText(code) ?? pcErrorText(code) ?? deckListErrorText(code);
+  if (known) return known;
+  if (code.includes("article_not_allowed")) return "Ligue a opção de abrir artigos no cartão e salve.";
   if (code.includes("steam_game_not_installed")) return "Esse jogo não está mais instalado.";
   if (code.includes("workspace_root_not_found")) return "Abra o Tokibi pela pasta do projeto para rodar tarefas.";
   return null;
@@ -232,8 +234,8 @@ export function renderPanelControl(
       const keys = controlShortcuts(widget, state.shortcuts);
       const chosen = widget.type === "button" ? Boolean(option(widget, "id")) : shortcutIds(widget.options).length > 0;
       if (!keys.length) {
-        return card("", message(!state.shortcuts.length ? "Cadastre atalhos no Painel do PC."
-          : chosen ? "O atalho escolhido foi removido." : "Nenhum atalho deste tipo cadastrado."));
+        return card("", message(!state.shortcuts.length ? "Cadastre em Atalhos, no Painel do PC."
+          : chosen ? "O atalho escolhido foi removido." : "Nenhum atalho serve para este cartão. Cadastre em Atalhos, no Painel do PC."));
       }
       const large = widget.type === "button";
       const columns = large ? 1 : widget.type === "shortcuts"
@@ -255,7 +257,7 @@ export function renderPanelControl(
     case "presentation":
       return card("", deck(SLIDE_KEYS, 2, (action) => ({ kind: "presentation", action })));
     case "soundboard":
-      return card("Saída padrão", deck(SOUND_KEYS, 3, (cueId) => ({ kind: "sound_cue", cueId })));
+      return card("Saída padrão", deck(deckItems(widget.type, widget.options).map(({ name, id }) => [id, name] as const), 3, (cueId) => ({ kind: "sound_cue", cueId })));
     case "app-console": {
       const app = (state.foregroundApp ?? "").replace(/\.exe$/i, "");
       // Com o próprio Tokibi em foco, o host envia as teclas à última janela usada.
@@ -266,14 +268,14 @@ export function renderPanelControl(
         deck(consoleKeys(own ? "" : app, zoom), widget.w >= 6 ? 4 : 3, (actionId) => ({ kind: "app_console_key", actionId }), "", off));
     }
     case "display-profiles": {
-      const usable = (state.displays ?? []).filter((item) => item.supportsControl);
+      const displays = state.displays ?? [];
       const mode = state.displayModes?.find((item) => item.primary) ?? state.displayModes?.[0];
       if (!ready) return card("", message("Aguardando leitura do Windows"));
-      if (!usable.length) return card("", message("Nenhuma tela aceita ajuste de brilho."));
-      const current = BRIGHTNESS_SCENES.find(([, , value]) => usable.every((item) => item.brightnessPercent === value));
+      if (!displays.some((item) => item.supportsControl)) return card("", message("Nenhuma tela aceita ajuste de brilho."));
+      const current = sharedBrightness(displays);
       return card(mode ? `${mode.width}×${mode.height} · ${mode.refreshHz} Hz` : "", deck(
-        BRIGHTNESS_SCENES.map(([id, label, value]) => [id, `${label} ${value}%`] as const), widget.w >= 6 ? 4 : 2,
-        (sceneId) => ({ kind: "display_scene", sceneId }), current?.[0] ?? "none"));
+        deckItems(widget.type, widget.options).map(({ name, id }) => [id, `${name} ${Number(id)}%`] as const), widget.w >= 6 ? 4 : 2,
+        (sceneId) => ({ kind: "display_scene", sceneId }), current === null ? "none" : String(current)));
     }
     case "brightness": {
       const shown = chosenDisplays(widget.options, state.displays ?? []);

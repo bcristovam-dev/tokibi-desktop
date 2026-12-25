@@ -17,6 +17,7 @@ use base64::Engine as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -25,7 +26,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tokibi_contracts::gadgets_hub::{
-    GadgetsAudioControlCommandV1, GadgetsDeckCommandV1, GadgetsNotificationItemV1,
+    GadgetsAudioControlCommandV1, GadgetsDeckCommandV1, GadgetsNotificationItemV1, GadgetsPointerInputV1,
     GadgetsWebhookServerStatusV1, GadgetsWebhookValueV1, GADGETS_HUB_CONTRACT_ID,
     GADGETS_HUB_SCHEMA_VERSION, GADGETS_WEBHOOK_MAX_BODY_BYTES,
 };
@@ -35,6 +36,8 @@ use tokibi_core::gadgets_hub::{
     sanitize_webhook_key,
 };
 use zeroize::Zeroizing;
+
+use crate::pc_audio::{stream as stream_pc_audio, Quality, Seat};
 
 /// Limite rígido para cabeçalhos HTTP recebidos em uma conexão (`4 KiB`).
 const MAX_HTTP_HEADER_BYTES: usize = 4_096;
@@ -59,6 +62,11 @@ const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) trait WebhookCommandSink: Send + Sync + 'static {
     /// Retorna JSON sanitizado do estado atual visível (`/api/state` e `/api/health`) sem segredos.
     fn state_snapshot_json(&self) -> Result<Value, &'static str>;
+
+    /// Imagem de um cartão em data URL (`GET /api/image/<id>`), quando `id` está em uso.
+    fn card_image(&self, _id: &str) -> Option<String> {
+        None
+    }
 
     /// Registra ou atualiza uma chave empurrada já sanitizada via `POST /api/push/<key>`.
     fn apply_push(&self, item: GadgetsWebhookValueV1) -> Result<(), &'static str>;
@@ -117,6 +125,19 @@ pub(crate) trait WebhookCommandSink: Send + Sync + 'static {
     fn apply_deck_command(&self, _cmd: GadgetsDeckCommandV1) -> Result<String, &'static str> {
         Err("deck_command_unavailable")
     }
+
+    /// Move o cursor e aciona os botões pelo cartão Trackpad, se ele estiver salvo e autorizado.
+    fn apply_pointer(&self, _input: &GadgetsPointerInputV1) -> Result<(), &'static str> {
+        Err("pointer_unsupported")
+    }
+
+    /// Formato do som enviado ao cartão `_widget_id`, quando ele pode ouvir este PC (`GET /api/listen`).
+    fn listen_quality(&self, _widget_id: &str) -> Result<Quality, &'static str> {
+        Err("listen_unsupported")
+    }
+
+    /// Avisa as telas que um aparelho começou ou parou de ouvir.
+    fn listeners_changed(&self) {}
 
     /// Aplica `_request` somente sobre um cartão publicado por um adaptador que tenha estado do Painel.
     fn apply_panel_widget(&self, _request: PanelWidgetRequest) -> Result<(), &'static str> {
@@ -787,6 +808,9 @@ impl WebhookServerHandle {
     }
 
     /// Executa leitura/autenticação/roteamento sobre TCP puro (loopback) ou `rustls` (HTTPS LAN).
+    ///
+    /// Só `POST /api/pointer` mantém a conexão aberta. O trackpad manda dezenas de pedidos por segundo, e um
+    /// novo aperto de mão TLS em cada um atrasaria o cursor. Cada pedido repete todas as conferências.
     fn handle_connection(
         &self,
         stream: TcpStream,
@@ -795,6 +819,9 @@ impl WebhookServerHandle {
     ) {
         let _ = stream.set_read_timeout(Some(SOCKET_IO_TIMEOUT));
         let _ = stream.set_write_timeout(Some(SOCKET_IO_TIMEOUT));
+        // Cabeçalho e corpo saem em escritas separadas; sem isto, a segunda espera a confirmação da primeira.
+        let _ = stream.set_nodelay(true);
+        let keep_open = Cell::new(false);
 
         if let Some(cfg) = tls_config {
             let Ok(conn) = ServerConnection::new(cfg) else {
@@ -802,29 +829,41 @@ impl WebhookServerHandle {
                 return;
             };
             let mut tls_stream = StreamOwned::new(conn, stream);
-            self.process_http_io(&mut tls_stream, peer_ip, true, None);
+            self.process_http_io(&mut tls_stream, peer_ip, true, None, &keep_open);
+            while keep_open.get() {
+                self.process_http_io(&mut tls_stream, peer_ip, true, None, &keep_open);
+            }
             tls_stream.conn.send_close_notify();
             let _ = tls_stream.flush();
         } else {
             // Segundo handle do mesmo socket, só para detectar fechamento pelo cliente durante esperas longas.
             let probe = stream.try_clone().ok();
             let mut tcp = stream;
-            self.process_http_io(&mut tcp, peer_ip, false, probe.as_ref());
+            self.process_http_io(&mut tcp, peer_ip, false, probe.as_ref(), &keep_open);
+            while keep_open.get() {
+                self.process_http_io(&mut tcp, peer_ip, false, probe.as_ref(), &keep_open);
+            }
         }
     }
 
     /// Processa uma única requisição HTTP/1.1 dentro do stream já autenticado por transporte.
+    ///
+    /// # Parâmetros
+    /// - `keep_open`: entra ligado quando a conexão já atendeu um pedido e sai ligado se deve esperar outro.
     fn process_http_io<RW: Read + Write>(
         &self,
         io: &mut RW,
         peer_ip: IpAddr,
         is_lan_tls: bool,
         peer: Option<&TcpStream>,
+        keep_open: &Cell<bool>,
     ) {
+        let reused = keep_open.replace(false);
         let req = match read_bounded_http_request(io) {
             Ok(parsed) => parsed,
             Err((status_code, reason, err_code)) => {
-                if err_code == "http_empty_probe" {
+                // Uma conexão reaproveitada termina por inatividade, o que não é uma falha.
+                if err_code == "http_empty_probe" || (reused && err_code == "http_read_failed") {
                     return;
                 }
                 self.record_outcome(false, reason, err_code);
@@ -1104,7 +1143,33 @@ impl WebhookServerHandle {
             }
         }
 
+        if req.method == "POST" && req.path == "/api/pointer" {
+            keep_open.set(self.serve_pointer(io, &req.body, allowed_cors.as_deref()));
+            return;
+        }
+
         self.dispatch_route(io, &req, allowed_cors.as_deref());
+    }
+
+    /// Aplica um pedido do Trackpad. O sucesso não entra no histórico nem atualiza as telas, porque se repete muito.
+    ///
+    /// # Retorno
+    /// `true` se a conexão deve esperar o próximo pedido.
+    fn serve_pointer<RW: Read + Write>(&self, io: &mut RW, body: &[u8], cors_origin: Option<&str>) -> bool {
+        let done = serde_json::from_slice::<GadgetsPointerInputV1>(body)
+            .map_err(|_| "pointer_payload_invalid")
+            .and_then(|input| self.sink.apply_pointer(&input));
+        if let Err(code) = done {
+            self.record_outcome(false, "Erro em /api/pointer", code);
+            let _ = write_json_response(io, 400, "Bad Request", &json!({ "ok": false, "error": code }), None, cors_origin);
+            return false;
+        }
+        let cors = cors_origin.map(|origin| format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")).unwrap_or_default();
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nCache-Control: no-store\r\n\
+             X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n{cors}\r\n{{\"ok\":true}}"
+        );
+        io.write_all(reply.as_bytes()).and_then(|()| io.flush()).is_ok()
     }
 
     /// Executa apenas rotas fechadas e sanitizadas do Hub (`push`, `notify`, `goto`, `shortcut`, `refresh`, `reload`, `health`, `state`).
@@ -1139,6 +1204,7 @@ impl WebhookServerHandle {
                         "health": "GET /api/health",
                         "state": "GET /api/state (?sinceRev=N)",
                         "stream": "GET /api/stream (SSE)",
+                        "image": "GET /api/image/<id>",
                         "readPush": "GET /api/push/<chave>",
                         "writePush": "POST /api/push/<chave> (corpo: 21.5 ou JSON)",
                         "deletePush": "DELETE /api/push[/<chave>]",
@@ -1159,6 +1225,13 @@ impl WebhookServerHandle {
                 None,
                 cors_origin,
             );
+            return;
+        }
+
+        if method == "GET" && path == "/api/listen" {
+            // O separador das camadas do Smart Stack chega codificado no endereço.
+            let widget = req.query.get("widget").map(|id| id.replace("%1F", "\u{1f}")).unwrap_or_default();
+            self.serve_listen(io, &widget, cors_origin);
             return;
         }
 
@@ -1200,6 +1273,18 @@ impl WebhookServerHandle {
                     );
                 }
             }
+            return;
+        }
+
+        if let Some(id) = path.strip_prefix("/api/image/").filter(|_| method == "GET") {
+            let found = Some(id)
+                .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|id| self.sink.card_image(id));
+            self.record_read_outcome("GET /api/image");
+            let _ = match found {
+                Some(url) => write_json_response(io, 200, "OK", &json!({ "ok": true, "dataUrl": url }), None, cors_origin),
+                None => write_json_response(io, 404, "Not Found", &json!({ "ok": false, "error": "image_not_found" }), None, cors_origin),
+            };
             return;
         }
 
@@ -2055,6 +2140,7 @@ impl WebhookServerHandle {
             || path == "/api/display/brightness"
             || path == "/api/power/plan"
             || path == "/api/deck"
+            || path == "/api/pointer"
             || path == "/api/panel/widget"
             || path == "/api/companion/interact"
             || path == "/api/touch"
@@ -2130,6 +2216,48 @@ impl WebhookServerHandle {
             }
         }
         *guard
+    }
+
+    /// Envia o som deste PC até o aparelho sair (`GET /api/listen`).
+    ///
+    /// # Parâmetros
+    /// - `widget`: cartão salvo que autoriza a escuta (entrada).
+    fn serve_listen<RW: Write>(&self, io: &mut RW, widget: &str, cors_origin: Option<&str>) {
+        let ready = self.sink.listen_quality(widget).and_then(|quality| Seat::take().map(|seat| (quality, seat)).ok_or("listen_busy"));
+        let (quality, seat) = match ready {
+            Ok(ready) => ready,
+            Err(code) => {
+                self.record_outcome(false, "Erro em /api/listen", code);
+                let _ = write_json_response(io, 403, "Forbidden", &json!({ "ok": false, "error": code }), None, cors_origin);
+                return;
+            }
+        };
+        let cors = cors_origin.map(|origin| format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n")).unwrap_or_default();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/x-tokibi-pcm;rate={};channels={}\r\nCache-Control: no-store\r\n\
+             X-Content-Type-Options: nosniff\r\nConnection: close\r\n{cors}\r\n",
+            quality.rate, quality.channels
+        );
+        if io.write_all(header.as_bytes()).and_then(|()| io.flush()).is_ok() {
+            self.record_outcome(true, "GET /api/listen", "");
+            self.sink.listeners_changed();
+            // A permissão é conferida durante a escuta: desligar a opção no Painel encerra o envio.
+            let mut checked = Instant::now();
+            let send = |chunk: &[u8]| {
+                if checked.elapsed() >= Duration::from_secs(2) {
+                    checked = Instant::now();
+                    if self.sink.listen_quality(widget).is_err() {
+                        return false;
+                    }
+                }
+                io.write_all(chunk).and_then(|()| io.flush()).is_ok()
+            };
+            if let Err(code) = stream_pc_audio(quality, send, || self.shutdown_flag.load(Ordering::SeqCst)) {
+                self.record_outcome(false, "Erro em /api/listen", code);
+            }
+        }
+        drop(seat);
+        self.sink.listeners_changed();
     }
 
     /// Mantém stream SSE `GET /api/stream` enviando `event: state` em cada mudança de revisão do backend.
@@ -2577,6 +2705,11 @@ fn is_allowed_mobile_session_route(path: &str) -> bool {
         || path == "/api/display/brightness"
         || path == "/api/power/plan"
         || path == "/api/deck"
+        || path == "/api/pointer"
+        || path == "/api/listen"
+        || path.starts_with("/api/image/")
+        || path == "/api/touch"
+        || path == "/api/hold"
         || path == "/api/panel/widget"
         || path == "/api/companion/interact"
         || path == "/api/rules/pause"
@@ -2653,6 +2786,12 @@ fn lookup_mobile_static_asset(path: &str) -> Option<(&'static str, &'static [u8]
             "text/html; charset=utf-8",
             include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/index.html")),
             true,
+        ),
+        // Página vazia onde roda o código do cartão HTML personalizado, sem acesso ao Companion nem à rede.
+        "/card-frame.html" => (
+            "text/html; charset=utf-8",
+            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated-mobile/card-frame.html")),
+            false,
         ),
         "/mobile.css" => (
             "text/css; charset=utf-8",
@@ -2735,7 +2874,9 @@ fn write_static_response<W: Write>(
     is_html: bool,
 ) -> std::io::Result<()> {
     let csp = if is_html {
-        "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'\r\n"
+        "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'\r\n"
+    } else if content_type.starts_with("text/html") {
+        "Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'\r\n"
     } else {
         ""
     };
@@ -3341,6 +3482,10 @@ mod tests {
             Ok("deck_ok".to_owned())
         }
 
+        fn apply_pointer(&self, input: &GadgetsPointerInputV1) -> Result<(), &'static str> {
+            if input.widget_id == "pad" { Ok(()) } else { Err("pc_control_not_allowed") }
+        }
+
         fn apply_weather_refresh(&self) -> Result<(), &'static str> {
             Ok(())
         }
@@ -3475,6 +3620,29 @@ mod tests {
         let mut out = Vec::new();
         let _ = tls.read_to_end(&mut out);
         String::from_utf8_lossy(&out).into_owned()
+    }
+
+    #[test]
+    fn so_o_trackpad_reaproveita_a_conexao() {
+        let srv = WebhookServerHandle::start(
+            WebhookListenerTarget { loopback_port: 0, lan_enabled: false, lan_port: 0, persist_tls_key_in_vault: false },
+            Arc::new(MockWebhookSink::new("tkb_wh_test_secret_123456")) as Arc<dyn WebhookCommandSink>,
+            OperationalLogger::unavailable(),
+        );
+        let mut tcp = TcpStream::connect(("127.0.0.1", srv.current_status().loopback_port)).unwrap();
+        let mut send = |path: &str, body: &str| {
+            tcp.write_all(&build_http_post_req(path, "127.0.0.1", None, body)).unwrap();
+            let mut out = [0_u8; 1024];
+            let size = tcp.read(&mut out).unwrap();
+            String::from_utf8_lossy(&out[..size]).into_owned()
+        };
+        let step = r#"{"widgetId":"pad","steps":[{"dx":4,"act":"left"}]}"#;
+        // Dois pedidos na mesma conexão; o terceiro é recusado e a encerra.
+        assert!(send("/api/pointer", step).contains("Connection: keep-alive"));
+        assert!(send("/api/pointer", step).ends_with("{\"ok\":true}"));
+        let refused = send("/api/pointer", r#"{"widgetId":"outro","steps":[]}"#);
+        assert!(refused.starts_with("HTTP/1.1 400") && refused.contains("Connection: close"));
+        srv.shutdown();
     }
 
     #[test]
@@ -3716,6 +3884,9 @@ mod tests {
         assert!(wx_select_resp.starts_with("HTTP/1.1 200 OK"), "Esperado 200 em /api/weather/select: {wx_select_resp}");
 
         assert!(is_allowed_mobile_session_route("/api/ai/refresh"));
+        for route in ["/api/image/0000000a", "/api/listen", "/api/touch", "/api/hold", "/api/pointer"] {
+            assert!(is_allowed_mobile_session_route(route), "{route}");
+        }
         assert!(!is_allowed_mobile_session_route("/api/ai/hook"));
         assert!(!is_allowed_mobile_session_route("/api/ai/permission"));
         let hook_unauth = send_raw_http_over_tcp(

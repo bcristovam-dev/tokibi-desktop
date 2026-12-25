@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "tokibi-desktop"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3725,7 +3725,9 @@ dependencies = [
  "tauri-build",
  "tokibi-contracts",
  "tokibi-core",
+ "webview2-com",
  "windows 0.101.0",
+ "windows-core 0.62.2",
  "windows-sys 0.101.0",
  "zeroize",
 ]

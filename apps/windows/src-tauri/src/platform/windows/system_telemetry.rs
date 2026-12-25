@@ -13,7 +13,7 @@ use tokibi_contracts::gadgets_hub::{
 #[cfg(windows)]
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine};
 #[cfg(windows)]
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(windows)]
 use std::ffi::c_void;
 #[cfg(windows)]
@@ -28,10 +28,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokibi_contracts::gadgets_hub::{
     GadgetsDeviceBatteryV1,
     GadgetsAudioEndpointV1, GadgetsAudioSessionV1, GadgetsAudioTelemetryV1,
-    GadgetsDiskTelemetryV1, GadgetsMonitorBrightnessV1, GadgetsNetworkAdapterV1,
+    GadgetsDiskTelemetryV1, GadgetsGpuV1, GadgetsMonitorBrightnessV1, GadgetsNetworkAdapterV1,
     GadgetsPowerPlanV1, GadgetsProcessSampleV1, GADGETS_TELEMETRY_HISTORY_LEN,
 };
 #[cfg(windows)]
+use tokibi_core::card_choices::{gpu_key, main_gpu, number_twins, sum_by_gpu};
+#[cfg(windows)]
+use tokibi_core::deck_lists::{audio_profile, AudioPart};
 use tokibi_core::gadgets_hub::{
     push_telemetry_history, sanitize_ping_host, sanitize_plain_text,
 };
@@ -51,13 +54,11 @@ use windows::Win32::Devices::Display::{
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 #[cfg(windows)]
 use windows::Win32::Foundation::{
-    CloseHandle, LocalFree, FILETIME, HANDLE, HLOCAL, LPARAM, RECT,
+    CloseHandle, LocalFree, FILETIME, HANDLE, HLOCAL, LPARAM, RECT, S_OK,
 };
 #[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
-    DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-    DXGI_QUERY_VIDEO_MEMORY_INFO,
+    CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
 };
 #[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
@@ -69,7 +70,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 #[cfg(windows)]
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive, ERole,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive, EDataFlow, ERole,
     IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
     IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
@@ -147,6 +148,10 @@ const DEVICE_BATTERY_INTERVAL: Duration = Duration::from_secs(60);
 /// Prazo sem renovação para o apertar-para-falar devolver o microfone ao estado anterior.
 #[cfg(windows)]
 const PUSH_TO_TALK_LEASE: Duration = Duration::from_millis(5_000);
+
+/// Espera para tentar de novo devolver o mudo a um microfone que não respondeu.
+#[cfg(windows)]
+const PTT_RESTORE_RETRY: Duration = Duration::from_secs(10);
 
 /// Quantidade de picos de áudio guardados para o histórico de níveis.
 #[cfg(windows)]
@@ -760,6 +765,8 @@ struct WindowsTelemetryCollector {
     /// Históricos rolantes acumulados em memória (`36` amostras + `48` picos WASAPI).
     cpu_history: Vec<u8>,
     gpu_history: Vec<u8>,
+    /// Histórico de cada placa de vídeo, pela chave dela nos contadores do Windows.
+    gpu_card_history: HashMap<String, Vec<u8>>,
     memory_history: Vec<u8>,
     net_history_kbps: Vec<u32>,
     audio_peak_history: Vec<u8>,
@@ -769,7 +776,9 @@ struct WindowsTelemetryCollector {
     push_to_talk_active: bool,
     /// Entrada aberta pelo apertar-para-falar: ID interno WASAPI e mudo que ela tinha antes.
     ptt_saved: Option<(String, bool)>,
-    /// Instante em que a fala termina se a interface não renovar o comando.
+    /// Mudo a devolver aos microfones que falharam ao encerrar a fala, pelo ID interno WASAPI.
+    ptt_restore: HashMap<String, bool>,
+    /// Instante em que a fala termina sem renovação ou em que a devolução pendente é tentada de novo.
     ptt_deadline: Option<Instant>,
     /// Mudo de cada endpoint antes do silêncio de emergência, pelo ID interno WASAPI.
     panic_saved: HashMap<String, bool>,
@@ -793,6 +802,9 @@ struct WindowsTelemetryCollector {
 struct PdhState {
     query: PDH_HQUERY,
     gpu_counter: Option<PDH_HCOUNTER>,
+    /// Memória dedicada e compartilhada em uso por placa de vídeo, somando todos os programas.
+    gpu_dedicated_counter: Option<PDH_HCOUNTER>,
+    gpu_shared_counter: Option<PDH_HCOUNTER>,
     temp_counter: Option<PDH_HCOUNTER>,
 }
 
@@ -903,17 +915,17 @@ fn init_pdh_sampler() -> Option<PdhState> {
         return None;
     }
 
-    let gpu_path = to_wide_null(r"\GPU Engine(*engtype_3D*)\Utilization Percentage");
-    let mut gpu_counter = PDH_HCOUNTER::default();
-    let gpu_ok = unsafe {
-        PdhAddEnglishCounterW(query, PCWSTR(gpu_path.as_ptr()), 0, &mut gpu_counter)
-    } == 0;
-
-    let temp_path = to_wide_null(r"\Thermal Zone Information(*)\Temperature");
-    let mut temp_counter = PDH_HCOUNTER::default();
-    let temp_ok = unsafe {
-        PdhAddEnglishCounterW(query, PCWSTR(temp_path.as_ptr()), 0, &mut temp_counter)
-    } == 0;
+    // Um contador que este Windows não oferece fica de fora, e os outros continuam valendo.
+    let add = |path: &str| {
+        let path = to_wide_null(path);
+        let mut counter = PDH_HCOUNTER::default();
+        // SAFETY: `query` está aberta, `path` termina em zero e `counter` é gravável durante a chamada.
+        (unsafe { PdhAddEnglishCounterW(query, PCWSTR(path.as_ptr()), 0, &mut counter) } == 0).then_some(counter)
+    };
+    let gpu_counter = add(r"\GPU Engine(*engtype_3D*)\Utilization Percentage");
+    let gpu_dedicated_counter = add(r"\GPU Adapter Memory(*)\Dedicated Usage");
+    let gpu_shared_counter = add(r"\GPU Adapter Memory(*)\Shared Usage");
+    let temp_counter = add(r"\Thermal Zone Information(*)\Temperature");
 
     // Primeira coleta inicializa a linha de base necessária aos contadores de taxa PDH.
     unsafe {
@@ -922,8 +934,10 @@ fn init_pdh_sampler() -> Option<PdhState> {
 
     Some(PdhState {
         query,
-        gpu_counter: if gpu_ok { Some(gpu_counter) } else { None },
-        temp_counter: if temp_ok { Some(temp_counter) } else { None },
+        gpu_counter,
+        gpu_dedicated_counter,
+        gpu_shared_counter,
+        temp_counter,
     })
 }
 
@@ -983,78 +997,67 @@ fn read_pdh_counter_array(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     out
 }
 
-/// Coleta CPU %, memória, uptime, GPU (DXGI + PDH) e temperatura opcional ACPI via PDH.
+/// Leituras dos contadores do Windows somadas por placa de vídeo, com a chave de `gpu_key`.
 #[cfg(windows)]
-fn collect_dxgi_gpu_info() -> (String, u64, u64, u64) {
-    let mut best = ("Adaptador gráfico local".to_owned(), 0u64, 0u64, 0u64);
+#[derive(Default)]
+struct GpuCounters {
+    /// Uso do motor 3D em porcentagem.
+    load: BTreeMap<String, f64>,
+    /// Memória dedicada em uso, em bytes.
+    dedicated: BTreeMap<String, f64>,
+    /// Memória compartilhada em uso, em bytes.
+    shared: BTreeMap<String, f64>,
+}
+
+/// Lista as placas de vídeo do PC com o uso de cada uma. O adaptador por software só entra quando não há outro.
+///
+/// # Parâmetros
+/// - `counters`: leituras do ciclo atual (entrada).
+/// - `history`: amostras anteriores de cada placa; as que saíram do PC são descartadas (entrada/saída).
+#[cfg(windows)]
+fn collect_gpus(counters: &GpuCounters, history: &mut HashMap<String, Vec<u8>>) -> Vec<GadgetsGpuV1> {
     // SAFETY: instancia factory DXGI 1.1 apenas para leitura local de propriedades do adaptador.
     let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
-        return best;
+        return Vec::new();
     };
-
-    let mut idx = 0u32;
-    let mut fallback_chosen = false;
-    // Percorre adaptadores limitados a 8 entradas priorizando hardware discreto ou integrado real.
-    while idx < 8 {
+    let mut hardware: Vec<(String, GadgetsGpuV1)> = Vec::new();
+    let mut software = Vec::new();
+    // Percorre até 8 adaptadores, na ordem em que o Windows os lista.
+    for index in 0..8u32 {
         // SAFETY: iteração padrão DXGI até `DXGI_ERROR_NOT_FOUND`.
-        let Ok(adapter1) = (unsafe { factory.EnumAdapters1(idx) }) else {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
             break;
         };
-        idx += 1;
         // SAFETY: leitura de descritor DXGI pertencente ao adaptador enumerado.
-        let Ok(desc) = (unsafe { adapter1.GetDesc1() }) else {
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
             continue;
         };
-        let is_software = (desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32)) != 0;
+        let key = gpu_key(desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart);
+        if hardware.iter().any(|(known, _)| *known == key) {
+            continue;
+        }
+        let megabytes = |used: &BTreeMap<String, f64>| used.get(&key).map_or(0, |bytes| (*bytes / (1024.0 * 1024.0)) as u64);
         let name = utf16_z_to_sanitized(&desc.Description, 64);
-        let total_vram_mb = (desc.DedicatedVideoMemory as u64) / (1024 * 1024);
-
-        let mut used_vram_mb = 0u64;
-        let mut shared_mb = 0u64;
-        if let Ok(adapter3) = adapter1.cast::<IDXGIAdapter3>() {
-            let mut local_info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-            // SAFETY: consulta read-only de orçamento/uso atual de VRAM do segmento local.
-            if unsafe {
-                adapter3.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local_info)
-            }
-            .is_ok()
-            {
-                used_vram_mb = local_info.CurrentUsage / (1024 * 1024);
-            }
-            let mut non_local_info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-            // SAFETY: consulta read-only de memória compartilhada usada pela GPU.
-            if unsafe {
-                adapter3.QueryVideoMemoryInfo(
-                    0,
-                    DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                    &mut non_local_info,
-                )
-            }
-            .is_ok()
-            {
-                shared_mb = non_local_info.CurrentUsage / (1024 * 1024);
-            }
-        }
-
-        let replace = (!is_software && (!fallback_chosen || total_vram_mb > best.2))
-            || (!fallback_chosen && is_software);
-        if replace {
-            best = (
-                if name.is_empty() {
-                    "Adaptador gráfico local".to_owned()
-                } else {
-                    name
-                },
-                used_vram_mb,
-                total_vram_mb,
-                shared_mb,
-            );
-            if !is_software {
-                fallback_chosen = true;
-            }
-        }
+        let gpu = GadgetsGpuV1 {
+            name: if name.is_empty() { "Placa de vídeo".to_owned() } else { name },
+            percent: counters.load.get(&key).map_or(0, |load| load.round().clamp(0.0, 100.0) as u8),
+            history: Vec::new(),
+            vram_used_mb: megabytes(&counters.dedicated),
+            vram_total_mb: (desc.DedicatedVideoMemory as u64) / (1024 * 1024),
+            shared_mb: megabytes(&counters.shared),
+        };
+        if (desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32)) == 0 { hardware.push((key, gpu)) } else { software.push((key, gpu)) }
     }
-    best
+    let mut found = if hardware.is_empty() { software } else { hardware };
+    history.retain(|key, _| found.iter().any(|(known, _)| known == key));
+    for (key, gpu) in &mut found {
+        let samples = history.entry(key.clone()).or_default();
+        push_telemetry_history(samples, gpu.percent, GADGETS_TELEMETRY_HISTORY_LEN);
+        gpu.history = samples.clone();
+    }
+    let mut gpus: Vec<GadgetsGpuV1> = found.into_iter().map(|(_, gpu)| gpu).collect();
+    number_twins(&mut gpus);
+    gpus
 }
 
 /// Coleta espaço livre e ocupado das unidades locais fixas (`C:`, `D:`, ...).
@@ -2136,7 +2139,7 @@ fn collect_wasapi_audio(
                         let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                             continue;
                         };
-                        let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
+                        let is_sys = is_system_sounds(&ctrl2);
                         let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
                         let session_key = if is_sys {
                             "sys".to_owned()
@@ -2331,11 +2334,18 @@ fn collect_wasapi_audio(
     audio
 }
 
+/// Indica se a sessão é a dos sons do Windows. A chamada responde `S_FALSE`, que também conta como sucesso, para as demais.
+#[cfg(windows)]
+fn is_system_sounds(ctrl2: &IAudioSessionControl2) -> bool {
+    // SAFETY: consulta de leitura na thread MTA proprietária da sessão.
+    unsafe { ctrl2.IsSystemSoundsSession() == S_OK }
+}
+
 /// Chave fechada (`sys` ou `pid_N`) de uma sessão do mixer.
 #[cfg(windows)]
 fn audio_session_key(ctrl2: &IAudioSessionControl2) -> String {
     // SAFETY: consultas de leitura na thread MTA proprietária da sessão.
-    if unsafe { ctrl2.IsSystemSoundsSession() }.is_ok() {
+    if is_system_sounds(ctrl2) {
         "sys".to_owned()
     } else {
         format!("pid_{}", unsafe { ctrl2.GetProcessId() }.unwrap_or(0))
@@ -2420,13 +2430,27 @@ fn release_push_to_talk(
     enumerator: &IMMDeviceEnumerator,
 ) -> Result<(), &'static str> {
     collector.push_to_talk_active = false;
-    collector.ptt_deadline = None;
-    let Some((real_id, prev_muted)) = collector.ptt_saved.take() else {
-        return Ok(());
-    };
-    let ep = open_endpoint_volume(enumerator, &real_id)?;
+    if let Some((real_id, prev_muted)) = collector.ptt_saved.take() {
+        collector.ptt_restore.entry(real_id).or_insert(prev_muted);
+    }
+    let mut result = Ok(());
+    // O valor original só é descartado depois que o Windows o aceita de volta.
+    for (real_id, prev_muted) in std::mem::take(&mut collector.ptt_restore) {
+        if let Err(code) = restore_endpoint_mute(enumerator, &real_id, prev_muted) {
+            collector.ptt_restore.insert(real_id, prev_muted);
+            result = Err(code);
+        }
+    }
+    collector.ptt_deadline = result.is_err().then(|| Instant::now() + PTT_RESTORE_RETRY);
+    result
+}
+
+/// Devolve o mudo `muted` ao endpoint `real_id`.
+#[cfg(windows)]
+fn restore_endpoint_mute(enumerator: &IMMDeviceEnumerator, real_id: &str, muted: bool) -> Result<(), &'static str> {
+    let ep = open_endpoint_volume(enumerator, real_id)?;
     // SAFETY: endpoint ativado nesta mesma thread MTA.
-    unsafe { ep.SetMute(prev_muted, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
+    unsafe { ep.SetMute(muted, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
 }
 
 /// Ativa o controle de volume do endpoint pelo ID interno WASAPI.
@@ -2534,7 +2558,7 @@ fn sync_wasapi_session_overrides(
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
             };
-            let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
+            let is_sys = is_system_sounds(&ctrl2);
             let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
             if is_sys || pid == 0 {
                 continue;
@@ -2570,7 +2594,7 @@ fn sync_wasapi_session_overrides(
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
             };
-            let is_sys = unsafe { ctrl2.IsSystemSoundsSession() }.is_ok();
+            let is_sys = is_system_sounds(&ctrl2);
             let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
             if is_sys || pid == 0 {
                 continue;
@@ -2590,6 +2614,82 @@ fn sync_wasapi_session_overrides(
     }
 
     false
+}
+
+/// Acha um dispositivo ligado pelo nome que as telas mostram.
+#[cfg(windows)]
+fn find_endpoint_id(enumerator: &IMMDeviceEnumerator, flow: EDataFlow, name: &str) -> Option<String> {
+    // SAFETY: enumeração de leitura na thread MTA proprietária do coletor.
+    let list = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }.ok()?;
+    let count = unsafe { list.GetCount() }.ok()?;
+    (0..count)
+        .filter_map(|index| unsafe { list.Item(index) }.ok())
+        .find(|dev| read_audio_device_friendly_name(dev, "").eq_ignore_ascii_case(name))
+        .and_then(|dev| read_audio_device_id(&dev))
+}
+
+/// Torna `real_id` o dispositivo padrão nas funções pedidas e confere se o Windows aceitou.
+#[cfg(windows)]
+fn switch_default_endpoint(
+    collector: &mut WindowsTelemetryCollector,
+    enumerator: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+    real_id: &str,
+    roles: &[ERole],
+) -> Result<(), &'static str> {
+    let is_default = |role: ERole| {
+        // SAFETY: leitura na thread MTA proprietária do coletor.
+        unsafe { enumerator.GetDefaultAudioEndpoint(flow, role) }
+            .ok()
+            .and_then(|dev| read_audio_device_id(&dev))
+            .is_some_and(|id| id == real_id)
+    };
+    // Repetir a troca para o dispositivo já em uso causaria um corte no som.
+    if roles.iter().all(|role| is_default(*role)) {
+        return Ok(());
+    }
+    // As sessões alteradas pertencem à saída atual e precisam voltar antes da troca.
+    if flow == eRender {
+        release_session_overrides(collector, enumerator);
+    }
+    let mut switched = true;
+    for role in roles {
+        // Confere no próprio Windows, porque a interface não documentada pode aceitar o pedido sem aplicá-lo.
+        switched &= set_default_endpoint(real_id, *role).is_ok() && is_default(*role);
+    }
+    if switched {
+        Ok(())
+    } else {
+        open_sound_settings();
+        Err("audio_default_switch_failed")
+    }
+}
+
+/// Aplica o volume e o mudo de um perfil no dispositivo padrão. Um PC sem microfone segue sem erro.
+#[cfg(windows)]
+fn apply_profile_level(
+    collector: &mut WindowsTelemetryCollector,
+    enumerator: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+    part: &AudioPart,
+) {
+    let Some((percent, muted)) = part.level else {
+        return;
+    };
+    // SAFETY: chamadas COM na thread MTA proprietária do coletor.
+    let Ok(dev) = (unsafe { enumerator.GetDefaultAudioEndpoint(flow, eMultimedia) }) else {
+        return;
+    };
+    let Ok(ep) = (unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }) else {
+        return;
+    };
+    let _ = unsafe { ep.SetMasterVolumeLevelScalar(f32::from(percent) / 100.0, ptr::null()) };
+    if unsafe { ep.SetMute(muted, ptr::null()) }.is_ok() && flow == eCapture {
+        // A escolha do perfil vale mais que uma devolução pendente no mesmo microfone.
+        if let Some(real_id) = read_audio_device_id(&dev) {
+            collector.ptt_restore.remove(&real_id);
+        }
+    }
 }
 
 /// Executa um comando fechado de controle WASAPI dentro da thread MTA.
@@ -2624,14 +2724,18 @@ fn execute_wasapi_control(
             unsafe { ep.SetMute(*muted, ptr::null()) }.map_err(|_| "wasapi_set_mute_failed")
         }
         GadgetsAudioControlCommandV1::MicMute { muted } => {
-            collector.push_to_talk_active = false;
-            collector.ptt_saved = None;
-            collector.ptt_deadline = None;
+            // A fala termina primeiro; o que falhar fica guardado para nova tentativa.
+            let _ = release_push_to_talk(collector, &enumerator);
             let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) }
                 .map_err(|_| "wasapi_input_unavailable")?;
             let ep = unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
                 .map_err(|_| "wasapi_endpoint_volume_failed")?;
-            unsafe { ep.SetMute(*muted, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
+            unsafe { ep.SetMute(*muted, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")?;
+            // A escolha feita agora vale mais que uma devolução pendente no mesmo microfone.
+            if let Some(real_id) = read_audio_device_id(&dev) {
+                collector.ptt_restore.remove(&real_id);
+            }
+            Ok(())
         }
         GadgetsAudioControlCommandV1::MicVolume { percent } => {
             let dev = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) }
@@ -2645,14 +2749,27 @@ fn execute_wasapi_control(
         GadgetsAudioControlCommandV1::PanicMute { muted } => {
             collector.active_profile_id.clear();
             let _ = release_push_to_talk(collector, &enumerator);
-            if !*muted && !collector.panic_saved.is_empty() {
-                // Cada dispositivo volta ao mudo que tinha antes do silêncio de emergência.
+            if *muted {
+                // Um microfone que ainda esperava a devolução volta ao estado original junto com o resto.
+                for (real_id, prev_muted) in std::mem::take(&mut collector.ptt_restore) {
+                    collector.panic_saved.entry(real_id).or_insert(prev_muted);
+                }
+                collector.ptt_deadline = None;
+            } else if !collector.panic_saved.is_empty() {
+                // Cada dispositivo volta ao mudo que tinha. Quem falhar continua guardado para o próximo toque.
+                let before = collector.panic_saved.len();
                 for (real_id, prev_muted) in std::mem::take(&mut collector.panic_saved) {
-                    if let Ok(ep) = open_endpoint_volume(&enumerator, &real_id) {
-                        let _ = unsafe { ep.SetMute(prev_muted, ptr::null()) };
+                    if restore_endpoint_mute(&enumerator, &real_id, prev_muted).is_err() {
+                        collector.panic_saved.insert(real_id, prev_muted);
                     }
                 }
-                return Ok(());
+                if collector.panic_saved.is_empty() {
+                    return Ok(());
+                }
+                if collector.panic_saved.len() < before {
+                    return Err("wasapi_panic_mute_incomplete");
+                }
+                // Só restaram dispositivos desconectados: religa os padrão para o usuário não ficar sem som.
             }
             let mut targets = Vec::new();
             for flow in [eRender, eCapture] {
@@ -2672,16 +2789,25 @@ fn execute_wasapi_control(
                     }
                 }
             }
-            let mut failed = targets.is_empty();
+            let mut failed = targets.is_empty() || (!*muted && !collector.panic_saved.is_empty());
             for dev in targets {
                 let Ok(ep) = (unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }) else {
                     failed = true;
                     continue;
                 };
                 if *muted {
-                    if let (Some(real_id), Ok(prev)) = (read_audio_device_id(&dev), unsafe { ep.GetMute() }) {
-                        // Um segundo toque não pode trocar o estado original pelo mudo já aplicado.
-                        collector.panic_saved.entry(real_id).or_insert(prev.as_bool());
+                    // Sem o estado original guardado não há como desfazer, então o dispositivo fica como está.
+                    let Some(real_id) = read_audio_device_id(&dev) else {
+                        failed = true;
+                        continue;
+                    };
+                    // Um segundo toque não pode trocar o estado original pelo mudo já aplicado.
+                    if !collector.panic_saved.contains_key(&real_id) {
+                        let Ok(prev) = (unsafe { ep.GetMute() }) else {
+                            failed = true;
+                            continue;
+                        };
+                        collector.panic_saved.insert(real_id, prev.as_bool());
                     }
                 }
                 failed |= unsafe { ep.SetMute(*muted, ptr::null()) }.is_err();
@@ -2725,25 +2851,7 @@ fn execute_wasapi_control(
                 _ => return Err("unknown_audio_role"),
             };
             let flow = if device_id.starts_with("in_") { eCapture } else { eRender };
-            // As sessões alteradas pertencem à saída atual e precisam voltar antes da troca.
-            if flow == eRender {
-                release_session_overrides(collector, &enumerator);
-            }
-            let mut switched = true;
-            for role in roles {
-                // Confere no próprio Windows, porque a interface não documentada pode aceitar o pedido sem aplicá-lo.
-                switched &= set_default_endpoint(&real_id, *role).is_ok()
-                    && unsafe { enumerator.GetDefaultAudioEndpoint(flow, *role) }
-                        .ok()
-                        .and_then(|dev| read_audio_device_id(&dev))
-                        .is_some_and(|id| id == real_id);
-            }
-            if switched {
-                Ok(())
-            } else {
-                open_sound_settings();
-                Err("audio_default_switch_failed")
-            }
+            switch_default_endpoint(collector, &enumerator, flow, &real_id, roles)
         }
         GadgetsAudioControlCommandV1::ChannelBalance {
             left_percent,
@@ -2791,11 +2899,15 @@ fn execute_wasapi_control(
             };
             // Falar por outro microfone encerra antes a fala do anterior.
             if collector.ptt_saved.as_ref().is_some_and(|(id, _)| *id != real_id) {
-                release_push_to_talk(collector, &enumerator)?;
+                // Um microfone desconectado não impede a fala; a devolução dele fica pendente.
+                let _ = release_push_to_talk(collector, &enumerator);
             }
             let ep = open_endpoint_volume(&enumerator, &real_id)?;
             if collector.ptt_saved.is_none() {
-                let prev_m = unsafe { ep.GetMute() }.map(|m| m.as_bool()).unwrap_or(true);
+                let prev_m = collector
+                    .ptt_restore
+                    .remove(&real_id)
+                    .unwrap_or_else(|| unsafe { ep.GetMute() }.map(|m| m.as_bool()).unwrap_or(true));
                 collector.ptt_saved = Some((real_id, prev_m));
             }
             collector.push_to_talk_active = true;
@@ -2803,30 +2915,22 @@ fn execute_wasapi_control(
             unsafe { ep.SetMute(false, ptr::null()) }.map_err(|_| "wasapi_set_mic_mute_failed")
         }
         GadgetsAudioControlCommandV1::ApplyAudioProfile { profile_id } => {
-            let clean = profile_id.trim().to_ascii_lowercase();
-            let (out_vol, out_mute, mic_vol, mic_mute) = match clean.as_str() {
-                "balanced" => (70u8, false, 80u8, false),
-                "call_focus" => (45u8, false, 90u8, false),
-                "music_hi" => (82u8, false, 80u8, true),
-                "silent_night" => (25u8, true, 80u8, true),
-                _ => return Err("unknown_audio_profile_id"),
-            };
-            collector.active_profile_id = clean;
-            collector.push_to_talk_active = false;
-            collector.ptt_saved = None;
-            collector.ptt_deadline = None;
-            if let Ok(out_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) } {
-                if let Ok(ep) = unsafe { out_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
-                    let _ = unsafe { ep.SetMasterVolumeLevelScalar(f32::from(out_vol) / 100.0, ptr::null()) };
-                    let _ = unsafe { ep.SetMute(out_mute, ptr::null()) };
+            let profile = audio_profile(profile_id).ok_or("unknown_audio_profile_id")?;
+            // Os dispositivos são achados antes de qualquer mudança: com o fone desligado, nada fica pela metade.
+            let mut switches = Vec::new();
+            for (flow, part) in [(eRender, &profile.output), (eCapture, &profile.mic)] {
+                if !part.device.is_empty() {
+                    switches.push((flow, find_endpoint_id(&enumerator, flow, &part.device).ok_or("audio_profile_device_missing")?));
                 }
             }
-            if let Ok(in_dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia) } {
-                if let Ok(ep) = unsafe { in_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
-                    let _ = unsafe { ep.SetMasterVolumeLevelScalar(f32::from(mic_vol) / 100.0, ptr::null()) };
-                    let _ = unsafe { ep.SetMute(mic_mute, ptr::null()) };
-                }
+            let _ = release_push_to_talk(collector, &enumerator);
+            for (flow, real_id) in switches {
+                switch_default_endpoint(collector, &enumerator, flow, &real_id, &[eConsole, eMultimedia, eCommunications])?;
             }
+            for (flow, part) in [(eRender, &profile.output), (eCapture, &profile.mic)] {
+                apply_profile_level(collector, &enumerator, flow, part);
+            }
+            collector.active_profile_id = profile_id.trim().to_owned();
             Ok(())
         }
         GadgetsAudioControlCommandV1::SetDucking {
@@ -3331,6 +3435,7 @@ fn collect_full_sample(
 
     // 3. PDH GPU Engine & Temperatura ACPI opcional
     let mut gpu_pct = 0u8;
+    let mut gpu_counters = GpuCounters::default();
     let mut cpu_temp_c: Option<i16> = None;
     if let Some(pdh) = collector.pdh_query.as_ref() {
         // SAFETY: `pdh.query` pertence ao coletor nesta thread.
@@ -3338,11 +3443,15 @@ fn collect_full_sample(
             if let Some(gpu_c) = pdh.gpu_counter {
                 let items = read_pdh_counter_array(gpu_c);
                 let mut sum_3d = 0.0f64;
-                for (_, v) in items {
+                for (_, v) in &items {
                     sum_3d += v.max(0.0);
                 }
+                gpu_counters.load = sum_by_gpu(&items);
                 gpu_pct = sum_3d.round().clamp(0.0, 100.0) as u8;
             }
+            let used = |counter: Option<PDH_HCOUNTER>| counter.map(|c| sum_by_gpu(&read_pdh_counter_array(c))).unwrap_or_default();
+            gpu_counters.dedicated = used(pdh.gpu_dedicated_counter);
+            gpu_counters.shared = used(pdh.gpu_shared_counter);
             if let Some(temp_c) = pdh.temp_counter {
                 let items = read_pdh_counter_array(temp_c);
                 let mut max_temp: Option<i16> = None;
@@ -3358,7 +3467,11 @@ fn collect_full_sample(
     }
     push_telemetry_history(&mut collector.gpu_history, gpu_pct, GADGETS_TELEMETRY_HISTORY_LEN);
 
-    let (gpu_name, gpu_vram_used_mb, gpu_vram_total_mb, gpu_shared_mb) = collect_dxgi_gpu_info();
+    let gpus = collect_gpus(&gpu_counters, &mut collector.gpu_card_history);
+    let primary = main_gpu(&gpus).map(|index| gpus[index].clone()).unwrap_or_else(|| GadgetsGpuV1 {
+        name: "Adaptador gráfico local".to_owned(),
+        ..Default::default()
+    });
     let (net_rx_kbps, net_tx_kbps, net_adapter_name, net_adapters) =
         collect_network_rates(collector, &net_cfg.selected_adapters);
     let (ping_host, ping_ms, ping_ok) = collect_ping_status(collector, &net_cfg.ping_host);
@@ -3395,12 +3508,13 @@ fn collect_full_sample(
         memory_total_mb: mem_total_mb,
         memory_history: collector.memory_history.clone(),
         uptime_seconds,
-        gpu_name,
+        gpu_name: primary.name,
         gpu_percent: gpu_pct,
         gpu_history: collector.gpu_history.clone(),
-        gpu_vram_used_mb,
-        gpu_vram_total_mb,
-        gpu_shared_mb,
+        gpu_vram_used_mb: primary.vram_used_mb,
+        gpu_vram_total_mb: primary.vram_total_mb,
+        gpu_shared_mb: primary.shared_mb,
+        gpus,
         net_rx_kbps,
         net_tx_kbps,
         net_history_kbps: collector.net_history_kbps.clone(),
@@ -3410,6 +3524,7 @@ fn collect_full_sample(
         battery_present,
         battery_percent,
         battery_charging,
+        camera_in_use: crate::camera_usage::camera_in_use(),
         device_batteries: collector.device_batteries.clone(),
         ac_online,
         idle_seconds,
@@ -3479,12 +3594,14 @@ fn run_windows_telemetry_worker(
         known_power_guids: HashMap::new(),
         cpu_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
         gpu_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
+        gpu_card_history: HashMap::new(),
         memory_history: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
         net_history_kbps: Vec::with_capacity(GADGETS_TELEMETRY_HISTORY_LEN),
         audio_peak_history: Vec::with_capacity(AUDIO_PEAK_HISTORY_LEN),
         active_profile_id: String::new(),
         push_to_talk_active: false,
         ptt_saved: None,
+        ptt_restore: HashMap::new(),
         ptt_deadline: None,
         panic_saved: HashMap::new(),
         ducking_enabled: false,

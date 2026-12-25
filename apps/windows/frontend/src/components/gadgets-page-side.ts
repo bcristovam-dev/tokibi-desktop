@@ -2,7 +2,8 @@
  * Painel lateral do editor do Painel: abas "Adicionar", "Bloco" e "Página".
  * Aqui ficam só o desenho em HTML e o cálculo dos tamanhos prontos; os eventos ficam no módulo.
  */
-import { GADGETS_WIDGET_CATALOG } from "../state/gadgets-hub-catalog.js";
+import { renderPanelManual } from "./widget-manual-view.js";
+import { GADGETS_ADDABLE_WIDGETS, GADGETS_WIDGET_CATALOG } from "../state/gadgets-hub-catalog.js";
 import type { GadgetsWidgetPlacement } from "../state/gadgets-hub.js";
 import { escapeHubHtml, getWidgetSvgIcon } from "./gadgets-hub-live-preview.js";
 
@@ -51,7 +52,7 @@ export function renderSideTabsHtml(active: SideTab): string {
 /** Aba "Adicionar": busca, categorias e lista de blocos (clique no "+" ou arraste para a tela). */
 export function renderAddTabHtml(query: string, category: string, showMore: boolean, only?: readonly string[]): string {
   const text = query.trim().toLowerCase();
-  const source = only ? GADGETS_WIDGET_CATALOG.filter((item) => only.includes(item.type)) : GADGETS_WIDGET_CATALOG;
+  const source = only ? GADGETS_ADDABLE_WIDGETS.filter((item) => only.includes(item.type)) : GADGETS_ADDABLE_WIDGETS;
   const list = source.filter((item) => {
     // Na placa a lista é curta: as categorias não entram no filtro.
     const catOk = only !== undefined || category === "Todas" || item.cat === category;
@@ -64,7 +65,7 @@ export function renderAddTabHtml(query: string, category: string, showMore: bool
   return `
     <input type="text" class="gh-input" id="gh-inp-w-search" value="${escapeHubHtml(query)}" aria-label="Buscar bloco" placeholder="Buscar entre ${source.length} blocos…" />
     ${only
-      ? '<p class="gh-sc-hint">Widgets do Mapa de widgets que a placa mostra com dado ao vivo.</p>'
+      ? '<p class="gh-sc-hint">Widgets que a placa mostra com dado ao vivo.</p>'
       : `<div class="gh-cat-chips">${chips}<button type="button" class="gh-cat-chip" id="gh-btn-more-cats" aria-expanded="${expanded}">${expanded ? "Menos" : "Mais…"}</button></div>`}
     <div class="gh-catalog-list">
       ${list.map((item) => `
@@ -106,6 +107,7 @@ export function renderBlockTabHtml(m: BlockTabModel): string {
     ${picker}
     <div class="gh-blk-title"><span class="gh-add-ico" aria-hidden="true">${getWidgetSvgIcon(sel.type)}</span><strong>${escapeHubHtml(widgetLabel(sel, m.widgets))}</strong></div>
     <p class="gh-sc-hint">${escapeHubHtml(def ? def.desc : sel.sub)}</p>
+    ${renderPanelManual(sel.type)}
     <span class="gh-pgh-title">Tamanho</span>
     <div class="gh-blk-sizes" role="group" aria-label="Tamanho do bloco">${presets.map((p) =>
       `<button type="button" class="gh-btn is-sm ${current?.id === p.id ? "is-mint" : ""}" data-gh-size="${p.id}" aria-pressed="${current?.id === p.id}">${p.label}</button>`).join("")}</div>

@@ -4,6 +4,165 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 
 > O primeiro instalador planejado para release usa `0.1.0`. Após a primeira release, cada entrega do app incrementa a versão e registra a mudança neste arquivo. A data da versão publicada vem da release confirmada no GitHub. [Procedimento de versionamento](skills/tokibi-versionamento/SKILL.md)
 
+## [0.8.0] - Em desenvolvimento
+
+- Cinquenta e cinco cartões da Onda 3 passaram a usar dados reais no Painel, no Companion e no Smart Stack.
+- O menu principal foi reordenado: Ambientes, Área de Trabalho, Widgets, Notch, Painel e Rotinas.
+- Nova aba **Widgets**, com todos os widgets do Tokibi em um lugar só. Cada um mostra em quais lugares pode entrar (celular, placa, Notch, barra de tarefas e área de trabalho) e onde já está em uso. Ela substitui o Catálogo do Painel, a Galeria da Área de Trabalho e o catálogo do Notch.
+- Os widgets da área de trabalho podem ser arrastados ali mesmo, sem abrir a edição. Uma marca mostra onde o cartão vai ficar, sempre em um lugar livre, e um clique sem arrastar continua acionando o widget.
+- Dá para arrastar um widget da área de trabalho de um monitor para o outro. Ele acompanha o mouse na outra tela e passa a pertencer ao monitor em que for solto, com o mesmo tamanho e os mesmos ajustes. Em **Área de Trabalho › Widgets na área**, o botão **Mover para o Monitor 2** faz o mesmo sem arrastar.
+- Cada monitor tem os próprios widgets na barra de tarefas. Os do monitor principal não aparecem mais nos outros, que começam vazios. O monitor é escolhido na lista **Widgets na barra** e na aba Widgets, e **Copiar do principal** repete a mesma lista.
+- O botão direito no espaço livre da barra de tarefas abre o menu do Windows, com **Gerenciador de Tarefas** e **Configurações da barra de tarefas**, em todos os monitores. Os vãos entre os blocos também respondem; antes, o clique caía na área de trabalho.
+- Corrigido: um ícone da barra de tarefas podia aparecer cortado ao meio depois que o Tokibi era fechado à força e aberto de novo.
+- Nos outros monitores, a barra preenche a faixa inteira com as mesmas cores da principal. No Mosaico, os ícones continuam em blocos e o relógio fica num bloco igual aos dos widgets.
+- Prateleira e Pastas favoritas funcionam no próprio widget: clicar no cartão vazio abre a janela do Windows, **+** acrescenta, **×** tira da lista e, na área de trabalho, dá para soltar arquivos e pastas em cima do cartão. O arquivo original não é movido nem apagado.
+- Menos memória e menos trabalho quando ninguém está vendo: fechada para a bandeja ou minimizada, a janela principal para de animar e devolve memória ao Windows. O papel de parede faz o mesmo depois de 10 segundos coberto por um jogo ou programa em tela cheia.
+- As animações do pet só ocupam memória enquanto aparecem. Antes, todas as roupas e efeitos eram carregados ao abrir o app, e as já exibidas continuavam na memória.
+- As janelas de widgets da área de trabalho e a Enseada do Sonho exigem menos da placa de vídeo, sem mudança visual.
+- **Opções no próprio widget** da área de trabalho: passar o mouse mostra, ao lado do cartão, **Configurar** e **Editar a área**. Configurar abre ali mesmo um painel com os ajustes, o tamanho e o botão de remover, sem abrir a janela principal. Um ponto laranja marca os widgets que precisam de alguma coisa.
+- Os botões aparecem assim que o mouse entra no widget, e o painel já está carregado quando a pessoa clica. Ele abre mesmo com o Tokibi minimizado ou na bandeja.
+- **Editar a área** abre mais rápido. Quando a edição é aberta pela área de trabalho, com o Tokibi minimizado ou na bandeja, a janela principal não aparece mais no fim.
+- Corrigido: os avisos dos widgets da área de trabalho, como a falta de espaço no outro monitor, não apareciam.
+- O painel diz se o widget está pronto e resolve ali mesmo o que falta, com um botão e o que fazer em cada momento. Nenhum widget pede mais para abrir um terminal, ler um arquivo ou sair procurando a tela certa:
+  - **Agenda:** **Ligar o Google Agenda** e **Ligar o Outlook** abrem a página do serviço e mostram o que copiar. O Tokibi percebe a cópia e liga a agenda sozinho.
+  - **Pull requests, Esperando você e Contribuições:** **Ligar o meu GitHub** instala o programa oficial, se faltar, e abre a página já com o código copiado.
+  - **Limites do Claude:** **Mostrar os meus limites** abre o Claude Code na tela de uso, instala se faltar e traz os números.
+  - **Atalho e Coleção de apps:** dá para escolher qualquer programa do menu Iniciar ou digitar um site, sem criar um atalho no Painel antes.
+  - **Prateleira e Pastas favoritas:** o painel tem a lista e o botão que abre a janela do Windows.
+  - **Arquivos recentes e Capturas:** um botão abre a opção do Windows ou a ferramenta de captura.
+- Clicar em um widget sem dados, ou clicar com o botão direito, abre esse painel. A Prateleira e as Pastas favoritas continuam abrindo a janela de arquivos do Windows. Na área de trabalho, os widgets que já usavam o botão direito, como Pomodoro e Conversor, continuam com a ação deles.
+- O mesmo painel funciona na **barra de tarefas**, em todos os monitores. Ele abre junto do widget, com os ajustes, a largura, **Organizar a barra** e **Remover**, e a janela do Tokibi não aparece. Dá para chegar nele de três jeitos:
+  - clicando em um widget que ainda precisa de alguma coisa;
+  - pelo botão direito, em **Configurar**;
+  - pelo botão **Configurar** do painel que o clique abre, inclusive em **Mais widgets**, onde ficam os que não couberam na barra.
+- Na barra, Cronômetro, Timer, Pomodoro, Beber água e Conversor mostram a ação do botão direito no menu, com nome: **Zerar**, **Reiniciar**, **Tirar um copo** e **Trocar os lados**. Antes, ela acontecia direto no clique.
+- Na **edição da área de trabalho**, o botão **Configurar** e o botão direito abrem o mesmo painel ao lado do widget, sem fechar a edição. Vale para todos os widgets da área e da barra. Antes, a edição fechava e a janela principal abria em outra tela, e só alguns widgets tinham o botão.
+- Corrigido: um clique em um botão do painel da barra podia se perder se os dados mudassem naquele instante.
+- **Perfis de áudio, Cenas de brilho e Mesa de efeitos sonoros** agora são seus. Os prontos continuam lá, e dá para renomear, ordenar, tirar e criar outros. Vale no Painel, no celular e na placa.
+  - **Perfis de áudio** ajustam a saída e o microfone em separado: volume, mudo ou não mudar. Um perfil também pode trocar o dispositivo de som, como passar para o fone. Se ele estiver desligado, o cartão avisa e nada muda.
+  - **+ Perfil com o som de agora** e **+ Cena com o brilho de agora** criam o item com o que está em uso no PC.
+  - A **Mesa de efeitos sonoros** toca os seus arquivos, escolhidos na janela do Windows. Tocar de novo em um som que ainda soa faz ele parar.
+  - Cada item tem um botão para experimentar antes de salvar.
+- **Guia dos widgets.** Todo widget tem um **Como configurar** ao lado das opções, com o passo a passo em linguagem simples: na aba Widgets, no editor de páginas, na placa e no painel que abre na área de trabalho e na barra. Quando ele depende de uma conta, os passos para ligar aparecem ali mesmo.
+- O mesmo guia está em [docs/guia](docs/guia/README.md), com os 132 cartões do Painel, os 42 widgets da barra e da área, os 13 do Notch, todas as opções e a página de contas e permissões.
+- **GitHub e Claude se ligam com um botão também no Painel**, em **Conexões**. Nenhum aviso pede mais para abrir o terminal.
+- **Relógios mundiais** tem uma lista de cidades. **Taxas de câmbio** e **Preços de cripto** mostram as moedas em botões, pelo nome. Antes, os três pediam códigos.
+- A linha de status do Relógio oferece o ChatGPT no lugar do Gemini CLI, que não informa limites.
+- **Cada cartão mostra só o que interessa.** A escolha fica nas opções do cartão, em botões e listas com o que o PC tem agora, e vale no Painel, no celular e na placa. Sem escolher nada, aparece tudo.
+  - **Memória & discos:** a memória, a memória de vídeo e quais discos. Antes, só os três primeiros discos apareciam.
+  - **Detalhes da GPU:** qual placa de vídeo, em PCs com mais de uma.
+  - **Volume:** a saída de som que ele controla, como o fone.
+  - **Sessões de IA:** quais programas, com a opção de esconder as sessões ociosas.
+  - **GitHub:** quais repositórios, e só as revisões ou só os seus pull requests.
+  - **Notificações:** todos os avisos, só atenção e erro ou só erro, e só os que têm um texto.
+- **Nada mais para escrever em formato de código.** As opções que pediam barras, vírgulas ou palavras em inglês viraram campos separados, listas e botões. O que já estava salvo continua valendo.
+  - **Rádio na internet:** procure pelo nome da rádio ou veja as mais ouvidas no Brasil, e clique para pôr na lista.
+  - **Feeds de notícias:** escreva o endereço do site, e o Tokibi acha o feed dele. Também há cinco sites prontos.
+  - **Pomodoro, Perfis de foco, Timer rápido e Frase:** cada etapa, perfil, tempo ou frase tem os próprios campos, com botões para ordenar e tirar.
+  - **Agenda e A seguir:** os calendários aparecem como botões. **Todos os aplicativos** e **Biblioteca da Steam** têm a lista dos seus programas e jogos.
+  - **Escolha do microfone e da saída de som:** um campo de apelido ao lado de cada aparelho.
+  - **Pad MIDI, Pad OSC e Mixer externo:** um campo para cada valor, com uma bateria de 8 pads e uma mesa de 8 canais prontas.
+  - **Ditado** e os cartões do **Plex** escolhem o idioma e o player em uma lista.
+- **Todos os cartões da placa ESP32 têm opções.** Faltavam cinco:
+  - **Calendário:** começa a semana no domingo ou na segunda e esconde o dia da semana ao lado do mês. A semana na segunda pede o programa da placa desta versão.
+  - **Jogando agora:** mostra ou esconde o tempo da sessão e as horas totais. Sem jogo aberto, mostra o último, os três últimos ou um aviso.
+  - **Bateria:** escolhe entre o celular, este PC, o mouse, o fone e os outros aparelhos que informam a carga. Vale também no Painel e no celular, e o cartão passou a se chamar **Bateria de um aparelho**.
+  - **Hacker News:** mais votadas ou mais novas primeiro, com a idade de cada notícia. Vale também no Painel e no celular.
+  - **Companion:** mostra ou esconde o que o Tokibi está fazendo, o ritual do dia e os commits.
+- Na placa, a **Biblioteca da Steam** lista os jogos, com os favoritos na frente, nos blocos de duas linhas. Antes, só dizia quantos eram. As **notícias** mostram há quanto tempo saíram, e a **bateria** tem um desenho que acompanha a carga no lugar de um ponto.
+- **Atalhos** ficou mais simples: escolha entre abrir um programa, abrir um site, controlar o PC ou apertar teclas. Qualquer programa do menu Iniciar pode ser escolhido, e não só os 18 que o Tokibi conhecia. O que é técnico foi para **Avançado**, e o teste explica o que deu errado.
+- **Build e testes** saiu da lista de widgets. Ele só rodava tarefas do código do próprio Tokibi. O **Pad de scripts** faz o mesmo com os arquivos que você escolher, e entrou no lugar dele no modelo Painel de desenvolvimento. Quem já tinha o cartão em uma página continua com ele.
+- Nos cartões de som, mídia e brilho, o dispositivo, o aplicativo e o player são escolhidos em uma lista. Antes, o campo pedia para digitar o nome.
+- Corrigido: a memória de vídeo em uso mostrava só a parte do Tokibi. Agora soma todos os programas.
+- Na placa, as Cenas de brilho marcam a que está em uso.
+- A Contagem regressiva sem data escolhida vai até o próximo Ano-Novo também no Painel e no celular. Antes, parava em 1º de janeiro de 2027.
+- **Notch:** cada widget tem as próprias opções, no próprio Notch. Passar o mouse mostra uma engrenagem, e o botão direito faz o mesmo. As opções abrem ao lado do widget, que muda na hora. Vale para o Notch de cima, para o da barra e para a prévia.
+  - **Relógio e Relógio analógico** podem mostrar outra cidade e esconder segundos, data ou a hora em números.
+  - **Relógios mundiais** aceitam até cinco cidades, com busca pelo nome.
+  - **Clima, Previsão e Sol e lua** trocam a cidade ali mesmo. O Clima mostra umidade, máxima e mínima, sensação, vento ou chuva, e a Previsão mostra dias ou horas.
+  - **Calendário** pode começar na segunda. **Progresso do tempo** mede dia, semana, mês ou ano. **Tocando agora** esconde a capa, o tempo ou o nome do aplicativo.
+  - **Memória** aparece em GiB ou porcentagem, e **Rede**, em KiB/s, MiB/s ou Mb/s. O gráfico das métricas pode sair.
+  - Na tela **Notch**, o botão **Ajustar** da lista e o editor de abas têm os mesmos controles. Dois cartões iguais em uma aba podem ter opções diferentes.
+- **Placa ESP32:** o editor mostra as opções de cada cartão. Antes, várias só chegavam copiando uma página do celular.
+  - **Nota, Título, Frase e Contagem regressiva** têm texto, cor, frases próprias, data e hora no próprio bloco.
+  - **Lista de tarefas** virou teclas: tocar em uma tarefa na placa marca ou desmarca, tanto na lista própria quanto em Rotinas. As pendentes têm preferência quando nem todas cabem. No bloco pequeno, aparece a contagem.
+  - **Relógio analógico** mostra a hora de outra cidade, com a diferença para a sua.
+  - **Previsão** pode mostrar os próximos dias. Relógio, Clima, Lua, Progresso do tempo e Tocando agora permitem esconder partes do cartão, e o Pomodoro tem tempos, sequência e som.
+  - O **título** pode ser trocado em todos os cartões que já tinham essa opção no celular.
+- A data da Contagem regressiva é escolhida em um calendário, e a cidade do Relógio analógico, em uma lista. Antes, era preciso digitar os dois em um formato próprio.
+- Do cartão para o ajuste: atalhos, cotas e sessões de IA, GitHub, regras, webhooks e controles do PC mostram o que falta e um botão que abre a tela certa. A faixa aparece no editor de páginas, na placa, nas pilhas e na aba Widgets, e o **Voltar** retorna ao cartão.
+- No celular e na placa, os avisos dizem em qual aba do Painel está o ajuste.
+- **Entrar com o Google** e **Entrar com a Microsoft** ligam a agenda sem copiar nada, nas versões do Tokibi registradas nesses serviços. A pessoa autoriza no navegador, e o Tokibi só pode ler. Cada calendário da conta aparece como um botão para mostrar ou esconder. Nas versões sem o registro, os botões abrem a página do serviço e mostram o que copiar.
+- Corrigido: a entrada em uma conta pelo navegador podia ficar esperando para sempre se a resposta chegasse em pedaços.
+- A **agenda** chegou ao computador: Próximo evento e Data + próximo evento, na barra e na área de trabalho, e Data + agenda, na área, mostram os calendários ligados. Cada calendário tem a sua cor, e o Mês marca os dias com compromisso.
+- Na barra, clicar em Data, Data + próximo evento ou Próximo evento abre os compromissos que vêm. Quando a reunião tem link, **Entrar** a abre no navegador. Na área de trabalho, o botão aparece no Próximo evento 15 minutos antes.
+- Sem agenda ligada, o clique nesses widgets leva a entrar na conta. Os calendários só são lidos enquanto há um lugar mostrando a agenda.
+- Os dez widgets de **Tempo** da área de trabalho foram redesenhados para ocupar o cartão inteiro, com números, anéis e botões maiores. Relógios mundiais mostra a diferença de horas para cada cidade.
+- Os widgets **pessoais** da área de trabalho também foram redesenhados: Post-it, Próxima tarefa, Lista de tarefas, Contagem, Beber água e Companion. A nota do Post-it usa a maior letra que couber no papel, a Lista de tarefas divide a altura do cartão entre as tarefas e mostra o progresso em um anel, Beber água mostra os copos do dia em número e o Companion aparece até três vezes maior.
+- Os widgets de **Clima** da área de trabalho foram redesenhados. Clima agora e Previsão têm números e desenhos maiores, e o cartão baixo mostra também a máxima e a mínima. Condições ganhou a chance de chuva, uma régua do índice UV e o caminho do sol entre o nascer e o pôr.
+- Atividade, Rede, Armazenamento, Bateria e **Tocando agora** também ocupam o cartão inteiro na área de trabalho. O gráfico da Rede vai de ponta a ponta e o cartão largo mostra o pico recente. Armazenamento mostra o espaço livre de cada disco, a Bateria tem uma pilha que enche e Tocando agora tem capa e botões maiores.
+- Os widgets de apps, arquivos e ferramentas da área de trabalho seguem o mesmo redesenho: Atalho, Coleção de apps, Pastas favoritas, Arquivos recentes, Prateleira, Conta-gotas, Área de transferência, Emoji, Capturas, Conversor e Trava do teclado. O conteúdo cresce ou diminui conforme a quantidade de itens, e cada arquivo tem um selo com o tipo.
+- Em Pastas favoritas e Prateleira, a vaga livre vira um espaço tracejado: clique ou solte algo ali para adicionar.
+- Os widgets de **IA e GitHub** fecham o redesenho dos 42 widgets da área de trabalho. Limites do Claude usa anéis, Pull requests e Esperando você mostram o estado do CI por escrito, e o Gráfico de contribuições ganhou o total do ano, a semana, os dias seguidos, o melhor dia e os meses.
+- Corrigido: no estilo Claro, os dias com mais contribuições apareciam mais apagados que os outros.
+- Corrigido: um disco com nome longo empurrava a porcentagem e a barra para fora do cartão de Armazenamento.
+- A prévia da área de trabalho na aba Widgets mostra o cartão no tamanho real e no estilo escolhido.
+- O estilo **Colorido** da área de trabalho ganhou uma paleta nova: cada widget tem a sua cor, e o Clima muda conforme o tempo (sol, noite, nublado, chuva, tempestade, neve, vento e neblina).
+- No estilo Colorido, **Tocando agora** usa as cores da capa da música, desfocadas no fundo do cartão, e muda junto com a faixa.
+- Corrigido: os cartões da área de trabalho perdiam a própria cor e ficavam todos no mesmo cinza no estilo Colorido. O Post-it também voltava para o amarelo.
+- Na **Enseada do Sonho**, todo grupo de ícones agora fica sobre a mesma nuvem, na água ou na terra. Antes, sobre a terra aparecia uma mancha escura.
+- Corrigido: restos de sombra apareciam nas pontas arredondadas de todos os cartões da área de trabalho.
+- Corrigido: os widgets da área de trabalho podiam aparecer por cima dos aplicativos.
+- Corrigido: uma faixa branca aparecia no topo dos cartões da primeira linha da área de trabalho.
+- Passar o mouse sobre um grupo de ícones na área de trabalho mostra um botão **+** para dar nome a ele ali mesmo. Se o grupo já tem nome, o botão edita ou remove.
+- O nome do grupo agora continua quando um ícone entra ou sai dele. Antes, qualquer mudança apagava o título.
+- Configurações do Painel ganhou a aba **Conexões**, com clima, calendários, OBS, Discord, Spotify, Plex, amigos da Steam, Home Assistant, câmeras, GitHub, provedores de IA e as permissões do PC em um lugar só. Cada linha mostra a situação e quantos cartões salvos a usam. Nas contas e nos aparelhos também dá para conectar, testar e esquecer, sem precisar de um cartão salvo.
+- As permissões de energia, processos, mouse e ditado saíram de Geral › Dispositivos e ficam em Conexões. O que já estava ligado continua ligado.
+- O clima passou a ter uma cidade só para o Painel, o celular, a placa, o Notch, a barra e a Área de Trabalho. Cidade, unidade e modelo podem ser escolhidos nas opções dos cartões Clima, Previsão, Sol e lua, Condições do ar e Relógio. A cidade que o Notch guardava em separado é aproveitada.
+- A previsão se atualiza sozinha enquanto um cartão salvo a mostra e tenta de novo depois de uma falha. Sem dados, o cartão diz o motivo em qualquer tamanho.
+- Corrigido: salvar o Painel logo após trocar a cidade podia devolver a anterior. A placa, o Notch, a barra e a Área de Trabalho passaram a respeitar a unidade escolhida.
+- Câmbio, Cripto, Hacker News e Feeds de notícias passaram a mostrar dados reais no Painel, no Companion, no Smart Stack e na placa. As consultas só acontecem quando o cartão está em uma página salva.
+- Câmbio mostra quanto custa cada moeda na sua, com a variação do dia e a tendência de 30 dias. Cripto mostra o preço, a variação de 24 horas e a tendência de 7 dias.
+- Feeds de notícias aceita endereços RSS e Atom no próprio cartão. Nos cartões de notícias, tocar em uma manchete pode abrir o artigo no navegador do PC, com a opção ligada.
+- Porta-retrato mostra as fotos de uma pasta escolhida no PC e de suas subpastas, em ordem ou de forma aleatória, no intervalo definido. O celular e a placa não recebem o caminho da pasta nem os dados de localização das fotos.
+- Imagem mostra uma imagem pública da internet, com legenda, e pode recarregá-la no intervalo escolhido.
+- A placa mostra a foto no cartão inteiro depois de atualizar o firmware. Ela guarda uma imagem por vez, e a capa da música tem prioridade quando os dois cartões estão na mesma página.
+- Os oito cartões do OBS passaram a funcionar com o OBS aberto neste PC: estado, mixer, cenas, fontes, gravação e transmissão, replay, transição e câmera virtual. A porta e a senha são informadas uma vez, nas opções de qualquer um deles, e ficam no Cofre do Windows.
+- Todo cartão do OBS começa em modo de leitura. Com o controle ligado, ele executa só as próprias ações, e entrar ou sair do ar pede um segundo toque. Na placa não há botão de transmissão.
+- A regra **o OBS está gravando ou transmitindo** passou a funcionar.
+- Bloqueio e telas, Controles de energia e Processos passaram a funcionar com a permissão correspondente ligada em Geral. Suspender, reiniciar e desligar pedem um segundo toque e esperam 10 segundos, com opção de cancelar.
+- Processos pode pedir que um programa feche, como o botão X, ou encerrá-lo na hora. Processos do Windows e do Tokibi não têm esse botão.
+- Pad de scripts e Comando rodam arquivos `.ps1`, `.bat` e `.cmd` escolhidos em uma janela do Windows. Se o arquivo mudar, ele não roda até ser autorizado de novo. O cartão Comando repete a execução no intervalo definido e mostra a saída.
+- Trechos de texto digita um texto guardado no PC na janela em uso. O texto fica cifrado, e o celular recebe só o nome.
+- Trackpad controla o mouse do PC pelo celular: mover, clicar, clique direito, rolagem e arraste, com sensibilidade, aceleração e barra de rolagem ajustáveis. Se o celular perder a conexão durante um arraste, o botão é solto sozinho.
+- Ditado transforma a fala em texto e digita na janela em uso. No Android, a voz é reconhecida pelo aparelho, com a opção de não usar a internet. No navegador, vale o ditado do teclado. No Painel e na placa, o cartão abre o ditado do Windows.
+- Serviços mostra a situação dos serviços do Windows escolhidos e pode iniciar, parar e reiniciar os que o Windows permitir.
+- Trackpad e Ditado começam desligados e dependem da permissão de mouse e ditado, em Geral. Os dois precisam do app Android `0.1.8`, que pede o microfone só no primeiro ditado.
+- Agenda e A seguir mostram os eventos dos calendários do Google, do Outlook e de outros serviços ligados por um endereço iCal, com repetições e fusos. O endereço fica cifrado no PC. Com a opção ligada, o botão Entrar abre no PC a reunião do Meet, do Teams, do Zoom e de outros serviços conhecidos.
+- Discord mostra o canal de voz, quem está nele, os canais para entrar e as notificações recentes, com botões de silenciar, ensurdecer e sair. Para isso, é preciso criar um aplicativo no portal do Discord e autorizar a conexão.
+- Controles de reunião enviam os atalhos de microfone, câmera, compartilhamento, mão e saída ao Teams, ao Zoom ou ao Meet aberto. Controles do Discord silenciam e ensurdecem mesmo sem a conexão.
+- Perfis de reunião fecham o microfone, ajustam o volume e pausam a música em um toque e, no fim, devolvem o microfone e o volume.
+- Docker mostra os containers do Docker ou do Podman, com situação, CPU e memória, e pode iniciar, parar e reiniciar cada um.
+- Workflows do GitHub mostra a última execução dos workflows escolhidos e pode iniciar os que aceitam início manual, com a conta já conectada no GitHub CLI.
+- Todos os aplicativos lista o menu Iniciar do Windows, inclusive os da Microsoft Store, com busca, e abre no PC o que for tocado.
+- Home Assistant mostra luzes, interruptores, sensores, fechaduras, cortinas e cenas escolhidos no editor. Com o controle ligado, liga, desliga e ajusta cada item. Fechaduras e portões pedem um segundo toque. O endereço e o token ficam no Cofre do Windows.
+- Câmera mostra a imagem de uma câmera da rede local a cada 2 a 300 segundos. Aceita foto e MJPEG por http, e RTSP com o ffmpeg instalado no PC. O endereço, com a senha, fica cifrado no PC.
+- Pad MIDI e Pad OSC enviam as mensagens escritas no cartão para uma saída MIDI ou para um programa da rede local. Mixer externo envia o nível de cada controle por MIDI ou OSC e mostra a última posição enviada pelo Tokibi.
+- HTML personalizado roda o código da pessoa em um quadro isolado e sem rede, com dados do PC, da mídia e do clima. Com a permissão ligada, o código pode acionar atalhos e trocar de página.
+- Computadores troca, no aplicativo Android, o PC que o celular comanda, entre os que ele já usou.
+- Rádio toca no PC as estações escritas no cartão, com volume próprio, e aparece nos controles de mídia do Windows.
+- Fila do Spotify mostra a faixa atual e as próximas, e pode avançar até uma delas. Favoritos do Spotify salva ou remove a faixa atual. Os dois pedem uma conta Premium e um aplicativo criado pela pessoa no portal do Spotify, com nova autorização a cada seis meses.
+- Fila do Plex mostra o que os players tocam e pula para uma faixa. Playlists do Plex lista as do servidor e inicia uma delas em um player aberto. A entrada na conta é feita na página do Plex.
+- Ouvir o áudio do PC toca no celular o som que sai do computador. Começa desligado, aceita até dois aparelhos e precisa do app Android `0.1.8` ou de um navegador.
+- Imagem, Porta-retrato e Câmera passaram a aparecer em celulares pareados por QR Code, que antes não tinham permissão para buscar as imagens.
+- Amigos da Steam mostra quem está online, com retrato, situação e jogo. Atividade de amigos registra quem entrou, saiu, abriu ou fechou um jogo desde que o Tokibi abriu. Os dois usam uma chave gratuita da Web API da Steam, guardada no Cofre do Windows.
+- As opções antigas do cartão Comando, com o comando digitado, deixaram de existir e nunca são executadas.
+- Valor enviado mostra a chave escolhida, com título, unidade, medidor e cor do nível. Sem chave, mostra o envio mais recente e ignora a bateria que o celular manda sozinho.
+- No ar acende com o microfone, a câmera ou um valor enviado, conforme a opção. Status da reunião mostra o microfone e a câmera. O uso da câmera vem do registro de privacidade do Windows.
+- Timer de reunião passou a contar de verdade. Ele continua após reiniciar, destaca o tempo extra e é compartilhado pelos cartões com o mesmo ID.
+- Biblioteca da Steam respeita favoritos, quantidade, capas e o segundo toque para abrir um jogo, também no Companion.
+- Relógio por extenso escreve a hora exata ou arredondada e agora vem arredondado por padrão. Calendário respeita as opções no Companion. Notificações mostra horário e nível.
+
 ## [0.7.0] - Em desenvolvimento
 
 - Bloco de métrica, Medidor, Gráfico, Memória & discos, Detalhes da GPU e Principais processos usam o mesmo renderizador no Painel, no Companion e no Smart Stack.
@@ -17,7 +176,7 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 - O Roteamento de aplicativos passou a se chamar Foco de aplicativo. A redução dos outros aplicativos deixou de se repetir até zerar o volume deles.
 - Os 14 cartões de áudio usam o mesmo renderizador no Painel e no Companion, respeitam título e layout e podem entrar no Smart Stack. As Barras de áudio, antes chamadas de espectro, mostram os picos recentes.
 - Fontes de mídia mostra o nome dos players, fixa o escolhido e permite voltar a seguir o que estiver tocando. Controle, Posição, Aleatório e repetir e Timer para dormir podem ter um player próprio e avisam quando ele não está aberto.
-- Timer para dormir usa os minutos do cartão e baixa o volume do player, com recuo para o volume geral quando ele não é encontrado no mixer. O prazo deixou de depender de uma tela aberta. Se o player recusar a pausa, ele fica mudo antes de o volume voltar.
+- Timer para dormir usa os minutos do cartão e baixa o volume do player. O volume geral só baixa quando nenhum player foi escolhido e o que toca não é encontrado no mixer. O prazo deixou de depender de uma tela aberta. Se o player recusar a pausa, só ele fica mudo.
 - **Mudança de comportamento:** a busca de letras no LRCLIB passou a exigir a opção do cartão, que vem desligada. Antes, título e artista eram enviados mesmo com ela desligada. Letras ganhou ajuste de tempo, aviso de faixa instrumental e até 160 versos.
 - Os seis cartões de mídia usam o mesmo renderizador no Painel e no Companion e podem entrar no Smart Stack.
 - O editor da placa ESP32-S3 ganhou as opções de dispositivo, aplicativo, player, minutos e letras dos cartões de áudio e mídia.
@@ -33,10 +192,14 @@ Este arquivo registra as mudanças notáveis do projeto, começando pelas mais r
 - Build e testes voltou a executar as tarefas e mostra o andamento e o resultado de cada uma. O cartão de servidores passou a se chamar Servidores do Tokibi, e o botão liga ou desliga a rede local conforme o que está escrito nele.
 - As cotas de IA respeitam os provedores, a troca de páginas e o limite escolhidos, inclusive na placa. Um provedor desligado mostra aviso e não dá mais lugar a outro. ChatGPT entrou nas opções no lugar do Gemini CLI, que não tem coletor.
 - Os 50 cartões da Onda 2 podem entrar no Smart Stack.
+- Volume por aplicativo, foco e redução na fala deixaram de confundir os aplicativos com os sons do Windows.
+- O toque na placa ESP32-S3 vale para o que ela estava mostrando, mesmo que a lista de teclas tenha mudado no PC.
 - A capa de mídia deixou de se perder no caminho até a placa ESP32-S3. A correção depende de gravar o firmware atualizado na placa.
 - Detalhes da GPU deixou de anunciar temperatura, potência, ventoinha e escolha de placa, que o coletor não lê.
 
-## [0.6.0] - Tag registrada no Git
+## [0.6.0] - Não publicada
+
+> A tag `v0.6.0` existe no Git e aponta para um commit anterior a estas mudanças.
 
 - Relógio analógico, Relógios mundiais, Progresso do tempo, Contagem regressiva e Lua passaram a usar no Companion os mesmos renderizadores do Painel. Esses cartões também podem ser usados como camadas do Smart Stack.
 - Relógio digital passou a respeitar as linhas escolhidas e a exibir cotas dos provedores selecionados. Clima respeita as opções de sensação térmica e máxima/mínima, e Previsão respeita o modo horário ou diário.

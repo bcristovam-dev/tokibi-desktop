@@ -383,6 +383,29 @@ fn read_steam_registry_state() -> (u32, Option<PathBuf>) {
     (0, None)
 }
 
+/// SteamID da conta aberta na Steam deste PC.
+///
+/// # Retorno
+/// `None` quando a Steam está fechada ou sem ninguém conectado.
+#[cfg(windows)]
+pub(crate) fn signed_in_account() -> Option<u64> {
+    let subkey: Vec<u16> = r"Software\Valve\Steam\ActiveProcess".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut hkey = HKEY::default();
+    // SAFETY: ponteiros válidos terminados em NUL e abertura somente leitura `KEY_READ`.
+    let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), Some(0), KEY_READ, &mut hkey) };
+    if opened.is_err() {
+        return None;
+    }
+    let _guard = RegKeyGuard(hkey);
+    // O registro guarda só o número da conta; o SteamID soma a base das contas de pessoas.
+    read_reg_dword(hkey, "ActiveUser").filter(|id| *id > 0).map(|id| 76_561_197_960_265_728 + u64::from(id))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn signed_in_account() -> Option<u64> {
+    None
+}
+
 /// Lê um `REG_DWORD` sanitizado de uma chave já aberta.
 #[cfg(windows)]
 fn read_reg_dword(hkey: HKEY, value_name: &str) -> Option<u32> {

@@ -14,7 +14,7 @@ e um painel para acompanhar (e aprovar) o que seus agentes de código estão faz
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-firmware-E7352C?logo=espressif&logoColor=white)
 ![Status](https://img.shields.io/badge/status-em%20desenvolvimento-orange)
 
-[Comece pela tela Ambientes](#ambientes-wallpaper-vivo) · [Galeria de widgets](#galeria) · [Painel](#painel) · [Configurar o Painel](#configurar-o-painel) · [Pet](#pet) · [ESP32 Deck](#esp32-deck) · [Android](#android) · [Rotinas](#rotinas) · [Notch](#notch) · [Ajustes gerais](#ajustes-gerais)
+[Comece pela tela Ambientes](#ambientes-wallpaper-vivo) · [Widgets](#widgets) · [Como configurar cada widget](docs/guia/README.md) · [Painel](#painel) · [Configurar o Painel](#configurar-o-painel) · [Pet](#pet) · [ESP32 Deck](#esp32-deck) · [Android](#android) · [Rotinas](#rotinas) · [Notch](#notch) · [Ajustes gerais](#ajustes-gerais)
 
 ![Área de trabalho do Windows com a Enseada do Sonho, grupos de atalhos sobre nuvens, Notch e widgets do Tokibi](media/readme/ambientes/enseada-desktop.png)
 
@@ -57,7 +57,7 @@ O botão **Ver área de trabalho**, no canto superior da cena, abre uma prévia 
 
 ![Prévia da Enseada do Sonho com os grupos Estudos e Projetos sobre nuvens, Ver cena limpa no topo e Repor ícones na base](media/readme/ambientes/enseada-previa.png)
 
-Abra **Opções da área de trabalho** (`☰`) para acessar **Pausar prévia** e, quando o wallpaper estiver ativo, **Pausar wallpaper**. O menu também reúne **Grupos do desktop** quando os grupos do Windows estão disponíveis. A animação do wallpaper entra em pausa automática quando a janela em foco cobre o monitor e volta quando o desktop reaparece.
+Abra **Opções da área de trabalho** (`☰`) para acessar **Pausar prévia** e, quando o wallpaper estiver ativo, **Pausar wallpaper**. O menu também reúne **Grupos do desktop** quando os grupos do Windows estão disponíveis. Com o wallpaper ativo, passe o mouse sobre um grupo de ícones na área de trabalho e use **+** para dar nome a ele. A animação do wallpaper entra em pausa automática quando a janela em foco cobre o monitor e volta quando o desktop reaparece.
 
 A margem dos ícones, a intensidade visual e a opção **Reduzir movimento** ficam em **Ajustes → Ambientes**. [Ajustes de Ambientes](#ajustes-de-ambientes)
 
@@ -69,7 +69,7 @@ Na aba [Área de Trabalho](#área-de-trabalho), você pode configurar a barra de
 
 ### Barra de tarefas
 
-Em **Área de Trabalho → Barra de tarefas**, experimente os acabamentos **Dark**, **Glass** e **Natal** e ajuste a altura da barra. Em **Widgets na barra**, adicione widgets, arraste para mudar a ordem e ajuste a largura de cada um. Os widgets que excedem o espaço disponível aparecem no bloco **+N**.
+Em **Área de Trabalho → Barra de tarefas**, experimente os acabamentos **Dark**, **Glass** e **Natal** e ajuste a altura da barra. Em **Widgets na barra**, adicione widgets, arraste para mudar a ordem e ajuste a largura de cada um. Os widgets que excedem o espaço disponível aparecem no bloco **+N**. Cada monitor tem os próprios widgets. Para mudar as opções de um deles, clique com o botão direito no widget e em **Configurar**.
 
 ![Tela Barra de tarefas do Tokibi com Dark e Enseada selecionados, prévia de Clima agora e preferências do Windows](media/readme/area-de-trabalho/barra-de-tarefas.png)
 
@@ -107,21 +107,20 @@ Em **Estilo do cartão**, escolha **Vidro**, **Escuro**, **Claro** ou **Colorido
 
 </details>
 
-Use **Editar na área de trabalho** para mover e redimensionar os cartões direto no desktop e clique em **Concluir** ao terminar. Veja os mesmos três widgets aplicados na [Enseada do Sonho no Windows](media/readme/ambientes/enseada-desktop.png).
+Para mudar um widget de lugar, arraste-o na própria área de trabalho, inclusive para outro monitor. Ao passar o mouse sobre ele, **Configurar** abre as opções ali mesmo. Use **Editar na área de trabalho** para mover e redimensionar os cartões e clique em **Concluir** ao terminar. Veja os mesmos três widgets aplicados na [Enseada do Sonho no Windows](media/readme/ambientes/enseada-desktop.png).
 
-### Galeria
+---
 
-Em **Área de Trabalho → Galeria**, use **Buscar widget** ou filtre por categoria para encontrar um cartão. Alterne **Prévia na** entre **Área de trabalho** e **Barra de tarefas** para ver como o widget aparece em cada lugar.
+## Widgets
 
-![Galeria de widgets do Tokibi com a busca, as categorias, as prévias e o painel Opções](media/readme/area-de-trabalho/galeria-catalogo.png)
+A aba **Widgets** reúne todos os widgets do Tokibi. Cada um mostra em quais lugares pode entrar e onde já está em uso.
 
-#### Adicionar um widget à área de trabalho e à barra
+1. No alto, escolha onde o widget vai aparecer: **Celular**, **Placa**, **Notch**, **Barra de tarefas** ou **Área de trabalho**.
+2. Clique em um widget para ver a prévia, as opções e o passo a passo em **Como configurar**.
+3. Clique em **+** para colocar.
+4. No celular e na placa, clique em **Salvar**, no alto do Painel. Nos outros lugares, já está valendo.
 
-1. Selecione o **Relógio** na categoria **Relógios**.
-2. No painel **Opções**, escolha o tamanho na área de trabalho. Para conferir a largura na barra, alterne **Prévia na** para **Barra de tarefas**.
-3. Em **Onde mostrar**, marque **Área de trabalho**, **Barra de tarefas** ou ambos. Clique em **Adicionar**.
-
-![Opções do Relógio no tamanho 2×1 com os dois destinos marcados, seguidas do widget na lista Nesta tela e na barra de tarefas](media/readme/area-de-trabalho/galeria-relogio-configuracao.png)
+Se faltar alguma coisa, como uma conta ou uma pasta, o widget diz o que é e mostra o botão que resolve. O [guia dos widgets](docs/guia/README.md) explica cada um, passo a passo.
 
 Na área de trabalho, o **Relógio** mostra a hora e a data sobre o wallpaper. Na barra, clique no widget para abrir o painel com fuso horário, semana e dia do ano.
 
@@ -136,7 +135,7 @@ Na área de trabalho, o **Relógio** mostra a hora e a data sobre o wallpaper. N
 
 ## Painel
 
-Para organizar os widgets da barra de tarefas, abra [Área de Trabalho → Barra de tarefas](#barra-de-tarefas). O botão **+** da barra do Tokibi abre a **Galeria**.
+O **Painel** monta as páginas que aparecem no celular e na placa. Os widgets entram pela aba [Widgets](#widgets), na página escolhida ali.
 
 ### Páginas
 
@@ -158,32 +157,6 @@ Selecione um cartão em **Editar blocos** para ver seus tamanhos e opções na a
 Na aba **Página**, ajuste o nome, o ícone e a visibilidade no celular. Clique em **Salvar** para aplicar as mudanças.
 
 ![Ajustes da página Home com nome, ícone, visibilidade no celular e posição do mascote](media/readme/painel/paginas-ajustes.png)
-
-</details>
-
-### Catálogo
-
-Em **Painel → Catálogo**, pesquise um widget ou filtre por categoria. A prévia mostra o tamanho na grade, a origem dos dados e a compatibilidade com **ESP32-S3**. Cada modo mostra o widget em um contexto diferente.
-
-- **Enquadrado** mostra o widget no **Top Notch**.
-- **Tela 12×6** mostra o espaço que o widget ocupa na grade de uma página no celular.
-- **ESP32-S3** mostra o visor compacto para widgets compatíveis e informa o espaço ocupado na grade **4×3** da placa.
-
-Selecione uma página em **Páginas**, abra o **Catálogo** e escolha o widget. Confira a **Página ativa** e clique em **+ Adicionar**. Na captura abaixo, o botão indica que o **Relógio** vai para a página **Ambiente**. Volte a **Páginas** para posicionar o bloco e salvar.
-
-![Catálogo do Painel com o Relógio selecionado, a prévia Enquadrado e a ação Adicionar em Ambiente](media/readme/painel/catalogo-relogio.png)
-
-<details>
-<summary>Comparar o Relógio nos três modos de exibição</summary>
-
-![O Relógio em Enquadrado no Top Notch, na Tela 12×6 do celular e no visor compacto ESP32-S3](media/readme/painel/catalogo-modos-de-exibicao.png)
-
-</details>
-
-<details>
-<summary>Ver o filtro Clima & Céu</summary>
-
-![Catálogo filtrado por Clima e Céu com a prévia do widget Previsão e a página Ambiente selecionada](media/readme/painel/catalogo-clima-e-ceu.png)
 
 </details>
 
@@ -225,9 +198,16 @@ No cabeçalho do **Painel**, clique em **Configurar**. Em **Geral → Aparência
 </details>
 
 <details>
+<summary>Conexões</summary>
+
+**Conexões** reúne o clima, os calendários, OBS, Discord, Spotify, Plex, Steam, Home Assistant, câmeras, GitHub, provedores de IA e as permissões do PC. Cada linha mostra a situação e quantos cartões salvos a usam. Nas contas e nos aparelhos, dá para conectar, testar e esquecer. [Contas, aparelhos e permissões](docs/guia/contas.md)
+
+</details>
+
+<details>
 <summary>Atalhos</summary>
 
-Selecione uma tecla da grade para editar seu rótulo, ícone, cor e ação. O exemplo usa **Terminal** para abrir o Windows Terminal no PC.
+Selecione uma tecla da grade e escolha entre abrir um programa, abrir um site, controlar o PC ou apertar teclas. O exemplo usa **Terminal** para abrir o Windows Terminal no PC.
 
 ![Grade de Atalhos e formulário da tecla Terminal, com ação do tipo programa](media/readme/painel/configurar-atalhos.png)
 
@@ -483,7 +463,7 @@ Na aba **Notch**, use a **Prévia da área de trabalho** para abrir o painel do 
 
 ### Top Notch
 
-O painel no topo da tela reúne controles de mídia, agenda e foco. Em **Abas**, escolha quais aparecem e em que ordem. Use **Widgets do Painel** para adicionar cartões do catálogo e **Comportamento** para escolher o estado inicial.
+O painel no topo da tela reúne controles de mídia, agenda e foco. Em **Abas**, escolha quais aparecem e em que ordem. Use **Widgets do Painel** para escolher os cartões e **Comportamento** para escolher o estado inicial.
 
 ![Top Notch aberto na prévia da área de trabalho, com mídia, agenda e foco, ao lado da configuração de abas](media/readme/notch/top-notch.png)
 
@@ -609,6 +589,7 @@ Para abrir o Painel no Tokibi Companion por cabo, instale o **Android SDK Platfo
 
 ## Documentação
 
+- [Guia dos widgets: como colocar e configurar cada um](docs/guia/README.md)
 - [Índice da documentação](docs/README.md)
 - [Segurança](SECURITY.md)
 - [Código de Conduta](CODE_OF_CONDUCT.md)

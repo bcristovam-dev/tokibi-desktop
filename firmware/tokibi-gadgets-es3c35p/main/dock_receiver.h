@@ -16,7 +16,7 @@ struct DockRow {
     char label[33];
     int16_t value;
     char text[17];
-    uint8_t flags;  ///< Só nos cartões de barras: bit 0 = ícone silencia, bit 1 = silenciada, bit 2 = sem toque.
+    uint8_t flags;  ///< Barras: bit 0 = ícone silencia, bit 1 = silenciada, bit 2 = sem toque. Calendário: bit 0 = semana na segunda.
 };
 
 /// Um bloco do layout próprio da placa: lugar na grade 4×3 e o que desenhar.

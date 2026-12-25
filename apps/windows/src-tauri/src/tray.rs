@@ -20,10 +20,21 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         .manage(QuitState::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                #[cfg(windows)]
+                let main = window.app_handle().get_webview_window("main");
+                #[cfg(windows)]
+                if let Some(main) = &main {
+                    crate::main_rest::follow(main, event);
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     if !window.state::<QuitState>().0.load(Ordering::Acquire) {
                         api.prevent_close();
                         let _ = window.hide();
+                        // Na bandeja ninguém vê a página: ela para de desenhar e devolve memória.
+                        #[cfg(windows)]
+                        if let Some(main) = &main {
+                            crate::main_rest::rest(main);
+                        }
                     }
                 }
             }
@@ -71,6 +82,8 @@ pub fn setup(app: &tauri::App<Wry>) -> tauri::Result<()> {
 
 fn show_main_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        crate::main_rest::wake(&window);
         let _ = window.show();
         if matches!(window.is_minimized(), Ok(true)) {
             let _ = window.unminimize();

@@ -3,8 +3,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { parseMediaSnapshot, type TopNotchMediaSnapshot } from "../notch-media";
 import type { WeatherConditionKind } from "../state/weather";
+import { listenWeatherPlace, readWeatherPlace } from "../services/weather";
 import { localDay, readTasks, subscribeTasks, type TaskItem } from "./tasks-store";
 import { subscribeCurrency } from "./currency-rates";
+import { AGENDA_LOADING, parseAgenda, sampleEvent, type AgendaState } from "./agenda";
 
 /** Amostra de desempenho enviada pelo Core (a mesma dos cartões do Notch). */
 export interface Metrics {
@@ -33,7 +35,7 @@ export interface WeatherPoint {
   /** Horário local da cidade (`AAAA-MM-DDTHH:MM`). */
   time: string;
   kind: WeatherConditionKind;
-  /** Temperatura em °C (máxima, no caso de dias). */
+  /** Temperatura na unidade escolhida no app (máxima, no caso de dias). */
   temperature: number | null;
   /** Mínima do dia, quando o ponto é diário. */
   low: number | null;
@@ -48,7 +50,7 @@ export interface WeatherView {
   wind: number | null;
   sunrise: string | null;
   sunset: string | null;
-  /** Sensação térmica agora, em °C. */
+  /** Sensação térmica agora. */
   feels: number | null;
   /** Índice UV máximo do dia. */
   uv: number | null;
@@ -72,6 +74,8 @@ export interface HubQuotaWindow {
 export interface HubClaude {
   /** Estado da leitura: `ready`, `needs_auth`, `stale`, `unavailable` ou `disabled`. */
   status: string;
+  /** O que falta para a leitura funcionar, como o Core explica; vazio quando está tudo certo. */
+  note: string;
   plan: string;
   /** Tokens da última sessão. */
   sessionTokens: number;
@@ -91,6 +95,8 @@ export interface HubPr {
 export interface HubGithub {
   /** Estado da leitura: `ready`, `needs_auth`, `unavailable` ou `disabled`. */
   status: string;
+  /** O que falta para a leitura funcionar, como o Core explica; vazio quando está tudo certo. */
+  note: string;
   reviewRequested: number;
   openPrs: number;
   reviewRequests: HubPr[];
@@ -143,7 +149,7 @@ export interface ContribState {
   weeks: number[][];
 }
 
-/** Estado da previsão: sem cidade escolhida, carregando, pronta ou com falha de rede. */
+/** Estado da previsão: sem cidade conhecida, carregando, pronta ou com falha de rede. */
 export type WeatherState =
   | { phase: "no-city" }
   | { phase: "loading"; view?: WeatherView }
@@ -151,18 +157,10 @@ export type WeatherState =
   | { phase: "error"; view?: WeatherView };
 
 /** Fontes de dados que os widgets leem; cada uma só trabalha enquanto houver widget que a use. */
-export type FeedKind = "metrics" | "weather" | "media" | "hub" | "recent" | "shots" | "clip" | "tasks" | "rates" | "contrib";
+export type FeedKind = "metrics" | "weather" | "media" | "hub" | "recent" | "shots" | "clip" | "tasks" | "rates" | "contrib" | "agenda";
 
 /** Ações de transporte aceitas pelo Core. */
 export type MediaAction = "play_pause" | "previous" | "next";
-
-/** Um compromisso da agenda: título, início e fim (ms desde 1970) e a cor da faixa. */
-export interface AgendaEvent {
-  title: string;
-  startMs: number;
-  endMs: number;
-  color: string;
-}
 
 /** Contrato que os widgets usam para ler dados, sem saber se são reais ou de exemplo. */
 export interface Feeds {
@@ -179,8 +177,8 @@ export interface Feeds {
   clip(): ClipState;
   /** Tarefas da página Rotinas (todas); vazio antes da primeira leitura. */
   tasks(): TaskItem[];
-  /** Compromissos de hoje em diante, do mais próximo ao mais distante; vazio enquanto o app não tiver uma agenda conectada. */
-  agenda(): AgendaEvent[];
+  /** Compromissos dos calendários ligados em Conexões. */
+  agenda(): AgendaState;
   /** Contribuições do GitHub (só contagens por dia). */
   contrib(): ContribState;
   /**
@@ -194,8 +192,6 @@ export interface Feeds {
   control(action: MediaAction): void;
 }
 
-/** Chave compartilhada com o Notch: a cidade escolhida lá vale para os widgets de clima. */
-export const WEATHER_CITY_KEY = "tokibi-top-notch-weather-city";
 /** Intervalo entre leituras de métricas, em ms; o Core já guarda a amostra em memória. */
 const METRICS_INTERVAL = 4_000;
 /** Quantas leituras de download o gráfico da Rede guarda. */
@@ -208,8 +204,14 @@ const RECENT_INTERVAL = 15_000;
 const CLIP_INTERVAL = 2_000;
 /** De quanto em quanto tempo o calendário de contribuições é pedido ao Core. */
 const CONTRIB_INTERVAL = 10 * 60_000;
+/** Intervalo entre pedidos da agenda; o Core só relê cada calendário a cada 15 min. */
+const AGENDA_INTERVAL = 30_000;
+/** Intervalo enquanto algum calendário ainda não respondeu. */
+const AGENDA_FIRST = 3_000;
 /** Intervalo entre previsões do clima, em ms. */
 const WEATHER_INTERVAL = 15 * 60 * 1_000;
+/** Espera até tentar de novo quando falta a cidade ou a previsão, em ms. */
+const WEATHER_RETRY = 60_000;
 
 /**
  * Converte o código WMO do Open-Meteo na condição desenhada pelo app.
@@ -282,22 +284,6 @@ function parseForecast(city: string, raw: unknown): WeatherView | undefined {
     ahead: list(value.hourly_ahead, 9),
     daily: list(value.daily, 7),
   };
-}
-
-/** Lê a cidade escolhida no Notch; só aceita nome e coordenadas válidos. */
-function readCity(): { name: string; latitude: number; longitude: number } | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(WEATHER_CITY_KEY) ?? "null") as Record<string, unknown> | null;
-    const latitude = numberOrNull(value?.latitude);
-    const longitude = numberOrNull(value?.longitude);
-    const name = textOrNull(value?.name, 160);
-    if (name && latitude !== null && longitude !== null && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180) {
-      return { name, latitude, longitude };
-    }
-  } catch {
-    // Sem armazenamento local, o widget pede a escolha da cidade.
-  }
-  return null;
 }
 
 /**
@@ -437,6 +423,7 @@ function parseGlance(raw: unknown): HubGlance | null {
     }
     claude = {
       status: textOrNull(source.status, 16) ?? "unavailable",
+      note: textOrNull(source.note, 120) ?? "",
       plan: textOrNull(source.plan, 16) ?? "",
       sessionTokens: Math.max(0, numberOrNull(source.sessionTokens) ?? 0),
       windows,
@@ -462,6 +449,7 @@ function parseGlance(raw: unknown): HubGlance | null {
     claude,
     github: {
       status: textOrNull(github.status, 16) ?? "unavailable",
+      note: textOrNull(github.note, 120) ?? "",
       reviewRequested: Math.max(0, numberOrNull(github.reviewRequested) ?? 0),
       openPrs: Math.max(0, numberOrNull(github.openPrs) ?? 0),
       reviewRequests: parsePrs(github.reviewRequests),
@@ -477,9 +465,9 @@ function parseGlance(raw: unknown): HubGlance | null {
  * @returns Fontes prontas para os widgets.
  */
 export function createLiveFeeds(): Feeds {
-  const listeners: Record<FeedKind, Set<() => void>> = { metrics: new Set(), weather: new Set(), media: new Set(), hub: new Set(), recent: new Set(), shots: new Set(), clip: new Set(), tasks: new Set(), rates: new Set(), contrib: new Set() };
+  const listeners: Record<FeedKind, Set<() => void>> = { metrics: new Set(), weather: new Set(), media: new Set(), hub: new Set(), recent: new Set(), shots: new Set(), clip: new Set(), tasks: new Set(), rates: new Set(), contrib: new Set(), agenda: new Set() };
   let metrics: Metrics | null = null;
-  let weather: WeatherState = { phase: "no-city" };
+  let weather: WeatherState = { phase: "loading" };
   let media: TopNotchMediaSnapshot | undefined;
   let hub: HubGlance | null = null;
   let recent: RecentFile[] = [];
@@ -487,6 +475,7 @@ export function createLiveFeeds(): Feeds {
   let clip: ClipState = { paused: false, items: [] };
   let tasks: TaskItem[] = [];
   let contrib: ContribState = { status: "loading", weeks: [] };
+  let agenda = AGENDA_LOADING;
   const stops: Partial<Record<FeedKind, () => void>> = {};
 
   /** Avisa os assinantes de uma fonte. */
@@ -535,7 +524,11 @@ export function createLiveFeeds(): Feeds {
     };
     read();
     const timer = window.setInterval(read, HUB_INTERVAL);
-    return () => window.clearInterval(timer);
+    const unlisten = onHubChange(read);
+    return () => {
+      window.clearInterval(timer);
+      unlisten();
+    };
   }
 
   /** Liga a leitura periódica dos arquivos recentes e devolve a função que a desliga. */
@@ -626,49 +619,110 @@ export function createLiveFeeds(): Feeds {
     };
     read();
     const timer = window.setInterval(read, CONTRIB_INTERVAL);
+    const unlisten = onHubChange(read);
     return () => {
       window.clearInterval(timer);
+      unlisten();
       contrib = { status: "loading", weeks: [] };
     };
   }
 
-  /** Liga a previsão do clima (cidade do Notch, atualizada a cada 15 min) e devolve a função que a desliga. */
+  /** Liga a leitura dos compromissos. O Core lê os calendários; aqui só se pede o que ele já tem, e com a janela visível. */
+  function startAgenda(): () => void {
+    let timer = 0;
+    let stopped = false;
+    let shown = "";
+    let unlisten: UnlistenFn | undefined;
+    /** Pede a agenda ao Core, avisa os widgets se algo mudou e marca o próximo pedido. */
+    const read = async (): Promise<void> => {
+      let wait = AGENDA_INTERVAL;
+      if (!document.hidden) {
+        try {
+          const raw = await invoke<unknown>("top_notch_widget_agenda");
+          if (stopped) return;
+          const text = JSON.stringify(raw);
+          if (text !== shown) {
+            shown = text;
+            agenda = parseAgenda(raw);
+            notify("agenda");
+          }
+          // Na primeira leitura de um calendário a resposta chega em segundos.
+          if (agenda.pending) wait = AGENDA_FIRST;
+        } catch {
+          // A janela pode ter pedido antes de o Core conhecer os widgets dela: fica o que já estava na tela.
+        }
+      }
+      if (stopped) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void read(), wait);
+    };
+    void read();
+    // Entrar em uma conta ou desligar um calendário aparece na hora, sem esperar o próximo pedido.
+    void listen("widget-agenda-changed", () => void read(), { target: { kind: "WebviewWindow", label: getCurrentWindow().label } }).then((off) => {
+      if (stopped) off();
+      else unlisten = off;
+    }).catch(() => undefined);
+    return () => {
+      stopped = true;
+      unlisten?.();
+      window.clearTimeout(timer);
+      // Sem um widget à vista, nenhum compromisso fica parado na memória da janela.
+      agenda = AGENDA_LOADING;
+    };
+  }
+
+  /** Liga a previsão do clima (cidade única do app, atualizada a cada 15 min) e devolve a função que a desliga. */
   function startWeather(): () => void {
     let revision = 0;
-    /** Busca a previsão da cidade atual; descarta respostas de uma cidade que já foi trocada. */
-    const load = (): void => {
-      const city = readCity();
+    let timer = 0;
+    let shownKey = "";
+    let unlisten: UnlistenFn | undefined;
+    let stopped = false;
+    /**
+     * Busca a previsão da cidade atual; descarta respostas de uma busca que já foi trocada por outra.
+     * @param onlyIfChanged Não busca de novo se a cidade, a unidade e o modelo são os que já estão na tela.
+     */
+    const load = async (onlyIfChanged = false): Promise<void> => {
       const attempt = ++revision;
-      if (!city) {
-        weather = { phase: "no-city" };
+      let previous = weather.phase === "no-city" ? undefined : weather.view;
+      /** Publica o estado novo, se esta busca ainda for a última, e marca a próxima. */
+      const publish = (next: WeatherState): void => {
+        if (attempt !== revision || stopped) return;
+        weather = next;
+        window.clearTimeout(timer);
+        if (next.phase !== "loading") timer = window.setTimeout(() => void load(), next.phase === "ready" ? WEATHER_INTERVAL : WEATHER_RETRY);
         notify("weather");
-        return;
+      };
+      try {
+        const place = await readWeatherPlace();
+        if (attempt !== revision || stopped) return;
+        if (!place) {
+          publish({ phase: "no-city" });
+          return;
+        }
+        if (onlyIfChanged && weather.phase === "ready" && place.key === shownKey) return;
+        // A previsão de outra cidade não pode ficar no lugar desta, nem durante uma falha.
+        if (place.key !== shownKey) previous = undefined;
+        publish({ phase: "loading", view: previous });
+        const reply = await invoke<{ kind?: string; data?: unknown }>("top_notch_weather", {
+          query: { action: "forecast", latitude: place.latitude, longitude: place.longitude },
+        });
+        const view = reply.kind === "forecast" ? parseForecast(place.name, reply.data) : undefined;
+        if (view && attempt === revision) shownKey = place.key;
+        publish(view ? { phase: "ready", view } : { phase: "error", view: previous });
+      } catch {
+        publish({ phase: "error", view: previous });
       }
-      const previous = weather.phase === "ready" ? weather.view : undefined;
-      weather = { phase: "loading", view: previous };
-      notify("weather");
-      void invoke<{ kind?: string; data?: unknown }>("top_notch_weather", {
-        query: { action: "forecast", latitude: city.latitude, longitude: city.longitude },
-      }).then((reply) => {
-        if (attempt !== revision) return;
-        const view = reply.kind === "forecast" ? parseForecast(city.name, reply.data) : undefined;
-        weather = view ? { phase: "ready", view } : { phase: "error", view: previous };
-        notify("weather");
-      }).catch(() => {
-        if (attempt !== revision) return;
-        weather = { phase: "error", view: previous };
-        notify("weather");
-      });
     };
-    load();
-    const timer = window.setInterval(load, WEATHER_INTERVAL);
-    /** Recarrega quando o Notch (outra janela) troca a cidade. */
-    const onStorage = (event: StorageEvent): void => { if (event.key === WEATHER_CITY_KEY) load(); };
-    window.addEventListener("storage", onStorage);
+    void load();
+    void listenWeatherPlace(() => void load(true)).then((off) => {
+      if (stopped) off();
+      else unlisten = off;
+    }).catch(() => undefined);
     return () => {
-      revision++;
-      window.clearInterval(timer);
-      window.removeEventListener("storage", onStorage);
+      stopped = true;
+      window.clearTimeout(timer);
+      unlisten?.();
     };
   }
 
@@ -695,7 +749,7 @@ export function createLiveFeeds(): Feeds {
     };
   }
 
-  const starters: Record<FeedKind, () => () => void> = { metrics: startMetrics, weather: startWeather, media: startMedia, hub: startHub, recent: startRecent, shots: startShots, clip: startClip, tasks: startTasks, rates: startRates, contrib: startContrib };
+  const starters: Record<FeedKind, () => () => void> = { metrics: startMetrics, weather: startWeather, media: startMedia, hub: startHub, recent: startRecent, shots: startShots, clip: startClip, tasks: startTasks, rates: startRates, contrib: startContrib, agenda: startAgenda };
 
   return {
     metrics: () => metrics,
@@ -706,8 +760,7 @@ export function createLiveFeeds(): Feeds {
     shots: () => shots,
     clip: () => clip,
     tasks: () => tasks,
-    // Ainda não há agenda conectada ao app: os widgets de agenda mostram o aviso no lugar dos compromissos.
-    agenda: () => [],
+    agenda: () => agenda,
     contrib: () => contrib,
     subscribe(kind, listener) {
       listeners[kind].add(listener);
@@ -723,6 +776,24 @@ export function createLiveFeeds(): Feeds {
     control(action) {
       void invoke("top_notch_media_control", { action }).catch(() => undefined);
     },
+  };
+}
+
+/**
+ * Lê de novo quando a pessoa liga o GitHub ou o Claude, sem esperar o próximo intervalo.
+ * @param read Leitura a repetir.
+ * @returns Função que para de escutar.
+ */
+function onHubChange(read: () => void): () => void {
+  let stopped = false;
+  let off: UnlistenFn | undefined;
+  void listen("widget-hub-changed", read, { target: { kind: "WebviewWindow", label: getCurrentWindow().label } }).then((stop) => {
+    if (stopped) stop();
+    else off = stop;
+  }).catch(() => undefined);
+  return () => {
+    stopped = true;
+    off?.();
   };
 }
 
@@ -764,6 +835,7 @@ export function createSampleFeeds(): Feeds {
   const hub: HubGlance = {
     claude: {
       status: "ready",
+      note: "",
       plan: "Max",
       sessionTokens: 1_200_000,
       windows: [
@@ -773,6 +845,7 @@ export function createSampleFeeds(): Feeds {
     },
     github: {
       status: "ready",
+      note: "",
       reviewRequested: 3,
       openPrs: 4,
       reviewRequests: [
@@ -839,11 +912,15 @@ export function createSampleFeeds(): Feeds {
       // Compromissos de exemplo a partir de agora, para a prévia mostrar o desenho completo.
       const base = Date.now();
       const minute = 60_000;
-      return [
-        { title: "Daily do projeto", startMs: base + 14 * minute, endMs: base + 29 * minute, color: "#7fb2ff" },
-        { title: "Revisão de PR", startMs: base + 4 * 60 * minute, endMs: base + 4.5 * 60 * minute, color: "#6fd39b" },
-        { title: "Treino", startMs: base + 7 * 60 * minute, endMs: base + 8 * 60 * minute, color: "#f2b84b" },
-      ];
+      return {
+        phase: "ready",
+        pending: false,
+        events: [
+          sampleEvent("Daily do projeto", 0, base + 14 * minute, 15),
+          sampleEvent("Revisão de PR", 1, base + 4 * 60 * minute, 30),
+          sampleEvent("Treino", 2, base + 7 * 60 * minute, 60),
+        ],
+      };
     },
     subscribe: () => () => undefined,
     control: () => undefined,

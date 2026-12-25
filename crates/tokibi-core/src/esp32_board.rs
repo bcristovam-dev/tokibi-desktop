@@ -9,6 +9,9 @@ use tokibi_contracts::gadgets_hub::{
     GadgetsShortcutActionV1, GadgetsShortcutV1, GadgetsSystemTelemetryV1, GadgetsWidgetPlacementV1,
 };
 
+use crate::card_choices::{card_games, card_gpu, card_meters, card_sessions, CardGpu};
+use crate::card_images::image_for;
+use crate::weather::temperature_in_unit;
 use crate::esp32_rgb565::{
     ESP32_SCREEN_HEIGHT, ESP32_SCREEN_WIDTH, ESP32_WIRE_MAGIC, crc32_ieee, esp32_page_widgets,
     push_json_string,
@@ -31,8 +34,57 @@ pub(crate) struct Row {
     pub(crate) label: String,
     pub(crate) value: i32,
     pub(crate) text: String,
-    /// Só nas linhas de controle: bit 0 = o ícone silencia, bit 1 = está silenciada, bit 2 = sem toque.
+    /// Nas linhas de controle: bit 0 = o ícone silencia, bit 1 = está silenciada, bit 2 = sem toque.
+    /// No calendário: bit 0 = a semana começa na segunda.
     pub(crate) flags: u8,
+}
+
+/// Horas jogadas com uma casa decimal, como `12,5 h`.
+fn hours_text(minutes: u32) -> String {
+    format!("{:.1} h", f64::from(minutes) / 60.0).replace('.', ",")
+}
+
+/// Linha de um jogo com as horas jogadas, quando a Steam informou.
+fn game_row(title: &str, minutes: u32) -> Row {
+    Row { label: clamp_text(title, 30), text: if minutes > 0 { hours_text(minutes) } else { String::new() }, ..Row::default() }
+}
+
+/// Jogo aberto na Steam ou, sem um, o que a opção `idleBehavior` pede.
+fn steam_playing_card(card: &mut BoardCard, w: &GadgetsWidgetPlacementV1, signals: &GadgetsLiveSignalsV1) {
+    let steam = &signals.steam_runtime;
+    let shows = |name: &str| w.options.get(name).is_none_or(|value| value != "false");
+    // Nos blocos baixos e estreitos só cabe a primeira parte da frase.
+    let roomy = w.w > 2 || (w.w > 1 && w.h > 1);
+    let total = |minutes: u32| (roomy && minutes > 0 && shows("showPlaytime")).then(|| format!("{} no total", hours_text(minutes)));
+    card.icon = "game".to_owned();
+    card.label = "STEAM".to_owned();
+    if let Some(game) = &steam.active_game {
+        let minutes = game.session_sec / 60;
+        let session = if minutes < 60 { format!("{minutes} min") } else { format!("{}h {:02}m", minutes / 60, minutes % 60) };
+        let session = shows("showSessionTimer").then(|| format!("Jogando há {session}"));
+        let parts: Vec<String> = session.into_iter().chain(total(game.playtime_minutes)).collect();
+        card.value = game.title.clone();
+        card.sub = if parts.is_empty() { "Jogando agora".to_owned() } else { parts.join(" · ") };
+        card.live = true;
+        return;
+    }
+    let idle = w.options.get("idleBehavior").map_or("", |value| value.trim());
+    match steam.recent_games.first() {
+        _ if idle == "waiting" => {
+            card.value = "Nenhum jogo aberto".to_owned();
+            card.sub = if w.w == 1 { "Aguardando" } else { "Aguardando a próxima partida" }.to_owned();
+        }
+        Some(_) if idle == "launcher" && w.h > 1 => {
+            card.kind = "list";
+            card.value = "Últimos jogos".to_owned();
+            card.rows = steam.recent_games.iter().take(3).map(|game| game_row(&game.title, if shows("showPlaytime") { game.playtime_minutes } else { 0 })).collect();
+        }
+        Some(last) => {
+            card.value = last.title.clone();
+            card.sub = std::iter::once("Último jogado".to_owned()).chain(total(last.playtime_minutes)).collect::<Vec<_>>().join(" · ");
+        }
+        None => card.value = "Sem jogo ativo".to_owned(),
+    }
 }
 
 /// Cartão pronto para a placa.
@@ -57,7 +109,7 @@ pub(crate) struct BoardCard {
     /// Som do PC silenciado (cartões de música e volume).
     pub(crate) muted: bool,
     /// Cor de destaque `#RRGGBB` quando o cartão não usa a cor padrão da família.
-    pub(crate) accent: &'static str,
+    pub(crate) accent: String,
     pub(crate) rows: Vec<Row>,
     pub(crate) samples: Vec<u8>,
     /// Identificador da capa (`0` = sem capa).
@@ -181,10 +233,27 @@ pub fn esp32_page_icon_code(icon: &str, name: &str) -> &'static str {
     }
 }
 
-/// Indica se a página tem algum bloco que mostra a capa.
+/// Imagem que ocupa o único espaço de capa da placa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardArt<'a> {
+    /// Capa da faixa, em data URL.
+    Track(&'a str),
+    /// Código da imagem de um cartão Imagem ou Porta-retrato.
+    Picture(&'a str),
+}
+
+/// Escolhe a imagem da página: a capa da faixa vem antes da primeira imagem de cartão.
 #[must_use]
-pub fn esp32_page_shows_art(page: &GadgetsPageV1) -> bool {
-    page.board_widgets.iter().any(|w| w.widget_type == "media")
+pub fn esp32_page_art<'a>(page: &GadgetsPageV1, signals: &'a GadgetsLiveSignalsV1) -> Option<BoardArt<'a>> {
+    let track = signals.music_artwork_data_url.as_deref();
+    if let Some(url) = track.filter(|_| page.board_widgets.iter().any(|w| w.widget_type == "media")) {
+        return Some(BoardArt::Track(url));
+    }
+    page.board_widgets
+        .iter()
+        .filter_map(|w| image_for(w, &signals.images))
+        .find(|image| !image.id.is_empty())
+        .map(|image| BoardArt::Picture(&image.id))
 }
 
 pub(crate) fn clamp_text(text: &str, max: usize) -> String {
@@ -320,6 +389,11 @@ fn rate(kbps: u32) -> String {
     }
 }
 
+/// Nome da placa de vídeo sem o prefixo do fabricante, para sobrar espaço para o modelo.
+fn short_gpu_name(name: &str) -> String {
+    clamp_text(name.trim_start_matches("NVIDIA ").trim_start_matches("GeForce "), 40)
+}
+
 pub(crate) fn metric_card(card: &mut BoardCard, metric: &str, system: &GadgetsSystemTelemetryV1, width: u8) {
     card.kind = "chart";
     card.live = true;
@@ -347,9 +421,7 @@ pub(crate) fn metric_card(card: &mut BoardCard, metric: &str, system: &GadgetsSy
             card.value = format!("{}%", system.gpu_percent);
             card.percent = Some(system.gpu_percent.min(100));
             card.samples = samples_of(&system.gpu_history);
-            // Sem o prefixo do fabricante sobra espaço para o modelo.
-            let name = system.gpu_name.trim_start_matches("NVIDIA ");
-            card.sub = clamp_text(name.trim_start_matches("GeForce "), 40);
+            card.sub = short_gpu_name(&system.gpu_name);
         }
         "ram" => {
             card.icon = "ram".to_owned();
@@ -395,8 +467,38 @@ pub(crate) fn metric_card(card: &mut BoardCard, metric: &str, system: &GadgetsSy
     }
 }
 
-fn temperature(value: Option<i16>) -> String {
-    value.map_or_else(|| "--°".to_owned(), |v| format!("{v}°"))
+/// Cartão da placa de vídeo escolhida, ou da principal quando não há escolha.
+fn gpu_card(card: &mut BoardCard, w: &GadgetsWidgetPlacementV1, system: &GadgetsSystemTelemetryV1) {
+    metric_card(card, "gpu", system, w.w);
+    if !card.live {
+        return;
+    }
+    match card_gpu(w, system) {
+        CardGpu::Main => {}
+        CardGpu::One(gpu) => {
+            card.value = format!("{}%", gpu.percent);
+            card.percent = Some(gpu.percent.min(100));
+            card.samples = samples_of(&gpu.history);
+            card.sub = short_gpu_name(&gpu.name);
+        }
+        CardGpu::Missing(name) => {
+            card.value = "Ausente".to_owned();
+            card.percent = None;
+            card.samples.clear();
+            card.sub = short_gpu_name(name);
+            card.live = false;
+        }
+    }
+}
+
+/// Temperatura na unidade escolhida no Painel, ou `--°` sem leitura.
+fn temperature(signals: &GadgetsLiveSignalsV1, celsius: Option<i16>) -> String {
+    celsius.map_or_else(|| "--°".to_owned(), |v| format!("{}°", temperature_in_unit(v, &signals.weather_temperature_unit)))
+}
+
+/// Cidade no alto dos cartões de clima. Enquanto ela não é conhecida, mostra o nome do cartão.
+fn weather_heading(signals: &GadgetsLiveSignalsV1, fallback: &str) -> String {
+    if signals.weather_city.is_empty() { fallback.to_owned() } else { signals.weather_city.to_uppercase() }
 }
 
 fn condition_slug(kind: tokibi_contracts::weather::WeatherConditionKind) -> String {
@@ -485,7 +587,7 @@ fn key_color(color: &str) -> String {
 /// - `system`: telemetria do Windows (entrada).
 /// - `hhmm`: hora local `"HH:MM"` (entrada).
 /// - `remaining_quota`: cotas de IA mostradas como "restante" em vez de "usado" (entrada).
-fn board_card(
+pub(crate) fn board_card(
     w: &GadgetsWidgetPlacementV1,
     signals: &GadgetsLiveSignalsV1,
     system: &GadgetsSystemTelemetryV1,
@@ -501,16 +603,18 @@ fn board_card(
         ..BoardCard::default()
     };
     let date = parse_date(&signals.local_date);
+    // Opção de ligar ou desligar uma parte do cartão. Sem nada salvo, a parte aparece, como no celular.
+    let shows = |name: &str| w.options.get(name).is_none_or(|value| value != "false");
     match w.widget_type.as_str() {
         "stat" => metric_card(&mut card, board_metric(w, "cpu"), system, w.w),
-        "gpu" => metric_card(&mut card, "gpu", system, w.w),
+        "gpu" => gpu_card(&mut card, w, system),
         "chart" => metric_card(&mut card, board_metric(w, "net"), system, w.w),
         "clock" => {
             card.kind = "time";
             card.icon = "clock".to_owned();
             card.label = "AGORA".to_owned();
             card.value = hhmm.to_owned();
-            if let Some((y, m, d)) = date {
+            if let Some((y, m, d)) = date.filter(|_| shows("date")) {
                 let day = WEEKDAYS[weekday(y, m, d) as usize];
                 let month = MONTHS[(m - 1) as usize];
                 // Numa coluna só cabe a forma curta: "Qui, 17 dez".
@@ -520,8 +624,8 @@ fn board_card(
                     format!("{day}, {d} de {month}")
                 };
             }
-            if let Some(t) = signals.weather_temp_c {
-                card.extra = format!("{} · {t}°", signals.weather_city);
+            if signals.weather_temp_c.is_some() && shows("weather") {
+                card.extra = format!("{} · {}", signals.weather_city, temperature(signals, signals.weather_temp_c));
             }
             card.live = true;
         }
@@ -540,27 +644,30 @@ fn board_card(
                 } else {
                     format!("{capital} {y}")
                 };
-                card.sub = WEEKDAYS[weekday(y, m, d) as usize].to_owned();
-                // Linha única com o dia de hoje, o dia da semana do dia 1 e o total de dias.
+                // Só o bloco grande desenha o mês; nos outros, o dia da semana é parte da data.
+                if shows("showTodayBadge") || w.w == 1 || w.h == 1 {
+                    card.sub = WEEKDAYS[weekday(y, m, d) as usize].to_owned();
+                }
+                // Linha única com o dia de hoje, o dia da semana do dia 1, o total de dias e se a semana começa na segunda.
                 card.rows.push(Row {
                     label: weekday(y, m, 1).to_string(),
                     value: d as i32,
                     text: days_in_month(y, m).to_string(),
-                    ..Row::default()
+                    flags: u8::from(w.options.get("startMonday").is_some_and(|value| value == "true")),
                 });
             }
         }
         "weather" => {
             card.kind = "weather";
             card.icon = signals.weather_condition.clone();
-            card.label = signals.weather_city.to_uppercase();
-            card.value = temperature(signals.weather_temp_c);
+            card.label = weather_heading(signals, "CLIMA");
+            card.value = temperature(signals, signals.weather_temp_c);
             card.sub = signals.weather_label.clone();
-            if signals.weather_high_temp_c.is_some() {
+            if signals.weather_high_temp_c.is_some() && shows("showHighLow") {
                 card.extra = format!(
                     "Máx {} · Mín {}",
-                    temperature(signals.weather_high_temp_c),
-                    temperature(signals.weather_low_temp_c)
+                    temperature(signals, signals.weather_high_temp_c),
+                    temperature(signals, signals.weather_low_temp_c)
                 );
             }
             card.live = true;
@@ -568,24 +675,30 @@ fn board_card(
         "forecast" => {
             card.kind = "forecast";
             card.icon = signals.weather_condition.clone();
-            card.label = signals.weather_city.to_uppercase();
-            card.value = "Próximas horas".to_owned();
-            card.rows = signals
-                .weather_hourly
-                .iter()
-                .take(MAX_ROWS)
-                .map(|h| Row {
-                    label: clamp_text(&h.time_label, 6),
-                    value: i32::from(h.temperature_c),
-                    text: condition_slug(h.condition),
-                    ..Row::default()
-                })
-                .collect();
+            card.label = weather_heading(signals, "PREVISÃO");
+            let row = |label: &str, celsius: i16, condition| Row {
+                label: clamp_text(label, 6),
+                value: i32::from(temperature_in_unit(celsius, &signals.weather_temperature_unit)),
+                text: condition_slug(condition),
+                ..Row::default()
+            };
+            // Na previsão por dia, a temperatura é a máxima.
+            let daily = w.options.get("mode").is_some_and(|mode| mode == "daily");
+            card.rows = if daily {
+                signals.weather_daily.iter().take(MAX_ROWS).map(|day| row(&day.day_label, day.temp_max_c, day.condition)).collect()
+            } else {
+                signals.weather_hourly.iter().take(MAX_ROWS).map(|hour| row(&hour.time_label, hour.temperature_c, hour.condition)).collect()
+            };
+            card.value = match (card.rows.is_empty(), daily) {
+                (true, _) => signals.weather_label.clone(),
+                (false, true) => "Próximos dias".to_owned(),
+                (false, false) => "Próximas horas".to_owned(),
+            };
             card.live = true;
         }
         "media" => {
             let game = signals.steam_runtime.active_game.as_ref();
-            if let Some(game) = game.filter(|_| !signals.music_playing) {
+            if let Some(game) = game.filter(|_| !signals.music_playing && shows("showSteamGame")) {
                 card.icon = "game".to_owned();
                 card.label = "STEAM".to_owned();
                 card.value = game.title.clone();
@@ -627,7 +740,8 @@ fn board_card(
             card.muted = system.audio.master_muted;
             card.extra = system.audio.default_output_name.clone();
         }
-        "volume" => {
+        // Com um dispositivo escolhido, o cartão vira a barra dele, no módulo do Controle Deck.
+        "volume" if w.options.get("device").is_none_or(|device| device.trim().is_empty()) => {
             card.kind = "volume";
             card.label = if w.w == 1 { "VOLUME" } else { "VOLUME DO PC" }.to_owned();
             let level = system.audio.master_volume_percent.min(100);
@@ -682,8 +796,8 @@ fn board_card(
             card.value = if keys.is_empty() {
                 match (w.w, shortcuts.is_empty()) {
                     (1, _) => "Sem atalhos",
-                    (_, true) => "Cadastre atalhos no Painel",
-                    _ => "Nenhum atalho para mostrar",
+                    (_, true) => "Cadastre em Atalhos, no PC",
+                    _ => "Nenhum serve para este cartão",
                 }
                 .to_owned()
             } else {
@@ -708,20 +822,25 @@ fn board_card(
                 "AGENTES LOCAIS"
             }
             .to_owned();
-            let total = signals.ai_sessions.len();
+            let sessions = card_sessions(w, &signals.ai_sessions);
+            let total = sessions.len();
             card.value = match total {
                 0 => "Nenhuma sessão".to_owned(),
                 1 => "1 sessão".to_owned(),
                 n => format!("{n} sessões"),
             };
-            let (working, waiting) = (signals.dev_working_agents, signals.dev_waiting_agents);
+            let count = |state: &str| u32::try_from(sessions.iter().filter(|s| s.state == state).count()).unwrap_or(u32::MAX);
+            let (working, waiting) = if total == signals.ai_sessions.len() {
+                (signals.dev_working_agents, signals.dev_waiting_agents)
+            } else {
+                (count("working"), count("waiting"))
+            };
             card.sub = if w.w == 1 {
                 format!("{working} ativas · {waiting} esp.")
             } else {
                 format!("{working} trabalhando · {waiting} esperando")
             };
-            card.rows = signals
-                .ai_sessions
+            card.rows = sessions
                 .iter()
                 .take(MAX_ROWS)
                 .map(|s| Row {
@@ -768,18 +887,27 @@ fn board_card(
                 })
                 .take(if w.widget_type == "quotaring" { 1 } else { 3 })
                 .collect();
+            // Sem linhas, a placa escreveria só "Sem cotas"; como informação, cabe dizer onde ajustar.
+            if card.rows.is_empty() {
+                card.kind = "info";
+                card.value = "Sem cotas".to_owned();
+                card.sub = "Ajuste em Geral, IA & Hooks".to_owned();
+            }
         }
         "meters" => {
             card.kind = "meters";
             card.label = if w.w == 1 { "PC" } else { "COMPUTADOR" }.to_owned();
             card.value = "Memória e discos".to_owned();
-            card.rows.push(Row {
-                label: "RAM".to_owned(),
-                value: i32::from(system.memory_used_percent.min(100)),
-                text: String::new(),
-                ..Row::default()
-            });
-            if system.gpu_vram_total_mb > 0 {
+            let shown = card_meters(w, system);
+            if shown.ram {
+                card.rows.push(Row {
+                    label: "RAM".to_owned(),
+                    value: i32::from(system.memory_used_percent.min(100)),
+                    text: String::new(),
+                    ..Row::default()
+                });
+            }
+            if shown.vram {
                 card.rows.push(Row {
                     label: "VRAM".to_owned(),
                     value: i32::from(percent_of(
@@ -792,45 +920,50 @@ fn board_card(
             }
             let free = MAX_ROWS - card.rows.len();
             card.rows
-                .extend(system.disks.iter().take(free).map(|disk| Row {
+                .extend(shown.disks.iter().take(free).map(|disk| Row {
                     label: clamp_text(&disk.mount, 8),
                     value: i32::from(disk.used_percent.min(100)),
                     text: String::new(),
                     ..Row::default()
                 }));
-        }
-        "steam-playing" => {
-            card.icon = "game".to_owned();
-            card.label = "STEAM".to_owned();
-            if let Some(active) = signals.steam_runtime.active_game.as_ref() {
-                card.value = active.title.clone();
-                card.sub = format!("Jogando há {} min", active.session_sec / 60);
-                card.live = true;
-            } else {
-                if let Some(last) = signals.steam_runtime.recent_games.first() {
-                    card.value = last.title.clone();
-                    card.sub = "Último jogado".to_owned();
-                } else {
-                    card.value = "Sem jogo ativo".to_owned();
-                    card.sub = String::new();
-                }
+            if card.rows.is_empty() {
+                card.kind = "info";
+                card.value = "Sem leitura".to_owned();
+                card.sub = "O item escolhido não está conectado".to_owned();
             }
         }
+        "steam-playing" => steam_playing_card(&mut card, w, signals),
         "steam-library" => {
+            let steam = &signals.steam_runtime;
             card.icon = "library".to_owned();
             card.label = "STEAM".to_owned();
-            card.value = format!("{} jogos", signals.steam_runtime.installed_count);
+            card.value = format!("{} jogos", steam.installed_count);
             card.sub = if w.w == 1 {
                 "Instalados"
             } else {
                 "Instalados neste PC"
             }
             .to_owned();
+            // Os blocos de duas linhas têm espaço para os nomes.
+            if w.h > 1 && steam.installed_count > 0 {
+                card.kind = "list";
+                card.rows = card_games(w, &steam.recent_games).into_iter().take(MAX_ROWS).map(|game| game_row(&game.title, game.playtime_minutes)).collect();
+                if card.rows.is_empty() {
+                    card.sub = "Nenhum favorito recente".to_owned();
+                }
+            }
         }
         // Controle Deck, barras de volume e cartões de leitura ficam em outro módulo.
         _ => {
             let feed = crate::deck_board_link::board_feed();
             crate::esp32_board_deck::deck_card(w, signals, system, &feed, hhmm, &mut card);
+        }
+    }
+    // O título escolhido no Painel vale para qualquer cartão que o ofereça.
+    if let Some(title) = w.options.get("title").map(|title| title.trim()).filter(|title| !title.is_empty()) {
+        card.label = title.to_uppercase();
+        if let Some((done, total)) = crate::esp32_board_deck::task_count(w, signals) {
+            card.label = format!("{} {done}/{total}", clamp_text(&card.label, 24));
         }
     }
     card.label = clamp_text(&card.label, 32);
@@ -871,7 +1004,7 @@ fn push_card(out: &mut String, w: &GadgetsWidgetPlacementV1, card: &BoardCard, r
         out.push_str(",\"u\":true");
     }
     if !card.accent.is_empty() {
-        push_field(out, "z", card.accent);
+        push_field(out, "z", &card.accent);
     }
     if card.art != 0 {
         let _ = write!(out, ",\"g\":{}", card.art);
@@ -1048,6 +1181,39 @@ mod tests {
     use tokibi_contracts::gadgets_hub::GadgetsBoardPageV1;
 
     #[test]
+    fn calendario_e_steam_seguem_as_opcoes() {
+        let mut signals = GadgetsLiveSignalsV1 { local_date: "2026-12-24".to_owned(), ..Default::default() };
+        let system = GadgetsSystemTelemetryV1::default();
+        let mut w = crate::gadgets_hub::default_gadgets_config().pages[0].widgets[0].clone();
+        let mut draw = |kind: &str, size: (u16, u16), options: &[(&str, &str)], signals: &GadgetsLiveSignalsV1| {
+            w.widget_type = kind.to_owned();
+            (w.w, w.h) = (size.0.try_into().unwrap(), size.1.try_into().unwrap());
+            w.options = options.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect();
+            let card = board_card(&w, signals, &system, "12:00", true, &[]);
+            (card.kind, card.value.clone(), card.sub.clone(), card.rows.iter().map(|row| format!("{}|{}|{}", row.label, row.text, row.flags)).collect::<Vec<_>>())
+        };
+        assert_eq!(draw("calendar", (2, 2), &[], &signals), ("calendar", "Dezembro 2026".to_owned(), "Quinta".to_owned(), vec!["2|31|0".to_owned()]));
+        let monday = draw("calendar", (2, 2), &[("startMonday", "true"), ("showTodayBadge", "false")], &signals);
+        assert_eq!((monday.2.as_str(), monday.3[0].as_str()), ("", "2|31|1"));
+        // O bloco pequeno mostra o dia da semana de qualquer jeito.
+        assert_eq!(draw("calendar", (1, 1), &[("showTodayBadge", "false")], &signals).2, "Quinta");
+
+        let game = |app_id: u32, title: &str, playtime_minutes: u32| tokibi_contracts::gadgets_hub::GadgetsSteamGameItemV1 { app_id, title: title.to_owned(), playtime_minutes, ..Default::default() };
+        signals.steam_runtime.installed_count = 9;
+        signals.steam_runtime.recent_games = vec![game(1, "Hades", 750), game(2, "Celeste", 0), game(3, "Tunic", 60), game(4, "Hollow Knight", 90)];
+        assert_eq!(draw("steam-playing", (2, 2), &[], &signals).2, "Último jogado · 12,5 h no total");
+        assert_eq!(draw("steam-playing", (2, 1), &[], &signals).2, "Último jogado");
+        assert_eq!(draw("steam-playing", (2, 2), &[("idleBehavior", "launcher")], &signals).3, ["Hades|12,5 h|0", "Celeste||0", "Tunic|1,0 h|0"]);
+        assert_eq!(draw("steam-playing", (2, 1), &[("idleBehavior", "waiting")], &signals).1, "Nenhum jogo aberto");
+        assert_eq!(draw("steam-library", (2, 1), &[], &signals).0, "info");
+        assert_eq!(draw("steam-library", (2, 2), &[("favorites", r#"["Tunic"]"#)], &signals).3[..2], ["Tunic|1,0 h|0", "Hades|12,5 h|0"]);
+        assert_eq!(draw("steam-library", (2, 2), &[("favorites", "[]"), ("onlyFavorites", "true")], &signals).2, "Nenhum favorito recente");
+        signals.steam_runtime.active_game = Some(tokibi_contracts::gadgets_hub::GadgetsSteamActiveGameV1 { title: "Hades".to_owned(), session_sec: 3_900, playtime_minutes: 750, ..Default::default() });
+        assert_eq!(draw("steam-playing", (3, 1), &[], &signals).2, "Jogando há 1h 05m · 12,5 h no total");
+        assert_eq!(draw("steam-playing", (2, 1), &[("showSessionTimer", "false"), ("showPlaytime", "false")], &signals).2, "Jogando agora");
+    }
+
+    #[test]
     fn dia_da_semana_confere_com_o_calendario() {
         assert_eq!(weekday(2026, 12, 17), 4);
         assert_eq!(weekday(2026, 12, 1), 2);
@@ -1097,6 +1263,36 @@ mod tests {
             &0xF800u16.to_le_bytes()
         );
         assert_eq!(bgra_to_cover_rgb565(&bgra, 100, 112), None);
+    }
+
+    #[test]
+    fn titulo_e_partes_do_cartao_seguem_as_opcoes() {
+        use tokibi_contracts::weather::{WeatherConditionKind, WeatherDailyPoint};
+        let mut w = GadgetsWidgetPlacementV1 {
+            id: "b1".to_owned(), widget_type: "clock".to_owned(), title: "Relógio".to_owned(), sub: String::new(),
+            col: 0, row: 0, w: 2, h: 1, options: Default::default(),
+        };
+        let mut signals = GadgetsLiveSignalsV1 { local_date: "2026-12-24".to_owned(), weather_temp_c: Some(21), ..Default::default() };
+        signals.weather_daily = vec![WeatherDailyPoint {
+            day_label: "Qui".to_owned(), condition: WeatherConditionKind::ClearDay, wind_kmh: 0, temp_min_c: 18, temp_max_c: 27, precipitation_prob: 0,
+        }];
+        let draw = |w: &GadgetsWidgetPlacementV1| board_card(w, &signals, &GadgetsSystemTelemetryV1::default(), "12:00", true, &[]);
+        let card = draw(&w);
+        assert!(!card.sub.is_empty() && !card.extra.is_empty());
+        w.options.insert("date".to_owned(), "false".to_owned());
+        w.options.insert("weather".to_owned(), "false".to_owned());
+        let card = draw(&w);
+        assert_eq!((card.sub.as_str(), card.extra.as_str()), ("", ""));
+        w.widget_type = "forecast".to_owned();
+        w.options.insert("mode".to_owned(), "daily".to_owned());
+        let card = draw(&w);
+        assert_eq!((card.value.as_str(), card.rows[0].label.as_str(), card.rows[0].value), ("Próximos dias", "Qui", 27));
+        w.widget_type = "battery".to_owned();
+        assert_eq!(draw(&w).label, "CELULAR");
+        w.options.insert("title".to_owned(), " Meu telefone ".to_owned());
+        assert_eq!(draw(&w).label, "MEU TELEFONE");
+        w.options.insert("title".to_owned(), "  ".to_owned());
+        assert_eq!(draw(&w).label, "CELULAR");
     }
 
     #[test]

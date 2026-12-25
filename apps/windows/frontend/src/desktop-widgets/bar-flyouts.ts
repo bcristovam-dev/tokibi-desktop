@@ -1,10 +1,11 @@
 /**
  * Painéis que abrem ao clicar nos widgets da barra que só mostravam informação:
- * Data (calendário do mês), Relógio, Relógio analógico, Progresso do tempo, Rede, Contagem e Próxima tarefa.
+ * Data (calendário do mês), Próximo evento, Relógio, Relógio analógico, Progresso do tempo, Rede, Contagem e Próxima tarefa.
  * Cada função preenche o painel (`root`, já vazio) e é refeita a cada atualização de dados, como os outros painéis.
  * Este arquivo não importa `bar-widgets.ts`, para não criar dependência circular.
  */
-import type { AgendaEvent, Feeds } from "./bar-feeds";
+import { agendaNote, countdown, dayKey, dayOf, daysWithEvents, hoursOf, isRunning, joinEvent, minutesTo, upcoming, whenOf, type AgendaEvent } from "./agenda";
+import type { Feeds } from "./bar-feeds";
 import { dueCount, dueLabel, localDay, openTasksByUrgency, setTaskDone } from "./tasks-store";
 
 const hourFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -58,33 +59,87 @@ function rate(kib: number): string {
   return kib >= 1024 ? `${mega.format(kib / 1024)} MB/s` : `${Math.round(kib)} KB/s`;
 }
 
-/**
- * Texto do tempo que falta até um compromisso ("em 14 min", "em 2 h 5 min").
- * @param startMs Início do compromisso.
- * @param nowMs Agora.
- */
-function startsIn(startMs: number, nowMs: number): string {
-  const minutes = Math.round((startMs - nowMs) / 60_000);
-  if (minutes <= 0) return "agora";
-  if (minutes < 60) return `em ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 === 0 ? `em ${hours} h` : `em ${hours} h ${minutes % 60} min`;
-}
+/** Compromissos que o painel da Data e o da agenda mostram. */
+const DATE_EVENTS = 3;
+const AGENDA_EVENTS = 6;
 
 /**
- * Linha de um compromisso: faixa de cor, título e horário.
+ * Linha de um compromisso: faixa de cor, título, horário e, quando há reunião, o botão Entrar.
  * @param event Compromisso da agenda.
- * @param nowMs Agora.
+ * @param now Agora.
+ * @param withDay Inclui o dia no horário, nas listas sem divisão por dia.
+ * @param status Linha que recebe o aviso se a reunião não abrir.
  */
-function eventRow(event: AgendaEvent, nowMs: number): HTMLElement {
+function eventRow(event: AgendaEvent, now: Date, withDay: boolean, status: HTMLElement): HTMLElement {
   const row = el("li", "taskbar-bar-flyout-event");
   row.style.setProperty("--event-color", event.color);
   const copy = el("div");
-  const range = `${hourFormat.format(event.startMs)} – ${hourFormat.format(event.endMs)}`;
-  const running = event.startMs <= nowMs;
-  copy.append(el("strong", undefined, event.title), el("small", undefined, running ? `${range} · agora` : event.startMs - nowMs < 3 * 3_600_000 ? `${range} · ${startsIn(event.startMs, nowMs)}` : range));
+  const when = withDay ? whenOf(event, now) : hoursOf(event, now);
+  // O tempo que falta só ajuda quando está perto.
+  const near = isRunning(event, now) || (!event.allDay && minutesTo(event, now) < 180);
+  copy.append(el("strong", undefined, event.title), el("small", undefined, near ? `${when} · ${countdown(event, now)}` : when));
+  row.title = [event.title, event.location, event.calendar].filter(Boolean).join("\n");
   row.append(el("i"), copy);
+  if (event.link) {
+    const join = el("button", "taskbar-bar-flyout-join", "Entrar");
+    join.type = "button";
+    join.setAttribute("aria-label", `Abrir a reunião ${event.title}`);
+    join.addEventListener("click", async () => {
+      join.disabled = true;
+      status.textContent = await joinEvent(event);
+      join.disabled = false;
+    });
+    row.append(join);
+  }
   return row;
+}
+
+/**
+ * Aviso de que não há compromissos a mostrar e, sem nenhum calendário ligado, o botão que abre as opções do widget.
+ * @param root Painel.
+ * @param id Widget dono do painel.
+ * @param feeds Fontes de dados (agenda).
+ */
+function agendaEmpty(root: HTMLElement, id: string, feeds: Feeds): void {
+  const agenda = feeds.agenda();
+  const none = agenda.phase === "none";
+  const refused = agenda.phase === "auth";
+  root.append(el("p", "taskbar-bar-flyout-empty taskbar-bar-flyout-gap", none ? "Nenhuma agenda ligada." : refused ? "A sua conta pediu para entrar de novo." : agendaNote(agenda)));
+  if (!none && !refused) return;
+  const open = el("button", "taskbar-bar-flyout-join", none ? "Ligar a agenda" : "Entrar de novo");
+  open.type = "button";
+  // `bar-widgets.ts` abre as opções do widget no clique.
+  open.dataset.configure = id;
+  root.append(open);
+}
+
+/**
+ * Painel do Próximo evento: os compromissos que vêm, separados por dia.
+ * @param root Painel (vazio).
+ * @param now Agora.
+ * @param feeds Fontes de dados (agenda).
+ */
+export function fillAgendaFlyout(root: HTMLElement, now: Date, feeds: Feeds): void {
+  const events = upcoming(feeds.agenda(), now);
+  root.append(el("h3", undefined, "Próximos compromissos"));
+  if (events.length === 0) {
+    agendaEmpty(root, "next", feeds);
+    return;
+  }
+  const status = el("small", "taskbar-bar-flyout-status");
+  let day = "";
+  let list: HTMLUListElement | undefined;
+  for (const event of events.slice(0, AGENDA_EVENTS)) {
+    const label = dayOf(event, now);
+    if (label !== day || !list) {
+      day = label;
+      list = el("ul", "taskbar-bar-flyout-events");
+      root.append(el("small", "taskbar-bar-flyout-day", capital(label)), list);
+    }
+    list.append(eventRow(event, now, false, status));
+  }
+  root.append(status);
+  if (events.length > AGENDA_EVENTS) root.append(el("small", undefined, `+${events.length - AGENDA_EVENTS} nos próximos dias`));
 }
 
 /**
@@ -92,8 +147,9 @@ function eventRow(event: AgendaEvent, nowMs: number): HTMLElement {
  * @param root Painel (vazio).
  * @param now Agora.
  * @param feeds Fontes de dados (agenda).
+ * @param id Widget dono do painel.
  */
-export function fillCalendarFlyout(root: HTMLElement, now: Date, feeds: Feeds): void {
+export function fillCalendarFlyout(root: HTMLElement, now: Date, feeds: Feeds, id = "date"): void {
   const head = el("div", "taskbar-bar-flyout-cal-head");
   head.append(el("strong", undefined, `${capital(monthLong.format(now))} ${now.getFullYear()}`), el("small", undefined, `${capital(weekdayLong.format(now))}, ${now.getDate()}`));
   const grid = el("div", "taskbar-bar-flyout-cal");
@@ -103,23 +159,25 @@ export function fillCalendarFlyout(root: HTMLElement, now: Date, feeds: Feeds): 
   const lead = new Date(year, month, 1).getDay();
   const length = new Date(year, month + 1, 0).getDate();
   const cells = Math.ceil((lead + length) / 7) * 7;
+  const events = upcoming(feeds.agenda(), now);
+  const busy = daysWithEvents(events);
   for (let index = 0; index < cells; index += 1) {
     const date = new Date(year, month, 1 - lead + index);
     const cell = el("span", undefined, String(date.getDate()));
     if (date.getMonth() !== month) cell.className = "is-muted";
     else if (date.getDate() === now.getDate()) cell.className = "is-today";
+    if (date.getMonth() === month && busy.has(dayKey(date))) cell.classList.add("has-event");
     grid.append(cell);
   }
   root.append(head, grid);
-  const nowMs = now.getTime();
-  const upcoming = feeds.agenda().filter((event) => event.endMs >= nowMs).slice(0, 3);
-  if (upcoming.length === 0) {
-    root.append(el("p", "taskbar-bar-flyout-empty taskbar-bar-flyout-gap", "Agenda ainda não conectada ao Tokibi."));
+  if (events.length === 0) {
+    agendaEmpty(root, id, feeds);
     return;
   }
+  const status = el("small", "taskbar-bar-flyout-status");
   const list = el("ul", "taskbar-bar-flyout-events");
-  for (const event of upcoming) list.append(eventRow(event, nowMs));
-  root.append(list);
+  for (const event of events.slice(0, DATE_EVENTS)) list.append(eventRow(event, now, true, status));
+  root.append(list, status);
 }
 
 /**

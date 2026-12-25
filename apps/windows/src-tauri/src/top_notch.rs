@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     ptr::null_mut,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -9,6 +10,7 @@ use std::{
     },
 };
 
+use crate::notch_cards::{normalize_options, valid_card_id, CardOptions};
 use serde::{Deserialize, Serialize};
 use tauri::{
     Emitter, EventTarget, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -122,7 +124,7 @@ const DEFAULT_TABS: [Module; 7] = [
 ];
 
 /// Identificadores de cartões compactos do catálogo. Nenhum representa uma ação do Hub.
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Widget {
     Clock,
@@ -153,6 +155,22 @@ pub(crate) fn normalize_widgets(widgets: Vec<Widget>) -> Vec<Widget> {
         }
     }
     normalized
+}
+
+/// Mantém as opções só dos cartões presentes na aba Widgets, com cada valor conferido.
+///
+/// # Parâmetros
+/// - `options`: opções por cartão enviadas pela janela principal.
+/// - `widgets`: cartões já normalizados da mesma superfície.
+pub(crate) fn normalize_widget_options(
+    options: BTreeMap<Widget, CardOptions>,
+    widgets: &[Widget],
+) -> BTreeMap<Widget, CardOptions> {
+    options
+        .into_iter()
+        .filter(|(widget, _)| widgets.contains(widget))
+        .map(|(widget, options)| (widget, normalize_options(options)))
+        .collect()
 }
 
 const MAX_PAGES: usize = 12;
@@ -209,6 +227,9 @@ pub struct PageWidget {
     row: u8,
     w: u8,
     h: u8,
+    /// O que a pessoa mudou neste cartão. Sem mudanças, vale o padrão da tela.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    options: CardOptions,
 }
 
 /// Símbolos Material embalados para a navegação. Ícones antigos ou desconhecidos usam Painel.
@@ -269,7 +290,7 @@ pub(crate) fn normalize_pages(mut pages: Vec<Page>) -> Vec<Page> {
         page.title = if title.is_empty() { "Nova aba" } else { title }.to_owned();
         let mut widgets = Vec::new();
         // Preserva o primeiro cartão válido de cada instância e rejeita colisões na área ocupada.
-        for widget in page.widgets.into_iter().take(MAX_PAGE_WIDGETS) {
+        for mut widget in page.widgets.into_iter().take(MAX_PAGE_WIDGETS) {
             let Some(id) = widget.id.strip_prefix("card-").and_then(|text| text.parse::<usize>().ok()) else {
                 continue;
             };
@@ -290,6 +311,7 @@ pub(crate) fn normalize_pages(mut pages: Vec<Page>) -> Vec<Page> {
             }) {
                 continue;
             }
+            widget.options = normalize_options(widget.options);
             widgets.push(widget);
         }
         page.widgets = widgets;
@@ -347,6 +369,9 @@ pub struct Settings {
     pub visible_tabs: Vec<TabId>,
     #[serde(default)]
     pub widgets: Vec<Widget>,
+    /// Opções dos cartões da aba Widgets. Os das abas próprias levam as suas consigo.
+    #[serde(default)]
+    pub widget_options: BTreeMap<Widget, CardOptions>,
     #[serde(default)]
     pub pages: Vec<Page>,
     /// Navegação de sessão solicitada por atalho ou aprovação.
@@ -366,6 +391,7 @@ impl Default for Settings {
             initial_module: TabId::BuiltIn(Module::Music),
             visible_tabs: default_visible_tabs(),
             widgets: Vec::new(),
+            widget_options: BTreeMap::new(),
             pages: Vec::new(),
             requested_module: None,
             show_steam_in_media: true,
@@ -540,13 +566,14 @@ fn wake_media_worker(app: &tauri::AppHandle) {
 }
 
 /// Autoriza apenas as superfícies que exibem mídia, clima e métricas.
-/// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado ou um widget que leia esses dados, uma janela de widgets da área de trabalho só acessa com um widget desses ligado, e `main` só acessa enquanto a prévia está aberta.
+/// `window` identifica o remetente nativo. A barra precisa ter o Notch habilitado ou, na lista do próprio monitor, um widget que leia esses dados; uma janela de widgets da área de trabalho só acessa com um widget desses ligado, e `main` só acessa enquanto a prévia está aberta.
 fn require_data_surface(window: &WebviewWindow) -> Result<(), String> {
     if (crate::taskbar::is_surface_label(window.label())
-        && crate::taskbar::data_surface_enabled(window.app_handle()))
+        && crate::taskbar::surface_reads_data(window.app_handle(), window.label()))
         || (crate::desktop_area::is_area_label(window.label())
             && crate::desktop_area::needs_data(window.app_handle()))
         || (window.label() == "main" && preview_is_active(window.app_handle()))
+        || crate::desktop_area::is_options_label(window.label())
     {
         Ok(())
     } else {
@@ -558,17 +585,50 @@ fn require_data_surface(window: &WebviewWindow) -> Result<(), String> {
 ///
 /// # Parâmetros
 /// - `window`: origem da solicitação, restrita à janela nativa do Top Notch.
-/// - `query`: seleção validada entre previsão, pesquisa de cidade e localização aproximada.
+/// - `query`: seleção validada entre previsão, pesquisa, cidade em vigor, troca de cidade e localização aproximada.
 #[tauri::command]
 pub async fn top_notch_weather(
     window: WebviewWindow,
     query: crate::notch_weather::Query,
 ) -> Result<crate::notch_weather::Reply, String> {
     require_data_surface(&window)?;
-    tauri::async_runtime::spawn_blocking(move || crate::notch_weather::query(query))
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::notch_weather::query(&app, query))
         .await
         .map_err(|_| "weather_unavailable".to_owned())?
         .map_err(str::to_owned)
+}
+
+/// Entrega à janela principal as opções que a pessoa mudou em um cartão, no próprio Notch. Só ela confere o cartão e grava.
+///
+/// # Parâmetros
+/// - `window`: Top Notch ou uma barra com o Notch ligado. A origem define qual dos dois Notches muda.
+/// - `page`: aba própria do cartão; ausente na aba Widgets.
+/// - `card`: `card-N` em uma aba própria ou o nome do cartão na aba Widgets.
+/// - `options`: conjunto completo de opções do cartão.
+#[tauri::command]
+pub fn notch_card_options(
+    window: WebviewWindow,
+    page: Option<PageId>,
+    card: String,
+    options: CardOptions,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    let surface = if window.label() == LABEL {
+        "top"
+    } else if crate::taskbar::is_surface_label(window.label()) && crate::taskbar::notch_is_enabled(app) {
+        "bottom"
+    } else {
+        return Err("Operação indisponível nesta janela.".into());
+    };
+    if !valid_card_id(&card) {
+        return Err("Cartão inválido.".into());
+    }
+    let change = serde_json::json!({
+        "surface": surface, "page": page, "card": card, "options": normalize_options(options),
+    });
+    app.emit_to(EventTarget::webview_window("main"), "notch-card-options", change)
+        .map_err(|error| error.to_string())
 }
 
 /// Garante que a janela flutuante do Top Notch seja instanciada apenas enquanto estiver habilitada.
@@ -619,6 +679,7 @@ fn ensure_surface(app: &tauri::AppHandle) -> Result<WebviewWindow, String> {
 /// - initial_module: identifica a vista inicial da cápsula.
 /// - visible_tabs: abas visíveis na ordem escolhida, ausentes em chamadas legadas.
 /// - widgets: composição ordenada de cartões compatíveis do Top Notch.
+/// - widget_options: opções dos cartões dessa composição.
 /// - pages: páginas personalizadas com retângulos em células da grade.
 ///
 /// # Retorno
@@ -632,11 +693,13 @@ pub async fn top_notch_set(
     initial_module: TabId,
     visible_tabs: Option<Vec<TabId>>,
     widgets: Option<Vec<Widget>>,
+    widget_options: Option<BTreeMap<Widget, CardOptions>>,
     pages: Option<Vec<Page>>,
     show_steam_in_media: Option<bool>,
 ) -> Result<(), String> {
     require_main(&window)?;
     let widgets = normalize_widgets(widgets.unwrap_or_default());
+    let widget_options = normalize_widget_options(widget_options.unwrap_or_default(), &widgets);
     let pages = normalize_pages(pages.unwrap_or_default());
     let (initial_module, visible_tabs) = normalize_tabs(
         initial_module, visible_tabs.unwrap_or_else(default_visible_tabs), !widgets.is_empty(), &pages,
@@ -647,6 +710,7 @@ pub async fn top_notch_set(
         initial_module,
         visible_tabs,
         widgets,
+        widget_options,
         pages,
         requested_module: None,
         show_steam_in_media: show_steam_in_media.unwrap_or(true),
@@ -730,37 +794,6 @@ pub struct WidgetMetrics {
     pub battery_charging: bool,
 }
 
-/// Abre a janela principal na configuração do widget em que o usuário clicou (o cartão ainda não está configurado).
-/// A janela só diz qual widget; se foi na barra ou na área vem do rótulo da própria janela, não do que ela enviar.
-///
-/// # Parâmetros
-/// - `window`: barra do Tokibi ou janela de widgets da área de trabalho.
-/// - `id`: id do widget no catálogo (letras minúsculas e números).
-/// - `uid`: cartão da área, quando o clique veio dela.
-#[tauri::command]
-pub fn widget_open_settings(window: WebviewWindow, id: String, uid: Option<String>) -> Result<(), String> {
-    let target = if crate::taskbar::is_surface_label(window.label()) {
-        "bar"
-    } else if crate::desktop_area::is_area_label(window.label()) {
-        "area"
-    } else {
-        return Err("Superfície não autorizada.".into());
-    };
-    widget_cooldown()?;
-    let id_ok = (1..=16).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
-    let uid_ok = uid.as_deref().is_none_or(crate::desktop_area::valid_uid);
-    if !id_ok || !uid_ok {
-        return Err("Widget inválido.".into());
-    }
-    let main = window.app_handle().get_webview_window("main").ok_or("Janela principal indisponível.")?;
-    main.show()
-        .and_then(|_| main.unminimize())
-        .and_then(|_| main.set_focus())
-        .map_err(|error| error.to_string())?;
-    main.emit("widget-open-settings", serde_json::json!({ "id": id, "target": target, "uid": uid }))
-        .map_err(|error| error.to_string())
-}
-
 /// Calendário de contribuições do GitHub (só contagens por dia) para o widget Gráfico de contribuições.
 /// Só consulta com o monitoramento do GitHub ligado no Painel; usa o `gh` que o usuário já autenticou.
 ///
@@ -779,6 +812,58 @@ pub async fn top_notch_widget_contrib(window: WebviewWindow) -> Result<crate::gi
     tauri::async_runtime::spawn_blocking(crate::github_contrib::snapshot)
         .await
         .map_err(|_| "Não foi possível ler as contribuições.".to_owned())
+}
+
+/// Widgets da barra que mostram compromissos; o de Data os lista no painel que abre.
+const BAR_AGENDA_IDS: [&str; 3] = ["next", "dateev", "date"];
+/// Cartões da Área de Trabalho que mostram compromissos; o Mês marca os dias.
+const AREA_AGENDA_IDS: [&str; 4] = ["next", "dateev", "dateag", "cal"];
+
+/// Só aceita a barra ou a janela de widgets que tenha um widget de agenda à vista.
+/// Assim, nenhum calendário é lido sem um lugar onde aparecer.
+///
+/// # Parâmetros
+/// - `window`: janela que fez o pedido.
+fn require_agenda_widget(window: &WebviewWindow) -> Result<(), String> {
+    let (app, label) = (window.app_handle(), window.label());
+    if crate::taskbar::surface_has_widget(app, label, &BAR_AGENDA_IDS)
+        || crate::desktop_area::window_has_widget(app, label, &AREA_AGENDA_IDS)
+        || crate::desktop_area::is_options_label(label)
+    {
+        Ok(())
+    } else {
+        Err("Superfície não autorizada.".into())
+    }
+}
+
+/// Próximos compromissos dos calendários ligados em Conexões, para a barra e a Área de Trabalho.
+/// Devolve o que já foi lido. O endereço do calendário e o da reunião nunca saem do Core.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets com um widget de agenda.
+#[tauri::command]
+pub async fn top_notch_widget_agenda(window: WebviewWindow) -> Result<tokibi_contracts::gadgets_hub::GadgetsAgendaStateV1, String> {
+    require_agenda_widget(&window)?;
+    tauri::async_runtime::spawn_blocking(crate::agenda_feeds::desktop_agenda)
+        .await
+        .map_err(|_| "Não foi possível ler a agenda.".to_owned())
+}
+
+/// Abre no navegador a reunião de um compromisso. A janela só diz o código do evento; o endereço vem da última leitura
+/// e precisa ser de um serviço de reunião conhecido.
+///
+/// # Parâmetros
+/// - `window`: barra ou janela de widgets com um widget de agenda.
+/// - `id`: código do evento, com 16 algarismos hexadecimais.
+#[tauri::command]
+pub fn widget_open_event(window: WebviewWindow, id: String) -> Result<(), String> {
+    require_agenda_widget(&window)?;
+    if id.len() != 16 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Compromisso inválido.".into());
+    }
+    widget_cooldown()?;
+    let link = crate::agenda_feeds::event_link(&id).ok_or("Esta reunião não tem mais um link.")?;
+    crate::deck_actions::open_meeting_url(&link).map_err(|_| "Não foi possível abrir a reunião.".to_owned())
 }
 
 /// Cotações do dia (euro como base) para o Conversor de moedas, de um servidor fixo e com cache de 1 hora.
@@ -898,7 +983,7 @@ pub fn widget_keyboard_lock(window: WebviewWindow, uid: Option<String>, lock: bo
         let uid = uid.ok_or("Cartão não informado.")?;
         crate::desktop_area::card_config(app, window.label(), &uid, "kbd")
     } else if crate::taskbar::is_surface_label(window.label()) {
-        crate::taskbar::bar_widget_config(app, "kbd")
+        crate::taskbar::bar_widget_config(app, window.label(), "kbd")
     } else {
         None
     };
@@ -923,7 +1008,7 @@ pub fn widget_open_shelf(window: WebviewWindow, uid: Option<String>, index: u8) 
         let uid = uid.ok_or("Cartão não informado.")?;
         crate::desktop_area::card_config(app, window.label(), &uid, "shelf")
     } else if crate::taskbar::is_surface_label(window.label()) {
-        crate::taskbar::bar_widget_config(app, "shelf")
+        crate::taskbar::bar_widget_config(app, window.label(), "shelf")
     } else {
         None
     })
@@ -980,7 +1065,7 @@ pub fn widget_copy_emoji(window: WebviewWindow, uid: Option<String>, index: u8) 
         let uid = uid.ok_or("Cartão não informado.")?;
         crate::desktop_area::card_config(app, window.label(), &uid, "emoji")
     } else if crate::taskbar::is_surface_label(window.label()) {
-        crate::taskbar::bar_widget_config(app, "emoji")
+        crate::taskbar::bar_widget_config(app, window.label(), "emoji")
     } else {
         None
     })
@@ -1044,6 +1129,8 @@ pub struct GlanceWindow {
 #[serde(rename_all = "camelCase")]
 pub struct GlanceClaude {
     pub status: String,
+    /// O que falta para a leitura funcionar, em uma frase; vazio quando está tudo certo.
+    pub note: String,
     pub plan: String,
     pub session_tokens: u64,
     pub windows: Vec<GlanceWindow>,
@@ -1064,6 +1151,8 @@ pub struct GlancePr {
 #[serde(rename_all = "camelCase")]
 pub struct GlanceGithub {
     pub status: String,
+    /// O que falta para a leitura funcionar, em uma frase; vazio quando está tudo certo.
+    pub note: String,
     pub review_requested: u32,
     pub open_prs: u32,
     pub review_requests: Vec<GlancePr>,
@@ -1130,6 +1219,7 @@ impl WidgetGlance {
     ) -> Self {
         let claude = quotas.iter().find(|quota| quota.provider == "claude").map(|quota| GlanceClaude {
             status: clip(&quota.status, 16),
+            note: clip(&quota.status_note, 120),
             plan: clip(&quota.plan_label, 16),
             session_tokens: quota.session_total_tokens,
             windows: quota
@@ -1148,6 +1238,7 @@ impl WidgetGlance {
             claude,
             github: GlanceGithub {
                 status: clip(&github.status, 16),
+                note: clip(&github.status_note, 120),
                 review_requested: github.review_requested_count,
                 open_prs: github.open_prs_count,
                 review_requests: glance_prs(&github.review_requests),
@@ -1216,6 +1307,17 @@ pub fn widget_run_shortcut(window: WebviewWindow, id: String) -> Result<String, 
     }
     widget_cooldown()?;
     let app = window.app_handle();
+    // Programas e sites escolhidos no próprio widget: o Core lê o que guardou, nunca o que a janela informa.
+    if crate::widget_launch::is_saved_link(&id) {
+        let label = window.label();
+        let configs = if crate::desktop_area::is_area_label(label) {
+            crate::desktop_area::window_configs(app, label, &["shortcut", "apps"])
+        } else {
+            ["shortcut", "apps"].iter().filter_map(|kind| crate::taskbar::bar_widget_config(app, label, kind)).collect()
+        };
+        let target = configs.iter().find_map(|config| crate::widget_launch::saved_link(config, &id)).ok_or("Escolha de novo o que este widget abre.")?;
+        return crate::widget_launch::open_link(&target).map(|()| String::new());
+    }
     let hub = app
         .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
         .ok_or("O Hub ainda não está pronto.")?;
@@ -1224,6 +1326,20 @@ pub fn widget_run_shortcut(window: WebviewWindow, id: String) -> Result<String, 
         "shortcut_not_allowed_for_widgets" => "Só atalhos de programa ou link podem ir para um widget.".to_owned(),
         other => format!("Não foi possível abrir ({other})."),
     })
+}
+
+/// Atalhos que os widgets Atalho e Coleção de apps podem usar, em JSON para o painel de opções.
+/// `app` fornece o Hub; sem ele, a lista vem vazia.
+pub(crate) fn widget_shortcut_choices(app: &tauri::AppHandle) -> serde_json::Value {
+    let choices = app
+        .try_state::<crate::gadgets_hub_engine::GadgetsHubRuntimeManager>()
+        .map(|hub| hub.widget_shortcut_choices())
+        .unwrap_or_default();
+    choices
+        .into_iter()
+        .filter(|(id, _, _)| shortcut_id_is_valid(id))
+        .map(|(id, label, color)| serde_json::json!({ "id": id, "label": label, "color": color }))
+        .collect()
 }
 
 /// Abre no Explorer uma das Pastas favoritas de um widget.
@@ -1243,7 +1359,7 @@ pub fn widget_open_folder(window: WebviewWindow, uid: Option<String>, index: u8)
         let uid = uid.ok_or("Cartão não informado.")?;
         crate::desktop_area::card_config(app, window.label(), &uid, "favs")
     } else if crate::taskbar::is_surface_label(window.label()) {
-        crate::taskbar::bar_widget_config(app, "favs")
+        crate::taskbar::bar_widget_config(app, window.label(), "favs")
     } else {
         None
     })

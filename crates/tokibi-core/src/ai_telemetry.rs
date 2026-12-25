@@ -350,7 +350,10 @@ pub fn order_provider_quotas(mut quotas: Vec<GadgetsAiProviderQuotaV1>) -> Vec<G
     quotas
 }
 
-/// Remove sessões antigas ou inválidas e retorna até `8` sessões mais recentes para a interface.
+/// Sessões entregues à interface. Há folga para o cartão que mostra só um dos programas.
+const MAX_AI_SESSIONS: usize = 16;
+
+/// Remove sessões antigas ou inválidas e retorna as [`MAX_AI_SESSIONS`] mais recentes para a interface.
 ///
 /// # Parâmetros
 /// - `sessions`: lista de sessões combinadas entre hooks e logs locais (entrada).
@@ -359,10 +362,10 @@ pub fn order_provider_quotas(mut quotas: Vec<GadgetsAiProviderQuotaV1>) -> Vec<G
 /// Lista deduplicada e ordenada pela atividade mais recente.
 pub fn normalize_ai_sessions(mut sessions: Vec<GadgetsAiSessionItemV1>) -> Vec<GadgetsAiSessionItemV1> {
     sessions.sort_by(|a, b| b.updated_at_epoch.cmp(&a.updated_at_epoch));
-    let mut out = Vec::with_capacity(sessions.len().min(8));
+    let mut out = Vec::with_capacity(sessions.len().min(MAX_AI_SESSIONS));
     // Evita repetir sessões idênticas mantendo a observação com maior prioridade temporal.
     for mut item in sessions {
-        if out.len() >= 8 {
+        if out.len() >= MAX_AI_SESSIONS {
             break;
         }
         item.project_label = sanitize_plain_text(&item.project_label, 36);

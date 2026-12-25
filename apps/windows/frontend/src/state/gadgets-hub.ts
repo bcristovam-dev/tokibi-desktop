@@ -704,6 +704,26 @@ export interface GadgetsLiveSignals {
   aiHooks?: GadgetsAiHookStatus[];
   aiLastRefreshEpoch?: number | null;
   steamRuntime?: GadgetsSteamRuntime;
+  web?: GadgetsWebData;
+  images?: GadgetsCardImage[];
+  obs?: GadgetsObsState;
+  pc?: GadgetsPcState;
+  calls?: Partial<GadgetsCallState>;
+  tools?: Partial<GadgetsToolState>;
+  devices?: Partial<GadgetsDeviceState>;
+  music?: Partial<GadgetsMusicState>;
+  steamFriends?: Partial<GadgetsSteamFriends>;
+}
+
+/** Leituras de uma placa de vídeo do PC. */
+export interface GadgetsGpu {
+  /** Nome do adaptador, com um número no fim quando há placas iguais. */
+  name: string;
+  percent: number;
+  history: number[];
+  vramUsedMb: number;
+  vramTotalMb: number;
+  sharedMb: number;
 }
 
 /** Telemetria de uma unidade fixa montada localmente (`C:`, `D:`, ...). */
@@ -814,6 +834,313 @@ export interface GadgetsDeckTaskStatus {
   active: boolean;
 }
 
+/** Notícia ou artigo dos cartões Hacker News e Feeds. */
+export interface GadgetsWebArticle {
+  title: string;
+  url: string;
+  epoch: number;
+  points?: number | null;
+  comments?: number | null;
+}
+
+/** Script autorizado no PC. O caminho não sai do host. */
+export interface GadgetsPcScript {
+  id: string;
+  label: string;
+  /** `idle`, `running`, `ok`, `failed`, `timeout`, `changed` ou `missing`. */
+  status: string;
+  /** Fim da saída, só dos scripts usados por um cartão com o controle ligado. */
+  output: string;
+  ranAt: number;
+}
+
+/** Container do Docker ou do Podman deste PC. */
+export interface GadgetsContainer {
+  id: string;
+  name: string;
+  image: string;
+  /** Projeto do Compose, ou vazio. */
+  project: string;
+  running: boolean;
+  detail: string;
+  /** Uso de CPU em décimos de porcento. */
+  cpuTenths: number | null;
+  memory: string;
+}
+
+/** Última execução de um workflow do GitHub Actions. */
+export interface GadgetsWorkflow {
+  /** `dono/repo|arquivo.yml`. */
+  id: string;
+  /** `running`, `ok`, `failed`, `cancelled`, `none` ou `""`. */
+  status: string;
+  branch: string;
+  epoch: number;
+}
+
+/** Aplicativo do menu Iniciar. O endereço dele não sai do host. */
+export interface GadgetsPcApp {
+  id: string;
+  name: string;
+}
+
+/** Entidade do Home Assistant escolhida em um cartão. */
+export interface GadgetsHaEntity {
+  id: string;
+  state: string;
+  unit: string;
+  on: boolean;
+  /** Brilho, velocidade, abertura ou volume de 0 a 100. */
+  percent?: number | null;
+}
+
+/** Aparelhos e serviços da rede local usados pelos cartões. */
+export interface GadgetsDeviceState {
+  pcName: string;
+  /** `""`, `off`, `loading`, `ready`, `auth` ou `error`. */
+  haStatus: string;
+  entities: GadgetsHaEntity[];
+  /** Última posição enviada por cada controle do Mixer externo, com a chave `cartão:posição`. */
+  faders: Record<string, number>;
+}
+
+/** Amigo da Steam. */
+export interface GadgetsSteamFriend {
+  /** Código próprio do PC, que não é o SteamID. */
+  id: string;
+  name: string;
+  /** `ingame`, `online`, `busy`, `away` ou `offline`. */
+  state: string;
+  game: string;
+  lastSeenEpoch: number;
+  /** Identificador do retrato na rota de imagens. */
+  avatar: string;
+}
+
+/** Mudança percebida entre duas leituras da Steam. */
+export interface GadgetsSteamEvent {
+  epoch: number;
+  name: string;
+  /** `start`, `stop`, `online` ou `offline`. */
+  kind: string;
+  game: string;
+}
+
+/** Amigos da conta Steam conectada. */
+export interface GadgetsSteamFriends {
+  /** `""`, `off`, `loading`, `ready`, `auth`, `private` ou `error`. */
+  status: string;
+  friends: GadgetsSteamFriend[];
+  events: GadgetsSteamEvent[];
+  online: number;
+  ingame: number;
+  total: number;
+}
+
+/** Faixa de uma fila. */
+export interface GadgetsTrack {
+  id: string;
+  title: string;
+  artist: string;
+}
+
+/** Player ligado ao servidor Plex. */
+export interface GadgetsPlexPlayer {
+  id: string;
+  name: string;
+  playing: boolean;
+  /** O player aceita comandos do servidor. */
+  remote: boolean;
+  /** Posição da faixa atual em `tracks`. */
+  position: number;
+  tracks: GadgetsTrack[];
+}
+
+export interface GadgetsPlexPlaylist {
+  id: string;
+  title: string;
+  /** `audio` ou `video`. */
+  kind: string;
+  items: number;
+}
+
+/** Rádio, Spotify, Plex e áudio do PC. */
+export interface GadgetsMusicState {
+  /** `station` é `cartão:posição`; `status` é `""`, `loading`, `playing` ou `error`. */
+  radio: { station: string; name: string; status: string; volume: number };
+  /** `status`: `""`, `off`, `loading`, `ready`, `auth`, `premium` ou `error`. */
+  spotify: { status: string; current?: GadgetsTrack | null; queue: GadgetsTrack[]; saved?: boolean | null };
+  /** `status`: `""`, `off`, `loading`, `ready`, `auth` ou `error`. */
+  plex: { status: string; server: string; players: GadgetsPlexPlayer[]; playlists: GadgetsPlexPlaylist[] };
+  /** Aparelhos que estão ouvindo o som deste PC. */
+  listeners: number;
+}
+
+/** Docker, workflows do GitHub e aplicativos do PC. */
+export interface GadgetsToolState {
+  /** `""`, `loading`, `ready`, `missing` ou `closed`. */
+  dockerStatus: string;
+  containers: GadgetsContainer[];
+  /** `""`, `loading`, `ready`, `missing`, `auth`, `disabled` ou `error`. */
+  githubStatus: string;
+  workflows: GadgetsWorkflow[];
+  apps: GadgetsPcApp[];
+}
+
+/** Ocorrência de um evento dos calendários ligados ao Painel. */
+export interface GadgetsAgendaEvent {
+  id: string;
+  title: string;
+  calendar: string;
+  location: string;
+  /** Início e fim em segundos UNIX. */
+  start: number;
+  end: number;
+  allDay: boolean;
+  /** Datas `AAAA-MM-DD` e horas `HH:MM` no fuso do PC. */
+  day: string;
+  time: string;
+  endDay: string;
+  endTime: string;
+  /** O evento tem o endereço de uma reunião. O endereço fica no PC. */
+  link: boolean;
+}
+
+/** Conta ou cadastro da aba Conexões. Nenhum segredo ou endereço vem do PC. */
+export interface GadgetsConnection {
+  id: string;
+  /** Na lista: `off`, `saved` ou `error`. No teste: a situação informada pelo serviço. */
+  state: string;
+  /** Complemento curto, como o nome do servidor. */
+  detail: string;
+}
+
+/** Calendário ligado ao Painel. O endereço não sai do host. */
+export interface GadgetsAgendaCalendar {
+  id: string;
+  name: string;
+  /** `loading`, `ready` ou `error`. */
+  status: string;
+}
+
+/** Serviço em que a pessoa entra para ligar a agenda. */
+export type CalendarProvider = "google" | "microsoft";
+
+/** Conta de calendário ligada. A chave de acesso não sai do host. */
+export interface CalendarAccount {
+  id: string;
+  provider: CalendarProvider;
+  email: string;
+  /** `ready`, ou `auth` quando é preciso entrar de novo. */
+  state: string;
+  calendars: Array<{ id: string; name: string; on: boolean }>;
+}
+
+/** Contas de calendário e o andamento de um pedido de entrada. */
+export interface CalendarAccounts {
+  /** `ready` diz se este Tokibi foi compilado com o registro do serviço. */
+  providers: Array<{ id: CalendarProvider; ready: boolean }>;
+  /** Serviço que espera a autorização no navegador, ou vazio. */
+  waiting: string;
+  /** Motivo de o último pedido não ter terminado, ou vazio. */
+  problem: string;
+  accounts: CalendarAccount[];
+}
+
+export interface GadgetsAgendaState {
+  calendars: GadgetsAgendaCalendar[];
+  events: GadgetsAgendaEvent[];
+}
+
+/** Estado do aplicativo do Discord neste PC. */
+export interface GadgetsDiscordState {
+  /** `""`, `off`, `connecting`, `closed`, `waiting`, `denied` ou `ready`. */
+  status: string;
+  muted: boolean;
+  deafened: boolean;
+  /** Canal de voz atual, ou vazio. */
+  channelId: string;
+  channel: string;
+  server: string;
+  members: Array<{ name: string; muted: boolean; deafened: boolean }>;
+  channels: Array<{ id: string; name: string; server: string }>;
+  notices: Array<{ title: string; text: string; epoch: number }>;
+}
+
+/** Agenda, Discord e reunião em andamento. */
+export interface GadgetsCallState {
+  agenda: GadgetsAgendaState;
+  discord: GadgetsDiscordState;
+  /** Cartão Perfis de reunião em uso, ou vazio. */
+  activeProfile: string;
+}
+
+/** Serviço do Windows escolhido em um cartão. */
+export interface GadgetsPcService {
+  /** Nome interno do serviço. */
+  id: string;
+  label: string;
+  /** `running`, `stopped`, `starting`, `stopping` ou `paused`. */
+  status: string;
+}
+
+/** Permissões, scripts e trechos dos cartões de comandos do PC. */
+export interface GadgetsPcState {
+  powerAllowed: boolean;
+  processAllowed: boolean;
+  /** Permissão geral do trackpad e do ditado. */
+  inputAllowed: boolean;
+  /** `sleep`, `restart` ou `shutdown` durante a contagem, ou vazio. */
+  pendingPower: string;
+  pendingSec: number;
+  scripts: GadgetsPcScript[];
+  snippets: Array<{ id: string; label: string }>;
+  services: GadgetsPcService[];
+}
+
+/** Estado do OBS deste PC, usado pelos cartões do OBS. */
+export interface GadgetsObsState {
+  /** `""`, `off`, `connecting`, `closed`, `auth` ou `ready`. */
+  status: string;
+  scene: string;
+  /** Cenas na ordem do OBS, de cima para baixo. */
+  scenes: string[];
+  sources: Array<{ id: number; name: string; visible: boolean }>;
+  /** Entradas de áudio, com o volume de 0 a 100. */
+  inputs: Array<{ name: string; percent: number; muted: boolean }>;
+  streamSec: number | null;
+  recordSec: number | null;
+  recordPaused: boolean;
+  /** `null` quando o replay não está habilitado no OBS. */
+  replay: boolean | null;
+  camera: boolean | null;
+  transition: string;
+  transitions: string[];
+  /** `null` em transições sem duração. */
+  transitionMs: number | null;
+}
+
+/** Imagem atual de um cartão Imagem ou Porta-retrato. Os bytes são buscados à parte, pelo `id`. */
+export interface GadgetsCardImage {
+  source: string;
+  id: string;
+  /** `loading`, `ready`, `error`, `folder_missing` ou `folder_empty`. */
+  status: string;
+}
+
+/** Dados da internet pedidos pelos cartões salvos. Estados: `""`, `loading`, `ready` e `error`. */
+export interface GadgetsWebData {
+  ratesDate: string;
+  ratesStatus: string;
+  /** Unidades de cada moeda por 1 euro, do dia mais antigo ao mais novo. */
+  rates: Record<string, number[]>;
+  coins: Array<{ id: string; currency: string; symbol: string; name: string; price: number; changePercent?: number | null; history: number[] }>;
+  coinsStatus: string;
+  stories: GadgetsWebArticle[];
+  storiesStatus: string;
+  feeds: Array<{ url: string; title: string; status: string; items: GadgetsWebArticle[] }>;
+}
+
 /** Bateria de um aparelho sem fio conectado ao PC. */
 export interface GadgetsDeviceBattery {
   name: string;
@@ -866,6 +1193,8 @@ export interface GadgetsSystemTelemetry {
   gpuVramUsedMb: number;
   gpuVramTotalMb: number;
   gpuSharedMb: number;
+  /** Todas as placas de vídeo. Os campos `gpu*` acima resumem a principal. */
+  gpus?: GadgetsGpu[];
   netRxKbps: number;
   netTxKbps: number;
   netHistoryKbps: number[];
@@ -887,6 +1216,8 @@ export interface GadgetsSystemTelemetry {
   displayProfiles?: GadgetsDisplayMode[];
   devTasks?: GadgetsDeckTaskStatus[];
   deviceBatteries?: GadgetsDeviceBattery[];
+  /** Algum aplicativo está usando a câmera. */
+  cameraInUse?: boolean;
 }
 
 /** Evento incremental leve emitido pelo coletor Windows enquanto a aba está visível. */
@@ -929,7 +1260,14 @@ export type GadgetsDeckCommand =
   | { kind: "display_scene"; sceneId: string }
   | { kind: "app_console_key"; actionId: string }
   | { kind: "dev_task_action"; taskId: string; op: string }
-  | { kind: "steam_launch"; appId: number }
+  | { kind: "open_article"; widgetId: string; url: string }
+  | { kind: "pc"; widgetId: string; action: string; target: string }
+  | { kind: "music"; widgetId: string; action: string; target: string; value: number }
+  | { kind: "device"; widgetId: string; action: string; target: string; value: number }
+  | { kind: "tool"; widgetId: string; action: string; target: string }
+  | { kind: "call"; widgetId: string; action: string; target: string; on: boolean }
+  | { kind: "obs"; widgetId: string; action: string; name: string; value: number; on: boolean }
+  | { kind: "steam_launch"; appId: number; widgetId: string }
   | { kind: "media_sleep_timer"; minutes: number; sourceId?: string }
   | { kind: "media_control"; action: string; sourceId?: string; positionSec?: number }
   | { kind: "media_mode"; mode: string }
@@ -1052,6 +1390,7 @@ export function makeDefaultSystemTelemetry(): GadgetsSystemTelemetry {
     gpuVramUsedMb: 0,
     gpuVramTotalMb: 0,
     gpuSharedMb: 0,
+    gpus: [],
     netRxKbps: 0,
     netTxKbps: 0,
     netHistoryKbps: [],
@@ -1125,15 +1464,14 @@ export const GADGETS_SHORTCUT_PRESETS: ReadonlyArray<{
   args: string;
   toggle: boolean;
 }> = [
-  { id: "wt", label: "Terminal Windows", icon: "terminal", color: "#2ee0b6", action: "program", target: "wt.exe", args: "", toggle: false },
+  { id: "wt", label: "Terminal", icon: "terminal", color: "#2ee0b6", action: "program", target: "wt.exe", args: "", toggle: false },
   { id: "explorer", label: "Explorador de Arquivos", icon: "folder", color: "#f4a83e", action: "program", target: "explorer.exe", args: "", toggle: false },
-  { id: "vscode", label: "VS Code (Tokibi)", icon: "note", color: "#58a6ff", action: "program", target: "code", args: "f:\\.Projetos\\tokibi-dock-ai", toggle: false },
-  { id: "browser", label: "GitHub Web", icon: "globe", color: "#06b6d4", action: "url", target: "https://github.com", args: "", toggle: false },
-  { id: "mute", label: "Silenciar som (Alternância)", icon: "mute", color: "#f4a83e", action: "command", target: "builtin:mute", args: "", toggle: true },
-  { id: "lock", label: "Bloquear Windows", icon: "lock", color: "#e84a58", action: "command", target: "builtin:lock", args: "", toggle: false },
-  { id: "focus25", label: "Tokibi · Iniciar Foco 25m", icon: "rocket", color: "#f06c4e", action: "url", target: "tokibi://focus/start/25", args: "", toggle: true },
-  { id: "scene", label: "Tokibi · Próximo Cenário Companion", icon: "cat", color: "#ecc672", action: "url", target: "tokibi://companion/scene-next", args: "", toggle: false },
-  { id: "palette", label: "Macro · Paleta de Comandos", icon: "git", color: "#b280ff", action: "macro", target: "Ctrl+Shift+P", args: "", toggle: false },
+  { id: "vscode", label: "Visual Studio Code", icon: "note", color: "#58a6ff", action: "program", target: "code", args: "", toggle: false },
+  { id: "browser", label: "GitHub", icon: "globe", color: "#06b6d4", action: "url", target: "https://github.com", args: "", toggle: false },
+  { id: "mute", label: "Silenciar o som", icon: "mute", color: "#f4a83e", action: "command", target: "tokibi:audio-mute", args: "", toggle: true },
+  { id: "lock", label: "Bloquear o PC", icon: "lock", color: "#e84a58", action: "command", target: "tokibi:lock-workstation", args: "", toggle: false },
+  { id: "focus25", label: "Foco de 25 minutos", icon: "rocket", color: "#f06c4e", action: "url", target: "tokibi://focus/start/25", args: "", toggle: true },
+  { id: "palette", label: "Paleta de comandos (Ctrl+Shift+P)", icon: "git", color: "#b280ff", action: "macro", target: "Ctrl+Shift+P", args: "", toggle: false },
 ];
 
 /** Catálogo dos `19` gatilhos de regras suportados na UI e no motor Core. */

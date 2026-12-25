@@ -1,4 +1,4 @@
-import { CELL_H, PET_CLIPS, type PetClip } from "./components/pets-catalog";
+import { CELL_H, PET_CLIPS, PET_LEVELS, type PetClip } from "./components/pets-catalog";
 import { desktopPetFormIndex, readDeckPetDisplayState, readPetsState } from "./components/pets-state";
 import { loadPetAssets, PetStage, type PetAssets } from "./components/pets-stage";
 import { drawFx, FORM_FX, type FormFx, fxDuration, fxFrame, HIT_REACH, loadFxLibrary, type FxLibrary, type FxRow } from "./taskbar-pet-fx";
@@ -527,7 +527,7 @@ export function mountTaskbarPet(host: HTMLElement, onRegion: () => void): Taskba
     if (assets || loading) return;
     loading = true;
     try {
-      assets = await loadPetAssets();
+      assets = await loadPetAssets(PET_LEVELS[desktopPetFormIndex(readPetsState())]?.form);
       // Os efeitos são opcionais (arte fora do Git); sem eles ela só anda e posa.
       library = await loadFxLibrary();
       makeStage();

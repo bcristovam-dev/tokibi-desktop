@@ -1,3 +1,5 @@
+import { DEFAULT_CARD_HTML } from "./panel-html.js";
+
 /** Alternativa selecionável para opções do tipo `"select"` ou `"multi"` no catálogo de widgets. */
 export interface GadgetsCatalogOptionChoice {
   value: string;
@@ -37,6 +39,8 @@ export interface GadgetsCatalogItem {
   source: string;
   espFit: string;
   options: readonly GadgetsCatalogOptionSpec[];
+  /** Saiu das listas de adicionar. Continua no catálogo para as páginas que já o usam. */
+  retired?: boolean;
 }
 
 /** Definição de um widget pré-alocado dentro de um modelo pronto de página `12×6`. */
@@ -96,7 +100,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
           { "value": "claude", "label": "Claude Code" },
           { "value": "codex", "label": "Codex CLI" },
           { "value": "antigravity", "label": "Antigravity" },
-          { "value": "gemini", "label": "Gemini CLI" }
+          { "value": "chatgpt", "label": "ChatGPT" }
         ]
       },
       {
@@ -104,6 +108,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Clima atual",
         "type": "bool",
         "default": true
+      },
+      {
+        "key": "place",
+        "label": "Cidade, unidade e modelo",
+        "type": "weather-link",
+        "default": ""
       },
       {
         "key": "date",
@@ -141,10 +151,9 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "zone",
-        "label": "Fuso horário (nome IANA, vazio = horário local)",
-        "type": "text",
-        "default": "",
-        "hint": "Ex.: America/Sao_Paulo, Europe/London, Asia/Tokyo"
+        "label": "Cidade",
+        "type": "timezone",
+        "default": ""
       },
       {
         "key": "label",
@@ -170,14 +179,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "options": [
       {
         "key": "zones",
-        "label": "Fusos horários (nomes IANA, um por linha; 'Nome=Zona' para renomear)",
-        "type": "lines",
+        "label": "Cidades",
+        "type": "zones",
         "default": [
           "Tallinn=Europe/Tallinn",
-          "Istanbul=Europe/Istanbul",
-          "London=Europe/London",
-          "New York=America/New_York",
-          "Tokyo=Asia/Tokyo"
+          "Istambul=Europe/Istanbul",
+          "Londres=Europe/London",
+          "Nova York=America/New_York",
+          "Tóquio=Asia/Tokyo"
         ]
       }
     ]
@@ -192,8 +201,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "minW": 3,
     "minH": 3,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -214,14 +223,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "agenda",
     "cat": "Pessoal",
     "name": "Agenda",
-    "desc": "Próximos eventos dos seus calendários configurados nas preferências locais do Hub; em tamanho pequeno mostra o próximo evento.",
+    "desc": "Próximos eventos dos calendários do Google, do Outlook e de outros serviços ligados por você. Com uma linha de altura, mostra só o próximo.",
     "w": 4,
     "h": 4,
     "minW": 2,
     "minH": 1,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Calendários iCal ligados por você",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -231,15 +240,24 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "default": "Agenda"
       },
       {
+        "key": "links",
+        "label": "Calendários ligados ao Painel",
+        "type": "calendar-links",
+        "default": "",
+        "hint": "No Google Agenda: Configurações do calendário, Endereço secreto no formato iCal. No Outlook: Configurações, Calendário, Calendários compartilhados, Publicar, link ICS. O endereço fica cifrado neste PC."
+      },
+      {
         "key": "days",
         "label": "Dias à frente",
         "type": "number",
+        "min": 1,
+        "max": 60,
         "default": 7
       },
       {
         "key": "calendars",
-        "label": "Apenas estes calendários (nomes, separados por vírgula; vazio = todos)",
-        "type": "text",
+        "label": "Calendários mostrados",
+        "type": "calendar-names",
         "default": ""
       },
       {
@@ -247,6 +265,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Mostrar o local",
         "type": "bool",
         "default": true
+      },
+      {
+        "key": "open",
+        "label": "Permitir abrir a reunião no PC",
+        "type": "bool",
+        "default": false,
+        "hint": "Vale para links do Meet, Teams, Zoom, Webex, Whereby, Jitsi e Discord."
       }
     ]
   },
@@ -300,10 +325,9 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "target",
-        "label": "Data e hora alvo (AAAA-MM-DD HH:MM)",
-        "type": "text",
-        "default": "2027-01-01 00:00",
-        "hint": "Formato: 2027-01-01 00:00"
+        "label": "Data e hora",
+        "type": "datetime",
+        "default": ""
       },
       {
         "key": "showHours",
@@ -366,9 +390,9 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       {
         "key": "sequence",
         "label": "Sequência personalizada",
-        "type": "text",
+        "type": "rows",
         "default": "",
-        "hint": "Até 32 etapas. Comece com foco. Ex.: 25 focus, 5 break, 25 focus, 15 long"
+        "hint": "Opcional. Sem etapas aqui, valem os minutos de foco e de pausa escolhidos acima. A sequência começa com um foco e tem até 32 etapas."
       },
       {
         "key": "rounds",
@@ -418,8 +442,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "presets",
-        "label": "Predefinições em minutos (uma por linha)",
-        "type": "lines",
+        "label": "Tempos prontos",
+        "type": "rows",
         "default": [
           "1",
           "3",
@@ -480,6 +504,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "espFit": "Compacto OK",
     "options": [
       {
+        "key": "place",
+        "label": "Cidade, unidade e modelo",
+        "type": "weather-link",
+        "default": ""
+      },
+      {
         "key": "showFeelsLike",
         "label": "Mostrar sensação térmica e umidade",
         "type": "bool",
@@ -508,6 +538,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "espFit": "Compacto OK",
     "options": [
       {
+        "key": "place",
+        "label": "Cidade, unidade e modelo",
+        "type": "weather-link",
+        "default": ""
+      },
+      {
         "key": "mode",
         "label": "Intervalo",
         "type": "select",
@@ -533,6 +569,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "place",
+        "label": "Cidade, unidade e modelo",
+        "type": "weather-link",
+        "default": ""
+      },
       {
         "key": "showDaylight",
         "label": "Mostrar duração da luz do dia",
@@ -561,6 +603,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "place",
+        "label": "Cidade, unidade e modelo",
+        "type": "weather-link",
+        "default": ""
+      },
       {
         "key": "showHumidity",
         "label": "Mostrar umidade",
@@ -647,7 +695,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "meters",
     "cat": "Computador",
     "name": "Memória & discos",
-    "desc": "Barras de uso de RAM, VRAM e disco, tempo de atividade.",
+    "desc": "Barras de uso da memória, da placa de vídeo e dos discos que você escolher, e há quanto tempo o PC está ligado.",
     "w": 6,
     "h": 3,
     "minW": 3,
@@ -656,13 +704,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "items",
+        "label": "O que mostrar",
+        "type": "live-multi",
+        "default": []
+      }
+    ]
   },
   {
     "type": "gpu",
     "cat": "Computador",
     "name": "Detalhes da GPU",
-    "desc": "Placa de vídeo principal: carga, histórico, VRAM dedicada e memória compartilhada.",
+    "desc": "Placa de vídeo: carga, histórico, VRAM dedicada e memória compartilhada.",
     "w": 4,
     "h": 4,
     "minW": 3,
@@ -671,7 +726,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "gpu",
+        "label": "Placa de vídeo",
+        "type": "live-select",
+        "default": ""
+      }
+    ]
   },
   {
     "type": "topprocs",
@@ -699,21 +761,31 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "processes",
     "cat": "Computador",
     "name": "Processos",
-    "desc": "Aplicativos mais pesados; toque em um para encerrar uma instância ou todas.",
+    "desc": "Os programas mais pesados. Com a permissão em Conexões, fecha ou encerra um deles com segundo toque.",
     "w": 12,
     "h": 6,
     "minW": 4,
     "minH": 3,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Windows, com permissão em Conexões",
     "espFit": "Ideal Android 12×6",
     "options": [
       {
-        "key": "allowKill",
-        "label": "Permitir encerrar processos pelo telefone",
-        "type": "bool",
-        "default": true
+        "key": "endMode",
+        "label": "Ao fechar um programa",
+        "type": "select",
+        "default": "close",
+        "choices": [
+          {
+            "value": "close",
+            "label": "Pedir para fechar, como o botão X"
+          },
+          {
+            "value": "force",
+            "label": "Encerrar na hora, sem salvar"
+          }
+        ]
       }
     ]
   },
@@ -736,7 +808,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Mostrar jogo da Steam quando não houver música tocando",
         "type": "bool",
         "default": true,
-        "hint": "Exibe o jogo ativo na Steam com capa e cronômetro enquanto nenhuma mídia SMTC estiver ativa."
+        "hint": "Mostra a capa e o tempo do jogo aberto na Steam enquanto nada toca."
       }
     ]
   },
@@ -793,7 +865,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "device",
+        "label": "Dispositivo",
+        "type": "control-target",
+        "default": ""
+      }
+    ]
   },
   {
     "type": "spectrum",
@@ -905,27 +984,31 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "trackpad",
     "cat": "Computador",
     "name": "Trackpad",
-    "desc": "Controla o cursor do PC, toque para clicar, segure para arrastar, barra de rolagem lateral e dois dedos para clique direito.",
+    "desc": "Controla o mouse do PC pelo celular. Um toque clica, dois dedos fazem o clique direito ou rolam a página, e segurar arrasta.",
     "w": 6,
     "h": 6,
     "minW": 3,
     "minH": 3,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Mouse do Windows, pelo celular",
     "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "control",
         "label": "Permitir controlar o mouse pelo telefone",
         "type": "bool",
-        "default": false
+        "default": false,
+        "hint": "Também precisa da permissão de mouse e ditado, em Conexões."
       },
       {
         "key": "sensitivity",
         "label": "Sensibilidade do ponteiro",
         "type": "number",
-        "default": 1
+        "default": 1,
+        "min": 0.2,
+        "max": 5,
+        "step": 0.1
       },
       {
         "key": "acceleration",
@@ -937,13 +1020,19 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "holdDuration",
         "label": "Duração do toque prolongado para arrastar (ms)",
         "type": "number",
-        "default": 350
+        "default": 350,
+        "min": 150,
+        "max": 1500,
+        "step": 50
       },
       {
         "key": "scrollSpeed",
         "label": "Velocidade de rolagem",
         "type": "number",
-        "default": 1
+        "default": 1,
+        "min": 0.2,
+        "max": 5,
+        "step": 0.1
       },
       {
         "key": "naturalScroll",
@@ -961,7 +1050,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "scrollBarWidth",
         "label": "Largura da barra de rolagem (px)",
         "type": "number",
-        "default": 36
+        "default": 36,
+        "min": 20,
+        "max": 90,
+        "step": 2
       },
       {
         "key": "haptics",
@@ -981,14 +1073,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "docker",
     "cat": "Computador",
     "name": "Docker",
-    "desc": "Containers Docker ou Podman com seu estado, CPU e memória; toque em um para iniciar, parar ou reiniciar (se permitido).",
+    "desc": "Mostra os containers do Docker ou do Podman deste PC, com situação, CPU e memória. Pode iniciar, parar e reiniciar cada um.",
     "w": 4,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Docker ou Podman deste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -1011,7 +1103,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir iniciar / parar / reiniciar pelo telefone",
+        "label": "Permitir iniciar, parar e reiniciar",
         "type": "bool",
         "default": false
       }
@@ -1021,16 +1113,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "discord",
     "cat": "Computador",
     "name": "Discord",
-    "desc": "O canal de voz ou chamada em que você está, com quem está lá, silenciar / ensurdecer / sair, uma lista de canais de voz para entrar e notificações recentes (precisa do aplicativo do Discord no PC).",
+    "desc": "Mostra o canal de voz, quem está nele, os canais para entrar e as notificações recentes, com botões de silenciar, ensurdecer e sair. Usa o aplicativo do Discord aberto no PC.",
     "w": 4,
     "h": 5,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Aplicativo do Discord neste PC",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Seu aplicativo do Discord",
+        "type": "discord-link",
+        "default": "",
+        "hint": "Em discord.com/developers/applications, crie um aplicativo. Em OAuth2, adicione o redirecionamento http://localhost e copie o Client ID e o Client Secret. O Discord só libera esse acesso ao dono do aplicativo e às pessoas convidadas como testadoras."
+      },
       {
         "key": "channels",
         "label": "Mostrar os canais de voz para entrar",
@@ -1054,17 +1153,29 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "steam",
     "cat": "Computador",
-    "name": "Amigos do Steam",
-    "desc": "Avatares dos amigos, estado online, último acesso e jogo atual (requer chave Steam Web API configurada no cofre do Tokibi).",
+    "name": "Amigos da Steam",
+    "desc": "Amigos da Steam online, com retrato, situação e jogo atual.",
     "w": 6,
     "h": 5,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Steam, com a sua chave da Web API",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "title",
+        "label": "Título (vazio = padrão)",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Conexão com a Steam",
+        "type": "steam-link",
+        "default": ""
+      },
       {
         "key": "offline",
         "label": "Mostrar amigos offline",
@@ -1073,24 +1184,27 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "sort",
-        "label": "Ordenar lista por",
+        "label": "Ordenar por",
         "type": "select",
         "default": "ingame",
         "choices": [
-          { "value": "ingame", "label": "Em jogo primeiro" },
-          { "value": "status", "label": "Status (online / ausente)" },
-          { "value": "name", "label": "Ordem alfabética" }
+          {
+            "value": "ingame",
+            "label": "Em jogo primeiro"
+          },
+          {
+            "value": "status",
+            "label": "Online primeiro"
+          },
+          {
+            "value": "name",
+            "label": "Ordem alfabética"
+          }
         ]
       },
       {
-        "key": "showCover",
-        "label": "Mostrar capa do jogo atual",
-        "type": "bool",
-        "default": true
-      },
-      {
         "key": "showStatusChip",
-        "label": "Mostrar resumo de online no topo",
+        "label": "Mostrar os totais no topo",
         "type": "bool",
         "default": true
       }
@@ -1099,39 +1213,54 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
   {
     "type": "steam-activity",
     "cat": "Computador",
-    "name": "Atividade de amigos do Steam",
-    "desc": "Alertas recentes de quando os amigos ficam online, começam a jogar ou ficam offline. Mensagens de chat do Steam não estão disponíveis pela Web API pública.",
+    "name": "Atividade de amigos da Steam",
+    "desc": "Mostra quando os amigos entram, saem, abrem ou fecham um jogo, desde que o Tokibi abriu.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Steam, com a sua chave da Web API",
     "espFit": "Compacto OK",
     "options": [
       {
+        "key": "title",
+        "label": "Título (vazio = padrão)",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Conexão com a Steam",
+        "type": "steam-link",
+        "default": ""
+      },
+      {
         "key": "events",
-        "label": "Eventos exibidos no feed",
+        "label": "Eventos mostrados",
         "type": "select",
         "default": "all",
         "choices": [
-          { "value": "all", "label": "Todos (jogos + presença)" },
-          { "value": "games", "label": "Apenas início/fim de jogos" },
-          { "value": "presence", "label": "Apenas online / offline" }
+          {
+            "value": "all",
+            "label": "Todos"
+          },
+          {
+            "value": "games",
+            "label": "Só jogos"
+          },
+          {
+            "value": "presence",
+            "label": "Só online e offline"
+          }
         ]
       },
       {
         "key": "showTimestamps",
-        "label": "Mostrar tempo decorrido",
+        "label": "Mostrar há quanto tempo",
         "type": "bool",
         "default": true
-      },
-      {
-        "key": "compact",
-        "label": "Modo compacto",
-        "type": "bool",
-        "default": false
       }
     ]
   },
@@ -1180,7 +1309,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "default": "recent",
         "choices": [
           { "value": "recent", "label": "Mostrar último jogo jogado" },
-          { "value": "launcher", "label": "Mostrar últimos 3 jogos para abrir" },
+          { "value": "launcher", "label": "Mostrar os 3 últimos jogos" },
           { "value": "waiting", "label": "Aguardar próxima partida" }
         ]
       },
@@ -1196,16 +1325,22 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "steam-library",
     "cat": "Computador",
     "name": "Biblioteca da Steam",
-    "desc": "Seus jogos instalados na Steam: favoritos primeiro, depois os mais recentes, com capas e progresso de atualização local.",
+    "desc": "Até 12 jogos instalados, com capa, horas e espaço em disco. Os favoritos aparecem primeiro.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "showCover",
+        "label": "Mostrar capas",
+        "type": "bool",
+        "default": true
+      },
       {
         "key": "title",
         "label": "Título",
@@ -1214,9 +1349,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "favorites",
-        "label": "Jogos favoritos (mostrados primeiro, na ordem em que você marcar)",
-        "type": "steam-games",
-        "default": []
+        "label": "Jogos favoritos",
+        "type": "rows",
+        "default": [],
+        "hint": "Eles aparecem primeiro, nesta ordem."
       },
       {
         "key": "onlyFavorites",
@@ -1228,17 +1364,19 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "limit",
         "label": "Jogos mostrados",
         "type": "number",
+        "min": 1,
+        "max": 12,
         "default": 8
       },
       {
         "key": "allowLaunch",
-        "label": "Deixar o celular iniciar jogos (desligado: a biblioteca só é mostrada)",
+        "label": "Permitir abrir jogos",
         "type": "bool",
         "default": false
       },
       {
         "key": "confirm",
-        "label": "Perguntar antes de iniciar (tocar duas vezes no jogo)",
+        "label": "Pedir um segundo toque para abrir",
         "type": "bool",
         "default": true
       }
@@ -1248,14 +1386,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "apps",
     "cat": "Computador",
     "name": "Todos os aplicativos",
-    "desc": "Todo aplicativo instalado no computador (macOS), com busca; toque em um para abri-lo ou trazê-lo para frente.",
+    "desc": "Lista os aplicativos do menu Iniciar, com busca, e abre no PC o que você tocar.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Menu Iniciar do Windows",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -1263,6 +1401,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Título",
         "type": "text",
         "default": "Apps"
+      },
+      {
+        "key": "control",
+        "label": "Permitir abrir aplicativos por este cartão",
+        "type": "bool",
+        "default": false
       },
       {
         "key": "search",
@@ -1278,9 +1422,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "pinned",
-        "label": "Aplicativos mostrados primeiro (nomes, separados por vírgula), ex.: Safari, Terminal",
-        "type": "text",
-        "default": ""
+        "label": "Aplicativos mostrados primeiro",
+        "type": "rows",
+        "default": "",
+        "hint": "Escolha na lista de programas deste PC. Na placa, aparecem só os escolhidos aqui."
       }
     ]
   },
@@ -1288,16 +1433,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs",
     "cat": "Computador",
     "name": "OBS Studio",
-    "desc": "Estado de transmissão e gravação com cronômetros, a cena atual e botões de cena; inicie / pare e troque de cena pelo telefone (se permitido).",
+    "desc": "A cena atual, os tempos de gravação e transmissão e os botões principais do OBS.",
     "w": 4,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "scenes",
         "label": "Mostrar os botões de cena",
@@ -1306,9 +1458,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir gravar, transmitir e trocar de cena pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
-        "default": true
+        "default": false,
+        "hint": "Entrar e sair do ar pede um segundo toque."
       }
     ]
   },
@@ -1344,21 +1497,28 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "dictate",
     "cat": "Computador",
     "name": "Ditado",
-    "desc": "Toque no microfone e fale: o reconhecimento de voz do telefone transforma em texto e digita no aplicativo em primeiro plano no PC.",
+    "desc": "Toque e fale: o texto é digitado na janela em uso no PC. No Android, a voz é reconhecida pelo serviço do aparelho. No iPhone, pelo ditado do teclado.",
     "w": 4,
     "h": 3,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Voz do celular ou ditado do Windows",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "control",
         "label": "Digitar o texto no computador",
         "type": "bool",
-        "default": false
+        "default": false,
+        "hint": "Também precisa da permissão de mouse e ditado, em Conexões."
+      },
+      {
+        "key": "mic",
+        "label": "Microfone",
+        "type": "select",
+        "default": "phone"
       },
       {
         "key": "enter",
@@ -1368,15 +1528,31 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "language",
-        "label": "Idioma (ex.: pt-BR; vazio = o do telefone)",
-        "type": "text",
-        "default": ""
+        "label": "Idioma",
+        "type": "select",
+        "default": "",
+        "choices": [
+          { "value": "", "label": "O do telefone" },
+          { "value": "pt-BR", "label": "Português (Brasil)" },
+          { "value": "pt-PT", "label": "Português (Portugal)" },
+          { "value": "en-US", "label": "Inglês (Estados Unidos)" },
+          { "value": "en-GB", "label": "Inglês (Reino Unido)" },
+          { "value": "es-ES", "label": "Espanhol (Espanha)" },
+          { "value": "es-MX", "label": "Espanhol (México)" },
+          { "value": "fr-FR", "label": "Francês" },
+          { "value": "de-DE", "label": "Alemão" },
+          { "value": "it-IT", "label": "Italiano" },
+          { "value": "ja-JP", "label": "Japonês" },
+          { "value": "ko-KR", "label": "Coreano" },
+          { "value": "zh-CN", "label": "Chinês (simplificado)" }
+        ]
       },
       {
         "key": "offline",
         "label": "Reconhecer apenas no telefone (Android 12+, com o idioma offline dele)",
         "type": "bool",
-        "default": false
+        "default": false,
+        "hint": "Desligado, o serviço de voz do Android pode enviar o áudio à internet."
       }
     ]
   },
@@ -1384,39 +1560,42 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "command",
     "cat": "Computador",
     "name": "Comando",
-    "desc": "Executa um comando pré-cadastrado no PC a cada N segundos (PowerShell no Windows) com allowlist rígida no backend Rust.",
+    "desc": "Roda um script autorizado de tempos em tempos e mostra o que ele escreve. Toque para rodar na hora.",
     "w": 4,
     "h": 2,
     "minW": 2,
     "minH": 1,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Script autorizado neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
         "label": "Título",
         "type": "text",
-        "default": "Command"
-      },
-      {
-        "key": "command",
-        "label": "Comando (executado no computador)",
-        "type": "textarea",
-        "default": "Get-Date -Format HH:mm:ss"
-      },
-      {
-        "key": "commandUnix",
-        "label": "Comando no Linux / macOS (vazio = o mesmo)",
-        "type": "textarea",
         "default": ""
+      },
+      {
+        "key": "ids",
+        "label": "Script deste cartão",
+        "type": "pc-items",
+        "default": [],
+        "hint": "Só arquivos .ps1, .bat e .cmd escolhidos na janela do Windows podem rodar. Se o arquivo mudar, ele para até você autorizar de novo."
+      },
+      {
+        "key": "control",
+        "label": "Permitir executar por este cartão",
+        "type": "bool",
+        "default": false
       },
       {
         "key": "interval",
         "label": "A cada (segundos)",
         "type": "number",
-        "default": 30
+        "default": 30,
+        "min": 5,
+        "max": 86400
       }
     ]
   },
@@ -1424,25 +1603,32 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "html",
     "cat": "Web & Dados",
     "name": "HTML personalizado",
-    "desc": "Seu próprio HTML, CSS e JavaScript em sandbox isolado, alimentado com dados locais do PC via window.tokibi (zero acesso direto a disco/IPC).",
+    "desc": "Seu próprio HTML, CSS e JavaScript, em um quadro isolado e sem rede, com dados do PC, da mídia e do clima.",
     "w": 3,
     "h": 2,
     "minW": 1,
     "minH": 1,
-    "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "wave": "Onda 3 · Integração Externa",
+    "status": "Nativo / Core existente",
+    "source": "Código escrito no cartão",
     "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "html",
-        "label": "HTML (com <style> e <script>; Tokibi.on('state', fn) recebe os dados)",
+        "label": "HTML, com <style> e <script>",
         "type": "textarea",
-        "default": "<style>\n  body { display: grid; place-items: center; }\n  .v { font-size: 34vh; font-weight: 700; color: #2dd4bf; text-align: center; }\n  .l { font-size: 9vh; color: #8a94a3; letter-spacing: .1em; text-align: center; }\n</style>\n<div><div class=\"v\" id=\"v\">–</div><div class=\"l\">CPU</div></div>\n<script>\n  // tokibi.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn); tokibi.run('shortcut-id'); tokibi.goto('page')\n  tokibi.on('state', (s) => { v.textContent = s.pc && s.pc.cpu != null ? Math.round(s.pc.cpu) + '%' : '–'; });\n</script>"
+        "default": DEFAULT_CARD_HTML,
+        "hint": "Até 8.000 caracteres. Use tokibi.on('state', fn), 'media' ou 'weather' para receber os dados."
       },
       {
         "key": "transparent",
         "label": "Sem fundo do cartão",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "key": "control",
+        "label": "Permitir que o código acione atalhos e troque de página",
         "type": "bool",
         "default": false
       }
@@ -1603,7 +1789,25 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "providers",
+        "label": "Programas",
+        "type": "live-multi",
+        "default": [],
+        "choices": [
+          { "value": "claude", "label": "Claude Code" },
+          { "value": "codex", "label": "Codex" },
+          { "value": "antigravity", "label": "Antigravity" }
+        ]
+      },
+      {
+        "key": "hideIdle",
+        "label": "Esconder sessões ociosas",
+        "type": "bool",
+        "default": false
+      }
+    ]
   },
   {
     "type": "github",
@@ -1618,7 +1822,26 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Nativo / Core existente",
     "source": "Core (`focus`/`ritual`/`weather`/`dev_panel`/`music_webview`)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "show",
+        "label": "O que mostrar",
+        "type": "select",
+        "default": "",
+        "choices": [
+          { "value": "", "label": "Revisões e meus pull requests" },
+          { "value": "review", "label": "Só pedidos de revisão" },
+          { "value": "mine", "label": "Só os meus pull requests" }
+        ]
+      },
+      {
+        "key": "repos",
+        "label": "Repositórios",
+        "type": "live-multi",
+        "default": [],
+        "hint": "Entram na lista os repositórios que têm pull request aberto."
+      }
+    ]
   },
   {
     "type": "note",
@@ -1638,7 +1861,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "text",
         "label": "Texto",
         "type": "textarea",
-        "default": "Write something here…"
+        "default": ""
       },
       {
         "key": "color",
@@ -1784,9 +2007,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "quotes",
-        "label": "Suas próprias frases, uma por linha ('texto — autor'); vazio = usar as padrão",
-        "type": "lines",
-        "default": []
+        "label": "Suas próprias frases",
+        "type": "rows",
+        "default": [],
+        "hint": "Sem frases suas, o cartão mostra as prontas."
       }
     ]
   },
@@ -1808,15 +2032,15 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "text",
         "label": "Texto",
         "type": "text",
-        "default": "Heading"
+        "default": ""
       }
     ]
   },
   {
     "type": "battery",
     "cat": "Pessoal",
-    "name": "Bateria do telefone",
-    "desc": "Carga, estado e temperatura da bateria do celular com o Companion Android.",
+    "name": "Bateria de um aparelho",
+    "desc": "Carga do celular, deste PC ou de um aparelho sem fio, como o mouse e o fone.",
     "w": 2,
     "h": 3,
     "minW": 2,
@@ -1825,27 +2049,41 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "device",
+        "label": "Aparelho",
+        "type": "live-select",
+        "default": "",
+        "hint": "Entram na lista os aparelhos que informam a carga ao Windows."
+      },
+      {
+        "key": "title",
+        "label": "Título",
+        "type": "text",
+        "default": ""
+      }
+    ]
   },
   {
     "type": "pcswitch",
     "cat": "Pessoal",
     "name": "Computadores",
-    "desc": "Os computadores com os quais este telefone está pareado via Wi-Fi; toque em um para trocar para ele.",
+    "desc": "Troca o PC que o celular comanda, entre os que ele já usou. Funciona no aplicativo Android.",
     "w": 4,
     "h": 2,
     "minW": 2,
     "minH": 1,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
-    "espFit": "Compacto OK",
+    "status": "Nativo / Core existente",
+    "source": "Computadores guardados no celular",
+    "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "title",
-        "label": "Título (vazio = nenhum)",
+        "label": "Título (vazio = padrão)",
         "type": "text",
-        "default": "Computers"
+        "default": ""
       }
     ]
   },
@@ -1889,21 +2127,27 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "ha",
     "cat": "Web & Dados",
     "name": "Home Assistant",
-    "desc": "Luzes, interruptores, sensores, fechaduras e cenas do Home Assistant pareado nas configurações locais; toque para alternar.",
+    "desc": "Mostra luzes, interruptores, sensores, fechaduras e cenas do Home Assistant. Pode ligar, desligar e ajustar cada item.",
     "w": 6,
     "h": 3,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Home Assistant na rede local",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título (vazio = nenhum)",
+        "label": "Título (vazio = padrão)",
         "type": "text",
-        "default": "Home"
+        "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Conexão com o Home Assistant",
+        "type": "ha-link",
+        "default": ""
       },
       {
         "key": "items",
@@ -1913,9 +2157,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir trocar pelo telefone (padrão para entidades que não definem o próprio)",
+        "label": "Permitir comandar pelas telas",
         "type": "bool",
-        "default": true
+        "default": false,
+        "hint": "Fechaduras e portões pedem um segundo toque e não aparecem como teclas na placa."
       }
     ]
   },
@@ -1923,21 +2168,22 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "push",
     "cat": "Web & Dados",
     "name": "Valor enviado",
-    "desc": "Exibe dados enviados ao Hub local via POST /api/push/<chave> em 127.0.0.1 ou LAN TLS pareada.",
+    "desc": "Mostra um valor enviado por outro programa ou script deste PC.",
     "w": 3,
     "h": 2,
     "minW": 1,
     "minH": 1,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "key",
-        "label": "Chave (POST /api/push/<key>)",
+        "label": "Chave",
         "type": "text",
-        "default": "my-value"
+        "default": "",
+        "hint": "O nome usado no envio. Vazia, mostra o envio mais recente."
       },
       {
         "key": "title",
@@ -1975,48 +2221,62 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "inbox",
     "cat": "Web & Dados",
     "name": "Notificações",
-    "desc": "As últimas mensagens enviadas com POST /api/notify.",
+    "desc": "Os avisos das suas regras e de outros programas, com a hora e o nível.",
     "w": 4,
     "h": 3,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "level",
+        "label": "Quais avisos",
+        "type": "select",
+        "default": "",
+        "choices": [
+          { "value": "", "label": "Todos" },
+          { "value": "warn", "label": "Só atenção e erro" },
+          { "value": "error", "label": "Só erro" }
+        ]
+      },
+      {
+        "key": "match",
+        "label": "Só os que têm este texto",
+        "type": "text",
+        "default": "",
+        "hint": "Deixe em branco para mostrar todos."
+      }
+    ]
   },
   {
     "type": "feeds",
     "cat": "Web & Dados",
     "name": "Feeds de notícias",
-    "desc": "Manchetes dos seus feeds RSS e Atom (configurados no Hub). Com \"Abrir artigos no PC\" ativado, abre no navegador padrão.",
+    "desc": "As manchetes dos sites que você escolher, por RSS.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Endereços informados no cartão",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título (vazio = nenhum)",
-        "type": "text",
-        "default": "News"
-      },
-      {
-        "key": "category",
-        "label": "Apenas esta categoria (sua categoria em Configurações; vazio = todas)",
+        "label": "Título",
         "type": "text",
         "default": ""
       },
       {
-        "key": "feed",
-        "label": "Apenas este feed (seu nome em Configurações; vazio = todos os feeds)",
-        "type": "text",
-        "default": ""
+        "key": "feeds",
+        "label": "Sites",
+        "type": "rows",
+        "default": [],
+        "hint": "Escreva o endereço do site e clique em Procurar. O Tokibi acha as notícias dele."
       },
       {
         "key": "showSource",
@@ -2038,7 +2298,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "open",
-        "label": "Abrir artigos no PC ao tocar (abre o navegador do PC)",
+        "label": "Abrir artigos no navegador do PC ao tocar",
         "type": "bool",
         "default": false
       }
@@ -2048,44 +2308,73 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "hackernews",
     "cat": "Web & Dados",
     "name": "Hacker News",
-    "desc": "Principais notícias, atualizadas a cada 15 minutos.",
+    "desc": "As notícias da primeira página do Hacker News, atualizadas a cada 15 minutos.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Hacker News, pela API da Algolia",
     "espFit": "Compacto OK",
-    "options": []
+    "options": [
+      {
+        "key": "title",
+        "label": "Título",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "order",
+        "label": "Ordem das notícias",
+        "type": "select",
+        "default": "top",
+        "choices": [
+          { "value": "top", "label": "Mais votadas primeiro" },
+          { "value": "new", "label": "Mais novas primeiro" }
+        ]
+      },
+      {
+        "key": "showTime",
+        "label": "Mostrar há quanto tempo cada manchete foi publicada",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "open",
+        "label": "Abrir artigos no navegador do PC ao tocar",
+        "type": "bool",
+        "default": false
+      }
+    ]
   },
   {
     "type": "exchange",
     "cat": "Web & Dados",
     "name": "Taxas de câmbio",
-    "desc": "Taxas de referência do BCE com a variação diária e uma tendência de 30 dias.",
+    "desc": "Quanto custa cada moeda na sua, com a variação do dia e a tendência de 30 dias. Referência do Banco Central Europeu.",
     "w": 4,
     "h": 3,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Banco Central Europeu, pela API Frankfurter",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "base",
-        "label": "Moeda base",
-        "type": "text",
-        "default": "EUR"
+        "label": "Ver preços em",
+        "type": "select",
+        "default": "BRL"
       },
       {
         "key": "symbols",
-        "label": "Moedas (uma por linha)",
-        "type": "lines",
+        "label": "Moedas",
+        "type": "multi",
         "default": [
-          "TRY",
           "USD",
+          "EUR",
           "GBP"
         ]
       }
@@ -2095,20 +2384,20 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "crypto",
     "cat": "Web & Dados",
     "name": "Preços de cripto",
-    "desc": "Preços com a variação de 24 horas e uma tendência de 7 dias (CoinGecko).",
+    "desc": "Preços com a variação de 24 horas e a tendência de 7 dias.",
     "w": 4,
     "h": 3,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "CoinGecko",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "coins",
-        "label": "Moedas (ids do CoinGecko, uma por linha)",
-        "type": "lines",
+        "label": "Moedas",
+        "type": "multi",
         "default": [
           "bitcoin",
           "ethereum",
@@ -2119,7 +2408,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "key": "currency",
         "label": "Moeda",
         "type": "select",
-        "default": "usd"
+        "default": "brl"
       }
     ]
   },
@@ -2127,27 +2416,46 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "photos",
     "cat": "Pessoal",
     "name": "Porta-retrato",
-    "desc": "Apresentação de fotos de uma pasta local autorizada no PC (ou pasta sincronizada configurada no Hub).",
+    "desc": "Fotos de uma pasta do PC e de suas subpastas, trocadas sozinhas. Só a pasta que você escolher é lida.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Pasta escolhida no PC",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "folder",
+        "label": "Pasta de fotos",
+        "type": "folder",
+        "default": "",
+        "hint": "O celular e a placa recebem as fotos reduzidas, sem o caminho da pasta e sem dados de localização."
+      },
       {
         "key": "interval",
         "label": "Próxima foto a cada (segundos)",
         "type": "number",
-        "default": 30
+        "default": 30,
+        "min": 5,
+        "max": 3600
       },
       {
         "key": "fit",
         "label": "Ajustar",
         "type": "select",
-        "default": "cover"
+        "default": "cover",
+        "choices": [
+          {
+            "value": "cover",
+            "label": "Preencher o cartão"
+          },
+          {
+            "value": "contain",
+            "label": "Mostrar a imagem inteira"
+          }
+        ]
       },
       {
         "key": "shuffle",
@@ -2161,33 +2469,46 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "image",
     "cat": "Web & Dados",
     "name": "Imagem",
-    "desc": "Uma imagem ou captura de webcam a partir de uma URL, atualizada opcionalmente.",
+    "desc": "Uma imagem da internet, por endereço https, recarregada no intervalo escolhido.",
     "w": 4,
     "h": 3,
     "minW": 1,
     "minH": 1,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Endereço informado no cartão",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "url",
         "label": "Endereço da imagem (https://…)",
         "type": "text",
-        "default": ""
+        "default": "",
+        "hint": "Precisa ser público e apontar direto para a imagem, até 8 MB. Câmeras da rede local não entram aqui."
       },
       {
         "key": "minutes",
         "label": "Recarregar a cada (minutos, 0 = nunca)",
         "type": "number",
-        "default": 0
+        "default": 0,
+        "min": 0,
+        "max": 1440
       },
       {
         "key": "fit",
         "label": "Ajustar",
         "type": "select",
-        "default": "cover"
+        "default": "cover",
+        "choices": [
+          {
+            "value": "cover",
+            "label": "Preencher o cartão"
+          },
+          {
+            "value": "contain",
+            "label": "Mostrar a imagem inteira"
+          }
+        ]
       },
       {
         "key": "caption",
@@ -2201,14 +2522,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "camera",
     "cat": "Web & Dados",
     "name": "Câmera",
-    "desc": "Imagem ao vivo de câmera IP (RTSP) em taxa configurável; o fluxo é puxado apenas pelo backend Rust e URL/credenciais ficam no cofre Windows.",
+    "desc": "Mostra a imagem de uma câmera da rede local, renovada no intervalo escolhido.",
     "w": 4,
     "h": 3,
     "minW": 2,
     "minH": 2,
-    "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "wave": "Onda 3 · Integração Externa",
+    "status": "Nativo / Core existente",
+    "source": "Câmera da rede local",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -2218,8 +2539,17 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "default": ""
       },
       {
+        "key": "seconds",
+        "label": "Segundos entre as imagens",
+        "type": "number",
+        "default": 5,
+        "min": 2,
+        "max": 300,
+        "step": 1
+      },
+      {
         "key": "fit",
-        "label": "Ajustar",
+        "label": "Ajuste",
         "type": "select",
         "default": "cover"
       },
@@ -2235,20 +2565,38 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "onair",
     "cat": "Computador",
     "name": "No ar",
-    "desc": "Acende enquanto o microfone ou a câmera está em uso (Windows, Linux, macOS), o OBS grava ou transmite, ou um valor enviado está ativo.",
+    "desc": "Acende enquanto o microfone ou a câmera está em uso, ou enquanto um valor enviado está ativo.",
     "w": 3,
     "h": 2,
     "minW": 2,
     "minH": 1,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Novo Adaptador Windows",
+    "source": "Uso do microfone e da câmera informado pelo Windows",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "source",
         "label": "Acender por",
         "type": "select",
+        "choices": [
+          {
+            "value": "both",
+            "label": "Microfone ou câmera"
+          },
+          {
+            "value": "mic",
+            "label": "Só microfone"
+          },
+          {
+            "value": "camera",
+            "label": "Só câmera"
+          },
+          {
+            "value": "push",
+            "label": "Só o valor enviado"
+          }
+        ],
         "default": "both"
       },
       {
@@ -2269,21 +2617,21 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "wordclock",
     "cat": "Tempo",
     "name": "Relógio por extenso",
-    "desc": "A hora por extenso, arredondada para os cinco minutos mais próximos: \"dez e quinze\".",
+    "desc": "A hora por extenso, exata ou arredondada aos cinco minutos mais próximos: \"dez e quinze\".",
     "w": 6,
     "h": 3,
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "roundFive",
         "label": "Arredondar para múltiplos de 5 minutos",
         "type": "bool",
-        "default": false
+        "default": true
       },
       {
         "key": "showPeriod",
@@ -2303,8 +2651,8 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "minW": 3,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Calendários iCal ligados por você",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -2314,10 +2662,24 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "default": "A seguir"
       },
       {
+        "key": "links",
+        "label": "Calendários ligados ao Painel",
+        "type": "calendar-links",
+        "default": "",
+        "hint": "No Google Agenda: Configurações do calendário, Endereço secreto no formato iCal. No Outlook: Configurações, Calendário, Calendários compartilhados, Publicar, link ICS. O endereço fica cifrado neste PC."
+      },
+      {
         "key": "calendars",
-        "label": "Filtrar calendários (separados por vírgula; vazio = todos)",
-        "type": "text",
+        "label": "Calendários mostrados",
+        "type": "calendar-names",
         "default": ""
+      },
+      {
+        "key": "open",
+        "label": "Permitir abrir a reunião no PC",
+        "type": "bool",
+        "default": false,
+        "hint": "Vale para links do Meet, Teams, Zoom, Webex, Whereby, Jitsi e Discord."
       }
     ]
   },
@@ -2497,7 +2859,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "application",
-        "label": "Aplicativo (vazio = todos)",
+        "label": "Aplicativo",
         "type": "control-target",
         "default": ""
       },
@@ -2531,7 +2893,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "application",
-        "label": "Aplicativo (vazio = o que está tocando)",
+        "label": "Aplicativo",
         "type": "control-target",
         "default": ""
       },
@@ -2565,7 +2927,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       },
@@ -2599,7 +2961,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       }
@@ -2627,7 +2989,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       }
@@ -2677,7 +3039,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       }
@@ -2717,9 +3079,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "labels",
-        "label": "Rótulos de dispositivo (nome = rótulo, um por linha)",
-        "type": "textarea",
-        "default": ""
+        "label": "Apelidos dos dispositivos",
+        "type": "device-names",
+        "default": "",
+        "hint": "O apelido aparece só neste cartão. Vazio, fica o nome do Windows."
       }
     ]
   },
@@ -2757,9 +3120,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "labels",
-        "label": "Rótulos de dispositivo (nome = rótulo, um por linha)",
-        "type": "textarea",
-        "default": ""
+        "label": "Apelidos dos dispositivos",
+        "type": "device-names",
+        "default": "",
+        "hint": "O apelido aparece só neste cartão. Vazio, fica o nome do Windows."
       }
     ]
   },
@@ -2785,7 +3149,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       }
@@ -2795,7 +3159,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "audio-profiles",
     "cat": "Control Deck",
     "name": "Perfis de áudio",
-    "desc": "Aplica perfis prontos de volume e microfone: Equilibrado, Chamadas, Música e Noturno.",
+    "desc": "Aplica de uma vez o volume, o mudo e os dispositivos de som. Traz Equilibrado, Chamadas, Música e Noturno, e você cria os seus.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -2805,6 +3169,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "profiles",
+        "label": "Perfis",
+        "type": "deck-list",
+        "default": [],
+        "hint": "Escolher um dispositivo faz o perfil trocar a saída ou o microfone padrão do Windows. Se ele estiver desligado, o cartão avisa e nada muda."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -2887,7 +3258,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "player",
-        "label": "Player fixado (vazio = seleção de Fontes de mídia)",
+        "label": "Player",
         "type": "control-target",
         "default": ""
       }
@@ -2915,7 +3286,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "player",
-        "label": "Player fixado (vazio = seleção de Fontes de mídia)",
+        "label": "Player",
         "type": "control-target",
         "default": ""
       }
@@ -2943,7 +3314,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "player",
-        "label": "Player fixado (vazio = seleção de Fontes de mídia)",
+        "label": "Player",
         "type": "control-target",
         "default": ""
       }
@@ -2971,7 +3342,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "player",
-        "label": "Player fixado (vazio = seleção de Fontes de mídia)",
+        "label": "Player",
         "type": "control-target",
         "default": ""
       },
@@ -3007,7 +3378,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "device",
-        "label": "Dispositivo (vazio = automático)",
+        "label": "Dispositivo",
         "type": "control-target",
         "default": ""
       }
@@ -3061,14 +3432,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "system-keys",
     "cat": "Control Deck",
     "name": "Bloqueio e telas",
-    "desc": "Bloqueia o computador ou desliga suas telas.",
+    "desc": "Bloqueia o PC ou apaga as telas.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Windows, com permissão em Conexões",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3083,14 +3454,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "power-controls",
     "cat": "Control Deck",
     "name": "Controles de energia",
-    "desc": "Segure para confirmar suspender, reiniciar ou desligar; requer ativação no computador.",
+    "desc": "Suspende, reinicia ou desliga o PC, com segundo toque e 10 segundos para cancelar.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Windows, com permissão em Conexões",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3105,21 +3476,44 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "pc-listen",
     "cat": "Control Deck",
     "name": "Ouvir o áudio do PC",
-    "desc": "Ouça o áudio do computador no telefone; requer ativação no computador.",
+    "desc": "Toca no celular o som que sai do PC, pela rede local ou pelo cabo USB.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
-    "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
-    "espFit": "Compacto OK",
+    "wave": "Onda 3 · Integração Externa",
+    "status": "Nativo / Core existente",
+    "source": "Saída de som deste PC",
+    "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Permitir ouvir o som deste PC por este cartão",
+        "type": "bool",
+        "default": false,
+        "hint": "Inclui tudo o que sai pela caixa de som, como chamadas e avisos."
+      },
+      {
+        "key": "quality",
+        "label": "Qualidade",
+        "type": "select",
+        "default": "high",
+        "choices": [
+          {
+            "value": "high",
+            "label": "Alta (cerca de 1,5 Mb/s)"
+          },
+          {
+            "value": "light",
+            "label": "Leve, em mono (cerca de 0,4 Mb/s)"
+          }
+        ]
       }
     ]
   },
@@ -3261,14 +3655,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "snippets",
     "cat": "Control Deck",
     "name": "Trechos de texto",
-    "desc": "Digite trechos armazenados no computador sem expor o conteúdo ao telefone.",
+    "desc": "Digita um texto guardado no PC na janela em uso. O celular recebe só o nome.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Trechos cifrados neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3279,9 +3673,16 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
-        "default": []
+        "label": "Trechos deste cartão",
+        "type": "pc-items",
+        "default": [],
+        "hint": "O texto fica cifrado neste PC e não é mostrado de novo. Cada quebra de linha vira Enter."
+      },
+      {
+        "key": "control",
+        "label": "Permitir digitar por este cartão",
+        "type": "bool",
+        "default": false
       }
     ]
   },
@@ -3311,7 +3712,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "display-profiles",
     "cat": "Control Deck",
     "name": "Cenas de brilho",
-    "desc": "Aplica um brilho pronto em todas as telas compatíveis: Noite, Leitura, Trabalho ou Claro.",
+    "desc": "Aplica um brilho pronto em todas as telas compatíveis. Traz Noite, Leitura, Trabalho e Claro, e você cria as suas.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3321,6 +3722,12 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "scenes",
+        "label": "Cenas",
+        "type": "deck-list",
+        "default": []
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3351,10 +3758,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "profiles",
-        "label": "Perfis, um por linha",
-        "type": "lines",
+        "label": "Perfis",
+        "type": "rows",
         "default": ["Foco | 25 | 5 | 4 | 15", "Estudo | 50 | 10 | 3 | 20", "Leitura | 15 | 3"],
-        "hint": "Nome | min de foco | min de pausa | sessões até a pausa longa | min de pausa longa. Deixe os campos finais vazios para usar os padrões."
+        "hint": "Cada perfil vira um botão. A pausa longa entra depois do número de focos que você escolher."
       }
     ]
   },
@@ -3362,14 +3769,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "meeting-controls",
     "cat": "Control Deck",
     "name": "Controles de reunião",
-    "desc": "Atalhos atribuídos de microfone, câmera e compartilhamento.",
+    "desc": "Envia à reunião aberta os atalhos padrão de microfone, câmera, compartilhamento, mão e saída.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Atalhos do Teams, do Zoom e do Meet",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3377,6 +3784,26 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Título",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "app",
+        "label": "Reunião controlada",
+        "type": "select",
+        "default": "auto",
+        "hint": "No Meet, a aba da reunião precisa estar à frente na janela do navegador. Atalhos alterados no aplicativo não são reconhecidos."
+      },
+      {
+        "key": "buttons",
+        "label": "Botões",
+        "type": "multi",
+        "default": ["mic", "camera", "share", "hand", "leave"],
+        "choices": [
+          { "value": "mic", "label": "Microfone" },
+          { "value": "camera", "label": "Câmera" },
+          { "value": "share", "label": "Compartilhar" },
+          { "value": "hand", "label": "Mão" },
+          { "value": "leave", "label": "Sair" }
+        ]
       }
     ]
   },
@@ -3384,14 +3811,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "discord-controls",
     "cat": "Control Deck",
     "name": "Controles do Discord",
-    "desc": "Atalhos atribuídos para silenciar e ensurdecer no Discord.",
+    "desc": "Silencia e ensurdece no Discord. Sem a conexão, usa os atalhos padrão dele e não mostra a situação.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Aplicativo do Discord neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3399,6 +3826,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Título",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Seu aplicativo do Discord",
+        "type": "discord-link",
+        "default": "",
+        "hint": "Em discord.com/developers/applications, crie um aplicativo. Em OAuth2, adicione o redirecionamento http://localhost e copie o Client ID e o Client Secret. O Discord só libera esse acesso ao dono do aplicativo e às pessoas convidadas como testadoras."
       }
     ]
   },
@@ -3406,14 +3840,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "meeting-profile",
     "cat": "Control Deck",
     "name": "Perfis de reunião",
-    "desc": "Aplica rotinas de reunião configuradas.",
+    "desc": "Prepara o PC para a reunião em um toque e, no fim, devolve o microfone e o volume ao que eram.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Som e mídia deste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3421,6 +3855,46 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
         "label": "Título",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "mic",
+        "label": "Microfone ao começar",
+        "type": "select",
+        "default": "mute",
+        "choices": [
+          { "value": "mute", "label": "Fechar" },
+          { "value": "open", "label": "Abrir" },
+          { "value": "keep", "label": "Não mudar" }
+        ]
+      },
+      {
+        "key": "volume",
+        "label": "Volume do PC (%, 0 = não mudar)",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "default": 0
+      },
+      {
+        "key": "pause",
+        "label": "Pausar a música",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "openLink",
+        "label": "Abrir a reunião da agenda",
+        "type": "bool",
+        "default": false,
+        "hint": "Abre no PC a reunião em andamento ou a que começa em até 15 minutos."
+      },
+      {
+        "key": "links",
+        "label": "Calendários ligados ao Painel",
+        "type": "calendar-links",
+        "default": "",
+        "hint": "No Google Agenda: Configurações do calendário, Endereço secreto no formato iCal. No Outlook: Configurações, Calendário, Calendários compartilhados, Publicar, link ICS. O endereço fica cifrado neste PC."
       }
     ]
   },
@@ -3428,7 +3902,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "task-runner",
     "cat": "Control Deck",
     "name": "Build e testes",
-    "desc": "Roda os testes e builds do projeto Tokibi. Funciona quando o aplicativo é aberto pela pasta do código.",
+    "desc": "Roda os testes do código do Tokibi. Não é mais oferecido: o Pad de scripts faz o mesmo com os seus arquivos.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3437,6 +3911,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "status": "Novo Adaptador Windows",
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
+    "retired": true,
     "options": [
       {
         "key": "title",
@@ -3472,58 +3947,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "services",
     "cat": "Control Deck",
     "name": "Serviços do computador",
-    "desc": "Controles de serviços configurados, sujeitos às permissões do sistema.",
+    "desc": "Mostra se os serviços do Windows escolhidos estão ativos. Pode iniciar, parar e reiniciar os que o Windows permitir.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
-    "espFit": "Compacto OK",
-    "options": [
-      {
-        "key": "title",
-        "label": "Título",
-        "type": "text",
-        "default": ""
-      }
-    ]
-  },
-  {
-    "type": "workflow-runner",
-    "cat": "Control Deck",
-    "name": "Workflows do GitHub",
-    "desc": "Inicia workflows do GitHub Actions configurados.",
-    "w": 6,
-    "h": 4,
-    "minW": 2,
-    "minH": 2,
-    "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
-    "espFit": "Compacto OK",
-    "options": [
-      {
-        "key": "title",
-        "label": "Título",
-        "type": "text",
-        "default": ""
-      }
-    ]
-  },
-  {
-    "type": "script-pad",
-    "cat": "Control Deck",
-    "name": "Pad de scripts",
-    "desc": "Executa scripts e tarefas definidos no computador.",
-    "w": 6,
-    "h": 4,
-    "minW": 2,
-    "minH": 2,
-    "wave": "Onda 3 · Opt-in Segurança",
-    "status": "Requer Opt-in & Allowlist",
-    "source": "Fronteira IPC estrita + Cofre Windows (`desktop-security`)",
+    "status": "Nativo / Core existente",
+    "source": "Serviços do Windows",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3534,9 +3965,100 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
+        "label": "Serviços deste cartão",
+        "type": "pc-services",
         "default": []
+      },
+      {
+        "key": "control",
+        "label": "Permitir iniciar, parar e reiniciar",
+        "type": "bool",
+        "default": false,
+        "hint": "A maioria dos serviços exige o Tokibi aberto como administrador. Sem isso, o Windows recusa e o cartão avisa."
+      }
+    ]
+  },
+  {
+    "type": "workflow-runner",
+    "cat": "Control Deck",
+    "name": "Workflows do GitHub",
+    "desc": "Mostra a última execução dos workflows escolhidos e pode iniciar os que aceitam início manual.",
+    "w": 6,
+    "h": 4,
+    "minW": 2,
+    "minH": 2,
+    "wave": "Onda 3 · Integração Externa",
+    "status": "Nativo / Core existente",
+    "source": "GitHub CLI deste PC",
+    "espFit": "Compacto OK",
+    "options": [
+      {
+        "key": "title",
+        "label": "Título",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "ids",
+        "label": "Workflows deste cartão",
+        "type": "workflows",
+        "default": [],
+        "hint": "Usa a conta do GitHub ligada em Conexões."
+      },
+      {
+        "key": "branch",
+        "label": "Ramo (vazio = o padrão do repositório)",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Permitir iniciar workflows",
+        "type": "bool",
+        "default": false,
+        "hint": "O arquivo do workflow precisa ter o gatilho workflow_dispatch."
+      }
+    ]
+  },
+  {
+    "type": "script-pad",
+    "cat": "Control Deck",
+    "name": "Pad de scripts",
+    "desc": "Roda os scripts que você autorizou neste PC, como build, testes ou backup, e mostra o resultado.",
+    "w": 6,
+    "h": 4,
+    "minW": 2,
+    "minH": 2,
+    "wave": "Onda 3 · Opt-in Segurança",
+    "status": "Nativo / Core existente",
+    "source": "Scripts autorizados neste PC",
+    "espFit": "Compacto OK",
+    "options": [
+      {
+        "key": "title",
+        "label": "Título",
+        "type": "text",
+        "default": ""
+      },
+      {
+        "key": "ids",
+        "label": "Scripts deste cartão",
+        "type": "pc-items",
+        "default": [],
+        "hint": "Só arquivos .ps1, .bat e .cmd escolhidos na janela do Windows podem rodar. Se o arquivo mudar, ele para até você autorizar de novo."
+      },
+      {
+        "key": "control",
+        "label": "Permitir executar por este cartão",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "key": "confirm",
+        "label": "Pedir segundo toque",
+        "type": "bool",
+        "default": true,
+        "hint": "A placa só mostra as teclas com esta opção desligada."
       }
     ]
   },
@@ -3544,7 +4066,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "soundboard",
     "cat": "Control Deck",
     "name": "Mesa de efeitos sonoros",
-    "desc": "Toca seis efeitos prontos na saída de som padrão do PC.",
+    "desc": "Toca os seus sons e seis efeitos prontos na saída de som padrão do PC.",
     "w": 6,
     "h": 4,
     "minW": 2,
@@ -3554,6 +4076,13 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "source": "Módulo Windows (`WMI`/`PDH`/`WASAPI`/`DDC-CI`/HID)",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "sounds",
+        "label": "Sons",
+        "type": "deck-list",
+        "default": [],
+        "hint": "Aceita MP3, WAV, M4A, AAC, WMA, FLAC, OGG e OPUS. Tocar de novo em um arquivo que ainda soa faz ele parar. Os arquivos ficam onde estão: se mudar um de lugar, escolha de novo."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3566,33 +4095,44 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "radio",
     "cat": "Control Deck",
     "name": "Rádio na internet",
-    "desc": "Reproduz streams de rádio configurados no computador.",
+    "desc": "Toca no PC as estações de rádio escritas no cartão, com volume próprio.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Endereços escritos no cartão",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "stations",
+        "label": "Estações",
+        "type": "rows",
+        "default": [],
+        "hint": "Escreva o nome da rádio e clique em Procurar. A busca usa o catálogo público Radio Browser."
       },
       {
         "key": "view",
         "label": "Visualização",
         "type": "select",
-        "default": "grid"
-      },
-      {
-        "key": "ids",
-        "label": "IDs de controle (vazio = todos os controles correspondentes)",
-        "type": "lines",
-        "default": []
+        "default": "grid",
+        "choices": [
+          {
+            "value": "grid",
+            "label": "Grade"
+          },
+          {
+            "value": "list",
+            "label": "Lista"
+          }
+        ]
       }
     ]
   },
@@ -3650,21 +4190,53 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "external-mixer",
     "cat": "Control Deck",
     "name": "Mixer externo",
-    "desc": "Controles de mixer virtual configurados.",
+    "desc": "Controles deslizantes que enviam o nível para um mixer por MIDI ou OSC. Mostra a última posição enviada pelo Tokibi.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
-    "espFit": "Compacto OK",
+    "status": "Nativo / Core existente",
+    "source": "Saída MIDI ou OSC",
+    "espFit": "Ideal Android 12×6",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "mode",
+        "label": "Enviar por",
+        "type": "select",
+        "default": "midi",
+        "choices": [{ "value": "midi", "label": "MIDI" }, { "value": "osc", "label": "OSC" }]
+      },
+      {
+        "key": "output",
+        "label": "Saída MIDI",
+        "type": "midi-output",
+        "default": ""
+      },
+      {
+        "key": "target",
+        "label": "Destino OSC, como 192.168.0.10:9000",
+        "type": "text",
+        "default": "127.0.0.1:9000"
+      },
+      {
+        "key": "pads",
+        "label": "Controles",
+        "type": "rows",
+        "default": [],
+        "hint": "Os números e os endereços estão no manual do mixer. No MIDI, o controle 7 costuma ser o volume do canal."
+      },
+      {
+        "key": "vertical",
+        "label": "Controles na vertical",
+        "type": "bool",
+        "default": true
       }
     ]
   },
@@ -3672,21 +4244,34 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "midi-pad",
     "cat": "Control Deck",
     "name": "Pad MIDI",
-    "desc": "Envia mensagens MIDI configuradas para uma saída MIDI.",
+    "desc": "Botões que enviam notas, controles e programas para uma saída MIDI do PC.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Saída MIDI deste PC",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "output",
+        "label": "Saída MIDI",
+        "type": "midi-output",
+        "default": ""
+      },
+      {
+        "key": "pads",
+        "label": "Pads",
+        "type": "rows",
+        "default": [],
+        "hint": "Força é a intensidade da nota. Em um controle, o segundo número é o valor enviado."
       }
     ]
   },
@@ -3694,21 +4279,35 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "osc-pad",
     "cat": "Control Deck",
     "name": "Pad OSC",
-    "desc": "Envia mensagens OSC configuradas.",
+    "desc": "Botões que enviam mensagens OSC para um programa deste PC ou da rede local.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OSC por UDP",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "target",
+        "label": "Destino, como 192.168.0.10:9000",
+        "type": "text",
+        "default": "127.0.0.1:9000",
+        "hint": "Só este PC ou um endereço da rede local."
+      },
+      {
+        "key": "pads",
+        "label": "Pads",
+        "type": "rows",
+        "default": [],
+        "hint": "Os endereços estão no manual do programa que recebe. Separe mais de um valor com espaço."
       }
     ]
   },
@@ -3716,14 +4315,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "meeting-status",
     "cat": "Control Deck",
     "name": "Status da reunião",
-    "desc": "Indicadores ao vivo de microfone, câmera e gravação.",
+    "desc": "Mostra se o microfone e a câmera estão em uso.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Novo Adaptador Windows",
+    "source": "Uso do microfone e da câmera informado pelo Windows",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -3738,16 +4337,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-mixer",
     "cat": "Control Deck",
     "name": "Mixer do OBS",
-    "desc": "Controles de volume e mudo de entrada.",
+    "desc": "Volume e mudo das entradas de áudio do OBS.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3756,7 +4362,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3766,16 +4372,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-scenes",
     "cat": "Control Deck",
     "name": "Cenas do OBS",
-    "desc": "Troca a cena do programa.",
+    "desc": "Troca a cena no ar do OBS.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3784,7 +4397,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3794,16 +4407,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-sources",
     "cat": "Control Deck",
     "name": "Fontes do OBS",
-    "desc": "Mostra ou oculta fontes na cena atual.",
+    "desc": "Mostra ou oculta as fontes da cena atual.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3812,7 +4432,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3822,16 +4442,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-recording",
     "cat": "Control Deck",
     "name": "Gravação e transmissão do OBS",
-    "desc": "Controles de gravação, pausa e transmissão com tempo decorrido.",
+    "desc": "Grava, pausa e transmite, com o tempo decorrido.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3840,9 +4467,10 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
-        "default": false
+        "default": false,
+        "hint": "Entrar e sair do ar pede um segundo toque."
       }
     ]
   },
@@ -3850,16 +4478,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-replay",
     "cat": "Control Deck",
     "name": "Replay buffer do OBS",
-    "desc": "Inicia, para e salva o buffer de replay.",
+    "desc": "Liga, desliga e salva o replay do OBS.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3868,7 +4503,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3878,16 +4513,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-transition",
     "cat": "Control Deck",
     "name": "Transição do OBS",
-    "desc": "Selecione a transição e a duração.",
+    "desc": "Escolhe a transição entre cenas e a duração dela.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3896,7 +4538,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3906,16 +4548,23 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "obs-camera",
     "cat": "Control Deck",
     "name": "Câmera virtual do OBS",
-    "desc": "Inicia ou para a câmera virtual.",
+    "desc": "Liga ou desliga a câmera virtual do OBS.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "OBS deste PC, pelo servidor WebSocket",
     "espFit": "Compacto OK",
     "options": [
+      {
+        "key": "link",
+        "label": "Conexão com o OBS deste PC",
+        "type": "obs-link",
+        "default": "",
+        "hint": "Vale para todos os cartões do OBS. A porta e a senha estão no OBS, em Ferramentas › Configurações do servidor WebSocket. A senha fica no Cofre do Windows."
+      },
       {
         "key": "title",
         "label": "Título",
@@ -3924,7 +4573,7 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "control",
-        "label": "Permitir controlar o OBS pelo telefone",
+        "label": "Permitir controlar o OBS por este cartão",
         "type": "bool",
         "default": false
       }
@@ -3934,27 +4583,33 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "media-queue",
     "cat": "Control Deck",
     "name": "Fila do Spotify",
-    "desc": "O que está tocando e o que vem a seguir no Spotify, com capas; toque em uma faixa para tocá-la. Requer conexão.",
+    "desc": "Mostra o que toca no Spotify e as próximas faixas. Tocar em uma faixa avança a fila até ela.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Spotify, com a sua conta Premium",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
       },
       {
-        "key": "covers",
-        "label": "Mostrar capas (o telefone as carrega do servidor de imagens do Spotify)",
+        "key": "link",
+        "label": "Conexão com o Spotify",
+        "type": "spotify-link",
+        "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Permitir trocar de faixa por este cartão",
         "type": "bool",
-        "default": true
+        "default": false
       }
     ]
   },
@@ -3962,21 +4617,39 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "plex-queue",
     "cat": "Control Deck",
     "name": "Fila do Plex",
-    "desc": "Faixa atual e próximas músicas em um player Plex pareado; toque em uma faixa para reproduzir.",
+    "desc": "Mostra o que um player do Plex toca e as próximas faixas. Tocar em uma faixa pula para ela.",
     "w": 6,
     "h": 4,
     "minW": 4,
     "minH": 4,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Servidor Plex",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Conexão com o Plex",
+        "type": "plex-link",
+        "default": ""
+      },
+      {
+        "key": "player",
+        "label": "Player",
+        "type": "live-select",
+        "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Permitir trocar de faixa por este cartão",
+        "type": "bool",
+        "default": false
       }
     ]
   },
@@ -3984,27 +4657,45 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "plex-playlists",
     "cat": "Control Deck",
     "name": "Playlists do Plex",
-    "desc": "Inicia playlists configuradas do Plex no player selecionado.",
+    "desc": "Lista as playlists do servidor Plex e inicia uma delas em um player aberto.",
     "w": 6,
     "h": 4,
     "minW": 3,
     "minH": 3,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Servidor Plex",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
       },
       {
+        "key": "link",
+        "label": "Conexão com o Plex",
+        "type": "plex-link",
+        "default": ""
+      },
+      {
+        "key": "player",
+        "label": "Player",
+        "type": "live-select",
+        "default": ""
+      },
+      {
         "key": "ids",
-        "label": "Plex playlists (none ticked = all)",
+        "label": "Playlists mostradas (nenhuma marcada = todas)",
         "type": "plex-playlists",
         "default": []
+      },
+      {
+        "key": "control",
+        "label": "Permitir tocar playlists por este cartão",
+        "type": "bool",
+        "default": false
       }
     ]
   },
@@ -4012,21 +4703,33 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "media-favorites",
     "cat": "Control Deck",
     "name": "Favoritos do Spotify",
-    "desc": "Salva o item atual na sua biblioteca do Spotify.",
+    "desc": "Mostra a faixa atual do Spotify e pode salvá-la ou removê-la das suas músicas.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Spotify, com a sua conta Premium",
     "espFit": "Compacto OK",
     "options": [
       {
         "key": "title",
-        "label": "Título",
+        "label": "Título (vazio = padrão)",
         "type": "text",
         "default": ""
+      },
+      {
+        "key": "link",
+        "label": "Conexão com o Spotify",
+        "type": "spotify-link",
+        "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Permitir salvar e remover músicas",
+        "type": "bool",
+        "default": false
       }
     ]
   },
@@ -4034,14 +4737,14 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     "type": "meeting-timer",
     "cat": "Control Deck",
     "name": "Timer de reunião",
-    "desc": "Cronômetro de reunião persistente com indicação de horas extras.",
+    "desc": "Conta o tempo da reunião, continua após reiniciar e destaca o tempo extra.",
     "w": 6,
     "h": 4,
     "minW": 2,
     "minH": 2,
     "wave": "Onda 3 · Integração Externa",
-    "status": "Novo Adaptador / API",
-    "source": "Conector dedicado pareado (OBS/HA/RTSP/Steam/Webhooks)",
+    "status": "Nativo / Core existente",
+    "source": "Dados que o Tokibi já mantém neste PC",
     "espFit": "Compacto OK",
     "options": [
       {
@@ -4052,15 +4755,18 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
       },
       {
         "key": "minutes",
-        "label": "Horas extras após (minutos)",
+        "label": "Duração prevista (minutos)",
         "type": "number",
+        "min": 1,
+        "max": 600,
         "default": 30
       },
       {
         "key": "timerId",
-        "label": "ID do timer (compartilhado entre widgets)",
+        "label": "Nome da contagem",
         "type": "text",
-        "default": "default"
+        "default": "default",
+        "hint": "Cartões com o mesmo nome contam juntos."
       }
     ]
   },
@@ -4093,6 +4799,9 @@ export const GADGETS_WIDGET_CATALOG: readonly GadgetsCatalogItem[] = [
     ]
   }
 ];
+
+/** Widgets que podem ser adicionados. Os que saíram do catálogo ficam de fora, mas seguem nas páginas salvas. */
+export const GADGETS_ADDABLE_WIDGETS: readonly GadgetsCatalogItem[] = GADGETS_WIDGET_CATALOG.filter((item) => !item.retired);
 
 /** Conjunto oficial com os `31` modelos de páginas pré-prontas (`Página em branco` + `30` layouts `12×6`). */
 export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
@@ -4628,37 +5337,31 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
     "id": "devops",
     "title": "DevOps",
     "icon": "🛠️",
-    "desc": "Widgets de comando, sessões e GitHub.",
+    "desc": "Comandos, sessões e GitHub. Escolha um script em cada cartão Comando.",
     "wave": "Onda 2/3 · Avaliar integrações",
     "widgets": [
       {
         "type": "command",
         "title": "Comando",
-        "sub": "Docker containers",
+        "sub": "Escolha um script",
         "x": 0,
         "y": 0,
         "w": 4,
         "h": 2,
         "options": {
-          "title": "Docker containers",
-          "command": "(docker ps -q 2>$null | Measure-Object).Count",
-          "interval": 30,
-          "commandUnix": "docker ps -q 2>/dev/null | wc -l | tr -d ' '"
+          "title": "Contêineres"
         }
       },
       {
         "type": "command",
         "title": "Comando",
-        "sub": "Free disk space",
+        "sub": "Escolha um script",
         "x": 4,
         "y": 0,
         "w": 4,
         "h": 2,
         "options": {
-          "title": "Free disk space",
-          "command": "'{0:N0} GB' -f ((Get-PSDrive C).Free / 1GB)",
-          "interval": 120,
-          "commandUnix": "df -h / | awk 'NR==2{print $4}'"
+          "title": "Espaço livre"
         }
       },
       {
@@ -5421,7 +6124,7 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
     "id": "stream-deck",
     "title": "Painel de transmissão",
     "icon": "🎛️",
-    "desc": "Painel de transmissão com controles configuráveis.",
+    "desc": "Cenas, mixer e gravação do OBS. Ligue o controle em cada cartão para usar os botões.",
     "wave": "Onda 2/3 · Avaliar integrações",
     "widgets": [
       {
@@ -5503,8 +6206,8 @@ export const GADGETS_PAGE_TEMPLATES: readonly GadgetsPageTemplateSpec[] = [
     "wave": "Onda 2/3 · Avaliar integrações",
     "widgets": [
       {
-        "type": "task-runner",
-        "title": "Build e testes",
+        "type": "script-pad",
+        "title": "Pad de scripts",
         "sub": "6×6",
         "x": 0,
         "y": 0,
@@ -5646,7 +6349,7 @@ export const GADGETS_DEPENDENCY_CATALOG: Readonly<Record<string, GadgetsCatalogD
     name: "GitHub CLI (gh)",
     wingetId: "GitHub.cli",
     downloadUrl: "https://cli.github.com/",
-    postInstallNote: "Após instalar, execute 'gh auth login' uma vez no terminal para conectar sua conta GitHub.",
+    postInstallNote: "Depois de instalar, ligue a sua conta em Conexões.",
   },
   claude_code: {
     id: "claude_code",

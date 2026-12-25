@@ -4,7 +4,7 @@ import { CONVERTER_CATEGORIES, CONVERTER_VALUES, parseConverterConfig, type Conv
 import { normalizeNoteText } from "../state/panel-widget-values.js";
 
 /** Tamanho máximo, em caracteres, do JSON de um cartão; o Core aplica o mesmo número. */
-export const MAX_CONFIG_LENGTH = 1000;
+export const MAX_CONFIG_LENGTH = 2000;
 /** Quantidade máxima de cidades do Relógio mundial. */
 export const MAX_WORLD_ZONES = 4;
 /** Tamanho máximo do texto do Post-it. */
@@ -81,14 +81,16 @@ export interface NoteConfig {
   tone: NoteTone;
 }
 
-/** Atalho do Painel que o widget Atalho executa; o Core só recebe o `id`. */
+/** O que o widget Atalho abre: um atalho do Painel, um programa deste PC ou um site. No clique, o Core só recebe o `id`. */
 export interface ShortcutConfig {
-  /** Identificador do atalho no Painel, ou vazio enquanto não escolhido. */
+  /** Identificador do atalho no Painel, `app-…` para um programa, `web-…` para um site, ou vazio enquanto não escolhido. */
   id: string;
   /** Nome do atalho no momento da escolha (para mostrar mesmo sem consultar o Painel). */
   label: string;
   /** Cor `#RRGGBB` do atalho. */
   color: string;
+  /** Código do programa no Windows ou endereço do site. Atalhos do Painel não têm. */
+  open?: string;
 }
 
 /** Durações, em segundos, que a Trava do teclado oferece; o Core aceita só estas. */
@@ -246,7 +248,38 @@ export function parseShortcutConfig(raw: unknown): ShortcutConfig {
   const id = typeof value.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(value.id) ? value.id : "";
   const label = typeof value.label === "string" ? value.label.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 24) : "";
   const color = typeof value.color === "string" && /^#[0-9a-fA-F]{6}$/.test(value.color) ? value.color : SHORTCUT_COLOR;
-  return id ? { id, label, color } : { id: "", label: "", color: SHORTCUT_COLOR };
+  const empty = { id: "", label: "", color: SHORTCUT_COLOR };
+  if (!id) return empty;
+  if (!/^(app|web)-/.test(id)) return { id, label, color };
+  // Programa ou site: sem o destino, não há o que abrir. O Core confere de novo antes de abrir.
+  const open = typeof value.open === "string" && !/[\u0000-\u001F\u007F"]/.test(value.open) ? value.open : "";
+  const valid = id.startsWith("app-") ? open !== "" && open.length <= 300 && !open.includes("://") : siteUrl(open) === open;
+  return valid ? { id, label, color, open } : empty;
+}
+
+/** Cores dos programas e sites, que não trazem uma. */
+const LINK_COLORS = ["#4f8fee", "#e2885c", "#5fb489", "#a786df", "#d9668b", "#d8a848", "#4fb0c6"] as const;
+
+/** Número estável para um texto (FNV-1a de 32 bits), usado no código do site e na cor. @param text Texto. */
+function hashOf(text: string): number {
+  let hash = 0x811c9dc5;
+  for (const char of text) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return hash;
+}
+
+/**
+ * Endereço `https` pronto para guardar, ou vazio se o texto não serve.
+ * @param text O que a pessoa digitou; sem o começo, vale `https`.
+ */
+export function siteUrl(text: string): string {
+  const raw = text.trim();
+  if (!raw || /\s/.test(raw)) return "";
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`);
+    return url.protocol === "https:" && !url.username && !url.port && url.hostname.includes(".") && url.href.length <= 260 && !url.href.includes("#") ? url.href : "";
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -281,6 +314,36 @@ export function parseShelfConfig(raw: unknown): ShelfConfig {
     items.push({ name, path });
   }
   return { items };
+}
+
+/**
+ * Acrescenta ou tira caminhos da configuração da Prateleira ou das Pastas favoritas.
+ * @param id `shelf` ou `favs`.
+ * @param raw Configuração atual do widget.
+ * @param add Caminhos escolhidos na janela do Windows ou soltos no cartão, já conferidos pelo Core.
+ * @param remove Posição a tirar, quando houver.
+ * @returns Configuração nova e quantos caminhos entraram; `undefined` se nada mudou.
+ */
+export function editPaths(id: string, raw: string | undefined, add: readonly string[], remove: number | null): { config: string; added: number } | undefined {
+  if (id !== "shelf" && id !== "favs") return undefined;
+  const parse = id === "shelf" ? parseShelfConfig : parseFoldersConfig;
+  const limit = id === "shelf" ? MAX_SHELF_PATH : MAX_FOLDER_PATH;
+  let items = parse(raw).items;
+  const before = items.length;
+  if (remove !== null) items = items.filter((_, index) => index !== remove);
+  let config = JSON.stringify({ items });
+  let added = 0;
+  // Entra um caminho por vez: se o próximo não couber no limite, os anteriores ficam.
+  for (const path of add) {
+    if (path.length > limit || items.some((item) => item.path === path)) continue;
+    const next = parse(JSON.stringify({ items: [...items, { name: "", path }] })).items;
+    const text = JSON.stringify({ items: next });
+    if (next.length <= items.length || text.length > MAX_CONFIG_LENGTH) continue;
+    items = next;
+    config = text;
+    added += 1;
+  }
+  return added > 0 || items.length !== before ? { config, added } : undefined;
 }
 
 /** Texto e limites do formulário de lista de caminhos (Pastas favoritas e Prateleira). */
@@ -412,14 +475,40 @@ export interface ShortcutChoice {
   id: string;
   label: string;
   color: string;
+  /** Código do programa ou endereço do site; ausente nos atalhos do Painel. */
+  open?: string;
+}
+
+/** Programas deste PC. A lista demora um pouco no Windows, então vale enquanto a janela existir. */
+let installedApps: Promise<ShortcutChoice[]> | undefined;
+
+/** Programas do menu Iniciar que um widget pode abrir. Se o Windows não responder, a lista vem vazia e a próxima tela tenta de novo. */
+export function loadInstalledApps(): Promise<ShortcutChoice[]> {
+  installedApps ??= import("@tauri-apps/api/core")
+    .then(({ invoke }) => invoke<Array<{ id: string; label: string; open: string }>>("widget_app_choices"))
+    .then((list) => list.map((item) => parseShortcutConfig(JSON.stringify({ ...item, color: LINK_COLORS[hashOf(item.id) % LINK_COLORS.length] }))).filter((item) => item.id !== ""))
+    .catch(() => {
+      installedApps = undefined;
+      return [];
+    });
+  return installedApps;
+}
+
+/** Atalhos entregues ao painel de opções, que não pode ler a configuração do Painel. */
+let providedChoices: ShortcutChoice[] | undefined;
+
+/** Informa os atalhos que os formulários desta janela devem oferecer. @param choices Atalhos do Painel. */
+export function provideShortcutChoices(choices: ShortcutChoice[]): void {
+  providedChoices = choices;
 }
 
 /**
  * Lê no Core os atalhos do Painel que um widget pode executar.
- * Só a janela principal consegue chamar este comando; nas outras janelas a lista vem vazia.
+ * Só a janela principal consegue chamar este comando; o painel de opções recebe a lista do Core e a informa por `provideShortcutChoices`.
  * @returns Atalhos de programa ou link, sem alternância, na ordem do Painel.
  */
-async function loadShortcutChoices(): Promise<ShortcutChoice[]> {
+export async function loadShortcutChoices(): Promise<ShortcutChoice[]> {
+  if (providedChoices) return providedChoices;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const snapshot = await invoke<unknown>("get_gadgets_hub_state");
@@ -483,6 +572,84 @@ function labelled(label: string, control: HTMLElement): HTMLLabelElement {
   text.textContent = label;
   wrapper.append(text, control);
   return wrapper;
+}
+
+/**
+ * Campos que escolhem o que um widget abre: um programa deste PC, um atalho do Painel ou um site digitado ali.
+ * @param root Contêiner dos campos.
+ * @param saved Itens guardados.
+ * @param slots Quantos itens o widget aceita.
+ * @param change Recebe os itens escolhidos, na ordem.
+ */
+function fillLinkEditor(root: HTMLElement, saved: readonly ShortcutConfig[], slots: number, change: (items: ShortcutConfig[]) => void): void {
+  const known = new Map<string, ShortcutConfig>(saved.filter((item) => item.id).map((item) => [item.id, item]));
+  const selects: HTMLSelectElement[] = [];
+  const send = (): void => change(selects.map((select) => known.get(select.value)).filter((item): item is ShortcutConfig => item !== undefined));
+  /** Refaz as opções de uma vaga e mantém a escolha. @param select Vaga. @param groups Grupos com nome e itens. @param value Item escolhido. */
+  const fill = (select: HTMLSelectElement, groups: ReadonlyArray<readonly [string, readonly ShortcutChoice[]]>, value: string): void => {
+    select.replaceChildren(new Option(slots > 1 ? "Vazio" : "Escolha o que abrir", ""));
+    for (const [name, items] of groups) {
+      if (!items.length) continue;
+      const group = document.createElement("optgroup");
+      group.label = name;
+      group.append(...items.map((item) => new Option(item.label || item.id, item.id)));
+      select.append(group);
+    }
+    // Um site, ou um item que saiu do Painel ou do PC, continua na lista enquanto estiver escolhido.
+    const current = known.get(value);
+    if (current && !Array.from(select.options).some((option) => option.value === value)) select.append(new Option(current.label || current.id, value));
+    select.value = value;
+  };
+  for (let slot = 0; slot < slots; slot += 1) {
+    const select = document.createElement("select");
+    fill(select, [], saved[slot]?.id ?? "");
+    select.addEventListener("change", send);
+    selects.push(select);
+    root.append(labelled(slots > 1 ? `App ${slot + 1}` : "O que abrir", select));
+  }
+  const status = document.createElement("small");
+  status.setAttribute("role", "status");
+  status.textContent = "Lendo os programas deste PC…";
+  const site = document.createElement("form");
+  site.className = "area-config-site";
+  const address = document.createElement("input");
+  address.type = "text";
+  address.maxLength = 260;
+  address.placeholder = "Ou um site, como github.com";
+  address.setAttribute("aria-label", "Endereço de um site");
+  const add = document.createElement("button");
+  add.type = "submit";
+  add.className = "gh-btn";
+  add.textContent = "Usar site";
+  site.append(address, add);
+  site.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const open = siteUrl(address.value);
+    if (!open) {
+      status.textContent = "Digite um endereço seguro, como https://github.com.";
+      return;
+    }
+    const free = slots > 1 ? selects.find((select) => !select.value) : selects[0];
+    if (!free) {
+      status.textContent = "Os espaços estão ocupados. Escolha Vazio em um deles.";
+      return;
+    }
+    const id = `web-${hashOf(open).toString(36)}`;
+    const item: ShortcutConfig = { id, label: new URL(open).hostname.replace(/^www\./, "").slice(0, 24), color: LINK_COLORS[hashOf(open) % LINK_COLORS.length] ?? SHORTCUT_COLOR, open };
+    known.set(id, item);
+    if (!Array.from(free.options).some((option) => option.value === id)) free.append(new Option(item.label, id));
+    free.value = id;
+    address.value = "";
+    status.textContent = "";
+    send();
+  });
+  root.append(site, status);
+  void Promise.all([loadShortcutChoices(), loadInstalledApps()]).then(([shortcuts, apps]) => {
+    for (const item of [...shortcuts, ...apps]) known.set(item.id, item);
+    // Quem já abriu uma das listas não perde a escolha que fez enquanto elas carregavam.
+    for (const select of selects) fill(select, [["Atalhos do Painel", shortcuts], ["Programas deste PC", apps]], select.value);
+    if (status.textContent?.startsWith("Lendo")) status.textContent = apps.length ? "" : "O Windows não informou os programas. Os atalhos do Painel e os sites funcionam.";
+  });
 }
 
 /**
@@ -578,7 +745,7 @@ export function fillConfigEditor(root: HTMLElement, id: string, raw: string | un
       input.value = parseEmojiConfig(JSON.stringify({ items })).items.join(" ");
     });
     const hint = document.createElement("small");
-    hint.textContent = `Até ${MAX_EMOJIS} emojis. No cartão, clicar copia o emoji para você colar onde quiser.`;
+    hint.textContent = `Até ${MAX_EMOJIS} emojis. No widget, clicar copia o emoji para você colar onde quiser.`;
     root.append(labelled("Emojis", input), hint);
     return;
   }
@@ -608,65 +775,13 @@ export function fillConfigEditor(root: HTMLElement, id: string, raw: string | un
     });
     for (const select of [from, to, value]) select.addEventListener("change", send);
     const hint = document.createElement("small");
-    hint.textContent = "No cartão, clique muda o valor e o botão direito troca de lado.";
+    hint.textContent = "No widget, o clique muda o valor e o botão direito troca os lados.";
     root.append(labelled("Medida", category), labelled("De", from), labelled("Para", to), labelled("Valor inicial", value), hint);
     return;
   }
-  if (id === "apps") {
-    const current = parseAppsConfig(raw).items;
-    const selects: HTMLSelectElement[] = [];
-    let choices: ShortcutChoice[] = [];
-    const send = (): void => emit({
-      items: selects
-        .map((select) => choices.find((choice) => choice.id === select.value) ?? current.find((item) => item.id === select.value))
-        .filter((item): item is ShortcutChoice => item !== undefined)
-        .map((item) => ({ id: item.id, label: item.label, color: item.color })),
-    });
-    // Uma vaga por app; cada uma escolhe um atalho do Painel.
-    for (let slot = 0; slot < MAX_APPS; slot += 1) {
-      const select = document.createElement("select");
-      select.append(new Option("Carregando atalhos…", ""));
-      select.addEventListener("change", send);
-      selects.push(select);
-      root.append(labelled(`App ${slot + 1}`, select));
-    }
-    const hint = document.createElement("small");
-    hint.textContent = "Os atalhos são criados no Painel; só os de programa ou link aparecem aqui.";
-    root.append(hint);
-    void loadShortcutChoices().then((loaded) => {
-      choices = loaded;
-      // Preenche cada vaga com as opções e marca o atalho já escolhido.
-      selects.forEach((select, slot) => {
-        select.replaceChildren(new Option(loaded.length > 0 ? "Vazio" : "Nenhum atalho de programa ou link no Painel", ""));
-        for (const choice of loaded) select.append(new Option(choice.label, choice.id));
-        const saved = current[slot];
-        // Atalho que sumiu do Painel continua visível, para o usuário ver que precisa trocar.
-        if (saved && !loaded.some((choice) => choice.id === saved.id)) select.append(new Option(`${saved.label || saved.id} (removido do Painel)`, saved.id));
-        select.value = saved?.id ?? "";
-      });
-    });
-    return;
-  }
-  if (id === "shortcut") {
-    const current = parseShortcutConfig(raw);
-    const select = document.createElement("select");
-    select.append(new Option("Carregando atalhos…", ""));
-    let choices: ShortcutChoice[] = [];
-    select.addEventListener("change", () => {
-      const chosen = choices.find((choice) => choice.id === select.value);
-      emit({ id: chosen?.id ?? "", label: chosen?.label ?? "", color: chosen?.color ?? SHORTCUT_COLOR });
-    });
-    const hint = document.createElement("small");
-    hint.textContent = "Os atalhos são criados no Painel; só os de programa ou link aparecem aqui.";
-    root.append(labelled("Atalho", select), hint);
-    void loadShortcutChoices().then((loaded) => {
-      choices = loaded;
-      select.replaceChildren(new Option(loaded.length > 0 ? "Escolha um atalho" : "Nenhum atalho de programa ou link no Painel", ""));
-      for (const choice of loaded) select.append(new Option(choice.label, choice.id));
-      // Atalho que sumiu do Painel continua visível, para o usuário ver que precisa trocar.
-      if (current.id && !loaded.some((choice) => choice.id === current.id)) select.append(new Option(`${current.label || current.id} (removido do Painel)`, current.id));
-      select.value = current.id;
-    });
+  if (id === "apps" || id === "shortcut") {
+    fillLinkEditor(root, id === "apps" ? parseAppsConfig(raw).items : [parseShortcutConfig(raw)], id === "apps" ? MAX_APPS : 1,
+      (items) => emit(id === "apps" ? { items } : items[0] ?? {}));
     return;
   }
   if (id === "note") {

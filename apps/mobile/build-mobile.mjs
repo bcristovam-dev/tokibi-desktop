@@ -19,6 +19,9 @@ const WINDOWS_CAL_WX_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "
 const WINDOWS_AI_QUOTAS_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "ai-quotas-shared.css");
 const WINDOWS_PANEL_WIDGETS_CSS = path.join(REPO_ROOT, "apps", "windows", "frontend", "src", "styles", "panel-widgets.css");
 
+/** Página isolada do cartão HTML personalizado, igual à do Painel. */
+const WINDOWS_CARD_FRAME = path.join(REPO_ROOT, "apps", "windows", "frontend", "public", "card-frame.html");
+
 const MOBILE_SPRITE_FILES = [
   ...["marfim_solar", "musgo_relicario", "obsidiana_arcana", "carmesim_forja"].flatMap((outfit) =>
     ["idle", "dancing", "working", "cast", "sleeping"].map((motion) =>
@@ -147,6 +150,7 @@ function buildMobileBundle() {
   writeFileSync(path.join(DIST_DIR, "mobile.css"), scalableMobileCss);
   copyFileSync(path.join(SRC_DIR, "manifest.webmanifest"), path.join(DIST_DIR, "manifest.webmanifest"));
   copyFileSync(path.join(SRC_DIR, "sw.js"), path.join(DIST_DIR, "sw.js"));
+  copyFileSync(WINDOWS_CARD_FRAME, path.join(DIST_DIR, "card-frame.html"));
   writeFileSync(path.join(DIST_DIR, "tokibi-icon-192.png"), renderTokibiPwaIconPng(192));
   writeFileSync(path.join(DIST_DIR, "tokibi-icon-512.png"), renderTokibiPwaIconPng(512));
 
@@ -158,7 +162,7 @@ function buildMobileBundle() {
   for (const targetDir of [TAURI_GEN_DIR, ANDROID_ASSETS_DIR]) {
     rmSync(targetDir, { recursive: true, force: true });
     mkdirSync(path.join(targetDir, "sprites"), { recursive: true });
-    for (const staticName of ["index.html", "mobile.css", "mobile.js", "manifest.webmanifest", "sw.js", "tokibi-icon-192.png", "tokibi-icon-512.png"]) {
+    for (const staticName of ["index.html", "card-frame.html", "mobile.css", "mobile.js", "manifest.webmanifest", "sw.js", "tokibi-icon-192.png", "tokibi-icon-512.png"]) {
       copyFileSync(path.join(DIST_DIR, staticName), path.join(targetDir, staticName));
     }
     for (const spriteName of MOBILE_SPRITE_FILES) {

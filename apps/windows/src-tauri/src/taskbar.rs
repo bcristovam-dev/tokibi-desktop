@@ -287,6 +287,10 @@ struct Widgets {
 
 /// Limite de widgets na lista da barra; o mesmo número vale na interface (`MAX_TASKBAR_WIDGETS`).
 const MAX_BAR_WIDGETS: usize = 24;
+/// Monitores complementares com lista própria; o mesmo número vale na interface (`MAX_BAR_MONITORS`).
+const MAX_BAR_MONITORS: usize = 8;
+/// Tamanho máximo do identificador de monitor (nome do monitor no Windows).
+const MAX_BAR_MONITOR_ID: usize = 96;
 
 /// Widgets da barra que leem mídia, clima ou métricas do Core e, por isso, liberam a superfície de dados.
 const DATA_WIDGET_IDS: [&str; 19] = ["media", "wnow", "sys", "net", "claude", "prs", "waiting", "disks", "bat", "shortcut", "favs", "recent", "emoji", "shots", "shelf", "kbd", "picker", "clip", "conv"];
@@ -312,7 +316,7 @@ pub struct BarWidget {
 /// Widgets da barra que guardam configuração própria (cidades, data, texto).
 const BAR_CONFIG_IDS: [&str; 9] = ["world", "count", "note", "shortcut", "favs", "conv", "emoji", "shelf", "kbd"];
 /// Tamanho máximo, em caracteres, da configuração de um widget da barra.
-const MAX_BAR_CONFIG: usize = 1000;
+const MAX_BAR_CONFIG: usize = 2000;
 
 /// Decide se a configuração de um widget da barra pode ser guardada: só widgets configuráveis,
 /// até `MAX_BAR_CONFIG` caracteres e sem caracteres de controle. `widget` vem da janela principal.
@@ -358,14 +362,24 @@ fn normalize_bar_widgets(widgets: Vec<BarWidget>) -> Vec<BarWidget> {
         .collect()
 }
 
-/// Diz se `settings` liga algum widget que precisa de mídia, clima ou métricas.
-/// `settings` são as preferências já validadas da barra.
-fn bar_widgets_need_data(settings: &Settings) -> bool {
-    settings.taskbar_widgets.as_ref().is_some_and(|widgets| {
-        widgets
-            .iter()
-            .any(|widget| widget.enabled && DATA_WIDGET_IDS.contains(&widget.id.as_str()))
-    })
+/// Valida as listas dos monitores complementares: nome plausível, no máximo `MAX_BAR_MONITORS` e cada lista
+/// com as mesmas regras da principal. `lists` vem da janela principal e não é confiável.
+fn normalize_monitor_widgets(lists: HashMap<String, Vec<BarWidget>>) -> HashMap<String, Vec<BarWidget>> {
+    lists
+        .into_iter()
+        .filter(|(monitor, _)| {
+            !monitor.is_empty() && monitor.len() <= MAX_BAR_MONITOR_ID && !monitor.chars().any(char::is_control)
+        })
+        .take(MAX_BAR_MONITORS)
+        .map(|(monitor, widgets)| (monitor, normalize_bar_widgets(widgets)))
+        .collect()
+}
+
+/// Diz se `widgets` tem algum item ligado que precisa de mídia, clima ou métricas.
+fn list_needs_data(widgets: &[BarWidget]) -> bool {
+    widgets
+        .iter()
+        .any(|widget| widget.enabled && DATA_WIDGET_IDS.contains(&widget.id.as_str()))
 }
 
 /// Abertura do painel inferior solicitada pela janela principal.
@@ -406,6 +420,9 @@ struct NotchSettings {
     visible_tabs: Vec<crate::top_notch::TabId>,
     #[serde(default)]
     widgets: Vec<crate::top_notch::Widget>,
+    /// Opções dos cartões da aba Widgets deste Notch.
+    #[serde(default)]
+    widget_options: std::collections::BTreeMap<crate::top_notch::Widget, crate::notch_cards::CardOptions>,
     #[serde(default)]
     pages: Vec<crate::top_notch::Page>,
 }
@@ -419,10 +436,16 @@ pub struct Settings {
     /// Tom dos blocos do Mosaico; versões antigas das preferências não têm o campo.
     #[serde(default)]
     taskbar_tile_tone: TileTone,
+    /// Barra de ponta a ponta. Só o Core liga, nas barras dos outros monitores; o valor vindo da página é trocado.
+    #[serde(default)]
+    taskbar_fill: bool,
     widgets: Widgets,
     /// Lista de widgets da barra; ausente em preferências antigas, que migram de `widgets` na interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     taskbar_widgets: Option<Vec<BarWidget>>,
+    /// Widgets das barras dos outros monitores, pelo nome do monitor no Windows. Quem não está aqui fica sem widgets.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    taskbar_monitor_widgets: HashMap<String, Vec<BarWidget>>,
     /// Succubus passeando em cima da barra (ligada por padrão para quem ainda não tinha a opção).
     #[serde(default = "default_true")]
     taskbar_pet: bool,
@@ -462,10 +485,53 @@ impl Settings {
             (mode, 248)
         }
     }
+
+    /// Widgets da barra `label`: a principal usa a própria lista e as complementares, a do monitor em que estão.
+    ///
+    /// # Parâmetros
+    /// - `label`: rótulo nativo da janela da barra.
+    /// - `monitor`: monitor da barra complementar, medido pelo Core; ignorado na principal.
+    fn widgets_of(&self, label: &str, monitor: Option<&str>) -> &[BarWidget] {
+        if label == LABEL {
+            return self.taskbar_widgets.as_deref().unwrap_or_default();
+        }
+        monitor
+            .and_then(|monitor| self.taskbar_monitor_widgets.get(monitor))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
 struct TaskbarSettings(Mutex<Option<Settings>>);
+
+/// Monitor de cada barra complementar aberta, pelo rótulo da janela. Só o Core escreve aqui, a partir da posição medida.
+#[derive(Default)]
+struct SurfaceMonitors(Mutex<HashMap<String, String>>);
+
+/// Devolve o monitor da barra complementar `label`; a principal não tem entrada.
+/// `app` fornece o estado mantido pelo Core.
+pub(crate) fn surface_monitor(app: &AppHandle, label: &str) -> Option<String> {
+    let state = app.state::<SurfaceMonitors>();
+    let monitor = state.0.lock().ok()?.get(label).cloned();
+    monitor
+}
+
+/// Guarda em que monitor está a barra complementar `label`.
+///
+/// # Parâmetros
+/// - `app`: estado mantido pelo Core.
+/// - `label`: rótulo da janela complementar.
+/// - `monitor`: nome do monitor medido pela posição da barra.
+///
+/// # Retorno
+/// `true` quando a barra é nova ou mudou de monitor.
+fn remember_monitor(app: &AppHandle, label: &str, monitor: &str) -> bool {
+    let state = app.state::<SurfaceMonitors>();
+    let Ok(mut monitors) = state.0.lock() else { return false };
+    let previous = monitors.insert(label.to_owned(), monitor.to_owned());
+    previous.as_deref() != Some(monitor)
+}
 
 /// Confere se a janela da barra está aberta e se pode receber dados do Notch.
 /// `app` fornece o estado aprovado pela janela principal e a janela vinculada a ele.
@@ -478,38 +544,84 @@ pub(crate) fn notch_is_enabled(app: &AppHandle) -> bool {
         })
 }
 
-/// Confere se a barra está aberta e se algum widget ligado lê mídia, clima ou métricas.
+/// Diz se a barra `label` mostra algum widget que lê mídia, clima ou métricas.
+/// `app` fornece o estado aprovado pela janela principal.
+fn surface_needs_data(app: &AppHandle, label: &str) -> bool {
+    let monitor = surface_monitor(app, label);
+    app.state::<TaskbarSettings>().0.lock().is_ok_and(|settings| {
+        settings
+            .as_ref()
+            .is_some_and(|settings| list_needs_data(settings.widgets_of(label, monitor.as_deref())))
+    })
+}
+
+/// Confere se a barra está aberta e se algum widget ligado, em qualquer monitor presente, lê mídia, clima ou métricas.
 /// `app` fornece o estado aprovado pela janela principal.
 pub(crate) fn widgets_need_data(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL).is_some()
-        && app
-            .state::<TaskbarSettings>()
-            .0
-            .lock()
-            .is_ok_and(|settings| settings.as_ref().is_some_and(bar_widgets_need_data))
+        && surface_labels(app).iter().any(|label| surface_needs_data(app, label))
 }
 
-/// Devolve a configuração do widget `id` quando ele está ligado na lista da barra.
+/// Diz se a janela `label` é uma barra do Tokibi com algum dos widgets `ids` ligado.
 /// `app` fornece o estado aprovado pela janela principal.
-pub(crate) fn bar_widget_config(app: &AppHandle, id: &str) -> Option<String> {
+pub(crate) fn surface_has_widget(app: &AppHandle, label: &str, ids: &[&str]) -> bool {
+    is_surface_label(label) && ids.iter().any(|id| bar_widget(app, label, id).is_some())
+}
+
+/// Procura o widget `id` ligado na barra `label`. Cada barra só enxerga a própria lista.
+/// `app` fornece o estado aprovado pela janela principal.
+fn bar_widget(app: &AppHandle, label: &str, id: &str) -> Option<BarWidget> {
+    let monitor = surface_monitor(app, label);
     // O estado gerenciado precisa viver até o fim da função, senão o `lock` aponta para um temporário.
     let state = app.state::<TaskbarSettings>();
     let guard = state.0.lock().ok()?;
-    let config = guard
+    let found = guard
         .as_ref()?
-        .taskbar_widgets
-        .as_ref()?
+        .widgets_of(label, monitor.as_deref())
         .iter()
-        .find(|widget| widget.enabled && widget.id == id)?
-        .config
-        .clone();
-    config
+        .find(|widget| widget.enabled && widget.id == id)
+        .cloned();
+    found
 }
 
-/// Diz se a barra pode receber dados de mídia, clima e métricas: pelo Notch inferior ou por widgets ligados.
+/// Diz se o widget `id` está ligado na barra `label`.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn has_bar_widget(app: &AppHandle, label: &str, id: &str) -> bool {
+    bar_widget(app, label, id).is_some()
+}
+
+/// Devolve a configuração do widget `id` quando ele está ligado na barra `label`.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn bar_widget_config(app: &AppHandle, label: &str, id: &str) -> Option<String> {
+    bar_widget(app, label, id)?.config
+}
+
+/// Largura e configuração do widget `id`, ligado na barra `label`, para o painel de opções.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn bar_widget_options(app: &AppHandle, label: &str, id: &str) -> Option<(u8, Option<String>)> {
+    bar_widget(app, label, id).map(|widget| (widget.size, widget.config))
+}
+
+/// Confere um widget da barra com as regras da lista guardada e devolve a configuração aceita; `None` recusa o widget.
+///
+/// # Parâmetros
+/// - `id` e `size`: tipo e largura.
+/// - `config`: configuração em JSON.
+pub(crate) fn checked_bar_widget(id: &str, size: u8, config: Option<String>) -> Option<Option<String>> {
+    let widget = BarWidget { id: id.to_owned(), size, enabled: true, config, side: None };
+    normalize_bar_widgets(vec![widget]).pop().map(|widget| widget.config)
+}
+
+/// Diz se alguma barra pode receber dados de mídia, clima e métricas: pelo Notch inferior ou por widgets ligados.
 /// `app` fornece o estado aprovado pela janela principal.
 pub(crate) fn data_surface_enabled(app: &AppHandle) -> bool {
     notch_is_enabled(app) || widgets_need_data(app)
+}
+
+/// Diz se a barra `label` pode ler dados de mídia, clima e métricas: pelo Notch inferior ou pelos widgets dela.
+/// `app` fornece o estado aprovado pela janela principal.
+pub(crate) fn surface_reads_data(app: &AppHandle, label: &str) -> bool {
+    notch_is_enabled(app) || surface_needs_data(app, label)
 }
 
 /// Estado da sessão de substituição mantido para evitar corrida entre ativação e fechamento.
@@ -548,6 +660,10 @@ pub enum Action {
     Music,
     Settings,
     Widgets,
+    /// Gerenciador de Tarefas, do menu do botão direito.
+    TaskManager,
+    /// Configurações da barra de tarefas do Windows, do menu do botão direito.
+    TaskbarSettings,
     Close,
     Failed,
 }
@@ -573,6 +689,7 @@ fn release_replacement(app: &AppHandle, closing: bool) {
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
         .manage(TaskbarSettings::default())
+        .manage(SurfaceMonitors::default())
         .manage(TaskbarReplacement::default())
         .on_window_event(|window, event| {
             if is_surface_label(window.label())
@@ -605,6 +722,11 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                 LABEL => {
                     close_secondary_surfaces(app);
                     let _ = app.emit_to("main", "taskbar-closed", ());
+                }
+                label if is_surface_label(label) => {
+                    if let Ok(mut monitors) = app.state::<SurfaceMonitors>().0.lock() {
+                        monitors.remove(label);
+                    }
                 }
                 _ => {}
             }
@@ -649,6 +771,7 @@ pub async fn taskbar_set(
     }
     if let Some(notch) = settings.notch.as_mut() {
         notch.widgets = crate::top_notch::normalize_widgets(std::mem::take(&mut notch.widgets));
+        notch.widget_options = crate::top_notch::normalize_widget_options(std::mem::take(&mut notch.widget_options), &notch.widgets);
         notch.pages = crate::top_notch::normalize_pages(std::mem::take(&mut notch.pages));
         (notch.initial_module, notch.visible_tabs) = crate::top_notch::normalize_tabs(
             notch.initial_module,
@@ -661,13 +784,14 @@ pub async fn taskbar_set(
     if let Some(widgets) = settings.taskbar_widgets.take() {
         settings.taskbar_widgets = Some(normalize_bar_widgets(widgets));
     }
+    settings.taskbar_monitor_widgets = normalize_monitor_widgets(std::mem::take(&mut settings.taskbar_monitor_widgets));
 
     *app.state::<TaskbarSettings>()
         .0
         .lock()
         .map_err(|error| error.to_string())? = Some(settings.clone());
     // Um widget de mídia recém-ligado acorda o leitor de mídia sem esperar o próximo ciclo.
-    if existing.is_some() && bar_widgets_need_data(&settings) {
+    if existing.is_some() && widgets_need_data(app) {
         if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() {
             media.wake();
         }
@@ -678,12 +802,13 @@ pub async fn taskbar_set(
                 session.set_split(settings.split_params());
             }
         }
-        // Os monitores complementares acompanham o tema, mas sempre usam Obsidiana.
+        // Os monitores complementares acompanham o estilo, cada um com os próprios widgets.
         for label in surface_labels(app).into_iter().filter(|label| label != LABEL) {
-            let _ = app.emit_to(label, "taskbar-settings", secondary_settings(settings.clone()));
+            let own = surface_settings(settings.clone(), &label, surface_monitor(app, &label).as_deref());
+            let _ = app.emit_to(label, "taskbar-settings", own);
         }
         return bar
-            .emit_to(LABEL, "taskbar-settings", settings)
+            .emit_to(LABEL, "taskbar-settings", surface_settings(settings, LABEL, None))
             .map_err(|error| error.to_string());
     }
     if !activate {
@@ -768,25 +893,42 @@ fn close_secondary_surfaces(app: &AppHandle) {
     }
 }
 
-/// Aplica às preferências principais `settings` o formato das barras complementares.
-fn secondary_settings(mut settings: Settings) -> Settings {
-    settings.taskbar_format = Format::Obsidiana;
-    if let Some(notch) = settings.notch.as_mut() {
-        notch.bottom_position = BottomPosition::Side;
+/// Prepara as preferências que a barra `label` recebe. O acabamento é o mesmo em todos os monitores e a lista de widgets
+/// é só a dela. As barras dos outros monitores preenchem a faixa inteira, com as cores do formato escolhido.
+///
+/// # Parâmetros
+/// - `settings`: preferências completas aprovadas pela janela principal.
+/// - `label`: rótulo da barra que vai recebê-las.
+/// - `monitor`: monitor da barra complementar; sem ele, a barra fica sem widgets.
+fn surface_settings(mut settings: Settings, label: &str, monitor: Option<&str>) -> Settings {
+    if label != LABEL {
+        settings.taskbar_widgets = Some(settings.widgets_of(label, monitor).to_vec());
+        // O Mosaico tem cores e blocos próprios e continua sendo ele, só que de ponta a ponta. Os outros três formatos
+        // mudam apenas o contorno, então de ponta a ponta todos viram a Obsidiana.
+        if !matches!(settings.taskbar_format, Format::Mosaico) {
+            settings.taskbar_format = Format::Obsidiana;
+        }
+        // O auxiliar só abre espaço entre os ícones na barra principal; nas outras, a cápsula do Notch fica ao lado.
+        if let Some(notch) = settings.notch.as_mut() {
+            notch.bottom_position = BottomPosition::Side;
+        }
     }
+    settings.taskbar_fill = label != LABEL;
+    settings.taskbar_monitor_widgets.clear();
     settings
 }
 
 #[tauri::command]
 pub fn taskbar_settings(window: WebviewWindow) -> Result<Settings, String> {
     require_label(&window, LABEL)?;
+    let monitor = surface_monitor(window.app_handle(), window.label());
     window
         .state::<TaskbarSettings>()
         .0
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
-        .map(|settings| if window.label() == LABEL { settings } else { secondary_settings(settings) })
+        .map(|settings| surface_settings(settings, window.label(), monitor.as_deref()))
         .ok_or_else(|| "Preferências da barra indisponíveis.".into())
 }
 
@@ -1321,22 +1463,33 @@ fn reconcile_secondary_surfaces(window: &WebviewWindow, geometries: &[NativeGeom
         }
         let label = secondary_label(geometry.shell_hwnd);
         if app.get_webview_window(&label).is_some() { continue; }
-        let Ok((position, size, scale)) = surface_bounds(window, geometry) else { continue; };
-        if create_surface(app, &label, position, size, scale).is_ok()
-            && app.state::<TaskbarReplacement>().0.lock().map_or(true, |state| state.closing)
-        {
+        let Ok(bounds) = surface_bounds(window, geometry) else { continue; };
+        // A lista de widgets depende do monitor, então ele precisa ser conhecido antes de a página pedir as preferências.
+        if let Some(monitor) = &bounds.monitor { remember_monitor(app, &label, monitor); }
+        if create_surface(app, &label, bounds.position, bounds.size, bounds.scale).is_err() { continue; }
+        if app.state::<TaskbarReplacement>().0.lock().map_or(true, |state| state.closing) {
             if let Some(bar) = app.get_webview_window(&label) { let _ = bar.close(); }
             break;
+        }
+        // O leitor de mídia começa já se a barra nova mostrar algum widget que depende dele.
+        if surface_needs_data(app, &label) {
+            if let Some(media) = app.try_state::<crate::media_smtc::MediaHandle>() { media.wake(); }
         }
     }
 }
 
+/// Lugar da janela de uma barra, em pixels físicos, e o monitor onde ela está.
+struct SurfaceBounds {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+    /// Nome do monitor no Windows, o mesmo identificador usado pelos widgets da área de trabalho.
+    monitor: Option<String>,
+}
+
 /// Calcula a janela física com espaço para o painel abrir em direção ao centro do monitor.
 /// `window` consulta o monitor. `geometry` traz os eixos da barra medidos pelo auxiliar.
-fn surface_bounds(
-    window: &WebviewWindow,
-    geometry: &NativeGeometry,
-) -> Result<(PhysicalPosition<i32>, PhysicalSize<u32>, f64), String> {
+fn surface_bounds(window: &WebviewWindow, geometry: &NativeGeometry) -> Result<SurfaceBounds, String> {
     let along = geometry.left + 1;
     let across = geometry.top + geometry.height / 2;
     let (x, y) = if geometry.vertical { (across, along) } else { (along, across) };
@@ -1348,11 +1501,12 @@ fn surface_bounds(
     let depth = ((WINDOW_HEIGHT * scale).round() as u32).min(limit);
     let anchor = if geometry.top_edge { geometry.top } else { geometry.bottom - depth as i32 };
     let length = geometry.width as u32;
-    Ok(if geometry.vertical {
-        (PhysicalPosition::new(anchor, geometry.left), PhysicalSize::new(depth, length), scale)
+    let (position, size) = if geometry.vertical {
+        (PhysicalPosition::new(anchor, geometry.left), PhysicalSize::new(depth, length))
     } else {
-        (PhysicalPosition::new(geometry.left, anchor), PhysicalSize::new(length, depth), scale)
-    })
+        (PhysicalPosition::new(geometry.left, anchor), PhysicalSize::new(length, depth))
+    };
+    Ok(SurfaceBounds { position, size, scale, monitor: monitor.name().cloned() })
 }
 
 /// Mede e alinha a camada Tokibi aos controles nativos; a geometria retornada usa pixels CSS.
@@ -1401,7 +1555,16 @@ pub async fn taskbar_geometry(window: WebviewWindow) -> Result<serde_json::Value
             .map_err(|error| error.to_string())?;
         return Ok(serde_json::Value::Null);
     };
-    let (target, target_size, scale) = surface_bounds(&window, &geometry)?;
+    let SurfaceBounds { position: target, size: target_size, scale, monitor } = surface_bounds(&window, &geometry)?;
+    // O Windows pode trocar a barra complementar de monitor sem recriá-la; ela passa a mostrar a lista do monitor novo.
+    if window.label() != LABEL {
+        let app = window.app_handle();
+        if monitor.is_some_and(|monitor| remember_monitor(app, window.label(), &monitor)) {
+            if let Ok(settings) = taskbar_settings(window.clone()) {
+                let _ = app.emit_to(window.label(), "taskbar-settings", settings);
+            }
+        }
+    }
     if window.outer_position().map_err(|error| error.to_string())? != target {
         window
             .set_position(target)
@@ -1493,7 +1656,7 @@ pub struct MovedWidget {
 #[tauri::command]
 /// Leva à janela principal a ordem e o lado dos widgets que o usuário arrastou na barra; ela guarda a lista.
 ///
-/// `window` é a barra de origem e `widgets` a lista completa na ordem nova.
+/// `window` é a barra de origem (o monitor é o dela, nunca informado pela página) e `widgets` a lista completa na ordem nova.
 pub fn taskbar_widgets_move(window: WebviewWindow, widgets: Vec<MovedWidget>) -> Result<(), String> {
     require_label(&window, LABEL)?;
     let widgets: Vec<MovedWidget> = widgets
@@ -1508,9 +1671,12 @@ pub fn taskbar_widgets_move(window: WebviewWindow, widgets: Vec<MovedWidget>) ->
         })
         .take(MAX_BAR_WIDGETS)
         .collect();
-    window
-        .app_handle()
-        .emit_to("main", "taskbar-widgets-moved", widgets)
+    let app = window.app_handle();
+    let monitor = surface_monitor(app, window.label());
+    if window.label() != LABEL && monitor.is_none() {
+        return Err("Monitor da barra indisponível.".into());
+    }
+    app.emit_to("main", "taskbar-widgets-moved", serde_json::json!({ "monitor": monitor, "widgets": widgets }))
         .map_err(|error| error.to_string())
 }
 
@@ -1528,10 +1694,14 @@ pub fn taskbar_action(
     let error = |error: tauri::Error| error.to_string();
     match action {
         Action::Music => shell_open("shell:My Music"),
+        // Caminho completo do Windows: um programa com o mesmo nome em outra pasta não é aberto no lugar.
+        Action::TaskManager => shell_open(&crate::pc_commands::system32().join("Taskmgr.exe").to_string_lossy()),
+        Action::TaskbarSettings => shell_open("ms-settings:taskbar"),
         Action::Settings | Action::Widgets => {
             let main = app
                 .get_webview_window("main")
                 .ok_or("Janela principal indisponível.")?;
+            crate::main_rest::wake(&main);
             main.show()
                 .and_then(|_| main.unminimize())
                 .and_then(|_| main.set_focus())
@@ -1539,9 +1709,10 @@ pub fn taskbar_action(
             main.emit(
                 "taskbar-open-module",
                 if matches!(action, Action::Widgets) {
-                    "widgets"
+                    // Diz também de qual monitor veio o clique, para a lista certa abrir.
+                    serde_json::json!({ "module": "widgets", "monitor": surface_monitor(app, window.label()) })
                 } else {
-                    "taskbar"
+                    serde_json::json!("taskbar")
                 },
             )
             .map_err(error)
@@ -1610,12 +1781,14 @@ mod tests {
             taskbar_format: format,
             taskbar_height: Height::Comfortable,
             taskbar_tile_tone: TileTone::default(),
+            taskbar_fill: false,
             widgets: Widgets {
                 music: true,
                 focus: false,
                 clock: false,
             },
             taskbar_widgets: None,
+            taskbar_monitor_widgets: HashMap::new(),
             taskbar_pet: true,
             notch: Some(NotchSettings {
                 bottom_enabled: enabled,
@@ -1624,6 +1797,7 @@ mod tests {
                 initial_module: crate::top_notch::TabId::BuiltIn(crate::top_notch::Module::Music),
                 visible_tabs: crate::top_notch::default_visible_tabs(),
                 widgets: Vec::new(),
+                widget_options: Default::default(),
                 pages: Vec::new(),
             }),
         };
@@ -1635,11 +1809,48 @@ mod tests {
         assert_eq!(base(Format::Enseada, BottomPosition::Side, true).split_params(), (0, 0));
         assert_eq!(base(Format::Obsidiana, BottomPosition::After1, false).split_params(), (0, 0));
 
-        let primary = base(Format::Enseada, BottomPosition::Balanced, true);
-        let secondary = secondary_settings(primary.clone());
-        assert!(matches!(primary.taskbar_format, Format::Enseada));
-        assert!(matches!(secondary.taskbar_format, Format::Obsidiana));
-        assert_eq!(secondary.split_params(), (0, 0));
+        // As barras dos outros monitores preenchem a faixa, sem dividir os ícones, e só levam a lista do próprio monitor.
+        let item = |id: &str| BarWidget { id: id.to_owned(), size: 1, enabled: true, config: None, side: None };
+        let ids = |settings: &Settings| {
+            settings.taskbar_widgets.iter().flatten().map(|widget| widget.id.clone()).collect::<Vec<_>>()
+        };
+        let mut full = base(Format::Enseada, BottomPosition::Balanced, true);
+        full.taskbar_widgets = Some(vec![item("media")]);
+        full.taskbar_monitor_widgets.insert("\\\\.\\DISPLAY2".into(), vec![item("clock")]);
+        let label = secondary_label(540);
+        let second = surface_settings(full.clone(), &label, Some("\\\\.\\DISPLAY2"));
+        assert!(matches!(second.taskbar_format, Format::Obsidiana) && second.taskbar_fill);
+        // O Mosaico preenche a faixa sem perder as cores e os blocos.
+        let mosaic = surface_settings(base(Format::Mosaico, BottomPosition::Balanced, true), &label, None);
+        assert!(matches!(mosaic.taskbar_format, Format::Mosaico) && mosaic.taskbar_fill);
+        assert_eq!(second.split_params(), (0, 0));
+        assert_eq!(ids(&second), ["clock"]);
+        assert!(second.taskbar_monitor_widgets.is_empty());
+        assert!(ids(&surface_settings(full.clone(), &label, Some("\\\\.\\DISPLAY3"))).is_empty());
+        assert!(ids(&surface_settings(full.clone(), &label, None)).is_empty());
+        let primary = surface_settings(full, LABEL, None);
+        assert!(matches!(primary.taskbar_format, Format::Enseada) && !primary.taskbar_fill);
+        assert_eq!(primary.split_params(), (-1, 248));
+        assert_eq!(ids(&primary), ["media"]);
+        assert!(primary.taskbar_monitor_widgets.is_empty());
+    }
+
+    /// Só entram monitores com nome plausível, até o limite, e cada lista passa pela mesma limpeza da principal.
+    #[test]
+    fn monitor_lists_are_limited_and_cleaned() {
+        let item = |id: &str, size: u8| BarWidget { id: id.to_owned(), size, enabled: true, config: None, side: None };
+        let mut lists = HashMap::from([
+            (String::new(), vec![item("clock", 1)]),
+            ("m\n".to_owned(), vec![item("clock", 1)]),
+            ("x".repeat(MAX_BAR_MONITOR_ID + 1), vec![item("clock", 1)]),
+        ]);
+        assert!(normalize_monitor_widgets(lists.clone()).is_empty());
+        for index in 0..12 {
+            lists.insert(format!("m{index}"), vec![item("clock", 1), item("clock", 2), item("sys", 9)]);
+        }
+        let kept = normalize_monitor_widgets(lists);
+        assert_eq!(kept.len(), MAX_BAR_MONITORS);
+        assert!(kept.values().all(|widgets| widgets.len() == 1 && widgets[0].size == 1));
     }
 
     /// Verifica que os rótulos de duas barras complementares permanecem distintos e autorizáveis.

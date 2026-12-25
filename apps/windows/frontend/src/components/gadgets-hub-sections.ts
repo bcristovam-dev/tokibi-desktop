@@ -15,16 +15,33 @@ import {
 } from "../state/gadgets-hub.js";
 import { renderQrSvg } from "../state/gadgets-hub-qr.js";
 import {
-  GADGETS_WIDGET_CATALOG,
   resolveWidgetDependenciesForType,
 } from "../state/gadgets-hub-catalog.js";
-import { formatWeatherTempValue, type WeatherCityCandidate } from "../state/weather.js";
+import type { WeatherCityCandidate } from "../state/weather.js";
+import { weatherStatusText } from "../state/calendar-weather.js";
 import { createMapDemo, mapExampleTitle, widgetTone } from "./widget-map-demo.js";
 import { BOARD_TYPES, boardSizeFor, esp32Link, renderBoardCatalogPreviewHtml } from "./gadgets-board-editor.js";
+import {
+  ALL_WIDGETS,
+  desktopNames,
+  desktopVariants,
+  EMPTY_PLACEMENT_BRIDGE,
+  notchVariants,
+  pickDesktopVariant,
+  supportsDestination,
+  WIDGET_DESTINATIONS,
+  widgetItem,
+  type WidgetDestination,
+  type WidgetPlacementBridge,
+} from "./widget-destinations.js";
+import { renderDesktopManual, renderNotchManual, renderPanelManual } from "./widget-manual-view.js";
+import { notchWidgetLabel } from "../settings/notch-widgets.js";
 import {
   renderWidgetDependenciesHtml,
   renderWidgetOptionsEditorHtml,
 } from "./gadgets-widget-options.js";
+import { renderCardSetupHtml } from "./card-setup.js";
+import { renderShortcutAdvanced, renderShortcutFields } from "./shortcut-fields.js";
 import {
   escapeHubHtml,
   getWidgetSvgIcon,
@@ -44,7 +61,12 @@ export interface GadgetsSectionsRenderState {
   weatherResults: WeatherCityCandidate[];
   weatherSearchStatus: string;
   mapSearch: string;
-  mapWaveFilter: string;
+  /** Destino aberto: define a lista, a prévia e onde o widget vai entrar. */
+  mapDestination: WidgetDestination;
+  /** Versão do computador escolhida por entrada (`calendar -> date`). */
+  mapVariants: Record<string, string>;
+  /** Ações da barra, da área de trabalho e do Notch, ligadas pela janela principal. */
+  placement?: WidgetPlacementBridge;
   mapCategoryFilter: string;
   mapSelectedType: string;
   /** Alterna entre os dados do Hub e o cenário de exemplo por widget. */
@@ -79,12 +101,14 @@ export interface GadgetsSectionsRenderState {
   adbAdvancedOpen?: boolean;
   /** Reconecta automaticamente `adb reverse` quando um aparelho com APK já instalado reaparece no USB. */
   usbAutoReconnect?: boolean;
-  /** Modo de câmera/hardware na prévia lateral do Mapa (`"focus"` ampliado, `"grid"` tela `12×6`, `"esp32"` display `480×320`). */
-  mapPreviewMode?: "focus" | "grid" | "esp32";
+  /** Modo de câmera/hardware na prévia lateral do Mapa (`"grid"` celular, `"esp32"` placa). */
+  mapPreviewMode?: "grid" | "esp32";
   /** Dimensão usada na prévia lateral do Mapa (`"default"` recomendado ou `"min"` compacto). */
   mapPreviewSize?: "default" | "min";
   /** Página da placa que recebe o "Adicionar" quando a prévia está em ESP32-S3. */
   mapBoardPageId?: string;
+  /** Página do celular que recebe o "Adicionar". */
+  mapPhonePageId?: string;
   /** Rascunho de opções editadas no painel lateral do Mapa por tipo de widget (`widgetType -> opções`). */
   mapDraftOptions?: Record<string, Record<string, string>>;
   /** ID da dependência atualmente em instalação via `winget`, quando ativa. */
@@ -129,15 +153,15 @@ export function renderShortcutsSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gad
   return `  
     <div class="gh-card">
       <div>
-        <strong style="font-size:15px;">Atalhos <small style="color:var(--gh-mint);">(${shortcuts.length} teclas)</small></strong>
+        <strong style="font-size:15px;">Atalhos <small style="color:var(--gh-mint);">(${shortcuts.length} ${shortcuts.length === 1 ? "botão" : "botões"})</small></strong>
         <p class="gh-sc-hint" style="margin:3px 0 0;">
-          O telefone/ESP32 envia apenas o <code>id</code> cadastrado; alvos, argumentos e macros permanecem restritos ao PC e validados no backend Rust.
+          Cada atalho vira um botão no celular, na placa e na Área de Trabalho. O que ele abre fica guardado só neste PC.
         </p>
       </div>
       <div class="gh-shortcuts-grid">
         ${shortcuts.map((sc) => {
     const isSel = selSc?.id === sc.id;
-    const badge = sc.toggle ? (sc.active ? "ON" : "OFF") : (sc.longPressId ? "HOLD" : "");
+    const badge = sc.toggle ? (sc.active ? "ON" : "OFF") : (sc.longPressId ? "SEGURE" : "");
     return `
             <div role="button" tabindex="0" class="gh-shortcut-key ${isSel ? "is-selected" : ""}" data-gh-sc-pick="${escapeHubHtml(sc.id)}" style="border-color:${isSel ? sc.color : `${sc.color}66`};">
               <span class="gh-sc-top-bar" style="background:${escapeHubHtml(sc.color)};"></span>
@@ -160,23 +184,22 @@ export function renderShortcutsSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gad
           <div style="display:flex; align-items:center; gap:8px;">
             <strong style="font-size:14.5px;">Editar atalho</strong>
             <span class="gh-wave-pill" style="border-color:${escapeHubHtml(selSc.color)}; color:${escapeHubHtml(selSc.color)};">${escapeHubHtml(selSc.label)}</span>
-            <code style="font-size:11px; color:var(--gh-dim);">${escapeHubHtml(selSc.id)}</code>
           </div>
           <div class="gh-controls-row">
             <button type="button" class="gh-btn is-sm" id="gh-btn-sc-prev" ${selIdx <= 0 ? "disabled" : ""}>← Antes</button>
             <button type="button" class="gh-btn is-sm" id="gh-btn-sc-next" ${selIdx >= shortcuts.length - 1 ? "disabled" : ""}>Depois →</button>
-            <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-sc-test">▷ Testar no Hub</button>
+            <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-sc-test">▷ Testar</button>
             <button type="button" class="gh-btn is-sm is-red" id="gh-btn-sc-del">Excluir</button>
           </div>
         </div>
         <div class="gh-sc-editor-grid">
           <div style="display:grid; gap:12px;">
             <label class="gh-sc-field">
-              <span class="gh-sc-label">Rótulo</span>
+              <span class="gh-sc-label">Nome</span>
               <input type="text" class="gh-input" id="gh-inp-sc-label" value="${escapeHubHtml(selSc.label)}" />
             </label>
             <div class="gh-sc-field">
-              <span class="gh-sc-label">Ícone (${GADGETS_SHORTCUT_ICONS.length} símbolos)</span>
+              <span class="gh-sc-label">Ícone</span>
               <div class="gh-icon-picker">
                 ${GADGETS_SHORTCUT_ICONS.map((ik) => `
                   <button type="button" class="gh-icon-btn" data-gh-sc-icon="${ik}" aria-pressed="${selSc.icon === ik}" title="${ik}">
@@ -186,7 +209,7 @@ export function renderShortcutsSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gad
               </div>
             </div>
             <div class="gh-sc-field">
-              <span class="gh-sc-label">Cor sólida OLED</span>
+              <span class="gh-sc-label">Cor</span>
               <div class="gh-swatches">
                 ${GADGETS_SHORTCUT_COLORS.map((c) => `
                   <button type="button" class="gh-swatch" data-gh-sc-color="${c}" aria-pressed="${selSc.color.toLowerCase() === c.toLowerCase()}" style="background:${c};" title="${c}"></button>
@@ -195,42 +218,26 @@ export function renderShortcutsSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gad
             </div>
           </div>
           <div style="display:grid; gap:12px;">
+            ${renderShortcutFields(selSc)}
             <label class="gh-sc-field">
-              <span class="gh-sc-label">Tipo de ação (contrato fechado)</span>
-              <select class="gh-input" id="gh-sel-sc-action">
-                <option value="program" ${selSc.action === "program" ? "selected" : ""}>Executar programa permitido (program)</option>
-                <option value="url" ${selSc.action === "url" ? "selected" : ""}>Abrir endereço https:// ou tokibi:// (url)</option>
-                <option value="command" ${selSc.action === "command" ? "selected" : ""}>Comando interno pré-definido (command)</option>
-                <option value="macro" ${selSc.action === "macro" ? "selected" : ""}>Executar macro encadeada (macro)</option>
-              </select>
-            </label>
-            <label class="gh-sc-field">
-              <span class="gh-sc-label">Alvo / Predefinição</span>
-              <input type="text" class="gh-input" id="gh-inp-sc-target" value="${escapeHubHtml(selSc.target)}" style="font-family:Consolas, monospace;" />
-              <select class="gh-input" id="gh-sel-sc-preset" aria-label="Aplicar predefinição">
-                <option value="">Escolha uma predefinição...</option>
+              <span class="gh-sc-label">Ou comece de um modelo</span>
+              <select class="gh-input" id="gh-sel-sc-preset">
+                <option value="">Escolha um modelo…</option>
                 ${GADGETS_SHORTCUT_PRESETS.map((pr) => `<option value="${pr.id}">${escapeHubHtml(pr.label)}</option>`).join("")}
               </select>
             </label>
-            <div class="gh-gen-grid2">
-              <label class="gh-sc-field"><span class="gh-sc-label">Argumentos</span><input type="text" class="gh-input" id="gh-inp-sc-args" value="${escapeHubHtml(selSc.args)}" /></label>
-              <label class="gh-sc-field"><span class="gh-sc-label">Pasta</span><input type="text" class="gh-input" id="gh-inp-sc-cwd" value="${escapeHubHtml(selSc.cwd)}" /></label>
-            </div>
             <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
               <input type="checkbox" id="gh-chk-sc-toggle" ${selSc.toggle ? "checked" : ""} />
-              <span>Tecla liga/desliga (exibe estado ON/OFF no telefone)</span>
+              <span>Mostrar no celular se está ligado ou desligado</span>
             </label>
             <label class="gh-sc-field">
-              <span class="gh-sc-label">Pressão longa executa</span>
+              <span class="gh-sc-label">Ao segurar o botão, executar</span>
               <select class="gh-input" id="gh-sel-sc-longpress">
-                <option value="">Nenhum</option>
-                ${others.map((o) => `<option value="${escapeHubHtml(o.id)}" ${selSc.longPressId === o.id ? "selected" : ""}>${escapeHubHtml(o.label)} (${escapeHubHtml(o.id)})</option>`).join("")}
+                <option value="">Nada</option>
+                ${others.map((o) => `<option value="${escapeHubHtml(o.id)}" ${selSc.longPressId === o.id ? "selected" : ""}>${escapeHubHtml(o.label)}</option>`).join("")}
               </select>
             </label>
-            <label class="gh-sc-field">
-              <span class="gh-sc-label">ID único enviado pelo dispositivo</span>
-              <input type="text" class="gh-input" id="gh-inp-sc-id" value="${escapeHubHtml(selSc.id)}" style="font-family:Consolas, monospace;" />
-            </label>
+            ${renderShortcutAdvanced(selSc)}
           </div>
         </div>
       </div>
@@ -1025,16 +1032,12 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
     { id: "network", label: "Clima & Rede", sub: "Open-Meteo, ping e adaptadores" },
     { id: "companion", label: "Companion", sub: "Personagem, traje e reações" },
     { id: "ai", label: "IA & Hooks", sub: "Provedores, cotas e CLIs" },
-    { id: "devices", label: "Dispositivos", sub: "Android USB, ESP32-S3 e opt-in" },
+    { id: "devices", label: "Dispositivos", sub: "Android USB, ESP32-S3 e rede local" },
   ];
   const tab = categories.some((c) => c.id === ui.generalCategory) ? ui.generalCategory : "appearance";
   const show = (c: string) => tab === c;
   const rulesPaused = Boolean(snapshot.rulesPausedUntilEpoch && snapshot.rulesPausedUntilEpoch * 1000 > Date.now());
   const liveComp = resolveLiveCompanionState(g, snapshot.liveSignals, snapshot.config.pages[0]?.id ?? "home", snapshot.activeRuleIds, rulesPaused, false);
-  const wxTempPreview = sig.weatherTempC !== null
-    ? formatWeatherTempValue(sig.weatherTempC, wx.temperatureUnit, true)
-    : "--";
-  const wxModeLabel = (sig.weatherMode || wx.mode) === "manual" ? "Manual" : "Auto (IP)";
   const wxLatText = Number.isFinite(wx.latitude) ? Number(wx.latitude).toFixed(4) : "-23.5470";
   const wxLonText = Number.isFinite(wx.longitude) ? Number(wx.longitude).toFixed(4) : "-46.6360";
   const accentPresets = ["#2ee0b6", "#38bdf8", "#a78bfa", "#f59e0b", "#f06c4e", "#40d67e"];
@@ -1282,16 +1285,16 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
               <div class="gh-gen-card-head">
                 <div>
                   <strong style="font-size:14px;">Clima (Open-Meteo)</strong>
-                  <div class="gh-sc-hint">Cidade ou GPS compartilhado entre Top Notch, Dock e Hub.</div>
+                  <div class="gh-sc-hint">Uma cidade só para o app: Painel, celular, placa, Notch, barra e Área de Trabalho.</div>
                 </div>
-                <span class="gh-wave-pill ${sig.weatherErrorCode ? "is-w3" : "is-w1"}" id="gh-wx-live-pill">
-                  ${escapeHubHtml(`${wxModeLabel} · ${sig.weatherCity || wx.city}${sig.weatherRegion ? ` (${sig.weatherRegion})` : ""} · ${wxTempPreview}`)}
+                <span class="gh-wave-pill ${sig.weatherErrorCode || sig.weatherTempC == null ? "is-w3" : "is-w1"}" id="gh-wx-live-pill">
+                  ${escapeHubHtml(weatherStatusText(sig, wx.temperatureUnit))}
                 </span>
               </div>
               <div class="gh-controls-row">
                 <input type="search" class="gh-input" id="gh-inp-wx-query" style="flex:1; min-width:170px;" value="${escapeHubHtml(ui.weatherQuery)}" placeholder="Buscar cidade..." />
                 <button type="button" class="gh-btn is-sm is-mint" id="gh-btn-wx-search">Pesquisar</button>
-                <button type="button" class="gh-btn is-sm" id="gh-btn-wx-auto">IP automático</button>
+                <button type="button" class="gh-btn is-sm" id="gh-btn-wx-auto">Localizar</button>
                 <button type="button" class="gh-btn is-sm" id="gh-btn-wx-refresh">Atualizar</button>
               </div>
               ${ui.weatherSearchStatus ? `<span class="gh-sc-hint" id="gh-wx-status">${escapeHubHtml(ui.weatherSearchStatus)}</span>` : ""}
@@ -1638,12 +1641,8 @@ export function renderGeneralSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadge
               </div>
 
               <div class="gh-gen-subcard">
-                <div class="gh-gen-subcard-title">Permissões Opt-in &amp; Rede Local</div>
-                <div class="gh-dev-optin-list">
-                  <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowProcessKillOptIn" ${g.allowProcessKillOptIn ? "checked" : ""} /><span>Permitir encerrar processos pelo celular</span></label>
-                  <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowPowerOptIn" ${g.allowPowerOptIn ? "checked" : ""} /><span>Permitir controles de energia do Windows (trocar plano e bloquear pelo celular)</span></label>
-                  <label class="gh-gen-check"><input type="checkbox" data-gh-gen-topbool="allowTrackpadOptIn" ${g.allowTrackpadOptIn ? "checked" : ""} /><span>Permitir trackpad remoto</span></label>
-                </div>
+                <div class="gh-gen-subcard-title">Rede Local</div>
+                <p class="gh-sc-hint">As permissões de energia, processos, mouse e ditado ficam em Conexões.</p>
                 <div class="gh-dev-net-row">
                   <label class="gh-sc-field">
                     <span class="gh-sc-label">Porta HTTP (LAN +1)</span>
@@ -1726,65 +1725,24 @@ export function renderAdvancedSectionHtml(snapshot: GadgetsHubSnapshot, ui: Gadg
   `;
 }
 
-/** Encurta o rótulo da onda de entrega para exibição limpa nos cartões do Mapa.
- * @param wave Nome completo da onda no catálogo (entrada).
- * @returns Rótulo resumido para badge compacto.
- */
-/** Encurta rótulo de onda para caber em coluna única compacta na tabela do Mapa.
- * @param wave Nome completo da onda no catálogo (entrada).
- * @returns Rótulo resumido sem quebra de linha.
- */
-function shortWaveLabel(wave: string): string {
-  if (wave.startsWith("Onda 1")) return "Onda 1";
-  if (wave.startsWith("Onda 2")) return "Onda 2";
-  if (wave.includes("Opt-in")) return "Opt-in";
-  if (wave.startsWith("Onda 3")) return "Onda 3";
-  return wave;
-}
-
-/** Formata a origem técnica do catálogo removendo crases literais de markdown e destacando módulos em chips legíveis.
- * @param rawSource Texto bruto do campo `source` no catálogo oficial (entrada).
- * @returns Marcação HTML segura pronta para exibição no cartão de metadados.
- */
-function formatCatalogSourceHtml(rawSource: string): string {
-  const cleaned = String(rawSource || "").replace(/`([^`]+)`/g, "$1").trim();
-  const parenMatch = cleaned.match(/^([^(]+)\(([^)]+)\)$/);
-  if (!parenMatch) {
-    return `<span class="gh-map-spec-val">${escapeHubHtml(cleaned || "Core Tokibi")}</span>`;
-  }
-  const lead = parenMatch[1].trim();
-  const parts = parenMatch[2].split("/").map((p) => p.trim()).filter(Boolean);
-  const shown = parts.slice(0, 4);
-  const rest = Math.max(0, parts.length - shown.length);
-  return `
-    <span class="gh-map-spec-val">
-      <strong>${escapeHubHtml(lead)}</strong>
-      <span class="gh-map-src-chips">
-        ${shown.map((p) => `<code class="gh-map-src-chip">${escapeHubHtml(p)}</code>`).join("")}
-        ${rest > 0 ? `<span class="gh-map-src-more">+${rest}</span>` : ""}
-      </span>
-    </span>
-  `;
-}
-
 /** Renderiza o conteúdo interno do painel lateral de pré-visualização no Mapa de Widgets.
  * @param ui Estado atual de seleção e modo da prévia (`focus` | `grid` | `esp32`, `default` | `min`, entrada).
  * @param snapshot Snapshot completo atual do Hub para dados reais ao vivo (entrada).
  * @param previewUi Estado efêmero de mídia/animação compartilhado da prévia (entrada).
- * @param activePageName Nome da página ativa no editor para rótulo do botão `+ Adicionar` (entrada opcional).
  * @returns HTML completo para preencher `#gh-map-preview-card`.
  */
 export function renderWidgetMapPreviewCardInnerHtml(
   ui: GadgetsSectionsRenderState,
   snapshot: GadgetsHubSnapshot,
   previewUi: GadgetsLivePreviewUiState,
-  activePageName = "",
 ): string {
-  const selectedItem = GADGETS_WIDGET_CATALOG.find((item) => item.type === ui.mapSelectedType)
-    ?? GADGETS_WIDGET_CATALOG[0];
+  const selectedItem = widgetItem(ui.mapSelectedType) ?? ALL_WIDGETS[0];
   if (!selectedItem) return "";
+  if (ui.mapDestination === "bar" || ui.mapDestination === "area" || ui.mapDestination === "notch") {
+    return renderDesktopDestinationHtml(ui, snapshot, previewUi, selectedItem);
+  }
 
-  const pvMode = ui.mapPreviewMode || "focus";
+  const pvMode = ui.mapPreviewMode || "grid";
   const hasMinVariant = selectedItem.minW !== selectedItem.w || selectedItem.minH !== selectedItem.h;
   const pvSize: "default" | "min" = hasMinVariant && ui.mapPreviewSize === "min" ? "min" : "default";
   const effW = pvSize === "min" ? selectedItem.minW : selectedItem.w;
@@ -1817,25 +1775,20 @@ export function renderWidgetMapPreviewCardInnerHtml(
   const boardPage = pages.find((p) => p.id === ui.mapBoardPageId) ?? pages[0];
   const boardSupported = BOARD_TYPES.includes(selectedItem.type);
   const boardConnected = esp32Link(snapshot, Math.floor(Date.now() / 1000)).connected;
-  let addLabel = activePageName
-    ? `+ Adicionar em "${escapeHubHtml(activePageName)}" (${effW}×${effH})`
-    : `+ Adicionar na página ativa (${effW}×${effH})`;
+  let addLabel = `Adicionar (${effW}×${effH})`;
   if (onBoard) {
-    if (!boardSupported) addLabel = "Ainda não funciona na placa";
-    else if (!boardConnected) addLabel = "Conecte a placa ESP32 para adicionar";
-    else if (boardPage) addLabel = `+ Adicionar na placa em "${escapeHubHtml(boardPage.name)}" (${boardSize.w}×${boardSize.h})`;
-    else addLabel = `+ Criar página na placa e adicionar (${boardSize.w}×${boardSize.h})`;
+    if (!boardConnected) addLabel = "Conecte a placa para adicionar";
+    else if (boardPage) addLabel = `Adicionar (${boardSize.w}×${boardSize.h})`;
+    else addLabel = `Criar página e adicionar (${boardSize.w}×${boardSize.h})`;
   }
+  // A página de destino é escolhida aqui mesmo, sem voltar ao editor.
+  const targetPages = onBoard ? pages : snapshot.config.pages;
+  const targetPage = onBoard ? boardPage : snapshot.config.pages.find((page) => page.id === ui.mapPhonePageId) ?? snapshot.config.pages[0];
 
   return `
-    <div class="gh-map-pv-toolbar">
-      <strong>Prévia do widget</strong>
-      <div class="gh-seg-group is-compact" role="group" aria-label="Modo de visualização">
-        <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="focus" aria-pressed="${pvMode === "focus"}">Enquadrado</button>
-        <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="grid" aria-pressed="${pvMode === "grid"}">Tela 12×6</button>
-        <button type="button" class="gh-seg-btn" data-gh-map-pv-mode="esp32" aria-pressed="${pvMode === "esp32"}">ESP32-S3</button>
-      </div>
-    </div>
+    <div class="gh-map-pv-meta">${renderWidgetHeadHtml(selectedItem)}</div>
+    ${renderCardSetupHtml(draftWidget, snapshot)}
+    ${renderPanelManual(selectedItem.type)}
 
     <div id="gh-map-pv-host">
       ${onBoard
@@ -1844,10 +1797,9 @@ export function renderWidgetMapPreviewCardInnerHtml(
     </div>
 
     <div class="gh-map-pv-caption">
-      <span>${pvMode === "esp32"
+      <span>${onBoard
         ? (boardSupported ? `Na placa ocupa ${boardSize.w}×${boardSize.h} da grade 4×3` : "Sem versão para a placa")
-        : `Ocupa ${cellsUsed} de 72 células (${screenPct}% da tela 12×6)`}</span>
-      <span>${pvMode === "focus" ? (ui.mapExpanded === false ? "Notch compacto" : "Notch aberto") : (pvMode === "grid" ? "12 colunas × 6 linhas" : "Visor compacto")}</span>
+        : `Ocupa ${screenPct}% da tela do celular`}</span>
     </div>
 
     <section class="gh-map-feed" aria-label="Fonte dos dados da prévia">
@@ -1865,16 +1817,6 @@ export function renderWidgetMapPreviewCardInnerHtml(
     </section>
 
     <div class="gh-map-pv-meta">
-      <div class="gh-map-pv-head">
-        <div class="gh-map-card-id"><span class="gh-map-emblem" data-tone="${widgetTone(selectedItem)}" aria-hidden="true">${getWidgetSvgIcon(selectedItem.type)}</span>
-          <div><strong>${escapeHubHtml(selectedItem.name)}</strong><small>${escapeHubHtml(selectedItem.cat)} · ${escapeHubHtml(shortWaveLabel(selectedItem.wave))}</small></div>
-        </div>
-        <div class="gh-map-step" aria-label="Navegar pelo catálogo">
-          <button class="gh-btn is-sm" type="button" data-gh-map-step="-1" aria-label="Widget anterior">‹</button>
-          <button class="gh-btn is-sm" type="button" data-gh-map-step="1" aria-label="Próximo widget">›</button>
-        </div>
-      </div>
-      <p class="gh-map-card-desc">${escapeHubHtml(selectedItem.desc)}</p>
       <div class="gh-map-specs">
         <div class="gh-map-spec-item">
           <span class="gh-map-spec-lbl">Tamanho na grade</span>
@@ -1882,14 +1824,6 @@ export function renderWidgetMapPreviewCardInnerHtml(
             <button type="button" class="gh-seg-btn" data-gh-map-pv-size="default" aria-pressed="${pvSize === "default"}">Padrão ${selectedItem.w}×${selectedItem.h}</button>
             <button type="button" class="gh-seg-btn" data-gh-map-pv-size="min" aria-pressed="${pvSize === "min"}">Mín. ${selectedItem.minW}×${selectedItem.minH}</button>
           </div>` : `<span class="gh-map-spec-val">${effW}×${effH}</span>`}
-        </div>
-        <div class="gh-map-spec-item">
-          <span class="gh-map-spec-lbl">Compatibilidade ESP32-S3</span>
-          <span class="gh-map-spec-val"><strong>${escapeHubHtml(selectedItem.espFit)}</strong></span>
-        </div>
-        <div class="gh-map-spec-item is-wide">
-          <span class="gh-map-spec-lbl">Origem de dados</span>
-          ${formatCatalogSourceHtml(selectedItem.source)}
         </div>
       </div>
     </div>
@@ -1910,10 +1844,98 @@ export function renderWidgetMapPreviewCardInnerHtml(
     ` : ""}
     </details>` : ""}
 
-    <button type="button" class="gh-btn is-mint gh-map-add-cta" data-gh-map-add="${escapeHubHtml(selectedItem.type)}" data-gh-map-add-w="${effW}" data-gh-map-add-h="${effH}" ${onBoard && (!boardSupported || !boardConnected) ? "disabled" : ""}>
-      ${addLabel}
-    </button>
+    <div class="gh-map-add-bar">
+      ${targetPages.length > 0 ? `<label>Página
+        <select class="gh-input" data-gh-map-page aria-label="Página que recebe o widget">
+          ${targetPages.map((page) => `<option value="${escapeHubHtml(page.id)}" ${page.id === targetPage?.id ? "selected" : ""}>${escapeHubHtml(page.name)}</option>`).join("")}
+          ${onBoard && !boardConnected ? "" : '<option value="__new">+ Nova página</option>'}
+        </select>
+      </label>` : ""}
+      <button type="button" class="gh-btn is-mint gh-map-add-cta" data-gh-map-add="${escapeHubHtml(selectedItem.type)}" data-gh-map-add-w="${effW}" data-gh-map-add-h="${effH}" ${onBoard && (!boardSupported || !boardConnected) ? "disabled" : ""}>
+        ${addLabel}
+      </button>
+    </div>
   `;
+}
+
+/** Menu único da aba Widgets: escolhe o lugar e, com ele, a lista, a prévia e o que o botão Adicionar faz.
+ * @param current Destino aberto.
+ */
+function renderDestinationTabsHtml(current: WidgetDestination): string {
+  return `<nav class="gh-map-heading gh-dest-tabs" aria-label="Onde o widget vai aparecer">
+    ${WIDGET_DESTINATIONS.map(({ id, label }) => {
+      const count = ALL_WIDGETS.filter((item) => supportsDestination(item.type, id)).length;
+      return `<button type="button" class="gh-dest-tab" data-gh-map-destination="${id}" ${current === id ? 'aria-current="true"' : ""}>${label}<span>${count}</span></button>`;
+    }).join("")}
+  </nav>`;
+}
+
+/** Lista vazia: se a busca acha o widget em outro lugar, oferece ir até lá.
+ * @param ui Busca, categoria e destino abertos.
+ */
+function renderEmptyListHtml(ui: GadgetsSectionsRenderState): string {
+  const elsewhere = ui.mapSearch.trim() ? WIDGET_DESTINATIONS.filter(({ id }) =>
+    id !== ui.mapDestination && filterWidgetMapItems({ ...ui, mapDestination: id, mapCategoryFilter: "Todas" }).length > 0) : [];
+  const where = WIDGET_DESTINATIONS.find(({ id }) => id === ui.mapDestination)?.where ?? "";
+  if (elsewhere.length === 0) return '<p class="gh-map-empty">Nenhum widget encontrado.</p>';
+  return `<div class="gh-map-empty"><p>Nada com esse nome ${where}. Existe em:</p>
+    <div class="gh-dest-elsewhere">${elsewhere.map(({ id, label }) => `<button type="button" class="gh-btn is-sm" data-gh-map-destination="${id}">${label}</button>`).join("")}</div></div>`;
+}
+
+/** Nome, categoria, descrição e passo anterior/próximo do widget escolhido.
+ * @param item Entrada da lista única.
+ * @param desc Descrição mostrada; a barra e a área usam a da versão escolhida.
+ */
+function renderWidgetHeadHtml(item: (typeof ALL_WIDGETS)[number], desc = item.desc): string {
+  return `<div class="gh-map-pv-head">
+      <div class="gh-map-card-id"><span class="gh-map-emblem" data-tone="${widgetTone(item)}" aria-hidden="true">${getWidgetSvgIcon(item.type)}</span>
+        <div><strong>${escapeHubHtml(item.name)}</strong><small>${escapeHubHtml(item.cat)}</small></div>
+      </div>
+      <div class="gh-map-step" aria-label="Navegar pelos widgets">
+        <button class="gh-btn is-sm" type="button" data-gh-map-step="-1" aria-label="Widget anterior">‹</button>
+        <button class="gh-btn is-sm" type="button" data-gh-map-step="1" aria-label="Próximo widget">›</button>
+      </div>
+    </div>
+    <p class="gh-map-card-desc">${escapeHubHtml(desc)}</p>`;
+}
+
+/** Desenha o lado direito quando o destino é a barra, a área de trabalho ou o Notch.
+ * @param ui Destino, versão escolhida e ações dos destinos do computador.
+ * @param snapshot Leituras usadas na prévia do Notch.
+ * @param previewUi Estado visual da prévia.
+ * @param item Entrada da lista única.
+ */
+function renderDesktopDestinationHtml(
+  ui: GadgetsSectionsRenderState,
+  snapshot: GadgetsHubSnapshot,
+  previewUi: GadgetsLivePreviewUiState,
+  item: (typeof ALL_WIDGETS)[number],
+): string {
+  const bridge = ui.placement ?? EMPTY_PLACEMENT_BRIDGE;
+  // A origem dos dados é a mesma do celular, mas aqui as opções do cartão não aparecem: a faixa mostra também o clima.
+  const setup = renderCardSetupHtml({ type: item.type, options: {} }, snapshot, true);
+  const head = (desc = item.desc): string => `<div class="gh-map-pv-meta">${renderWidgetHeadHtml(item, desc)}</div>${setup}`;
+  if (ui.mapDestination === "notch") {
+    return `${head()}${renderNotchManual()}
+      <div id="gh-map-pv-host">${renderSingleWidgetPreviewHtml(snapshot, item, previewUi, { mode: "focus", sizeMode: "default", expanded: ui.mapExpanded })}</div>
+      <div class="gh-dest-notch" role="group" aria-label="Em qual Notch mostrar">
+        ${notchVariants(item.type).map((id) => `<div class="gh-dest-notch-row"><strong>${escapeHubHtml(notchWidgetLabel(id))}</strong>
+          ${([["top", "Top Notch"], ["bottom", "Taskbar Notch"]] as const).map(([surface, label]) => `<label>
+            <input type="checkbox" data-gh-map-notch="${id}" data-surface="${surface}" ${bridge.notchHas(id, surface) ? "checked" : ""}>${label}</label>`).join("")}
+        </div>`).join("")}
+      </div>
+      <div class="gh-map-add-bar"><button type="button" class="gh-btn" data-gh-map-arrange="notch">Arrumar no Notch</button></div>`;
+  }
+  const view = ui.mapDestination === "bar" ? "bar" : "area";
+  const variants = desktopVariants(item.type, view);
+  const current = pickDesktopVariant(item.type, view, ui.mapVariants[item.type]);
+  return `${head(current?.description)}${current ? renderDesktopManual(current.id) : ""}
+    ${variants.length > 1 ? `<div class="gh-map-pv-toolbar"><strong>Versão</strong>
+      <div class="gh-seg-group is-compact" role="group" aria-label="Versão do widget">
+        ${variants.map((widget) => `<button type="button" class="gh-seg-btn" data-gh-map-variant="${widget.id}" aria-pressed="${widget.id === current?.id}">${escapeHubHtml(widget.name)}</button>`).join("")}
+      </div></div>` : ""}
+    <div class="gh-dest-desktop" id="gh-map-desktop-host"></div>
+    <div class="gh-map-add-bar"><button type="button" class="gh-btn" data-gh-map-arrange="${view}">${view === "bar" ? "Arrumar na barra" : "Arrumar na área de trabalho"}</button></div>`;
 }
 
 /** Mostra os três eventos em demo (sessão fictícia do widget) sem expor valores do Hub. */
@@ -1934,48 +1956,75 @@ function mapSearchKey(text: string): string {
 /** Retorna o catálogo filtrado pelas escolhas em ui, na mesma ordem usada ao navegar pelo inspetor. */
 export function filterWidgetMapItems(ui: GadgetsSectionsRenderState) {
   const query = mapSearchKey(ui.mapSearch.trim());
-  return GADGETS_WIDGET_CATALOG.filter((item) =>
-    (ui.mapWaveFilter === "Todas" || ui.mapWaveFilter === item.wave)
+  return ALL_WIDGETS.filter((item) =>
+    supportsDestination(item.type, ui.mapDestination)
     && (ui.mapCategoryFilter === "Todas" || ui.mapCategoryFilter === item.cat)
-    && (!query || mapSearchKey(`${item.type} ${item.name} ${item.desc} ${item.source}`).includes(query)));
+    && (!query || mapSearchKey(`${item.type} ${item.name} ${item.desc} ${item.source} ${desktopNames(item.type).join(" ")}`).includes(query)));
+}
+
+/** Lista os destinos em que a entrada já aparece, na ordem das abas.
+ * @param type Entrada da lista única.
+ * @param snapshot Rascunho do Painel, com as páginas do celular e da placa.
+ * @param bridge Leitura da barra, da área de trabalho e do Notch.
+ */
+export function widgetPlaces(type: string, snapshot: GadgetsHubSnapshot, bridge: WidgetPlacementBridge): string[] {
+  const used: Record<WidgetDestination, boolean> = {
+    phone: snapshot.config.pages.some((page) => page.widgets.some((widget) => widget.type === type)),
+    board: (snapshot.config.boardPages ?? []).some((page) => (page.boardWidgets ?? []).some((widget) => widget.type === type)),
+    notch: notchVariants(type).some((id) => bridge.notchHas(id, "top") || bridge.notchHas(id, "bottom")),
+    bar: desktopVariants(type, "bar").some((widget) => bridge.desktopCount(widget.id, "bar") > 0),
+    area: desktopVariants(type, "area").some((widget) => bridge.desktopCount(widget.id, "area") > 0),
+  };
+  return WIDGET_DESTINATIONS.filter(({ id }) => used[id]).map(({ label }) => label);
+}
+
+/** Segunda linha da entrada na lista: onde ela já está ou, se em nenhum lugar, a categoria.
+ * @param type Entrada da lista única.
+ * @param cat Categoria exibida enquanto o widget não está em uso.
+ * @param ui Destino aberto e ações dos destinos do computador.
+ * @param snapshot Rascunho do Painel.
+ */
+export function widgetRowNote(type: string, cat: string, ui: GadgetsSectionsRenderState, snapshot: GadgetsHubSnapshot): string {
+  const places = widgetPlaces(type, snapshot, ui.placement ?? EMPTY_PLACEMENT_BRIDGE);
+  if (places.length > 0) return `Em uso: ${places.join(", ")}`;
+  const view = ui.mapDestination;
+  const names = view === "bar" || view === "area" ? desktopNames(type, view) : [];
+  // Na barra e na área, a linha mostra os nomes usados lá quando são outros.
+  return names.length > 1 || (names[0] && names[0] !== widgetItem(type)?.name) ? names.join(", ") : cat;
 }
 
 /** Renderiza catálogo e prévia em Widgets. ui contém os filtros e o rascunho de opções;
- * snapshot e previewUi fornecem leituras e controles de prévia; activePageName indica o destino de inserção.
+ * snapshot e previewUi fornecem leituras e controles de prévia.
  */
 export function renderWidgetMapSectionHtml(
   ui: GadgetsSectionsRenderState,
   snapshot: GadgetsHubSnapshot,
   previewUi: GadgetsLivePreviewUiState,
-  activePageName = "",
 ): string {
   const rows = filterWidgetMapItems(ui);
-  const cats = ["Todas", ...new Set(GADGETS_WIDGET_CATALOG.map((item) => item.cat))];
-  const waves = ["Todas", ...new Set(GADGETS_WIDGET_CATALOG.map((item) => item.wave))];
-  const hasFilters = Boolean(ui.mapSearch || ui.mapWaveFilter !== "Todas" || ui.mapCategoryFilter !== "Todas");
+  const destination = ui.mapDestination;
+  const reachable = ALL_WIDGETS.filter((item) => supportsDestination(item.type, destination));
+  const cats = ["Todas", ...new Set(ALL_WIDGETS.map((item) => item.cat))];
+  const hasFilters = Boolean(ui.mapSearch || ui.mapCategoryFilter !== "Todas");
+  const addTitle = WIDGET_DESTINATIONS.find(({ id }) => id === destination)?.where;
   const selected = rows.find((item) => item.type === ui.mapSelectedType) ?? rows[0];
   return `
-    <header class="gh-map-heading"><div><h2>Mapa de widgets</h2>
-      <p>Compare os formatos e monte sua página.</p></div>
-      ${activePageName ? `<span class="gh-map-destination">Página ativa <b>${escapeHubHtml(activePageName)}</b></span>` : ""}
-    </header>
+    ${renderDestinationTabsHtml(destination)}
     <nav class="gh-cat-chips" aria-label="Categorias de widgets">
       ${cats.map((category) => {
-        const count = category === "Todas" ? GADGETS_WIDGET_CATALOG.length
-          : GADGETS_WIDGET_CATALOG.filter((item) => item.cat === category).length;
+        const count = category === "Todas" ? reachable.length : reachable.filter((item) => item.cat === category).length;
+        // Categoria sem nenhum widget para o destino some, a não ser que seja a escolhida.
+        if (count === 0 && ui.mapCategoryFilter !== category) return "";
         return `<button type="button" class="gh-cat-chip" data-gh-map-cat="${escapeHubHtml(category)}" aria-pressed="${ui.mapCategoryFilter === category}">
           <span>${escapeHubHtml(category === "Todas" ? "Todos" : category)}</span><span class="gh-cat-count">${count}</span>
         </button>`;
       }).join("")}
     </nav>
     <div class="gh-map-workspace">
-      <section class="gh-card gh-map-list-card" aria-label="Catálogo de widgets">
+      <section class="gh-card gh-map-list-card" aria-label="Lista de widgets">
         <div class="gh-map-catalog-head">
-          <div class="gh-map-catalog-title"><strong>Catálogo</strong><span>${rows.length} de ${GADGETS_WIDGET_CATALOG.length} widgets</span></div>
+          <div class="gh-map-catalog-title"><strong>Widgets</strong><span>${rows.length} de ${reachable.length}</span></div>
           <input type="search" class="gh-input" id="gh-inp-map-search" value="${escapeHubHtml(ui.mapSearch)}" placeholder="Buscar widgets…" aria-label="Buscar widgets">
-          <select class="gh-input" id="gh-inp-map-wave" aria-label="Onda de desenvolvimento">
-            ${waves.map((wave) => `<option value="${escapeHubHtml(wave)}" ${wave === ui.mapWaveFilter ? "selected" : ""}>${wave === "Todas" ? "Todas as ondas" : escapeHubHtml(shortWaveLabel(wave))}</option>`).join("")}
-          </select>
           ${hasFilters ? '<button type="button" class="gh-map-reset-btn" id="gh-btn-map-reset">Limpar filtros</button>' : ""}
         </div>
         <div class="gh-map-wrap">
@@ -1983,20 +2032,21 @@ export function renderWidgetMapSectionHtml(
             const current = item.type === selected?.type;
             const deps = resolveWidgetDependenciesForType(item.type, snapshot.widgetDependencies || []);
             const missing = deps.some((dependency) => dependency.required && !dependency.installed);
-            const meta = `${item.cat} · ${item.w}×${item.h}`;
+            const note = widgetRowNote(item.type, item.cat, ui, snapshot);
+            const addLabel = destination === "notch" ? `Escolher o Notch de ${item.name}` : `Adicionar ${item.name} ${addTitle}`;
             return `<div class="gh-map-catalog-row ${current ? "is-selected" : ""}">
               <button class="gh-map-pick" type="button" data-gh-map-pick="${escapeHubHtml(item.type)}" aria-pressed="${current}">
                 <span class="gh-map-thumb" data-tone="${widgetTone(item)}" aria-hidden="true">${getWidgetSvgIcon(item.type)}<small>${escapeHubHtml(mapExampleTitle(item))}</small></span>
-                <span class="gh-map-pick-copy"><strong>${escapeHubHtml(item.name)}</strong><small>${escapeHubHtml(meta)}${missing ? " · Requer dependência" : ""}</small></span>
+                <span class="gh-map-pick-copy"><strong>${escapeHubHtml(item.name)}</strong><small data-gh-map-note>${escapeHubHtml(note)}${missing ? " · Requer dependência" : ""}</small></span>
               </button>
-              <button type="button" class="gh-btn is-sm gh-map-row-add-btn" data-gh-map-add="${escapeHubHtml(item.type)}" title="Adicionar ${escapeHubHtml(item.name)}" aria-label="Adicionar ${escapeHubHtml(item.name)}">+</button>
+              <button type="button" class="gh-btn is-sm gh-map-row-add-btn" data-gh-map-add="${escapeHubHtml(item.type)}" title="${escapeHubHtml(addLabel)}" aria-label="${escapeHubHtml(addLabel)}">+</button>
             </div>`;
-          }).join("") || '<p class="gh-map-empty">Nenhum widget encontrado com os filtros atuais.</p>'}
+          }).join("") || renderEmptyListHtml(ui)}
         </div>
       </section>
       <section class="gh-card gh-map-preview-card" id="gh-map-preview-card" aria-label="Pré-visualização do widget selecionado">
-        ${selected ? renderWidgetMapPreviewCardInnerHtml({ ...ui, mapSelectedType: selected.type }, snapshot, previewUi, activePageName)
-          : '<p class="gh-map-empty">Selecione um widget no catálogo para abrir a prévia.</p>'}
+        ${selected ? renderWidgetMapPreviewCardInnerHtml({ ...ui, mapSelectedType: selected.type }, snapshot, previewUi)
+          : '<p class="gh-map-empty">Selecione um widget na lista para ver onde ele pode ir.</p>'}
       </section>
     </div>
   `;

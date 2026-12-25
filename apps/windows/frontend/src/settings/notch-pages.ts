@@ -1,5 +1,6 @@
 import { clampGridRect, findFreeGridSlot, hasWidgetCollision, type GridRect } from "../state/gadgets-hub";
 import { DEFAULT_NOTCH_PAGE_ICON, isNotchPageIcon, type NotchPageIcon } from "./notch-page-icons";
+import { parseNotchCardOptions, type NotchCardOptions } from "./notch-card-options";
 import { isNotchWidget, type NotchWidgetId } from "./notch-widgets";
 
 export const MAX_NOTCH_PAGES = 12;
@@ -11,6 +12,8 @@ export type NotchPageId = `page-${number}`;
 export interface NotchPageWidget extends GridRect {
   id: string;
   widget: NotchWidgetId;
+  /** Só o que a pessoa mudou neste cartão. */
+  options?: NotchCardOptions;
 }
 
 /** Aba personalizada com título, símbolo local e coordenadas na mesma grade 12×6 do Painel. */
@@ -93,7 +96,8 @@ export function parseNotchPages(raw: unknown): NotchPage[] {
       if (![col, row, w, h].every(Number.isSafeInteger)) continue;
       const rect = clampNotchWidget(placement.widget, { col, row, w, h });
       if (rect.col !== col || rect.row !== row || rect.w !== w || rect.h !== h || hasWidgetCollision(page, rect)) continue;
-      page.widgets.push({ id: placement.id, widget: placement.widget, ...rect });
+      const options = parseNotchCardOptions(placement.widget, placement.options);
+      page.widgets.push({ id: placement.id, widget: placement.widget, ...rect, ...(Object.keys(options).length ? { options } : {}) });
     }
     pages.push(page);
   }

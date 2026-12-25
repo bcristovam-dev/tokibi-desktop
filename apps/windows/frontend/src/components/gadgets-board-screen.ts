@@ -10,7 +10,7 @@ export interface BoardRow {
   label: string;
   value: number;
   text: string;
-  /** Só nos cartões de barras: bit 0 = o ícone silencia, bit 1 = silenciada, bit 2 = sem toque. */
+  /** Nos cartões de barras: bit 0 = o ícone silencia, bit 1 = silenciada, bit 2 = sem toque. No calendário: bit 0 = semana na segunda. */
   flags?: number;
 }
 
@@ -275,6 +275,20 @@ function iconSvg(kind: string, card: BoardCard, s: number, now: number, tone: st
       const spin = live ? `<g ${anim("gh-bspin", 4320, now, 0, `transform-origin:${c}px ${c}px`)}>${arc(c, c, r, stroke + 1, 0, 100, tone)}</g>`
         : arc(c, c, r, stroke + 1, 270, 100, tone);
       body = arc(c, c, r, stroke + 1, 0, 360, TRACK) + spin + disc(c, c, s * 0.13, tone);
+      break;
+    }
+    case "battery": {
+      // O miolo acompanha a carga. No cabeçalho da página, sem leitura, a bateria aparece cheia.
+      const reading = card.kind !== "";
+      const level = reading ? Math.max(0, Math.min(100, card.percent ?? 0)) / 100 : 1;
+      const left = s * 0.06, right = s * 0.84, half = s * 0.24, gap = stroke + 1;
+      body = rect(left, c - half, right, c + half, s * 0.1, tone)
+        + rect(left + stroke, c - half + stroke, right - stroke, c + half - stroke, s * 0.06, BG)
+        + rect(right + s * 0.03, c - s * 0.1, right + s * 0.1, c + s * 0.1, 2, tone);
+      if (level > 0) {
+        body += rect(left + gap, c - half + gap, left + gap + Math.max(2, (right - left - gap * 2) * level), c + half - gap, 1,
+          reading && (card.percent ?? 0) <= 15 ? "#f87171" : tone);
+      }
       break;
     }
     case "agents":
@@ -814,7 +828,9 @@ function metersCard(f: Frame): string {
 function calendarCard(f: Frame): string {
   const { w, h, card: c, tone } = f;
   if (!c.rows.length) return context(f, c.label, w - 20);
-  const first = Number(c.rows[0].label);
+  // Com a semana na segunda, a primeira coluna anda um dia.
+  const shift = (c.rows[0].flags ?? 0) & 1;
+  const first = (Number(c.rows[0].label) + 6 * shift) % 7;
   const today = c.rows[0].value;
   const days = Number(c.rows[0].text);
   const day = String(today);
@@ -832,8 +848,9 @@ function calendarCard(f: Frame): string {
   const column = Math.floor((w - 16) / 7);
   const left = Math.floor((w - column * 7) / 2);
   const rowH = Math.floor((h - 40) / Math.floor((first + days + 6) / 7));
-  ["D", "S", "T", "Q", "Q", "S", "S"].forEach((initial, i) => {
-    out += txt(left + i * column, 34, column, 12, CONTEXT, initial, "center");
+  const initials = ["D", "S", "T", "Q", "Q", "S", "S"];
+  initials.forEach((_, i) => {
+    out += txt(left + i * column, 34, column, 12, CONTEXT, initials[(i + shift) % 7], "center");
   });
   for (let d = 1; d <= days; d += 1) {
     const slot = first + d - 1;
@@ -892,8 +909,16 @@ function infoCard(f: Frame): string {
     + title + txt(10, h - 46 + lines * 18, w - 20, 12, SUB, c.sub);
 }
 
+/** Foto no cartão inteiro, com a legenda embaixo. Sem imagem, mostra o aviso (igual a `photo_card` no firmware). */
+function photoCard(f: Frame): string {
+  const { w, h, card: c } = f;
+  if (!c.art) return infoCard(f);
+  return cover(f, 1, 1, w - 2, h - 2, 13) + (c.value
+    ? rect(1, h - 27, w - 1, h - 1, 13, "#000", 'opacity="0.6"') + txt(10, h - 9, w - 20, 12, TITLE, c.value) : "");
+}
+
 const PAINTERS: Readonly<Record<string, (f: Frame) => string>> = {
-  media: mediaCard, time: timeCard, weather: weatherCard, chart: chartCard, volume: volumeCard, timer: timerCard,
+  media: mediaCard, photo: photoCard, time: timeCard, weather: weatherCard, chart: chartCard, volume: volumeCard, timer: timerCard,
   list: listCard, quotas: quotasCard, meters: metersCard, calendar: calendarCard, forecast: forecastCard, keys: keysCard, levels: levelsCard,
 };
 

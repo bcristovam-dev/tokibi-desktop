@@ -6,7 +6,12 @@ mod agent;
 #[path = "platform/windows/ai_telemetry.rs"]
 mod ai_telemetry;
 #[cfg(windows)]
+mod browser_login;
+#[cfg(windows)]
 mod browser_setup;
+#[cfg(windows)]
+#[path = "platform/windows/camera_usage.rs"]
+mod camera_usage;
 #[cfg(windows)]
 #[path = "platform/windows/credential_vault.rs"]
 mod credential_vault;
@@ -30,6 +35,8 @@ mod esp32_cover;
 #[cfg(windows)]
 mod desktop_area;
 #[cfg(windows)]
+mod main_rest;
+#[cfg(windows)]
 mod gadgets_compat;
 #[cfg(windows)]
 mod gadgets_hub_engine;
@@ -49,6 +56,8 @@ mod media_local;
 mod media_smtc;
 #[cfg(windows)]
 mod media_wave;
+#[cfg(windows)]
+mod notch_cards;
 #[cfg(windows)]
 mod notch_weather;
 #[cfg(windows)]
@@ -76,11 +85,61 @@ mod taskbar_shell;
 #[cfg(windows)]
 mod top_notch;
 mod widget_launch;
+mod widget_paths;
+#[cfg(windows)]
+mod widget_setup;
 mod tray;
 #[cfg(windows)]
 mod wallpaper;
 #[cfg(windows)]
 mod weather_engine;
+#[cfg(windows)]
+mod account_calendars;
+#[cfg(windows)]
+mod agenda_feeds;
+#[cfg(windows)]
+mod calendar_accounts;
+#[cfg(windows)]
+mod call_control;
+mod cameras;
+mod connections;
+mod home_assistant;
+mod lan_http;
+mod pad_output;
+mod pc_audio;
+mod plex_link;
+mod radio_player;
+mod spotify_link;
+mod steam_friends;
+#[cfg(windows)]
+mod card_images;
+#[cfg(windows)]
+mod sound_files;
+#[cfg(windows)]
+mod source_search;
+#[cfg(windows)]
+mod discord_link;
+#[cfg(windows)]
+mod native_dialog;
+#[cfg(windows)]
+mod obs_link;
+#[cfg(windows)]
+mod pc_commands;
+#[cfg(windows)]
+#[path = "platform/windows/process_control.rs"]
+mod process_control;
+#[cfg(windows)]
+#[path = "platform/windows/remote_input.rs"]
+mod remote_input;
+#[cfg(windows)]
+#[path = "platform/windows/service_control.rs"]
+mod service_control;
+#[cfg(windows)]
+mod tool_cards;
+#[cfg(windows)]
+mod tool_process;
+#[cfg(windows)]
+mod web_cards;
 #[cfg(windows)]
 #[path = "platform/windows/webhook_server.rs"]
 mod webhook_server;

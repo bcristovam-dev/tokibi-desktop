@@ -9,8 +9,6 @@
 //! - a execução tem limite de tempo e de tamanho da resposta.
 
 use std::{
-    io::Read,
-    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -21,12 +19,7 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-/// Flag Win32 `CREATE_NO_WINDOW`: impede janela de console ao chamar o `gh`.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::tool_process::run_tool;
 
 /// Consulta fixa: só o total e a contagem de cada dia do último ano.
 const QUERY: &str = "query { viewer { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { contributionCount } } } } } }";
@@ -109,16 +102,14 @@ pub(crate) fn parse_calendar(raw: &[u8]) -> Result<ContribSnapshot, &'static str
     Ok(ContribSnapshot { status: "ok", total, weeks })
 }
 
-/// Lê no máximo `MAX_OUTPUT` bytes de um fluxo do processo filho.
-///
-/// # Parâmetros
-/// - `source`: saída padrão ou de erro do `gh`.
-fn read_limited<R: Read>(source: Option<R>) -> Vec<u8> {
-    let mut buffer = Vec::new();
-    if let Some(reader) = source {
-        let _ = reader.take(MAX_OUTPUT).read_to_end(&mut buffer);
-    }
-    buffer
+/// Esquece o último resultado. Chame depois de a pessoa entrar na conta, para o widget não esperar o próximo ciclo.
+pub(crate) fn forget() {
+    *CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
+/// Reconhece a mensagem do `gh` para quem ainda não entrou na conta.
+pub(crate) fn needs_login(stderr: &str) -> bool {
+    stderr.contains("auth login") || stderr.contains("not logged") || stderr.contains("401")
 }
 
 /// Executa o `gh` uma vez e devolve o calendário ou o motivo da falha.
@@ -126,39 +117,10 @@ fn fetch() -> ContribSnapshot {
     let Some(gh) = crate::ai_telemetry::resolve_gh_executable() else {
         return ContribSnapshot::empty("unavailable");
     };
-    let mut command = Command::new(gh);
-    command
-        .args(["api", "graphql", "-f", &format!("query={QUERY}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
-    let Ok(mut child) = command.spawn() else {
-        return ContribSnapshot::empty("unavailable");
-    };
-    // Threads leem as duas saídas enquanto esperamos, para o processo não travar com o buffer cheio.
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let out_reader = std::thread::spawn(move || read_limited(stdout));
-    let err_reader = std::thread::spawn(move || read_limited(stderr));
-    let started = Instant::now();
-    let finished = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() < TIMEOUT => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    };
-    let out = out_reader.join().unwrap_or_default();
-    let err = String::from_utf8_lossy(&err_reader.join().unwrap_or_default()).to_ascii_lowercase();
-    match finished {
-        Some(status) if status.success() => parse_calendar(&out).unwrap_or_else(|_| ContribSnapshot::empty("unavailable")),
-        Some(_) if err.contains("auth login") || err.contains("not logged") || err.contains("401") => ContribSnapshot::empty("needs_auth"),
+    let args = ["api".to_owned(), "graphql".to_owned(), "-f".to_owned(), format!("query={QUERY}")];
+    match run_tool(&gh, &args, TIMEOUT, MAX_OUTPUT) {
+        Some(out) if out.ok => parse_calendar(&out.stdout).unwrap_or_else(|_| ContribSnapshot::empty("unavailable")),
+        Some(out) if needs_login(&out.stderr) => ContribSnapshot::empty("needs_auth"),
         _ => ContribSnapshot::empty("unavailable"),
     }
 }

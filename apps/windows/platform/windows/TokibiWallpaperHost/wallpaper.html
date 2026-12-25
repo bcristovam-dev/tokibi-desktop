@@ -16,7 +16,15 @@
     svg { position:absolute;inset:0;width:100%;height:100%; }
     #world[data-theme="lagoon"] {
       background:#08464e url("./scenes/lagoon-v7.jpg") center / cover no-repeat;
+      filter:none;
+    }
+    /* Escurecer com uma camada preta dá o mesmo resultado do brightness() e poupa uma cópia da tela inteira por quadro.
+       O filtro só fica para clarear a arte acima do original. */
+    #world[data-theme="lagoon"][data-boost="true"] {
       filter:brightness(calc(var(--intensity,.87222222) + .12777778));
+    }
+    #world[data-theme="lagoon"][data-dim="true"]::after {
+      position:absolute;inset:0;z-index:2;background:#000;opacity:var(--lagoon-shade,0);pointer-events:none;content:"";
     }
     #world[data-theme="lagoon"][data-artwork="qhd"] {
       background-image:url("./scenes/lagoon-v7-qhd.png");
@@ -94,6 +102,9 @@
       let latestIcons = null;
       let groupTitles = [];
       let lastGroupReport = "";
+      let lastAreaReport = "";
+      // Ícones de cada grupo com nome visto nesta sessão, para o nome acompanhar o grupo quando ele muda.
+      const titledMembers = new Map();
       let dragPreview = null;
       let releaseTimer = 0;
       let layoutRevision = 0;
@@ -158,6 +169,65 @@
         return Array.from(groupsByRoot.values());
       }
 
+      /**
+       * Leva o nome de um grupo para a nova composição quando ícones entram ou saem dele.
+       * @param {Map<Array<object>, string|null>} ids Grupos da captura atual e suas chaves.
+       * @param {DOMRect} bounds Área visível usada para normalizar a posição do grupo.
+       */
+      function followTitles(ids, bounds) {
+        const present = new Set(ids.values());
+        const candidates = [];
+        // Procura, para cada grupo com nome que sumiu, os grupos sem nome que ficaram com ao menos metade dos ícones dele.
+        for (const [from, members] of titledMembers) {
+          const title = groupTitles.find(entry => entry.id === from);
+          if (!title) titledMembers.delete(from);
+          if (!title || present.has(from)) continue;
+          for (const [group, id] of ids) {
+            if (!id || groupTitles.some(entry => entry.id === id)) continue;
+            const shared = group.filter(icon => members.has(icon.id)).length;
+            if (shared * 2 >= members.size) candidates.push({ from, title, group, id, shared });
+          }
+        }
+        candidates.sort((a, b) => b.shared - a.shared);
+        const used = new Set();
+        // Cada nome vai para um grupo só, e cada grupo recebe um nome só: vence quem tem mais ícones em comum.
+        for (const { from, title, group, id } of candidates) {
+          if (used.has(from) || used.has(id)) continue;
+          used.add(from).add(id);
+          const center = groupCenter(group, bounds);
+          groupTitles = groupTitles.map(entry => entry === title ? { ...entry, id, ...center } : entry);
+          titledMembers.delete(from);
+          window.chrome.webview.postMessage({ type: "groupTitleMove", from, id, ...center, title: title.title });
+        }
+      }
+
+      /**
+       * Centro normalizado de um grupo.
+       * @param {Array<object>} group Ícones do grupo em pixels de layout.
+       * @param {DOMRect} bounds Área visível do wallpaper.
+       */
+      function groupCenter(group, bounds) {
+        return {
+          x: (Math.min(...group.map(icon => icon.left)) + Math.max(...group.map(icon => icon.right))) / 2 / bounds.width,
+          y: (Math.min(...group.map(icon => icon.top)) + Math.max(...group.map(icon => icon.bottom))) / 2 / bounds.height
+        };
+      }
+
+      /**
+       * Sugere o nome salvo mais próximo que não está em uso, para grupos que mudaram com o Tokibi fechado.
+       * @param {{x: number, y: number}} center Centro normalizado do grupo sem nome.
+       * @param {Set<string|null>} present Chaves dos grupos visíveis agora.
+       * @param {DOMRect} bounds Área visível do wallpaper.
+       */
+      function suggestTitle(center, present, bounds) {
+        const radius = Math.max(112, Math.min(bounds.width, bounds.height) * 0.14);
+        return groupTitles
+          .filter(entry => !present.has(entry.id))
+          .map(entry => ({ title: entry.title, distance: Math.hypot((entry.x - center.x) * bounds.width, (entry.y - center.y) * bounds.height) }))
+          .filter(entry => entry.distance < radius)
+          .sort((a, b) => a.distance - b.distance)[0]?.title ?? "";
+      }
+
       function clearDrag() {
         window.clearTimeout(releaseTimer);
         releaseTimer = 0;
@@ -205,6 +275,9 @@
         const reportable = groups.filter(group => group.length >= 2).slice(0, 32);
         const ids = new Map(await Promise.all(reportable.map(async group => [group, await groupIdentity(group)])));
         if (revision !== layoutRevision) return;
+        followTitles(ids, bounds);
+        const present = new Set(ids.values());
+        const areas = [];
         const showHalos = !isPaintedScene(world.dataset.theme);
         const groupSummaries = [];
 
@@ -242,28 +315,65 @@
             halo.style.height = (Math.max(1, bottom - top) / bounds.height * 100) + "%";
             fragment.append(halo);
           }
-          if (isReportableGroup) {
-            const matchedTitle = stableId && groupTitles.find(title => title.id === stableId);
+          if (stableId) {
+            const matchedTitle = groupTitles.find(title => title.id === stableId);
+            const above = groupTop - 28;
+            const below = groupBottom + 6;
+            const labelTop = Math.max(6, Math.min(bounds.height - 32, above >= 6 || below > bounds.height - 32 ? above : below));
+            let label = null;
             if (matchedTitle) {
-              const label = document.createElement("span");
+              label = document.createElement("span");
               label.className = "icon-sanctuary-label";
               label.textContent = matchedTitle.title;
               label.style.setProperty("--label-x", (x * 100) + "%");
-              const above = groupTop - 28;
-              const below = groupBottom + 6;
-              const labelTop = above >= 6 || below > bounds.height - 32 ? above : below;
-              label.style.top = Math.max(6, Math.min(bounds.height - 32, labelTop)) + "px";
+              label.style.top = labelTop + "px";
               labels.append(label);
+              titledMembers.set(stableId, new Set(group.map(icon => icon.id)));
             }
+            areas.push({
+              label, labelTop,
+              id: stableId, x, y,
+              left: groupLeft / bounds.width, top: groupTop / bounds.height,
+              right: Math.min(1, groupRight / bounds.width), bottom: Math.min(1, groupBottom / bounds.height),
+              title: matchedTitle?.title ?? "",
+              suggestion: matchedTitle ? "" : suggestTitle({ x, y }, present, bounds)
+            });
           }
         }
         layoutLayer.replaceChildren(fragment);
         labelsLayer.replaceChildren(labels);
+        reportAreas(areas, bounds);
         const report = JSON.stringify(groupSummaries);
         if (report !== lastGroupReport) {
           lastGroupReport = report;
           window.chrome.webview.postMessage({ type: "desktopLayoutReport", groups: groupSummaries });
         }
+      }
+
+      /**
+       * Informa ao host onde cada grupo está e onde cabe o botão de nome: no lugar do título ou ao lado dele.
+       * @param {Array<object>} areas Grupos identificados, com o rótulo já desenhado quando houver nome.
+       * @param {DOMRect} bounds Área visível do wallpaper.
+       */
+      function reportAreas(areas, bounds) {
+        const groups = areas.map(({ label, labelTop, ...area }) => {
+          let anchorX = area.x * bounds.width;
+          if (label) {
+            const box = label.getBoundingClientRect();
+            const right = box.right - bounds.left + 20;
+            anchorX = right <= bounds.width - 18 ? right : box.left - bounds.left - 20;
+          }
+          return {
+            ...area,
+            anchorX: Math.min(1, Math.max(0, anchorX / bounds.width)),
+            anchorY: Math.min(1, Math.max(0, (labelTop + 12) / bounds.height))
+          };
+        });
+        const message = { type: "desktopGroupsArea", scale: window.devicePixelRatio, full: groupTitles.length >= 32, groups };
+        const report = JSON.stringify(message);
+        if (report === lastAreaReport) return;
+        lastAreaReport = report;
+        window.chrome.webview.postMessage(message);
       }
 
       window.chrome.webview.addEventListener("message", event => {
@@ -308,6 +418,10 @@
           const intensity = 0.45 + message.intensity / 180;
           world.style.setProperty("--intensity", String(intensity));
           world.style.setProperty("--painted-shade", String(Math.max(0, 1 - intensity)));
+          const lagoonLight = Math.round((intensity + 0.12777778) * 1000) / 1000;
+          world.style.setProperty("--lagoon-shade", String(Math.max(0, 1 - lagoonLight)));
+          world.dataset.dim = String(lagoonLight < 1);
+          world.dataset.boost = String(lagoonLight > 1);
         }
         if (typeof message.paused === "boolean") world.dataset.paused = String(message.paused);
         if (typeof message.reducedMotion === "boolean") world.dataset.reduced = String(message.reducedMotion);
@@ -326,7 +440,7 @@
         if (Array.isArray(message.groupTitles) && message.groupTitles.length <= 32) {
           groupTitles = message.groupTitles.filter(title => title && isGroupId(title.id) &&
             typeof title.title === "string" && title.title.trim().length > 0 && title.title.trim().length <= 32)
-            .map(title => ({ id: title.id, title: title.title.trim() }));
+            .map(title => ({ id: title.id, x: Number(title.x) || 0, y: Number(title.y) || 0, title: title.title.trim() }));
           layoutChanged = true;
         }
         if (layoutChanged) renderDesktopLayout();

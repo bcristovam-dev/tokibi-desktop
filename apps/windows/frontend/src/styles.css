@@ -8,7 +8,9 @@
 @import url("./styles/area-faces.css");
 @import url("./styles/desktop-preview.css");
 @import url("./styles/notch-settings.css");
+@import url("./styles/notch-card-form.css");
 @import url("./styles/gadgets-hub-module.css");
+@import url("./styles/widget-manual.css");
 @import url("./styles/panel-widgets.css");
 @import url("./styles/widget-map-content.css");
 @import url("./styles/widget-map.css");

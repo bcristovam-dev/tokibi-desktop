@@ -1,4 +1,4 @@
-/* O Mapa monta o mesmo painel do Hub dentro de Páginas. */
+/* A aba Widgets monta o mesmo painel do Hub, com a lista única e os destinos. */
 .widgets-subnav { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; border-bottom: 1px solid var(--line); }
 .widgets-subnav button { color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 9px 2px; cursor: pointer; font-size: 12px; }
 .widgets-subnav button[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
@@ -13,14 +13,27 @@
 #widgets-map-host .gadgets-module-panel { width: 100%; height: auto; overflow: visible; padding-right: 0; }
 #widgets-map-host .gh-content { overflow: visible; }
 .gh-map-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 1px 0 4px; }
-.gh-map-heading h2 { margin: 0; font-size: 24px; line-height: 1.15; letter-spacing: -.035em; }
-.gh-map-heading p { margin: 5px 0 0; font-size: 12px; color: var(--gh-sec); }
-.gh-map-destination { padding: 6px 9px; border: 1px solid var(--gh-border-sub); border-radius: 7px; color: var(--gh-sec); font-size: 11px; overflow-wrap: anywhere; }
-.gh-map-destination b { color: var(--map-text); margin-inline-start: 4px; }
+/* Menu único da aba: escolhe o lugar, e a lista, a prévia e o botão Adicionar acompanham. */
+.gh-dest-tabs { justify-content: flex-start; gap: 2px 4px; padding: 0; border-bottom: 1px solid var(--gh-border-sub); }
+.gh-dest-tab { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; padding: 12px 16px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--gh-sec); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.gh-dest-tab span { padding: 1px 6px; border-radius: 99px; background: #ffffff0f; color: var(--map-muted); font: 10px var(--map-mono); }
+.gh-dest-tab:hover { color: var(--map-text); }
+.gh-dest-tab[aria-current] { border-bottom-color: var(--gh-accent-text); color: var(--gh-accent-text); }
+.gh-dest-tab[aria-current] span { background: #e2bd832e; color: var(--gh-accent-text); }
+.gh-dest-elsewhere { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.gh-map-empty p { margin: 0; }
+.gh-dest-desktop { padding: 12px 13px; border-bottom: 1px solid var(--gh-border-sub); }
+.gh-dest-notch { display: grid; gap: 6px; padding: 4px 13px 12px; }
+.gh-dest-notch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 12px; border: 1px solid var(--gh-border-sub); border-radius: 10px; background: #141417; font-size: 12px; }
+.gh-dest-notch-row strong { flex: 1 1 160px; }
+.gh-dest-notch-row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.gh-map-add-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 10px 13px; border-top: 1px solid var(--gh-border-sub); }
+.gh-map-add-bar label { display: inline-flex; align-items: center; gap: 8px; margin-inline-end: auto; color: var(--gh-sec); font-size: 11.5px; }
+.gh-map-add-bar .gh-input { width: auto; min-width: 130px; max-width: 220px; margin: 0; font-size: 12px; }
 #widgets-map-host .gh-map-workspace { grid-template-columns: minmax(0, 1fr) clamp(275px, 28vw, 350px); grid-template-areas: "preview catalog"; gap: 12px; }
 #widgets-map-host .gh-map-preview-card { grid-area: preview; padding: 0; min-width: 0; position: static; gap: 0; overflow: clip; }
 #widgets-map-host .gh-map-list-card { grid-area: catalog; overflow: visible; min-width: 0; }
-.gh-map-catalog-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 118px); gap: 7px; padding: 11px; border-bottom: 1px solid var(--gh-border-sub); }
+.gh-map-catalog-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 11px; border-bottom: 1px solid var(--gh-border-sub); }
 .gh-map-catalog-head .gh-input { display: block; min-width: 0; width: 100%; margin: 0; font-size: 11px; }
 .gh-map-catalog-title { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; gap: 8px; }
 .gh-map-catalog-title span { color: var(--gh-sec); font-size: 11px; }
@@ -52,7 +65,7 @@
 .gh-map-feed details { color: var(--gh-sec); margin-top: 4px; }
 .gh-map-feed details ul { display: grid; gap: 4px; margin: 4px 0 0; padding-left: 17px; }
 .gh-map-feed time { color: var(--gh-accent-text); font-family: var(--map-mono); }
-#widgets-map-host .gh-map-add-cta { margin: 9px 13px; width: auto; justify-self: end; }
+#widgets-map-host .gh-map-add-cta { margin: 0; width: auto; }
 .gh-map-options { padding: 0 13px 7px; }
 .gh-map-options summary { width: fit-content; cursor: pointer; color: var(--gh-sec); font-size: 11px; }
 .gh-map-options[open] > :not(summary) { margin-top: 8px; }
@@ -83,14 +96,14 @@
 .gh-map-notch[data-shape="tall"] .gh-map-notch-slot { height: 252px; }
 .gh-map-notch[data-minimum="true"] .gh-map-notch-slot { height: 176px; }
 .gh-map-stage-grid { min-height: 330px; padding: 12px; background: #0c0d11; }
-.gh-map-board-shell { display: grid; grid-template-columns: 15px minmax(0,1fr); width: min(100%, 605px); padding: 8px 10px 10px 5px; border: 1px solid #ffffff20; border-radius: 13px; background: #101113; }
-.gh-map-board-cols, .gh-map-board-rows { display: grid; align-items: center; text-align: center; color: var(--map-muted); font: 9px var(--map-mono); }
-.gh-map-board-cols { grid-column: 2; grid-template-columns: repeat(12,1fr); min-height: 18px; padding-bottom: 3px; }
-.gh-map-board-rows { grid-template-rows: repeat(6,1fr); }
-.gh-map-board-shell .is-used { color: var(--tone); font-weight: 700; }
-.gh-map-board { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); grid-template-rows: repeat(6,minmax(0,1fr)); aspect-ratio: 13 / 6; border: 1px solid #595653; background: linear-gradient(to right,#ffffff22 1px,transparent 1px),linear-gradient(to bottom,#ffffff22 1px,transparent 1px),#070809; background-size: calc(100% / 12) calc(100% / 6); border-radius: 8px; overflow: hidden; }
+/* Celular deitado, na proporção da tela do Companion. */
+.gh-map-phone { --phone-scale: .76; position: relative; width: max-content; padding: 11px 14px 11px 34px; border: 1px solid #ffffff2e; border-radius: 34px; background: linear-gradient(145deg, #26262b, #0c0c0f); box-shadow: 0 18px 40px #0009, inset 0 0 0 2px #000; }
+.gh-map-phone-camera { position: absolute; left: 13px; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #05060a; box-shadow: inset 0 0 0 2px #1d2230; transform: translateY(-50%); }
+/* A tela é montada no tamanho real (780×360) e reduzida inteira, para o widget aparecer como no aparelho. */
+.gh-map-phone-screen { width: calc(780px * var(--phone-scale)); height: calc(360px * var(--phone-scale)); overflow: hidden; border-radius: 20px; }
+.gh-map-board { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); grid-template-rows: repeat(6,minmax(0,1fr)); width: 780px; height: 360px; transform: scale(var(--phone-scale)); transform-origin: 0 0; border: 0; background: linear-gradient(to right,#ffffff0d 1px,transparent 1px),linear-gradient(to bottom,#ffffff0d 1px,transparent 1px),#070809; background-size: calc(100% / 12) calc(100% / 6);  overflow: hidden; }
 .gh-map-board-slot { min-width: 0; min-height: 0; }
-.gh-map-board-slot .widget-art { border-radius: 6px; border-color: var(--tone-edge); padding: clamp(6px,3cqw,14px); }
+.gh-map-board-slot .widget-art { border-radius: 14px; border-color: var(--tone-edge); padding: clamp(6px,3cqw,14px); }
 .gh-map-stage-esp { background: radial-gradient(ellipse at 50% 40%,#28292b,#0a0b0d 75%); }
 .gh-map-device { width: min(88%,390px); display: grid; grid-template-rows: 22px auto; border: 5px solid #29292c; border-radius: 19px; padding: 0 8px 9px; background: #080809; box-shadow: 0 12px 28px #0009,0 0 0 1px #ffffff28; }
 .gh-map-device-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--map-muted); font: 9px var(--map-mono); }
@@ -117,33 +130,14 @@
 .gh-map-native .gh-lp-gauge .gh-lp-meter-value { font-size: clamp(13px,11cqh,25px) !important; }
 .gh-map-native .gh-lp-time-progress { justify-content: center !important; gap: clamp(4px,3cqh,8px) !important; }
 .gh-map-native .gh-lp-shortcut-empty { max-inline-size: min(100%,30ch); white-space: normal; text-wrap: balance; text-align: center; font-size: clamp(11px,4.8cqw,14px); }
-.gh-map-native .gh-lp-steam-list-card { display: grid !important; grid-template-rows: auto minmax(0,1fr); padding: 8px 10px !important; }
-.gh-map-native .gh-lp-steam-list-head { flex-wrap: wrap; line-height: 1.2; }
-.gh-map-native .gh-lp-steam-list-head > div { flex-wrap: wrap; }
-.gh-map-native .gh-lp-steam-list { display: grid !important; grid-auto-rows: minmax(0,1fr); }
-.gh-map-native .gh-lp-steam-list-row { min-width: 0; min-height: 0 !important; padding-block: 3px !important; line-height: 1.2; }
-.gh-map-native .gh-lp-steam-avatar { width: 25px !important; height: 25px !important; flex-basis: 25px !important; }
-.gh-map-native .gh-lp-steam-avatar + div > div > span { flex-shrink: 1 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-map-native :is(.gh-lp-stat-lbl, .gh-lp-stat-icon) { color: var(--tone); }
 .gh-map-native :is(.gh-lp-deck-btn, .gh-lp-bar-fill) { accent-color: var(--tone); }
 
-/* As listas de atividade priorizam linhas completas; o cabeçalho conserva o total disponível. */
-@container widget (max-height: 250px) {
-  .gh-map-native .gh-lp-steam-list-row:nth-child(n+5) { display: none !important; }
-}
-@container widget (max-height: 213px) {
-  .gh-map-native .gh-lp-steam-list-row:nth-child(n+4) { display: none !important; }
-}
-@container widget (max-height: 172px) {
-  .gh-map-native .gh-lp-steam-list-row:nth-child(n+3) { display: none !important; }
-}
 @container widget (max-height: 120px) {
-  .gh-map-native .gh-lp-steam-list-row:nth-child(n+2) { display: none !important; }
   .gh-map-native .gh-lp-time-progress { padding: 6px 8px !important; }
   .gh-map-native .gh-lp-time-progress-bars { gap: 3px !important; line-height: 1.15; }
 }
 @container widget (max-width: 260px) {
-  .gh-map-native .gh-lp-steam-event-side > div { display: none !important; }
   .gh-map-native .gh-lp-media-ctrls { gap: 3px; }
   .gh-map-native .gh-lp-m-btn.is-play { width: 35px; height: 35px; }
 }
@@ -156,6 +150,7 @@
   .gh-map-native .widget-art:has(> .gh-lp-w > .tk-panel-analog) + .widget-brief { display: none; }
 }
 @media (max-width: 760px) {
+  .gh-map-phone { --phone-scale: .5; }
   #widgets-map-host .gh-map-workspace { grid-template-columns: minmax(0,1fr); grid-template-areas: "catalog" "preview"; }
   #widgets-map-host .gh-map-wrap { max-height: 185px; }
   .gh-map-stage { min-height: 280px; }

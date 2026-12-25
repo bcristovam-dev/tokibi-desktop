@@ -1,0 +1,40 @@
+/* “Como configurar” dos widgets, na janela principal e no painel de opções da área e da barra. */
+.gh-manual {
+  padding: 8px 12px;
+  border: 1px solid var(--gh-border-sub, #ffffff1f);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.gh-manual summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.gh-manual > :not(summary) {
+  margin: 8px 0 0;
+}
+
+.gh-manual > strong {
+  display: block;
+}
+
+.gh-manual :is(ol, ul) {
+  display: grid;
+  gap: 5px;
+  padding-left: 20px;
+}
+
+.gh-manual .is-tips {
+  color: var(--gh-sec, #a9b4c0);
+}
+
+.gh-manual code {
+  overflow-wrap: anywhere;
+}
+
+/* Na aba Widgets, o trecho acompanha as margens da faixa que diz o que falta. */
+#gh-map-preview-card > .gh-manual {
+  margin: 0 13px 13px;
+}

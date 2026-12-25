@@ -36,12 +36,12 @@ export type WidgetNeed =
 
 /** Textos da permissão para o cartão "Precisa de" da Galeria. */
 export const WIDGET_NEED_LABELS: Record<WidgetNeed, string> = {
-  agenda: "Agenda",
+  agenda: "Sua conta do Google ou da Microsoft, ou um calendário .ics",
   location: "Localização",
   tasks: "Lista de tarefas",
   media: "Controle de mídia",
   "claude-code": "Claude Code instalado",
-  "github-token": "Token do GitHub",
+  "github-token": "Sua conta do GitHub",
   folders: "Acesso às pastas",
   "screen-capture": "Captura de tela",
   clipboard: "Histórico da área de transferência",
@@ -82,12 +82,12 @@ function widget(
 
 /** Os 42 widgets, agrupados por categoria na mesma ordem do preview aprovado. */
 export const WIDGET_CATALOG: readonly WidgetDefinition[] = [
-  widget("shortcut", "apps", "Atalho", "Roda com um clique um atalho de programa ou link criado no Painel.", ["1x1"], [1, 2, 3], undefined, "button"),
-  widget("apps", "apps", "Coleção de apps", "Até 4 atalhos do Painel lado a lado, num cartão só.", ["2x2", "2x1"], [], undefined, "apps"),
+  widget("shortcut", "apps", "Atalho", "Abre um programa, um site ou um atalho com um clique.", ["1x1"], [1, 2, 3], undefined, "button"),
+  widget("apps", "apps", "Coleção de apps", "Até 4 programas, sites ou atalhos lado a lado, num cartão só.", ["2x2", "2x1"], [], undefined, "apps"),
   widget("favs", "apps", "Pastas favoritas", "Até 5 pastas do computador, abertas no Explorer com um clique.", ["2x2"], [1, 2], undefined, "novo"),
   widget("recent", "apps", "Arquivos recentes", "Os últimos arquivos e pastas que você abriu, com a hora.", ["2x2"], [1, 2], undefined, "novo"),
   widget("shelf", "apps", "Prateleira", "Até 5 arquivos soltos à mão, abertos com um clique no programa padrão.", ["2x2", "2x1"], [1], undefined, "novo"),
-  widget("clock", "relogios", "Relógio", "Hora e data grandes, direto no papel de parede.", ["2x1", "4x1"], [2], undefined, "clock"),
+  widget("clock", "relogios", "Relógio", "Hora e data, sempre à vista.", ["2x1", "4x1"], [2], undefined, "clock"),
   widget("analog", "relogios", "Relógio analógico", "Mostrador com ponteiros de hora e minuto.", ["2x2"], [1], undefined, "analog"),
   widget("world", "relogios", "Relógio mundial", "Até 4 cidades com hora local.", ["4x1", "2x1"], [1, 2, 3], undefined, "worldclock"),
   widget("stopw", "relogios", "Cronômetro", "Iniciar, pausar e marcar voltas.", ["2x2", "2x1"], [2], undefined, "stopwatch"),
@@ -99,7 +99,7 @@ export const WIDGET_CATALOG: readonly WidgetDefinition[] = [
   widget("cal", "calendario", "Mês", "Calendário do mês com o dia de hoje em destaque.", ["2x2"], [], undefined, "calendar"),
   widget("next", "calendario", "Próximo evento", "O que vem a seguir e em quantos minutos.", ["2x1"], [3], "agenda", "nextup"),
   widget("dateev", "calendario", "Data + próximo evento", "Folha de data e o próximo compromisso.", ["2x1"], [3], "agenda", "agenda"),
-  widget("dateag", "calendario", "Data + agenda", "Data e os três próximos eventos do dia.", ["2x2", "4x2"], [], "agenda", "agenda"),
+  widget("dateag", "calendario", "Data + agenda", "Data e os próximos compromissos.", ["2x2", "4x2"], [], "agenda", "agenda"),
   widget("nexttask", "tarefas", "Próxima tarefa", "A tarefa aberta mais urgente da página Rotinas, com o prazo (atrasada, hoje, amanhã).", ["2x1"], [3], undefined, "checklist"),
   widget("tasks", "tarefas", "Lista de tarefas", "As tarefas de hoje e as atrasadas da página Rotinas; clique numa para marcar como feita.", ["2x2", "2x3"], [], undefined, "checklist"),
   widget("counter", "tarefas", "Contagem", "Quantas tarefas de hoje (e atrasadas) ainda estão abertas na página Rotinas.", ["1x1"], [1], undefined, "counter"),
@@ -120,7 +120,7 @@ export const WIDGET_CATALOG: readonly WidgetDefinition[] = [
   widget("claude", "ia", "Limites do Claude", "Janelas de 5 horas e semanal, com a renovação de cada uma.", ["4x1", "2x1"], [3], "claude-code", "quotas"),
   widget("prs", "github", "Pull requests", "Seus PRs abertos e o estado de cada um.", ["2x2"], [2], "github-token", "github"),
   widget("waiting", "github", "Esperando você", "Revisões que alguém pediu para você.", ["2x2"], [2], "github-token", "github"),
-  widget("contrib", "github", "Gráfico de contribuições", "O seu último ano de contribuições, como no perfil do GitHub. Usa o GitHub CLI e precisa do monitoramento do GitHub ligado no Painel.", ["4x2"], [], "github-token", "github"),
+  widget("contrib", "github", "Gráfico de contribuições", "O seu último ano de contribuições, como no perfil do GitHub. Precisa da sua conta do GitHub.", ["4x2"], [], "github-token", "github"),
   widget("wnow", "clima", "Clima agora", "Temperatura, condição e as próximas horas.", ["2x2", "2x1"], [1, 2], "location", "weather"),
   widget("wcond", "clima", "Condições", "Vento, umidade, chance de chuva e horários do sol.", ["2x2"], [], "location", "air"),
   widget("wfore", "clima", "Previsão", "Os próximos dias lado a lado.", ["4x1"], [], "location", "forecast"),
@@ -134,34 +134,38 @@ export interface ClickBehavior {
   readonly area?: string;
 }
 
-/** Aviso padrão dos widgets que ainda precisam ser configurados antes de funcionar. */
-const SETUP = "Sem configuração, abre o Tokibi direto no ajuste do widget.";
+/** Aviso dos widgets da barra que dependem de algum ajuste: as opções abrem ali mesmo. */
+export const BAR_SETUP = "Se faltar algo, o clique abre as opções ao lado do widget.";
+/** O mesmo aviso para os cartões da área. */
+export const AREA_SETUP = "Se faltar algo, o clique abre as opções ao lado do cartão.";
 /** Texto dos widgets que só mostram informação. */
 const INFO = "Só mostra a informação; não tem ação.";
+/** Tela do Tokibi com mais opções de um widget. */
+export type SetupScreen = "weather" | "ai" | "routines" | "calendars";
 
 /** Comportamento do clique de cada widget, por id. Mantenha igual ao que `IMPLS` (bar-widgets.ts) faz de fato. */
 const CLICK_BEHAVIOR: Readonly<Record<string, ClickBehavior>> = {
-  shortcut: { bar: `Executa o atalho escolhido. ${SETUP}`, area: `Executa o atalho escolhido. ${SETUP}` },
-  apps: { area: `Cada app é um botão que executa o atalho dele. ${SETUP}` },
-  favs: { bar: `Abre um painel com as pastas; clicar numa abre no Explorer. ${SETUP}`, area: `Cada pasta é um botão que abre no Explorer. ${SETUP}` },
+  shortcut: { bar: `Abre o programa, o site ou o atalho escolhido. ${BAR_SETUP}`, area: `Abre o programa, o site ou o atalho escolhido. ${AREA_SETUP}` },
+  apps: { area: `Cada app é um botão que abre o que você escolheu. ${AREA_SETUP}` },
+  favs: { bar: "Abre um painel com as pastas; clicar numa abre no Explorer. Vazio, abre a janela para escolher.", area: "Cada pasta é um botão que abre no Explorer. Use + ou solte pastas no cartão para adicionar." },
   recent: { bar: "Abre um painel com os últimos arquivos e pastas; clicar num item o abre.", area: "Cada item é um botão que abre o arquivo ou a pasta." },
-  shelf: { bar: `Abre um painel com os arquivos; clicar num abre no programa dele. ${SETUP}`, area: `Cada arquivo é um botão que abre no programa dele. ${SETUP}` },
+  shelf: { bar: "Abre um painel com os arquivos; clicar num abre no programa dele. Vazia, abre a janela para escolher.", area: "Cada arquivo é um botão que abre no programa dele. Use + ou solte arquivos no cartão para adicionar." },
   clock: { bar: "Abre um painel com a hora, a data por extenso, o fuso e a semana do ano.", area: INFO },
   analog: { bar: "Abre um painel com o relógio grande, a data por extenso, o fuso e a semana do ano.", area: INFO },
   world: { bar: "Abre um painel com as cidades e as horas.", area: INFO },
-  stopw: { bar: "Inicia e pausa; botão direito zera.", area: "Inicia e pausa; botão direito zera." },
-  timer: { bar: "Inicia e pausa; roda do mouse muda os minutos (parado); botão direito reinicia.", area: "Inicia e pausa; roda do mouse muda os minutos (parado); botão direito reinicia." },
-  pomo: { bar: "Inicia e pausa a fase; botão direito reinicia.", area: "Inicia e pausa a fase; botão direito reinicia." },
+  stopw: { bar: "Inicia e pausa; o botão direito mostra Zerar.", area: "Inicia e pausa; botão direito zera." },
+  timer: { bar: "Inicia e pausa; roda do mouse muda os minutos (parado); o botão direito mostra Reiniciar.", area: "Inicia e pausa; roda do mouse muda os minutos (parado); botão direito reinicia." },
+  pomo: { bar: "Inicia e pausa a fase; o botão direito mostra Reiniciar.", area: "Inicia e pausa a fase; botão direito reinicia." },
   count: { bar: "Abre um painel com a data e os dias que faltam.", area: INFO },
   prog: { bar: "Abre um painel com o progresso do dia, da semana, do mês e do ano.", area: INFO },
   date: { bar: "Abre um painel com o calendário do mês e os próximos compromissos.", area: INFO },
   cal: { area: INFO },
-  next: { bar: "Em breve.", area: "Em breve." },
-  dateev: { bar: "Em breve.", area: "Em breve." },
-  dateag: { area: "Em breve." },
-  nexttask: { bar: "Abre um painel com as tarefas abertas; clicar numa marca como feita. As tarefas se editam na página Rotinas.", area: "Só mostra a tarefa mais urgente; as tarefas se editam na página Rotinas." },
-  tasks: { area: "Cada tarefa é um botão: clicar marca como feita ou reabre." },
-  counter: { bar: "Abre um painel com as tarefas abertas; clicar numa marca como feita.", area: INFO },
+  next: { bar: `Abre um painel com os próximos compromissos; Entrar abre a reunião. ${BAR_SETUP}`, area: `O botão Entrar aparece 15 min antes de uma reunião com link. ${AREA_SETUP}` },
+  dateev: { bar: `Abre um painel com o calendário do mês e os próximos compromissos. ${BAR_SETUP}`, area: `Só mostra a informação. ${AREA_SETUP}` },
+  dateag: { area: `Só mostra a informação. ${AREA_SETUP}` },
+  nexttask: { bar: `Abre um painel com as tarefas abertas; clicar numa marca como feita. ${BAR_SETUP}`, area: `A bolinha marca a tarefa como feita. ${AREA_SETUP}` },
+  tasks: { area: `Cada tarefa é um botão: clicar marca como feita ou reabre. ${AREA_SETUP}` },
+  counter: { bar: `Abre um painel com as tarefas abertas; clicar numa marca como feita. ${BAR_SETUP}`, area: INFO },
   note: { bar: "Abre um painel com a nota.", area: INFO },
   media: { bar: "Abre o painel da mídia; os botões do widget controlam a faixa.", area: "Os botões anterior, tocar/pausar e próxima controlam a mídia do Windows." },
   bat: { bar: "Abre um painel com o estado da bateria.", area: INFO },
@@ -172,17 +176,17 @@ const CLICK_BEHAVIOR: Readonly<Record<string, ClickBehavior>> = {
   clip: { bar: "Abre um painel com os últimos itens copiados; clicar num item o copia de novo.", area: "Clicar num item o copia de novo; Pausar e Limpar controlam o histórico." },
   emoji: { bar: "Abre uma grade de emojis; clicar num copia.", area: "Clicar num emoji o copia." },
   shots: { bar: "Abre um painel com Capturar tela e as últimas capturas; clicar numa a abre.", area: "Capturar tela abre o recorte do Windows; clicar numa captura a abre." },
-  water: { bar: "Soma um copo; botão direito tira um.", area: "Soma um copo; botão direito tira um." },
-  conv: { bar: "Muda o valor; botão direito troca de lado.", area: "Muda o valor; botão direito troca de lado." },
+  water: { bar: "Soma um copo; o botão direito mostra Tirar um copo.", area: "Soma um copo; botão direito tira um." },
+  conv: { bar: "Muda o valor; o botão direito mostra Trocar os lados.", area: "Muda o valor; botão direito troca de lado." },
   kbd: { bar: "Trava o teclado pelo tempo escolhido; clicar de novo destrava.", area: "Trava o teclado pelo tempo escolhido; clicar de novo destrava." },
   pet: { area: INFO },
-  claude: { bar: "Abre um painel com os limites por janela de tempo.", area: INFO },
-  prs: { bar: "Abre um painel com os seus pull requests.", area: INFO },
-  waiting: { bar: "Abre um painel com as revisões pedidas a você.", area: INFO },
-  contrib: { area: "Passar o mouse numa célula mostra as contribuições do dia." },
-  wnow: { bar: "Abre um painel com o clima e a previsão.", area: INFO },
-  wcond: { area: INFO },
-  wfore: { area: INFO },
+  claude: { bar: `Abre um painel com os limites por janela de tempo. ${BAR_SETUP}`, area: `Só mostra a informação. ${AREA_SETUP}` },
+  prs: { bar: `Abre um painel com os seus pull requests. ${BAR_SETUP}`, area: `Só mostra a informação. ${AREA_SETUP}` },
+  waiting: { bar: `Abre um painel com as revisões pedidas a você. ${BAR_SETUP}`, area: `Só mostra a informação. ${AREA_SETUP}` },
+  contrib: { area: `Passar o mouse numa célula mostra as contribuições do dia. ${AREA_SETUP}` },
+  wnow: { bar: `Abre um painel com o clima e a previsão. ${BAR_SETUP}`, area: `Só mostra a informação. ${AREA_SETUP}` },
+  wcond: { area: `Só mostra a informação. ${AREA_SETUP}` },
+  wfore: { area: `Só mostra a informação. ${AREA_SETUP}` },
 };
 
 /**

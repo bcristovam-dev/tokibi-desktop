@@ -1,38 +1,28 @@
-import type { AgendaEvent } from "./bar-feeds";
-import { hourFormat, monthLong, plain, weekdayShort, type AreaBody, type AreaContext } from "./bar-widgets";
-import { centerNote, h, icon } from "./area-face-kit";
+import { agendaNote, canJoin, countdown, dayKey, daysWithEvents, featured, joinEvent, upcoming, whenOf, type AgendaEvent } from "./agenda";
+import { monthLong, plain, weekdayShort, type AreaBody, type AreaContext } from "./bar-widgets";
+import { clampStyle, h, icon, iconNote } from "./area-face-kit";
 
 /** Desenho dos widgets de Calendário, igual ao Catálogo aprovado. */
-
-/** Mensagem dos widgets de agenda enquanto o app não tem uma agenda conectada. */
-const NO_AGENDA = "Agenda ainda não conectada ao Tokibi.";
 
 /** Dia da semana em três letras maiúsculas ("SEX"). @param date Dia. */
 function weekdayBand(date: Date): string {
   return plain(weekdayShort.format(date)).toUpperCase();
 }
 
-/** Hora `HH:MM` de um instante em ms. @param ms Instante. */
-function clockAt(ms: number): string {
-  return hourFormat.format(new Date(ms));
-}
-
 /**
- * Quanto falta para um evento, em texto curto ("em 14 min", "em 2 h 30 min", "agora").
- * @param event Evento.
- * @param nowMs Instante atual.
+ * Botão que abre a reunião no navegador; a falha vira aviso no cartão.
+ * @param event Compromisso com link.
  */
-function until(event: AgendaEvent, nowMs: number): string {
-  if (event.startMs <= nowMs) return "agora";
-  const minutes = Math.max(1, Math.round((event.startMs - nowMs) / 60_000));
-  if (minutes < 60) return `em ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  return `em ${hours} h${minutes % 60 > 0 ? ` ${minutes % 60} min` : ""}`;
-}
-
-/** Eventos que ainda não terminaram, do mais próximo ao mais distante. @param events Agenda do feed. @param nowMs Instante atual. */
-function upcoming(events: AgendaEvent[], nowMs: number): AgendaEvent[] {
-  return events.filter((event) => event.endMs > nowMs).sort((a, b) => a.startMs - b.startMs);
+function joinButton(event: AgendaEvent): HTMLButtonElement {
+  const button = h("button", { c: "f-chip", s: "flex:none;font-size:12px;margin-left:auto", title: `Abrir a reunião ${event.title}` }, "Entrar");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const problem = await joinEvent(event);
+    button.disabled = false;
+    if (problem) button.dispatchEvent(new CustomEvent("dw-notice", { bubbles: true, detail: problem }));
+  });
+  return button;
 }
 
 /**
@@ -62,8 +52,8 @@ function dateFace({ now }: AreaContext): AreaBody {
     padding: "0",
     render(root) {
       root.append(h("div", { s: "display:grid;grid-template-rows:auto 1fr;height:100%" },
-        h("div", { s: "background:#ef4b44;color:#fff;text-align:center;font-size:11px;font-weight:700;letter-spacing:.1em;padding:6px 0" }, weekdayBand(now)),
-        h("div", { s: "display:grid;place-items:center;font-size:44px;font-weight:600;color:#1c1c1e;background:#fff" }, day),
+        h("div", { s: "background:#ef4b44;color:#fff;text-align:center;font-size:13px;font-weight:700;letter-spacing:.12em;padding:6px 0" }, weekdayBand(now)),
+        h("div", { s: "display:grid;place-items:center;font-size:58px;line-height:1;letter-spacing:-.03em;font-weight:600;color:#1c1c1e;background:#fff" }, day),
       ));
     },
   };
@@ -77,14 +67,11 @@ function monthFace({ now, feeds }: AreaContext): AreaBody {
   const year = now.getFullYear();
   const month = now.getMonth();
   const today = now.getDate();
-  const withEvents = new Set(feeds.agenda().filter((event) => {
-    const start = new Date(event.startMs);
-    return start.getFullYear() === year && start.getMonth() === month;
-  }).map((event) => new Date(event.startMs).getDate()));
+  const prefix = dayKey(now).slice(0, 8);
+  const withEvents = new Set([...daysWithEvents(upcoming(feeds.agenda(), now))].filter((day) => day.startsWith(prefix)).map((day) => Number(day.slice(8))));
   return {
     key: `${year}-${month}-${today}|${[...withEvents].join(",")}`,
     label: `Calendário de ${monthLong.format(now)} de ${year}`,
-    gradient: "linear-gradient(160deg,#4a3f6b,#2c2547)",
     render(root) {
       const first = new Date(year, month, 1).getDay();
       const previousDays = new Date(year, month, 0).getDate();
@@ -92,44 +79,49 @@ function monthFace({ now, feeds }: AreaContext): AreaBody {
       const cells: HTMLElement[] = ["D", "S", "T", "Q", "Q", "S", "S"].map((letter) => h("span", "f-cal-head", letter));
       // Os últimos dias do mês anterior, esmaecidos, completam a primeira linha.
       for (let blank = first - 1; blank >= 0; blank -= 1) cells.push(h("span", "f-cal-dim", String(previousDays - blank)));
-      for (let day = 1; day <= days; day += 1) cells.push(h("span", { c: day === today ? "f-cal-today" : withEvents.has(day) ? "f-cal-event" : "" }, String(day)));
-      root.append(
-        h("div", "f-row", h("span", { c: "f-t", s: "color:#ff9d92" }, monthLong.format(now)), h("span", { c: "f-sub", s: "font-size:11px" }, String(year))),
-        h("div", { c: "f-cal", s: "margin-top:8px" }, ...cells),
-      );
+      for (let day = 1; day <= days; day += 1) cells.push(h("span", { c: [day === today && "f-cal-today", withEvents.has(day) && "f-cal-event"].filter(Boolean).join(" ") }, String(day)));
+      root.append(h("div", "f-fill",
+        h("div", "f-row", h("span", { c: "f-t", s: "color:#ff9d92;font-size:13px" }, monthLong.format(now)), h("span", { c: "f-sub", s: "font-size:13px;font-weight:600" }, String(year))),
+        h("div", "f-cal", ...cells),
+      ));
     },
   };
 }
 
 /**
- * Próximo evento: título e horário, quanto falta e o evento seguinte (2×1).
+ * Próximo evento: título e horário, quanto falta e o evento seguinte, que dá lugar ao botão Entrar perto da hora (2×1).
  * @param context Relógio e agenda.
  */
 function nextEventFace({ now, feeds }: AreaContext): AreaBody {
-  const events = upcoming(feeds.agenda(), now.getTime());
-  const [next, after] = events;
+  const agenda = feeds.agenda();
+  const events = upcoming(agenda, now);
+  const next = featured(events);
+  if (!next) {
+    const note = agendaNote(agenda);
+    return { key: note, label: `Próximo evento: ${note}`, render: (root) => root.append(iconNote("calendar", note, true)) };
+  }
+  const after = events[events.indexOf(next) + 1];
+  const when = whenOf(next, now);
+  const left = countdown(next, now);
+  const join = canJoin(next, now);
+  const later = after ? `${after.title} · ${whenOf(after, now, true)}` : "";
   return {
-    key: next ? `${next.title}|${next.startMs}|${until(next, now.getTime())}|${after?.title ?? ""}|${after?.startMs ?? ""}` : "vazio",
-    label: next ? `Próximo evento: ${next.title}, ${clockAt(next.startMs)}` : "Próximo evento",
-    gradient: "linear-gradient(160deg,#c9514a,#8d2f3a)",
+    key: [next.id, next.title, when, left, join, later].join("|"),
+    label: [`Próximo evento: ${next.title}, ${when}`, next.location].filter(Boolean).join("\n"),
     render(root) {
-      if (!next) {
-        root.append(centerNote(NO_AGENDA));
-        return;
-      }
-      root.append(
-        h("div", { s: "display:flex;gap:10px;align-items:center" },
-          h("span", { s: "display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:#ef4b44;color:#fff;flex:none" }, icon("calendar", 20)),
+      root.append(h("div", "f-fill",
+        h("div", { s: "display:flex;gap:12px;align-items:center" },
+          h("span", { s: "display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#ef4b44;color:#fff;flex:none" }, icon("calendar", 25)),
           h("div", { s: "min-width:0" },
-            h("div", { s: "font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, next.title),
-            h("div", { c: "f-sub", s: "font-size:11px;margin-top:2px;white-space:nowrap" }, `${clockAt(next.startMs)} – ${clockAt(next.endMs)}`),
+            h("div", { c: "f-cut", s: "font-size:16px;font-weight:650;line-height:1.25" }, next.title),
+            h("div", { c: "f-sub f-cut", s: "font-size:13px;line-height:1.25;margin-top:2px" }, when),
           ),
         ),
-        h("div", { s: "display:flex;gap:8px;align-items:center;margin-top:14px;white-space:nowrap;min-width:0" },
-          h("span", "f-chip", until(next, now.getTime())),
-          after && h("span", { c: "f-sub", s: "font-size:10.5px;overflow:hidden;text-overflow:ellipsis" }, `${after.title} · ${clockAt(after.startMs)}`),
+        h("div", { s: "display:flex;gap:8px;align-items:center;white-space:nowrap;min-width:0" },
+          h("span", { c: "f-chip", s: "font-size:12px;flex:none" }, left),
+          join ? joinButton(next) : later && h("span", { c: "f-sub f-cut", s: "font-size:12px;line-height:1.25" }, later),
         ),
-      );
+      ));
     },
   };
 }
@@ -139,50 +131,64 @@ function nextEventFace({ now, feeds }: AreaContext): AreaBody {
  * @param context Relógio e agenda.
  */
 function dateEventFace({ now, feeds }: AreaContext): AreaBody {
-  const [next] = upcoming(feeds.agenda(), now.getTime());
+  const agenda = feeds.agenda();
+  const next = featured(upcoming(agenda, now));
+  const when = next ? whenOf(next, now, true) : "";
+  const left = next ? countdown(next, now) : "";
+  const note = next ? "" : agendaNote(agenda);
   return {
-    key: `${now.getDate()}|${next ? `${next.title}|${next.startMs}|${until(next, now.getTime())}` : "vazio"}`,
-    label: next ? `Hoje, ${now.getDate()}: ${next.title} às ${clockAt(next.startMs)}` : `Hoje, ${now.getDate()}`,
-    gradient: "linear-gradient(160deg,#4a3f6b,#2c2547)",
+    key: [now.getDate(), next?.title, when, left, note].join("|"),
+    label: `Hoje, ${now.getDate()}: ${next ? `${next.title}, ${when}` : note}`,
     render(root) {
-      root.append(h("div", { s: "display:flex;gap:12px;align-items:center;height:100%" },
-        h("div", { s: "width:54px;flex:none" }, folio(now, 9, 26, "5px 0 6px")),
+      root.append(h("div", { s: "display:flex;gap:14px;align-items:center;height:100%" },
+        h("div", { s: "width:72px;flex:none" }, folio(now, 11, 38, "7px 0 9px")),
         next
           ? h("div", { s: "min-width:0" },
-              h("div", { s: "font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, next.title),
-              h("div", { c: "f-sub", s: "font-size:11px;margin-top:3px;white-space:nowrap" }, `${clockAt(next.startMs)} · ${until(next, now.getTime())}`),
+              h("div", { s: `font-weight:650;${clampStyle(16, 2)}` }, next.title),
+              h("div", { c: "f-sub f-cut", s: "font-size:12.5px;line-height:1.25;margin-top:4px" }, when),
+              left !== "Hoje" && h("div", { c: "f-sub f-cut", s: "font-size:12.5px;line-height:1.25" }, left),
             )
-          : h("div", { c: "f-sub", s: "font-size:11.5px;line-height:1.35" }, "Agenda ainda não conectada"),
+          : h("div", { c: "f-sub", s: "font-size:14px;line-height:1.35;text-wrap:balance" }, note),
       ));
     },
   };
 }
 
 /**
- * Data + agenda: folha de calendário à esquerda e os próximos eventos do dia, cada um com a faixa colorida (2×2 e 4×2).
+ * Data + agenda: folha de calendário e os próximos compromissos, cada um com a cor do calendário dele (2×2 e 4×2).
  * @param context Tamanho, relógio e agenda.
  */
 function dateAgendaFace({ w, now, feeds }: AreaContext): AreaBody {
   const wide = w >= 4;
-  const events = upcoming(feeds.agenda(), now.getTime()).slice(0, wide ? 5 : 3);
+  const agenda = feeds.agenda();
+  const events = upcoming(agenda, now).slice(0, wide ? 5 : 3);
+  const note = events.length ? "" : agendaNote(agenda);
+  const lines = events.map((event) => ({ ...event, when: whenOf(event, now, true) }));
   return {
-    key: `${w}|${now.getDate()}|${events.map((event) => `${event.title}${event.startMs}${event.color}`).join(",")}`,
-    label: `Agenda de hoje, dia ${now.getDate()}`,
-    gradient: "linear-gradient(160deg,#4a3f6b,#2c2547)",
+    key: `${w}|${dayKey(now)}|${note}|${lines.map((event) => `${event.title}~${event.when}~${event.color}`).join("|")}`,
+    label: `Agenda, dia ${now.getDate()}: ${note || lines.map((event) => `${event.title}, ${event.when}`).join("; ")}`,
     render(root) {
-      root.append(h("div", { s: `display:grid;grid-template-columns:${wide ? 84 : 58}px 1fr;gap:14px;height:100%` },
-        h("div", { s: "align-self:start" }, folio(now, wide ? 11 : 9, wide ? 40 : 28, wide ? "8px 0 10px" : "6px 0 8px")),
-        events.length === 0
-          ? h("div", { c: "f-sub", s: "align-self:center;font-size:11.5px;line-height:1.35" }, "Agenda ainda não conectada ao Tokibi.")
-          : h("div", { s: `display:grid;gap:${wide ? 10 : 8}px;align-content:center;min-width:0` },
-              ...events.map((event) => h("div", { s: `display:flex;gap:9px;align-items:center;font-size:${wide ? 13 : 11.5}px;min-width:0` },
-                h("i", { s: `width:3px;height:${wide ? 30 : 26}px;border-radius:3px;background:${event.color};flex:none` }),
-                h("div", { s: "min-width:0" },
-                  h("div", { s: "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, event.title),
-                  h("div", { c: "f-sub", s: `font-size:${wide ? 11 : 10}px` }, clockAt(event.startMs)),
-                ),
-              )),
-            ),
+      const list = lines.map((event) => h("div", { s: "display:flex;gap:10px;align-items:center;min-width:0" },
+        h("i", { s: "width:4px;height:32px;border-radius:3px;flex:none;background:" + event.color }),
+        h("div", { c: wide ? "f-row" : "", s: "flex:1;min-width:0" },
+          h("div", { c: "f-cut", s: "font-size:14px;font-weight:600;line-height:1.25;min-width:0" }, event.title),
+          h("div", { c: "f-sub", s: "font-size:12px;white-space:nowrap" }, event.when),
+        ),
+      ));
+      const empty = h("div", { c: "f-sub", s: "margin:auto 0;font-size:15px;line-height:1.4;text-wrap:balance" }, note);
+      if (wide) {
+        root.append(h("div", { s: "display:grid;grid-template-columns:128px minmax(0,1fr);gap:20px;align-items:center;height:100%" },
+          folio(now, 15, 76, "12px 0 18px"),
+          h("div", { c: "f-fill", s: lines.length < 4 ? "justify-content:center;gap:18px" : "" }, ...(lines.length === 0 ? [empty] : list)),
+        ));
+        return;
+      }
+      root.append(h("div", { c: "f-fill", s: lines.length === 0 || lines.length === 3 ? "" : "justify-content:flex-start;gap:16px" },
+        h("div", { s: "display:flex;gap:12px;align-items:center" },
+          h("div", { s: "width:58px;flex:none" }, folio(now, 10, 28, "4px 0 6px")),
+          h("div", { s: "min-width:0" }, h("div", { s: "font-size:18px;font-weight:650" }, "Hoje"), h("div", { c: "f-sub f-cut", s: "font-size:12.5px;line-height:1.3;margin-top:2px" }, `${now.getDate()} de ${monthLong.format(now)}`)),
+        ),
+        ...(lines.length === 0 ? [empty] : list),
       ));
     },
   };

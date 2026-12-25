@@ -7,6 +7,7 @@ import { setupTopNotchWeather } from "./top-notch-weather";
 import { setupTopNotchAgent } from "./top-notch-agent";
 import { parseNotchWidgets, type NotchWidgetId } from "./settings/notch-widgets";
 import { parseNotchPages, type NotchPage } from "./settings/notch-pages";
+import { parseNotchCardOptionsMap, type NotchCardOptionsMap } from "./settings/notch-card-options";
 
 /** Preferências de apresentação recomendadas pela aba Notch. */
 interface TopNotchSettings {
@@ -15,6 +16,7 @@ interface TopNotchSettings {
   initialModule: NotchTabId;
   visibleTabs: NotchTabId[];
   widgets: NotchWidgetId[];
+  widgetOptions: NotchCardOptionsMap;
   pages: NotchPage[];
   requestedModule?: "routines";
 }
@@ -26,7 +28,11 @@ let appliedSettings: TopNotchSettings | undefined;
 let currentMedia: TopNotchMediaSnapshot | undefined;
 let pendingLayout: { width: number; height: number } | undefined;
 let applyingLayout = false;
-const updateTopNotch = mountTopNotchFrame(frame, receiveLayout, { onReady: sendCurrentMedia, routinesShortcut: true });
+const updateTopNotch = mountTopNotchFrame(frame, receiveLayout, { onReady: sendCurrentMedia, routinesShortcut: true }, {
+  change: (change) => void invoke("notch_card_options", { ...change }).catch(() => {
+    document.documentElement.dataset.cardOptionsError = "true";
+  }),
+});
 setupTopNotchWeather(frame, () => currentSettings?.enabled === true);
 setupTopNotchAgent(frame, () => currentSettings?.enabled === true, () => {
   if (!currentSettings) return;
@@ -73,7 +79,7 @@ function parseSettings(raw: unknown): TopNotchSettings | undefined {
   const visibleTabs = parseVisibleNotchTabs(value.visibleTabs, widgets.length > 0, pages);
   const initialModule = visibleTabs.includes(value.initialModule) ? value.initialModule : visibleTabs[0];
   return {
-    enabled: value.enabled, presentation, initialModule, visibleTabs, widgets, pages,
+    enabled: value.enabled, presentation, initialModule, visibleTabs, widgets, widgetOptions: parseNotchCardOptionsMap(value.widgetOptions), pages,
     requestedModule: value.requestedModule === "routines" ? "routines" : undefined,
   };
 }
@@ -81,19 +87,20 @@ function parseSettings(raw: unknown): TopNotchSettings | undefined {
 /** Envia mudanças ao recorte, reaplicando a apresentação salva ao ligar o Top Notch. */
 function applySettings(): void {
   if (!currentSettings) return;
-  const { enabled, presentation, initialModule, visibleTabs, requestedModule, widgets, pages } = currentSettings;
+  const { enabled, presentation, initialModule, visibleTabs, requestedModule, widgets, widgetOptions, pages } = currentSettings;
   pendingLayout = undefined;
   const starting = enabled && !appliedSettings?.enabled;
   const module = notchPanelId(initialModule);
   const tabs = visibleTabs.map(notchPanelId);
   updateTopNotch(
-    { enabled, presentation, module, tabs, widgets, pages, focusModule: requestedModule },
+    { enabled, presentation, module, tabs, widgets, widgetOptions, pages, focusModule: requestedModule },
     {
       enabled,
       presentation: starting || presentation !== appliedSettings?.presentation ? presentation : undefined,
       module: starting || initialModule !== appliedSettings?.initialModule ? module : undefined,
       tabs: starting || visibleTabs.join("|") !== appliedSettings?.visibleTabs.join("|") ? tabs : undefined,
-      widgets: starting || widgets.join("|") !== appliedSettings?.widgets.join("|") ? widgets : undefined,
+      widgets: starting || widgets.join("|") !== appliedSettings?.widgets.join("|")
+        || JSON.stringify(widgetOptions) !== JSON.stringify(appliedSettings?.widgetOptions) ? widgets : undefined,
       pages: starting || JSON.stringify(pages) !== JSON.stringify(appliedSettings?.pages) ? pages : undefined,
       focusModule: requestedModule,
     },

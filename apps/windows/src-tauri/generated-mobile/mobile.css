@@ -1688,79 +1688,13 @@ body {
   box-shadow: 0 2px 10px rgba(236, 198, 114, 0.36);
 }
 
-.tk-agenda-root {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  height: 100%;
-  min-height: 0;
-}
 
-.tk-agenda-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
-.tk-soon-pill {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: calc(9px * var(--lp-fs, 1));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #ecc672;
-  background: rgba(236, 198, 114, 0.12);
-  border: 1px solid rgba(236, 198, 114, 0.28);
-}
 
-.tk-agenda-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.065);
-}
 
-.tk-agenda-ico {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: rgba(125, 143, 168, 0.14);
-  color: #9eb3cc;
-  display: grid;
-  place-items: center;
-  flex: 0 0 32px;
-}
 
-.tk-agenda-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
 
-.tk-agenda-copy strong {
-  font-size: calc(clamp(10.5px, 4.4cqh, 12px) * var(--lp-fs, 1));
-  font-weight: 600;
-  color: #eef2f6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
-.tk-agenda-copy span {
-  font-size: calc(clamp(9.5px, 3.8cqh, 11px) * var(--lp-fs, 1));
-  color: #8a94a3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .tk-wx-root {
   position: relative;
@@ -2817,3 +2751,126 @@ body {
 .tk-steam > div { display: grid; flex: 1 1 0; gap: 2px; min-width: 0; }
 .tk-steam strong { overflow: hidden; color: #eef2f6; font-size: calc(13px * var(--lp-fs, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .tk-steam-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 8px; margin-top: auto; font-size: calc(10px * var(--lp-fs, 1)); }
+
+/* Cartões de hora, avisos, captura e timer de reunião. */
+.tk-words { justify-content: center; }
+.tk-words strong { color: #f1ede6; font-size: calc(clamp(15px, 20cqh, 28px) * var(--lp-fs, 1)); font-weight: 300; line-height: 1.18; }
+.tk-push-ring { display: grid; flex: 1 1 0; min-height: 0; place-items: center; }
+.tk-push-ring svg { max-width: 100%; height: 100%; max-height: 96px; }
+.tk-push-text { flex: 1 1 0; min-height: 0; margin: 0; overflow: auto; color: #eef2f6; font-size: calc(13px * var(--lp-fs, 1)); overflow-wrap: anywhere; }
+.tk-onair { height: 100%; min-height: 0; }
+.tk-onair.is-live { border-radius: 10px; box-shadow: inset 0 0 0 1px #e84a58, inset 0 0 26px rgba(232, 74, 88, .28); }
+.tk-onair.is-live > .tk-tele { padding: 7px 9px; box-sizing: border-box; }
+.tk-pw[data-pw-over="true"] { --pw-accent: #e84a58; }
+.tk-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; }
+.tk-steam.is-live strong { color: #2ee0b6; }
+
+/* Cartões com dados da internet. */
+.tk-quotes { align-content: space-evenly; }
+.tk-quote { display: grid; grid-template-columns: minmax(44px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 26px; }
+.tk-quote > span { display: grid; min-width: 0; }
+.tk-quote > span:last-child { text-align: right; }
+.tk-quote strong { color: #eef2f6; font-size: calc(12.5px * var(--lp-fs, 1)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tk-quote small { overflow: hidden; color: #8a94a3; font-size: calc(9.5px * var(--lp-fs, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.tk-quote-trend { height: 22px; }
+@container (max-width: 190px) { .tk-quote { grid-template-columns: minmax(0, 1fr) auto; } .tk-quote > .tk-quote-trend { display: none; } }
+.tk-news > * { display: grid; gap: 1px; padding: 3px 0; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .06); background: none; color: inherit; font: inherit; text-align: left; }
+.tk-news > button { cursor: pointer; touch-action: manipulation; }
+.tk-news > button:active { opacity: .6; }
+.tk-news span { display: -webkit-box; overflow: hidden; color: #eef2f6; font-size: calc(11.5px * var(--lp-fs, 1)); line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: var(--tk-lines, 1); }
+.tk-news small { overflow: hidden; color: #8a94a3; font-size: calc(9.5px * var(--lp-fs, 1)); text-overflow: ellipsis; white-space: nowrap; }
+
+/* Imagem e Porta-retrato: a foto ocupa o cartão inteiro, inclusive o respiro das bordas. */
+.tk-photo { position: absolute; inset: 0; margin: 0; overflow: hidden; border-radius: inherit; }
+.tk-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tk-photo.is-contain { background: #000; }
+.tk-photo.is-contain img { object-fit: contain; }
+.tk-photo figcaption { position: absolute; inset: auto 0 0; overflow: hidden; padding: 18px 12px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .72)); color: #f4f5f7; font-size: calc(11.5px * var(--lp-fs, 1)); text-overflow: ellipsis; white-space: nowrap; }
+
+/* OBS: a cena em destaque e as teclas principais sempre visíveis abaixo da lista. */
+.tk-obs-scene { overflow: hidden; font-size: calc(clamp(14px, 12cqh, 22px) * var(--lp-fs, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.tk-obs-main { flex: 0 0 auto; display: flex; }
+.tk-tele:has(> .tk-obs-scene) .tk-keys > button { white-space: normal; }
+
+/* Comandos do PC. */
+.tk-keys > button:has(> small) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.tk-keys > button > small { max-width: 100%; display: block; overflow: hidden; color: #8a94a3; font-size: calc(9.5px * var(--lp-fs, 1)); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.tk-command { flex: 1 1 0; display: grid; align-content: center; min-height: 0; overflow: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.tk-command:active { opacity: .6; }
+.tk-output { margin: 0; color: #cbd5e1; font: calc(10.5px * var(--lp-fs, 1)) / 1.35 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tk-proc-end { margin-right: 6px; padding: 1px 7px; min-height: 0; vertical-align: middle; }
+
+/* Trackpad, Ditado e Serviços. */
+.tk-pad-card { display: flex; flex-direction: column; gap: 6px; }
+.tk-pad { position: relative; flex: 1 1 0; display: grid; place-items: center; min-height: 0; overflow: hidden; border: 1px solid rgba(255, 255, 255, .1); border-radius: 12px; background: rgba(255, 255, 255, .03); color: #8a94a3; font-size: calc(10.5px * var(--lp-fs, 1)); text-align: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tk-pad > span:first-child { padding: 0 44px; pointer-events: none; }
+.tk-pad.is-touched > span:first-child { opacity: 0; }
+.tk-pad.is-held { border-color: #2ee0b6; }
+.tk-pad-scroll { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(0deg, transparent 0 11px, rgba(255, 255, 255, .12) 11px 12px) center / 40% 100% no-repeat, rgba(255, 255, 255, .03); }
+.tk-pad-keys { flex: 0 0 auto; display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 6px; }
+.tk-pad-keys > button { min-height: 34px; touch-action: manipulation; }
+@container (max-height: 150px) { .tk-pad-keys { display: none; } }
+.tk-dictate { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 0; overflow: hidden; white-space: normal; }
+.tk-dictate > svg { flex: 0 0 auto; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tk-dictate > span { min-width: 0; max-height: 100%; overflow: hidden; }
+.tk-dictate[aria-pressed="true"] { border-color: #f06c4e; color: #f06c4e; }
+.tk-svc-acts { display: flex; gap: 5px; }
+
+/* Agenda, Discord e reuniões. */
+.tk-ev-title { flex: 0 1 auto; display: -webkit-box; overflow: hidden; color: #eef2f6; font-size: calc(clamp(14px, 15cqh, 22px) * var(--lp-fs, 1)); font-weight: 600; line-height: 1.2; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tk-ev-when { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-width: 0; }
+.tk-ev-day { padding-top: 4px; color: #8a94a3; font-size: .92em; font-weight: 600; }
+.tk-aud-list:has(> .tk-ev) { grid-template-columns: minmax(0, 1fr); }
+.tk-ev { display: flex; gap: 8px; align-items: center; min-height: 28px; padding-inline-start: 8px; border-inline-start: 2px solid rgba(255, 255, 255, .14); }
+.tk-ev.is-now { border-color: #58a6ff; }
+.tk-ev > span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-ev small { display: block; overflow: hidden; color: #8a94a3; font-size: .92em; text-overflow: ellipsis; }
+.tk-ev-join { flex: 0 0 auto; }
+@container (max-height: 72px) { .tk-ev-when { display: none; } .tk-ev-title { font-size: calc(12px * var(--lp-fs, 1)); -webkit-line-clamp: 1; } }
+.tk-dc-people { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.tk-dc-people .is-muted { color: #8a94a3; }
+.tk-dc-people small { margin-inline-start: 4px; font-size: .88em; }
+.tk-dc-rooms { display: flex; flex-wrap: wrap; gap: 5px; }
+.tk-dc-keys { flex: 0 0 auto; display: flex; height: 34px; }
+
+/* Todos os aplicativos. */
+.tk-app-find { flex: 0 0 auto; width: 100%; min-height: 30px; box-sizing: border-box; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px; background: rgba(0, 0, 0, .3); color: #eef2f6; font: inherit; font-size: calc(11px * var(--lp-fs, 1)); }
+.tk-apps { grid-auto-rows: 34px; align-content: start; }
+.tk-apps > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-apps > button[hidden] { display: none; }
+
+/* Casa e aparelhos. */
+.tk-ha-list { grid-template-columns: repeat(var(--tk-cols, 1), minmax(0, 1fr)); column-gap: 14px; }
+.tk-ha { min-height: 30px; }
+.tk-ha.has-level { min-height: 50px; }
+.tk-ha > input[type="range"] { grid-column: 2 / -1; width: 100%; min-width: 0; margin: 0; }
+.tk-pads > button { border-color: color-mix(in srgb, var(--tk-pad) 45%, transparent); }
+.tk-pads > button:active { background: color-mix(in srgb, var(--tk-pad) 30%, transparent); }
+/* O quadro só fica transparente quando o esquema de cores dele é igual ao da página de dentro. */
+.tk-html > iframe { color-scheme: light; }
+.tk-html, .tk-html > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; }
+
+/* Música e áudio. */
+.tk-keys.is-list { grid-auto-rows: 34px; align-content: start; }
+.tk-radio-vol { flex: 0 0 auto; color: #eef2f6; font-size: calc(10.5px * var(--lp-fs, 1)); }
+.tk-listen { flex: 0 0 auto; min-height: 44px; }
+.tk-tracks { gap: 3px; }
+.tk-track { display: flex; align-items: center; min-width: 0; min-height: 32px; padding: 3px 8px; border: 0; border-inline-start: 2px solid rgba(255, 255, 255, .14); background: none; color: inherit; font: inherit; text-align: start; }
+.tk-track > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-track small { display: block; overflow: hidden; color: #8a94a3; font-size: .92em; text-overflow: ellipsis; }
+.tk-track.is-now { border-color: #40d67e; }
+button.tk-track { cursor: pointer; border-radius: 0 8px 8px 0; }
+button.tk-track:hover, button.tk-track:active { background: rgba(255, 255, 255, .06); }
+
+/* Amigos da Steam. */
+.tk-friends { grid-template-columns: repeat(var(--tk-cols, 1), minmax(0, 1fr)); column-gap: 14px; }
+.tk-friend { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 34px; color: #eef2f6; font-size: calc(11px * var(--lp-fs, 1)); }
+.tk-friend > i { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
+.tk-friend > span:not(.tk-portrait, .tk-tele-note) { flex: 1 1 0; min-width: 0; }
+.tk-friend strong, .tk-friend small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-friend small { color: #8a94a3; font-size: .92em; }
+.tk-friend.is-ingame small { color: var(--tk-dot); }
+.tk-friend.is-offline { opacity: .6; }
+.tk-portrait { position: relative; flex: 0 0 auto; width: 28px; height: 28px; }
+.tk-portrait > img, .tk-portrait > b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 7px; background: rgba(96, 165, 250, .16); object-fit: cover; }
+.tk-portrait::after { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border: 2px solid #0c1017; border-radius: 50%; background: var(--tk-dot); content: ""; }

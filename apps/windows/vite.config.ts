@@ -17,6 +17,7 @@ export default defineConfig({
       input: {
         main: "frontend/index.html",
         topNotch: "frontend/top-notch.html",
+        surface: "frontend/surface.html",
       },
     },
   },

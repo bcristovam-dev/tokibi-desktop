@@ -127,8 +127,7 @@ export function createDesktopPreview(
   let hoveredGroup: string | undefined;
   let terrainTheme: PaintedScene | null = null;
   let animateStone = true;
-  const artwork = surface.closest(".desktop-scene")?.querySelector(".scene-art") ?? terrainCanvas;
-  const stone = createReactiveTerrain(terrainCanvas, artwork);
+  const stone = createReactiveTerrain(terrainCanvas);
   const groupViews = new Map<string, GroupView>();
   const itemsById = new Map(items.map((item) => [item.id, item]));
 

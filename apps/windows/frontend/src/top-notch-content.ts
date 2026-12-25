@@ -4,10 +4,16 @@ import weatherIcons from "../../../../previews/tokibi-notch/tokibi-weather-icons
 import motionRuntimeScript from "../../node_modules/motion/dist/motion.js?raw";
 import widgetStyles from "./styles/notch-widgets.css?raw";
 import widgetCards from "./notch-widget-cards.js?raw";
+import cardForm from "./notch-card-form.js?raw";
+import cardFormStyles from "./styles/notch-card-form.css?raw";
 import materialIcons from "./icons/material-icons.svg?raw";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { notchWidgetLabel, parseNotchWidgets, type NotchWidgetId } from "./settings/notch-widgets";
-import type { NotchPage } from "./settings/notch-pages";
+import {
+  NOTCH_CARD_FIELDS, notchZoneChoices, parseNotchCardOptions, resolveNotchCardOptions,
+  type NotchCardOptions, type NotchCardOptionsMap,
+} from "./settings/notch-card-options";
+import type { NotchPage, NotchPageId } from "./settings/notch-pages";
 import { isNotchPageIcon } from "./settings/notch-page-icons";
 
 import taskbarPanelStyles from "./styles/taskbar-notch-panel.css?raw";
@@ -42,7 +48,9 @@ export const TOP_NOTCH_DOCUMENT = dockPreview
   .replace('<link rel="stylesheet" href="./tokibi-notch-calendar.css">', () => `<style>${calendarStyles}</style>`)
   .replace('<script src="./tokibi-weather-icons.js"></script>', () => `<script>${motionRuntimeScript}</script><script>${weatherIcons}</script>`)
   .replace('<link rel="stylesheet" href="../../apps/windows/frontend/src/styles/notch-widgets.css">', () => `<style>${widgetStyles}</style>`)
+  .replace('<link rel="stylesheet" href="../../apps/windows/frontend/src/styles/notch-card-form.css">', () => `<style>${cardFormStyles}</style>`)
   .replace('<script src="../../apps/windows/frontend/src/notch-widget-cards.js"></script>', () => `<script>${widgetCards}</script>`)
+  .replace('<script src="../../apps/windows/frontend/src/notch-card-form.js"></script>', () => `<script>${cardForm}</script>`)
   .replace('<!-- Símbolos Material incorporados pelo Tokibi. -->', () =>
     `<svg id="notch-page-icons" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">${pageIconSymbols}</svg>`)
   .replace('<html lang="pt-BR">', '<html lang="pt-BR" data-top-overlay>')
@@ -62,9 +70,20 @@ interface TopNotchConfiguration {
   module: string;
   tabs?: readonly string[];
   widgets?: readonly NotchWidgetId[];
+  /** Opções dos cartões da aba Widgets. Uma mudança nelas precisa reenviar `widgets`. */
+  widgetOptions?: NotchCardOptionsMap;
   pages?: readonly NotchPage[];
   widgetUpdates?: boolean;
   focusModule?: string;
+}
+
+/** Opções que a pessoa mudou em um cartão, dentro do próprio Notch. */
+export interface NotchCardChange {
+  /** Aba própria do cartão; ausente na aba Widgets. */
+  page?: NotchPageId;
+  /** `card-N` em uma aba própria ou o nome do cartão na aba Widgets. */
+  card: string;
+  options: NotchCardOptions;
 }
 
 /** A visibilidade acompanha toda mensagem, mesmo quando apenas o estado ou módulo muda. */
@@ -100,16 +119,31 @@ function readTopNotchLayout(event: MessageEvent, frame: HTMLIFrameElement, revis
 }
 
 /**
+ * Confere uma mudança de opções vinda do iframe: o cartão precisa existir na composição, e cada valor passa pelo catálogo.
+ * @param data Mensagem do iframe.
+ * @param configuration Composição em vigor.
+ */
+function readCardChange(data: Record<string, unknown>, configuration: TopNotchConfiguration): NotchCardChange | undefined {
+  const page = data.page ? configuration.pages?.find(({ id }) => id === data.page) : undefined;
+  if (data.page && !page) return;
+  const card = page ? page.widgets.find(({ id }) => id === data.card)?.id : configuration.widgets?.find((id) => id === data.card);
+  const widget = page ? page.widgets.find(({ id }) => id === data.card)?.widget : configuration.widgets?.find((id) => id === data.card);
+  return card && widget ? { page: page?.id, card, options: parseNotchCardOptions(widget, data.options) } : undefined;
+}
+
+/**
  * Mantém um único documento para aplicar estados em tempo real e retém a seleção até o recorte estar pronto.
  * @param frame Iframe isolado pertencente à bancada ou à janela nativa.
  * @param onLayout Callback que recebe apenas medidas da configuração mais recente.
  * @param liveMedia Configuração da janela. Reenvia mídia, adapta o painel inferior e pode instalar o atalho para Rotinas.
+ * @param cards Guarda as opções mudadas nos cartões e, se preciso, mantém o painel aberto durante o ajuste. Sem ele, os cartões não têm engrenagem.
  * @returns Função para aplicar uma seleção completa ou enviar apenas os campos alterados.
  */
 export function mountTopNotchFrame(
   frame: HTMLIFrameElement,
   onLayout: (layout: TopNotchLayout) => void,
   liveMedia?: { onReady: () => void; taskbar?: boolean; routinesShortcut?: boolean },
+  cards?: { change: (change: NotchCardChange) => void; editing?: () => void },
 ) {
   let ready = false;
   let loaded = false;
@@ -120,6 +154,9 @@ export function mountTopNotchFrame(
   /** Sincroniza a última seleção após o carregamento e o sinal de prontidão do iframe. */
   function syncFrame(): void {
     if (!ready || !loaded || !configuration) return;
+    if (cards) {
+      frame.contentWindow?.postMessage({ type: "tokibi-notch-card-setup", fields: NOTCH_CARD_FIELDS, zones: notchZoneChoices() }, "*");
+    }
     send(configuration);
     liveMedia?.onReady();
   }
@@ -128,11 +165,14 @@ export function mountTopNotchFrame(
    * Publica uma configuração identificável para descartar medições de estados anteriores.
    * @param selection Campos que o documento deve aplicar em tempo real.
    */
-  function send(selection: TopNotchChanges): void {
-    const widgets = selection.widgets?.map((id) => ({ id, label: notchWidgetLabel(id) }));
+  function send({ widgetOptions: _, ...selection }: TopNotchChanges): void {
+    const saved = configuration?.widgetOptions;
+    const widgets = selection.widgets?.map((id) => ({ id, label: notchWidgetLabel(id), options: resolveNotchCardOptions(id, saved?.[id]) }));
     const pages = selection.pages?.map((page) => ({
       ...page,
-      widgets: page.widgets.map((placement) => ({ ...placement, label: notchWidgetLabel(placement.widget) })),
+      widgets: page.widgets.map((placement) => ({
+        ...placement, label: notchWidgetLabel(placement.widget), options: resolveNotchCardOptions(placement.widget, placement.options),
+      })),
     }));
     frame.contentWindow?.postMessage({ type: "tokibi-top-notch-config", revision: ++revision, ...selection, widgets, pages }, "*");
   }
@@ -147,6 +187,15 @@ export function mountTopNotchFrame(
     if (event.data?.type === "tokibi-top-notch-ready") {
       ready = true;
       syncFrame();
+      return;
+    }
+    if (event.data?.type === "tokibi-notch-card-editing") {
+      cards?.editing?.();
+      return;
+    }
+    if (event.data?.type === "tokibi-notch-card-options") {
+      const change = configuration?.enabled ? readCardChange(event.data, configuration) : undefined;
+      if (change) cards?.change(change);
       return;
     }
     if (event.data?.type === "tokibi-notch-widget-metrics-request" && isTauri() &&

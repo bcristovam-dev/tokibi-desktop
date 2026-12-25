@@ -3,7 +3,7 @@ import type { WallpaperMonitor } from "../wallpaper-controls";
 import { mountAreaCards, type AreaCardsHandle } from "./area-cards";
 import { createSampleFeeds } from "./bar-feeds";
 import { widgetById } from "./catalog";
-import { defaultConfig, fillConfigEditor, isConfigurable } from "./widget-config";
+import { defaultConfig, editPaths, fillConfigEditor, isConfigurable, sanitizeConfig } from "./widget-config";
 import {
   AREA_BOTTOM_RESERVE,
   AREA_CELL,
@@ -19,6 +19,7 @@ import {
   findFreeSpot,
   fitsGrid,
   gridFor,
+  nearestFreeSpot,
   newAreaUid,
   overlaps,
   parseCellSize,
@@ -26,6 +27,7 @@ import {
   type AreaLayout,
   type AreaPreferences,
   type AreaWidgetEntry,
+  type AreaCardStyle,
 } from "./area-model";
 
 /** O que o editor precisa do aplicativo: ler e gravar as preferências da área e avisar o usuário. */
@@ -45,7 +47,7 @@ export interface AreaEditor {
   /**
    * Coloca um widget no primeiro lugar livre do monitor escolhido.
    * @param id Id do catálogo.
-   * @param choice Tamanho ("LxA") e configuração escolhidos na Galeria; sem eles vale o padrão do catálogo.
+   * @param choice Tamanho ("LxA") e configuração escolhidos na aba Widgets; sem eles vale o padrão do catálogo.
    * @returns Vazio se adicionou; caso contrário, o motivo curto (por exemplo "Sem espaço").
    */
   add(id: string, choice?: { size?: string; config?: string }): Promise<string>;
@@ -60,8 +62,16 @@ export interface AreaEditor {
    * @returns Quantos cartões saíram.
    */
   removeAll(id: string): number;
-  /** Nome do monitor escolhido ("Monitor 2"), para os rótulos da Galeria. */
+  /** Nome do monitor escolhido ("Monitor 2"), para os rótulos da aba Widgets. */
   monitorLabel(): string;
+  /** Identificador do monitor escolhido. */
+  monitorId(): string;
+  /** Troca o monitor escolhido. @param id Identificador do monitor; desconhecido não muda nada. */
+  selectMonitor(id: string): void;
+  /** Lê de novo os monitores ligados, com o principal primeiro. @returns Lista vazia se o Core não informou. */
+  listMonitors(): Promise<readonly WallpaperMonitor[]>;
+  /** Estilo dos cartões do monitor escolhido, para a prévia da aba Widgets ficar igual à área de trabalho. */
+  cardStyle(): AreaCardStyle;
   /**
    * Diz se o widget pode ir para a área, sem olhar o espaço livre.
    * @param id Id do catálogo.
@@ -69,17 +79,45 @@ export interface AreaEditor {
    */
   blockedReason(id: string): string;
   /**
-   * Seleciona um cartão do monitor atual para mostrar o formulário de ajustes dele.
-   * @param uid Cartão da área (o Core já conferiu o formato).
+   * Guarda a posição de um cartão arrastado na própria área de trabalho.
+   * @param monitor Monitor onde ele foi solto.
+   * @param uid Cartão.
+   * @param col Coluna de destino.
+   * @param row Linha de destino.
+   * @param from Monitor de onde ele saiu; sem ele, o cartão continua no mesmo monitor.
    */
-  selectCard(uid: string): void;
+  moveCard(monitor: string, uid: string, col: number, row: number, from?: string): Promise<void>;
+  /**
+   * Acrescenta ou tira caminhos de um cartão da Prateleira ou das Pastas favoritas, a pedido do próprio cartão.
+   * @param monitor Monitor do cartão.
+   * @param uid Cartão.
+   * @param id Widget esperado nesse cartão.
+   * @param add Caminhos a guardar.
+   * @param remove Posição a tirar, ou `null`.
+   */
+  editCardPaths(monitor: string, uid: string, id: string, add: readonly string[], remove: number | null): void;
+  /**
+   * Cartão de um monitor, para o painel de opções.
+   * @param monitor Monitor do cartão.
+   * @param uid Cartão.
+   */
+  cardOf(monitor: string, uid: string): AreaWidgetEntry | undefined;
+  /**
+   * Aplica uma mudança pedida no painel de opções.
+   * @param monitor Monitor do cartão.
+   * @param uid Cartão.
+   * @param change Configuração (JSON), tamanho novo, ou `null` para tirar o cartão.
+   * @returns Vazio se deu certo; caso contrário, o motivo para mostrar.
+   */
+  changeCard(monitor: string, uid: string, change: { config: string } | { w: number; h: number } | null): Promise<string>;
   /** Redesenha o editor e os botões de monitor depois de uma mudança vinda de fora (a edição na área de trabalho). */
   refresh(): void;
   /**
-   * Monitor escolhido na aba, com as medidas em pixels CSS, para a edição abrir nele.
+   * Monitor que a edição na área de trabalho deve abrir, com as medidas em pixels CSS.
+   * @param id Monitor pedido; vazio é o principal e, sem ele, vale o escolhido na aba.
    * @returns `undefined` se o Core não informou os monitores.
    */
-  editTarget(): Promise<{ id: string; width: number; height: number; label: string } | undefined>;
+  editTarget(id?: string): Promise<{ id: string; primary: boolean; width: number; height: number; label: string } | undefined>;
 }
 
 /** Monitor usado quando o Core não informa nenhum. */
@@ -116,7 +154,7 @@ function button(label: string, description: string, onClick: () => void): HTMLBu
 /**
  * Liga o editor de widgets da área de trabalho (aba "Widgets na área").
  * @param options Acesso às preferências e ao anúncio de mensagens.
- * @returns Controle para mostrar/ocultar o desenho e adicionar widgets pela Galeria.
+ * @returns Controle para mostrar/ocultar o desenho e adicionar widgets pela aba Widgets.
  */
 export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
   const pane = document.querySelector<HTMLElement>("#area-pane-area")!;
@@ -202,10 +240,15 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
       } catch {
         list = [];
       }
+      // Uma leitura que falhou não apaga os monitores já conhecidos.
+      if (list.length === 0 && monitors.length > 0 && !usedFallback) list = monitors;
       usedFallback = list.length === 0;
       monitors = usedFallback ? [FALLBACK_MONITOR] : list;
       loaded = !usedFallback;
-      if (!monitors.some((monitor) => monitor.id === monitorId)) monitorId = (monitors.find((monitor) => monitor.primary) ?? monitors[0]!).id;
+      if (!monitors.some((monitor) => monitor.id === monitorId)) {
+        monitorId = (monitors.find((monitor) => monitor.primary) ?? monitors[0]!).id;
+        selectedUid = "";
+      }
       renderMonitorSelect();
       loading = undefined;
     })();
@@ -229,6 +272,21 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
     renderMonitorChips();
   }
 
+  /** Troca o monitor mostrado no editor. @param id Identificador do monitor; desconhecido ou repetido não muda nada. */
+  function chooseMonitor(id: string): void {
+    if (id === monitorId || !monitors.some((monitor) => monitor.id === id)) return;
+    monitorId = id;
+    monitorSelect.value = id;
+    selectedUid = "";
+    render();
+  }
+
+  /** Lê os monitores de novo: um deles pode ter sido ligado ou desligado com o Tokibi aberto. */
+  function reloadMonitors(): Promise<void> {
+    if (!loading) loaded = false;
+    return ensureMonitors();
+  }
+
   /** Um botão por monitor, com a resolução e a quantidade de widgets que ele tem. */
   function renderMonitorChips(): void {
     monitorChips.replaceChildren(...monitors.map((monitor, index) => {
@@ -241,13 +299,7 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
         make("strong", undefined, `Monitor ${index + 1}${monitor.primary ? " · principal" : ""}`),
         make("small", undefined, `${monitor.width} × ${monitor.height} · ${quantity} ${quantity === 1 ? "widget" : "widgets"}`),
       );
-      chip.addEventListener("click", () => {
-        if (monitor.id === monitorId) return;
-        monitorId = monitor.id;
-        monitorSelect.value = monitorId;
-        selectedUid = "";
-        render();
-      });
+      chip.addEventListener("click", () => chooseMonitor(monitor.id));
       return chip;
     }));
   }
@@ -259,7 +311,7 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
   function renderScreenList(layout: AreaLayout): void {
     const quantity = layout.widgets.length;
     screenSummary.textContent = quantity === 0
-      ? "Nenhum widget neste monitor. Use Adicionar para escolher na Galeria."
+      ? "Nenhum widget neste monitor. Use Adicionar para escolher na aba Widgets."
       : `${quantity} ${quantity === 1 ? "widget" : "widgets"}. Clique para selecionar no mapa.`;
     screenList.replaceChildren(...layout.widgets.map((entry) => {
       const definition = widgetById(entry.id);
@@ -410,7 +462,7 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
   function renderInspector(layout: AreaLayout, focusSize = ""): void {
     const entry = layout.widgets.find((item) => item.uid === selectedUid);
     if (!entry) {
-      inspector.replaceChildren(make("p", "area-editor-hint", "Clique em um widget para ajustar o tamanho ou remover. Para adicionar outros, use a Galeria."));
+      inspector.replaceChildren(make("p", "area-editor-hint", "Clique em um widget para ajustar o tamanho ou remover. Para colocar outros, use Adicionar."));
       return;
     }
     const definition = widgetById(entry.id);
@@ -427,6 +479,8 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
       control.setAttribute("aria-pressed", String(size.w === entry.w && size.h === entry.h));
       sizes.append(control);
     }
+    // Um botão por monitor restante: o cartão muda de tela sem arrastar.
+    const others = monitors.flatMap((monitor, index) => (monitor.id === monitorId ? [] : [button(`Mover para o Monitor ${index + 1}`, `Mover ${definition?.name ?? entry.id} para o Monitor ${index + 1}`, () => sendTo(entry.uid, monitor, index))]));
     const remove = button("Remover", `Remover ${definition?.name ?? entry.id} da área`, () => removeEntry(entry.uid));
     const hint = make("p", "area-editor-hint", "Arraste o cartão para mover, ou use as setas com ele selecionado. Delete remove.");
     inspector.replaceChildren(title, sizes);
@@ -438,7 +492,7 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
       fillConfigEditor(form, entry.id, entry.config, (config) => setConfig(entry.uid, config));
       inspector.append(form);
     }
-    inspector.append(remove, hint);
+    inspector.append(...others, remove, hint);
     if (focusSize) inspector.querySelector<HTMLElement>(`[data-size="${focusSize}"]`)?.focus();
   }
 
@@ -509,6 +563,60 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
     if (!fitsGrid(next, currentGrid()) || layout.widgets.some((other) => other.uid !== uid && overlaps(next, other))) return false;
     if (col === entry.col && row === entry.row) return false;
     return commit({ ...layout, widgets: layout.widgets.map((item) => (item.uid === uid ? next : item)) });
+  }
+
+  /**
+   * Passa um cartão de um monitor para outro nas preferências, sem gravar.
+   * @param preferences Preferências atuais.
+   * @param from Monitor de origem.
+   * @param to Monitor de destino.
+   * @param uid Cartão.
+   * @param spot Célula de destino.
+   * @returns Preferências novas, ou `undefined` se o cartão não existe, o lugar está ocupado ou não há vaga.
+   */
+  function transferred(preferences: AreaPreferences, from: string, to: string, uid: string, spot: { col: number; row: number }): AreaPreferences | undefined {
+    const source = preferences.layouts[from];
+    const entry = source?.widgets.find((item) => item.uid === uid);
+    if (!source || !entry || from === to) return undefined;
+    if (!(to in preferences.layouts) && Object.keys(preferences.layouts).length >= MAX_AREA_MONITORS) return undefined;
+    // Monitor sem widgets ainda: começa com a mesma aparência do monitor de origem.
+    const target = preferences.layouts[to] ?? { style: source.style, widgets: [] };
+    const next = { ...entry, ...spot };
+    const size = monitors.find((item) => item.id === to);
+    if (size && !fitsGrid(next, gridFor(size.width, size.height))) return undefined;
+    if (target.widgets.length >= MAX_AREA_WIDGETS || target.widgets.some((other) => other.uid === uid || overlaps(next, other))) return undefined;
+    return {
+      ...preferences,
+      layouts: {
+        ...preferences.layouts,
+        [from]: { ...source, widgets: source.widgets.filter((item) => item.uid !== uid) },
+        [to]: { ...target, widgets: [...target.widgets, next] },
+      },
+    };
+  }
+
+  /**
+   * Manda um cartão para o primeiro lugar livre de outro monitor.
+   * @param uid Cartão do monitor mostrado.
+   * @param monitor Monitor de destino.
+   * @param index Posição do monitor na lista, para o aviso.
+   */
+  function sendTo(uid: string, monitor: WallpaperMonitor, index: number): void {
+    const preferences = options.getPreferences();
+    const entry = currentLayout().widgets.find((item) => item.uid === uid);
+    if (!entry) return;
+    const spot = findFreeSpot(preferences.layouts[monitor.id]?.widgets ?? [], gridFor(monitor.width, monitor.height), entry.w, entry.h);
+    const next = spot && transferred(preferences, monitorId, monitor.id, uid, spot);
+    if (!next) {
+      options.announce(`Não há espaço livre no Monitor ${index + 1}.`);
+      return;
+    }
+    selectedUid = "";
+    options.setPreferences(next);
+    renderMonitorChips();
+    render();
+    options.announce(`${widgetById(entry.id)?.name ?? entry.id} foi para o Monitor ${index + 1}.`);
+    wrap.focus();
   }
 
   /**
@@ -664,7 +772,7 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
         return;
       }
       // Ao abrir pela primeira vez (ou depois de uma leitura que falhou), busca os monitores antes de desenhar.
-      void ensureMonitors().then(render);
+      void reloadMonitors().then(render);
     },
     async add(id, choice) {
       if (!AREA_READY_IDS.has(id)) return "Em breve";
@@ -708,17 +816,99 @@ export function setupAreaEditor(options: AreaEditorOptions): AreaEditor {
       const index = monitors.findIndex((monitor) => monitor.id === monitorId);
       return index >= 0 ? `Monitor ${index + 1}` : "Monitor 1";
     },
-    selectCard: (uid) => select(uid),
+    monitorId: () => monitorId,
+    selectMonitor: chooseMonitor,
+    async listMonitors() {
+      await reloadMonitors();
+      return usedFallback ? [] : monitors;
+    },
+    cardStyle: () => currentLayout().style,
+    editCardPaths(monitor, uid, id, add, remove) {
+      const preferences = options.getPreferences();
+      const layout = preferences.layouts[monitor];
+      const entry = layout?.widgets.find((item) => item.uid === uid && item.id === id);
+      const change = entry && editPaths(id, entry.config, add, remove);
+      if (!layout || !entry || !change) return;
+      options.setPreferences({
+        ...preferences,
+        layouts: { ...preferences.layouts, [monitor]: { ...layout, widgets: layout.widgets.map((item) => (item === entry ? { ...item, config: change.config } : item)) } },
+      });
+      render();
+      options.announce(`${widgetById(id)?.name ?? id} atualizada.`);
+    },
+    cardOf: (monitor, uid) => options.getPreferences().layouts[monitor]?.widgets.find((item) => item.uid === uid),
+    async changeCard(monitor, uid, change) {
+      await ensureMonitors();
+      const preferences = options.getPreferences();
+      const layout = preferences.layouts[monitor];
+      const entry = layout?.widgets.find((item) => item.uid === uid);
+      if (!layout || !entry) return "Esse widget não está mais na área.";
+      const others = layout.widgets.filter((item) => item.uid !== uid);
+      let widgets = others;
+      if (change && "config" in change) {
+        const config = sanitizeConfig(entry.id, change.config);
+        if (!config) return "Essa configuração não é válida.";
+        widgets = layout.widgets.map((item) => (item === entry ? { ...item, config } : item));
+      } else if (change) {
+        const { w, h } = change;
+        if (!areaSizesOf(entry.id).some((size) => size.w === w && size.h === h)) return "Esse tamanho não existe para este widget.";
+        const size = monitors.find((item) => item.id === monitor);
+        const grid = size ? gridFor(size.width, size.height) : currentGrid();
+        let next: AreaWidgetEntry = { ...entry, w, h };
+        if (!fitsGrid(next, grid) || others.some((other) => overlaps(next, other))) {
+          // Sem espaço ali, o cartão vai para o lugar livre mais perto. Um cartão fora da grade serve de ponto de partida.
+          const spot = nearestFreeSpot(others, grid, { ...next, col: -1, row: -1 }, entry.col, entry.row);
+          if (spot.col < 0) return "Não há espaço livre para esse tamanho.";
+          next = { ...next, ...spot };
+        }
+        widgets = layout.widgets.map((item) => (item === entry ? next : item));
+      }
+      if (!change && selectedUid === uid) selectedUid = "";
+      options.setPreferences({ ...preferences, layouts: { ...preferences.layouts, [monitor]: { ...layout, widgets } } });
+      render();
+      options.announce(`${widgetById(entry.id)?.name ?? entry.id} ${change ? "atualizado" : "removido da área"}.`);
+      return "";
+    },
+    async moveCard(monitor, uid, col, row, from) {
+      await ensureMonitors();
+      const preferences = options.getPreferences();
+      if (from && from !== monitor) {
+        const moved = transferred(preferences, from, monitor, uid, { col, row });
+        const name = preferences.layouts[from]?.widgets.find((item) => item.uid === uid)?.id ?? "";
+        // Recusado: reenviar as preferências devolve o cartão ao monitor de antes.
+        options.setPreferences(moved ?? preferences);
+        if (moved) {
+          const index = monitors.findIndex((item) => item.id === monitor);
+          options.announce(`${widgetById(name)?.name ?? name} foi para ${index >= 0 ? `o Monitor ${index + 1}` : "outro monitor"}.`);
+        }
+        if (selectedUid === uid) selectedUid = "";
+        renderMonitorChips();
+        render();
+        return;
+      }
+      const layout = preferences.layouts[monitor];
+      const entry = layout?.widgets.find((item) => item.uid === uid);
+      const size = monitors.find((item) => item.id === monitor);
+      if (!layout || !entry) return;
+      const next = { ...entry, col, row };
+      const valid = (!size || fitsGrid(next, gridFor(size.width, size.height))) && !layout.widgets.some((other) => other.uid !== uid && overlaps(next, other));
+      // Recusado: reenviar as preferências devolve o cartão ao lugar salvo.
+      options.setPreferences(valid
+        ? { ...preferences, layouts: { ...preferences.layouts, [monitor]: { ...layout, widgets: layout.widgets.map((item) => (item.uid === uid ? next : item)) } } }
+        : preferences);
+      if (valid) options.announce(`${widgetById(entry.id)?.name ?? entry.id} movido na área de trabalho.`);
+      render();
+    },
     refresh() {
       renderMonitorChips();
       render();
     },
-    async editTarget() {
+    async editTarget(id) {
       await ensureMonitors();
-      const monitor = currentMonitor();
+      const monitor = id === undefined ? currentMonitor() : monitors.find((item) => (id === "" ? item.primary : item.id === id));
       if (!monitor || usedFallback) return undefined;
       const index = monitors.indexOf(monitor);
-      return { id: monitor.id, width: monitor.width, height: monitor.height, label: `Monitor ${index + 1}` };
+      return { id: monitor.id, primary: monitor.primary, width: monitor.width, height: monitor.height, label: `Monitor ${index + 1}` };
     },
   };
 }
